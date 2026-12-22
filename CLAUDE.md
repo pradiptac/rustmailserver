@@ -1,0 +1,46 @@
+# ResellerMail
+
+Reseller platform for hosted email: Rust control plane, Stalwart Community as mail engine. Design documents are in `docs/`; start with `docs/01-architecture.md` and `docs/12-development-plan.md`.
+
+## Commands
+
+```bash
+scripts/dev-up.sh            # start everything (--build rebuilds our images)
+scripts/test-live.sh         # mailbox lifecycle against the running Stalwart
+scripts/test-environment.sh  # isolation, readiness, key scope, logs
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cd frontend && pnpm lint && pnpm typecheck && pnpm build
+```
+
+## Architecture rules
+
+1. Stable Rust, Axum, Tokio, SQLx. PostgreSQL is the only database; no MongoDB.
+2. Redis is for cache, coordination and rate limits. It is never the only record of a job or payment.
+3. Modular monolith plus workers. No further services. Create a crate when its phase needs it.
+4. Stalwart stays behind the `MailEngine` trait. Never touch its tables and never reimplement SMTP, IMAP or JMAP.
+5. Verify every Stalwart call against the pinned source and a running server. Never invent method names. Community has no tenant administrators.
+6. Portals use Next.js, Tailwind CSS and **daisyUI** (not shadcn/ui). Use daisyUI component classes and theme colours; no hard-coded colours, because reseller branding swaps the theme.
+
+## Code rules
+
+1. Typed errors in libraries, `anyhow` in binaries only. No `unwrap`, `expect` or `panic` outside tests.
+2. Validate external input. Structured logging with `tracing`.
+3. Every schema change is a migration. Never edit a migration that has been released.
+4. Money is integer minor units, changed in transactions. Ledgers are append-only.
+5. Provisioning is idempotent and safe to retry.
+6. Write unit and integration tests. Dependencies are locked; justify new ones.
+
+## Security rules
+
+1. Never trust a tenant ID from the client. Check ownership in the backend on every endpoint.
+2. Never expose or log mail-server or database credentials, or mailbox passwords. Use `SecretString`.
+3. Never store plaintext passwords.
+4. Enforce rate limits, subscription limits and abuse controls. No bypass for resellers.
+5. Audit sensitive actions.
+6. An expired subscription never deletes mail.
+
+## Working on a phase
+
+Before: read the code and documents, list affected modules, security risks and database changes, present a plan, and wait for approval. Implement only the approved phase.
+
+After: run all checks, review the code, and report changed files, test results and open issues. Generated code is not a finished feature. Never skip or weaken a failing test. Update `docs/` with the change.

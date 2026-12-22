@@ -1,0 +1,29 @@
+# 12. Development plan
+
+| Phase | Content | Acceptance |
+|---|---|---|
+| 0 | Foundation, plus the provisioning proof from Phase 3 | Services healthy; live test passes |
+| 1 | Authentication, RBAC, audit | Route matrix: no cross-tenant access |
+| 2 | Resellers, customers, staff | Same matrix over the hierarchy |
+| 3 | Rest of the mail engine: queue and node health, forwarding decision | Live tests |
+| 4 | Domains, DNS, Cloudflare | A real domain verified |
+| 5 | Mailboxes, jobs, reconciliation, basic outbound limits | Lifecycle through the API; worker killed mid-job |
+| 6 | Billing, wallet, Razorpay | Concurrency and repeated webhooks |
+| 7 | Portals with daisyUI | Every screen uses a real endpoint |
+| 8 | Several nodes, migration | Domains on different nodes; migration without loss |
+| 9 | Monitoring, backup, abuse | Documented recovery test |
+| 10 | Hardening | No open critical issue |
+
+Each phase starts with a plan and ends with a report of changes, test results and open issues.
+
+## Differences from the blueprint
+
+| Blueprint | Here | Why |
+|---|---|---|
+| Stalwart in Phase 3 | Core operations proven in Phase 0 | Approved: riskiest assumption first |
+| shadcn/ui | daisyUI | Product decision |
+| One `stalwart_mail` database | One per node | Independent nodes cannot share one |
+| `MailEngine::verify_domain` | DNS crate in Phase 4 | Not a mail-server operation |
+| All crates at once | With their phase | No empty crates |
+| Official Stalwart image | Own AGPL-only build | Approved |
+| Abuse limits in Phase 9 | Basic limits in Phase 5 (**proposal**) | Protects the IP address before launch |

@@ -1,0 +1,38 @@
+# 10. Docker deployment
+
+## Development
+
+`scripts/dev-up.sh` creates secrets, builds missing images, bootstraps the mail node and starts everything.
+
+| Network | Members | Internet |
+|---|---|---|
+| `data` | PostgreSQL, Redis, API, workers | no |
+| `mail-data` | PostgreSQL, Stalwart | no |
+| `mail-admin` | API, Stalwart | no |
+| `edge` | API, portal, Stalwart | yes; ports bind to `127.0.0.1` |
+
+The management API uses plain HTTP inside the development network. Configuration refuses that when `RM__ENVIRONMENT=production`.
+
+Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator → the script selects the PostgreSQL store → restart → it creates the restricted key → the container is recreated without the recovery administrator.
+
+## Production (Phase 10)
+
+Separate Compose projects as in blueprint section 21: `control-plane`, `database`, one per mail node, `monitoring`, `backup`.
+
+- Images are pinned by digest and built in CI. Stalwart is built with upstream's link settings (`STALWART_LTO=true STALWART_CODEGEN_UNITS=1`).
+- Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
+- Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL__CA_CERTIFICATE_PATH`).
+- Secrets come from a secret manager, not an `.env` file.
+- PostgreSQL: WAL archiving, point-in-time recovery, streaming replica. Mail nodes get their own instance once mail load competes with the platform.
+- Every service has resource limits, which are measured before they are set.
+
+## Backup
+
+| Data | Method | Target (to be confirmed) |
+|---|---|---|
+| Platform database | Base backup and WAL | RPO 5 min, RTO 1 h |
+| Stalwart databases: mail, DKIM keys, settings | Base backup and WAL per node | RPO 15 min, RTO 4 h |
+| `/etc/stalwart/config.json` | Configuration management | with each change |
+| Secrets | Secret manager's own backup | |
+
+With the PostgreSQL store and default settings, mail blobs are in the database too, so one backup covers a node consistently. Moving blobs to S3 makes backups smaller but means two things to keep in step.

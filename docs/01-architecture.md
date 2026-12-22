@@ -1,0 +1,42 @@
+# 01. Architecture
+
+ResellerMail is a control plane for hosted email. It decides *who may have which mailbox and who pays for it*. Stalwart does everything to do with mail.
+
+```mermaid
+flowchart LR
+  subgraph Portals["Portals: Next.js, daisyUI"]
+    A[Admin] & R[Reseller] & C[Customer]
+  end
+  Portals -->|REST /api/v1| API[Axum API]
+  API --> PG[(PostgreSQL<br/>resellermail_platform)]
+  API --> RD[(Redis)]
+  W[Workers] --> PG
+  W --> RD
+  W -->|JMAP, private network| S1[Stalwart node 01]
+  W -->|JMAP, private network| S2[Stalwart node 02]
+  S1 --> D1[(stalwart_mail_node01)]
+  S2 --> D2[(stalwart_mail_node02)]
+  U[Mail users] -->|SMTP, IMAP, JMAP| S1 & S2
+```
+
+## Decisions
+
+| Decision | Reason |
+|---|---|
+| Modular monolith plus five worker binaries | One schema and one deployable image. Workers are separate processes so a stuck job cannot slow the API. |
+| Mail changes go through workers, not API requests | A mail node may be slow or down. The API records intent and answers `202`. |
+| PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox. |
+| `MailEngine` trait between platform and Stalwart | Business code never sees Stalwart types, so upgrades are contained in one crate. |
+| One Stalwart database per node | Independent Stalwart servers cannot share one database. This refines the blueprint's single `stalwart_mail`. |
+| Stalwart built from source without `enterprise` | No proprietary code in our image. See [08](08-stalwart-integration.md). |
+| daisyUI for every portal | Product decision of 2026-12-22, replacing shadcn/ui. Its themes are CSS variables, which is what reseller branding needs. |
+
+## Trust boundaries
+
+1. **Browser to API.** Nothing from the client is trusted, tenant IDs included.
+2. **API to mail node.** Only the control plane holds the node's key. Portals and customers never receive it.
+3. **Platform to Stalwart data.** Separate database roles that cannot connect to each other's database. The platform never reads or writes Stalwart tables.
+
+## What the Community edition does not give us
+
+Tenants with their own administrators, restoring deleted accounts, SCIM and stored metrics are Enterprise features. Isolation between customers is therefore **our** responsibility, enforced in the Rust API; Stalwart sees one flat list of domains.
