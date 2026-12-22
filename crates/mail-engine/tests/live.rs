@@ -153,7 +153,13 @@ async fn domain_and_mailbox_lifecycle() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let records = loop {
         let records = engine.get_domain_dns_records(&domain.id).await.unwrap();
-        if records.iter().any(|r| r.name.contains("._domainkey.")) {
+        // One Ed25519 and one RSA key; the RSA key takes longer.
+        if records
+            .iter()
+            .filter(|r| r.name.contains("._domainkey."))
+            .count()
+            == 2
+        {
             break records;
         }
         assert!(Instant::now() < deadline, "no DKIM keys: {records:?}");

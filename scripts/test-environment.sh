@@ -43,14 +43,17 @@ pass "recovery administrator is gone"
 
 ready() { curl -s --noproxy '*' -m 10 -w ' %{http_code}' "$api/health/ready"; }
 [[ "$(ready)" == *' 200' ]] || fail "not ready: $(ready)"
-for pair in postgres:postgres redis:redis stalwart:mail_engine; do
-  service="${pair%%:*}" component="${pair##*:}"
+# Exactly these components must be down. Stalwart keeps its data on the same
+# PostgreSQL server here, so it goes down with it.
+for pair in postgres:mail_engine,postgres redis:redis stalwart:mail_engine; do
+  service="${pair%%:*}" expected="${pair##*:}"
   compose stop -t 5 "$service" >/dev/null 2>&1
   report="$(ready)"
   compose up -d --wait "$service" >/dev/null 2>&1
-  [[ "$report" == *' 503' && "$report" == *"\"$component\":\"down\""* ]] || fail "$service stopped, but: $report"
-  [[ "$(grep -o '"down"' <<<"$report" | wc -l)" == 2 ]] || fail "$service stopped, others down too: $report"
-  pass "stopping $service reports $component down"
+  down="$(grep -oE '"(postgres|redis|mail_engine)":"down"' <<<"$report" | cut -d'"' -f2 | sort | paste -sd,)"
+  [[ "$report" == *' 503' && "$down" == "$expected" ]] || fail "$service stopped, expected $expected down: $report"
+  for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
+  pass "stopping $service reports exactly $expected down"
 done
 for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
 [[ "$(ready)" == *' 200' ]] || fail "did not recover: $(ready)"

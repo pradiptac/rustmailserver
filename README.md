@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 0, in verification.** The mail engine has provisioned real domains and mailboxes on the official Stalwart image; acceptance on our own AGPL-only build is still open. There is no sign-in, customer management or billing yet. Not ready for production.
+**Status: Phase 0 complete, awaiting review.** The foundation runs, and the mail engine provisions real domains and mailboxes on our own AGPL-only Stalwart build. There is no sign-in, customer management or billing yet. Not ready for production.
 
 ## Start
 

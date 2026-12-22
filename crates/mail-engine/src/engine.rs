@@ -102,7 +102,9 @@ pub trait MailEngine: Send + Sync {
     ) -> Result<Provisioned<EngineDomain>, MailError>;
     async fn find_domain(&self, name: &str) -> Result<Option<EngineDomain>, MailError>;
     /// Records the customer must publish, DKIM public keys included. Keys are
-    /// generated shortly after creation, so they may be missing at first.
+    /// generated shortly after creation, one after the other (Ed25519, then
+    /// RSA), so the list is incomplete at first. Wait for both before showing
+    /// it to a customer.
     async fn get_domain_dns_records(
         &self,
         id: &EngineDomainId,

@@ -7,7 +7,7 @@ The generated contract is served at `/api/v1/openapi.json`. This page fixes the 
 | Endpoint | Purpose |
 |---|---|
 | `GET /health/live` | Process runs |
-| `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names the one that does not |
+| `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names those that do not (without PostgreSQL that includes the mail engine when both share a server, as in development) |
 | `GET /api/v1/openapi.json` | Contract |
 
 ## Conventions

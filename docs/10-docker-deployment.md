@@ -23,7 +23,7 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL__CA_CERTIFICATE_PATH`).
 - Secrets come from a secret manager, not an `.env` file.
-- PostgreSQL: WAL archiving, point-in-time recovery, streaming replica. Mail nodes get their own instance once mail load competes with the platform.
+- PostgreSQL: WAL archiving, point-in-time recovery, streaming replica. Mail nodes get their own instance once mail load competes with the platform. Until then a PostgreSQL outage also stops mail (tested).
 - Every service has resource limits, which are measured before they are set.
 
 ## Backup

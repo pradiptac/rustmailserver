@@ -43,8 +43,18 @@ async fn main() -> anyhow::Result<()> {
         "mailbox {} created={}",
         account.value.address, account.created
     );
+    // The two DKIM keys appear shortly after the domain.
+    let mut records = engine.get_domain_dns_records(&domain.value.id).await?;
+    for _ in 0..60 {
+        let is_key = |r: &&DnsRecord| r.name.contains("._domainkey.");
+        if records.iter().filter(is_key).count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        records = engine.get_domain_dns_records(&domain.value.id).await?;
+    }
     println!("\nDNS records to publish:");
-    for record in engine.get_domain_dns_records(&domain.value.id).await? {
+    for record in records {
         println!("{} {} {}", record.name, record.record_type, record.value);
     }
     Ok(())

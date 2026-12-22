@@ -30,7 +30,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Ownership marker.** The domain's `description` holds `resellermail:<platform domain ID>`. A retry recognises its own domain; a domain with another marker is a conflict and is never touched.
 - **Suspension has no flag.** `AccessBlocked` disables `authenticate` and `emailSend`. `FullyBlocked` also disables `emailReceive`. Other permission changes on the account are kept.
 - **A fully blocked mailbox bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
-- **DKIM keys appear moments after the domain** and sign immediately. Until the customer publishes them, receivers see failing signatures. Sending should stay blocked until DNS is verified.
+- **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so Phase 4 must wait for both before showing records to a customer. Until the customer publishes them, receivers see failing signatures. Sending should stay blocked until DNS is verified.
 - **The proposed DMARC policy is `p=reject`.** That is harsh for a domain that also sends through other services. Phase 4 should propose `p=none` first.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
