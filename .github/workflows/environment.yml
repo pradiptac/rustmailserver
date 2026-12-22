@@ -1,0 +1,48 @@
+# Builds every image, starts the whole environment and runs the live tests.
+# Compiling Stalwart is slow, so its image is cached until the Dockerfile changes.
+name: Environment
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: environment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - id: stalwart
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/stalwart.tar.zst
+          key: stalwart-${{ hashFiles('infrastructure/stalwart/Dockerfile') }}
+      - if: steps.stalwart.outputs.cache-hit == 'true'
+        run: zstd -dc /tmp/stalwart.tar.zst | docker load
+      - if: steps.stalwart.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-images.sh stalwart
+          docker save resellermail/stalwart:1.3.2-agpl | zstd -o /tmp/stalwart.tar.zst
+      # Saved right away, so that a later test failure does not discard it.
+      - if: steps.stalwart.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/stalwart.tar.zst
+          key: ${{ steps.stalwart.outputs.cache-primary-key }}
+      - run: scripts/dev-up.sh
+      - name: Second run changes nothing
+        run: |
+          compose="docker compose --env-file .env -f infrastructure/compose/dev.yml"
+          before="$($compose ps -q | sort)"
+          scripts/dev-up.sh
+          test "$before" = "$($compose ps -q | sort)"
+      - run: scripts/test-live.sh
+      - run: scripts/test-environment.sh
+      - if: failure()
+        run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200

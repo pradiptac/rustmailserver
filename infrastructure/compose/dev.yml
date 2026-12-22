@@ -1,0 +1,147 @@
+# Development environment. Start it with scripts/dev-up.sh, which creates the
+# secrets in .env and bootstraps the mail node.
+name: resellermail-dev
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-rust: &rust
+  <<: *logging
+  image: resellermail/platform:dev
+  restart: unless-stopped
+  networks: [data]
+  depends_on: &data-ready
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+x-rust-env: &rust-env
+  RM__ENVIRONMENT: development
+  RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
+  RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
+
+services:
+  postgres:
+    <<: *logging
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:?}
+      PLATFORM_APP_PASSWORD: ${PLATFORM_APP_PASSWORD:?}
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ../postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [data, mail-data]
+    healthcheck:
+      # Over TCP: the temporary server of the init phase listens on a socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    <<: *logging
+    image: docker.io/library/redis:8
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  stalwart:
+    <<: *logging
+    image: resellermail/stalwart:1.3.2-agpl
+    restart: unless-stopped
+    init: true
+    environment:
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
+      # Set by dev-up.sh for the bootstrap only, then removed.
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
+    volumes:
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+    networks: [mail-data, mail-admin, edge]
+    ports:
+      - "127.0.0.1:${DEV_MAIL_ADMIN_PORT:-18080}:8080"
+      - "127.0.0.1:${DEV_SMTPS_PORT:-10465}:465"
+      - "127.0.0.1:${DEV_IMAPS_PORT:-10993}:993"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  migrate:
+    <<: *logging
+    image: resellermail/platform:dev
+    command: ["resellermail-api", "migrate"]
+    networks: [data]
+    environment:
+      <<: *rust-env
+      RM__DATABASE__MIGRATION_URL: postgres://platform_owner:${PLATFORM_OWNER_PASSWORD:?}@postgres/resellermail_platform
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *rust
+    command: ["resellermail-api"]
+    environment:
+      <<: *rust-env
+      RM__MAIL__BASE_URL: http://stalwart:8080
+      RM__MAIL__API_KEY: ${STALWART_API_KEY:-}
+    networks: [data, mail-admin, edge]
+    ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
+    depends_on:
+      <<: *data-ready
+      stalwart: { condition: service_healthy }
+
+  provisioning-worker:
+    <<: *rust
+    command: ["resellermail-provisioning-worker"]
+    environment: *rust-env
+  billing-worker:
+    <<: *rust
+    command: ["resellermail-billing-worker"]
+    environment: *rust-env
+  monitoring-worker:
+    <<: *rust
+    command: ["resellermail-monitoring-worker"]
+    environment: *rust-env
+  usage-worker:
+    <<: *rust
+    command: ["resellermail-usage-worker"]
+    environment: *rust-env
+  notification-worker:
+    <<: *rust
+    command: ["resellermail-notification-worker"]
+    environment: *rust-env
+
+  admin-portal:
+    <<: *logging
+    image: resellermail/admin-portal:dev
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8000
+    networks: [edge]
+    ports: ["127.0.0.1:${DEV_ADMIN_PORT:-3000}:3000"]
+
+networks:
+  # Published ports need a network that is not internal.
+  edge:
+  data: { internal: true }
+  mail-data: { internal: true }
+  mail-admin: { internal: true }
+
+volumes:
+  postgres:
+  redis:
+  stalwart-etc:
+  stalwart-data:

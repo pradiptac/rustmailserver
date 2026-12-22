@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Checks properties of the running development environment: database
+# isolation, readiness reporting, credential scope and clean logs.
+# Briefly stops PostgreSQL, Redis and Stalwart.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+value() { sed -n "s/^$1=//p" .env; }
+fail() { echo "FAIL  $*" >&2; exit 1; }
+pass() { echo "ok    $*"; }
+
+api="http://$(compose port api 8000)"
+mail="http://$(compose port stalwart 8080)"
+
+try_db() { # role password database sql
+  compose exec -T -e PGPASSWORD="$2" postgres \
+    psql -h 127.0.0.1 -U "$1" -d "$3" -v ON_ERROR_STOP=1 -tAc "$4" 2>&1
+}
+app="$(value PLATFORM_APP_PASSWORD)" stalwart="$(value STALWART_DB_PASSWORD)"
+try_db platform_app "$app" resellermail_platform 'SELECT 1' >/dev/null || fail "app role cannot connect"
+out="$(try_db platform_app "$app" stalwart_mail_node01 'SELECT 1')" && fail "app role reached the Stalwart database"
+grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+out="$(try_db stalwart_node01 "$stalwart" resellermail_platform 'SELECT 1')" && fail "Stalwart role reached the platform database"
+grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+pass "databases are isolated in both directions"
+out="$(try_db platform_app "$app" resellermail_platform 'CREATE TABLE identity.x (i int)')" && fail "app role can create tables"
+grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
+pass "application role has no DDL rights"
+
+jmap() { # method arguments
+  curl -s --noproxy '*' -H "Authorization: Bearer $(value STALWART_API_KEY)" \
+    -H 'Content-Type: application/json' "$mail/jmap/" \
+    -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"$1\",$2,\"0\"]]}"
+}
+jmap x:Domain/query '{}' | grep -q '"ids"' || fail "control-plane key does not work"
+jmap x:SystemSettings/get '{"ids":["singleton"]}' | grep -q '"forbidden"' || fail "key can read system settings"
+domain="$(jmap x:Domain/query '{"filter":{"name":"platform.test"}}' | sed 's/.*"ids":\["\([^"]*\)".*/\1/')"
+jmap x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evil\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"Admin\"}}}}" |
+  grep -q '"forbidden"' || fail "key can create administrators"
+pass "control-plane key cannot read settings or create administrators"
+[[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
+pass "recovery administrator is gone"
+
+ready() { curl -s --noproxy '*' -m 10 -w ' %{http_code}' "$api/health/ready"; }
+[[ "$(ready)" == *' 200' ]] || fail "not ready: $(ready)"
+for pair in postgres:postgres redis:redis stalwart:mail_engine; do
+  service="${pair%%:*}" component="${pair##*:}"
+  compose stop -t 5 "$service" >/dev/null 2>&1
+  report="$(ready)"
+  compose up -d --wait "$service" >/dev/null 2>&1
+  [[ "$report" == *' 503' && "$report" == *"\"$component\":\"down\""* ]] || fail "$service stopped, but: $report"
+  [[ "$(grep -o '"down"' <<<"$report" | wc -l)" == 2 ]] || fail "$service stopped, others down too: $report"
+  pass "stopping $service reports $component down"
+done
+for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
+[[ "$(ready)" == *' 200' ]] || fail "did not recover: $(ready)"
+pass "readiness recovers"
+
+logs="$(compose logs --no-color 2>&1)"
+while IFS='=' read -r name secret; do
+  grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
+done < .env
+grep -q 'live-test-' <<<"$logs" && fail "mailbox password appears in the logs"
+pass "no secret from .env and no test mailbox password in the logs"
+echo "All environment checks passed."
