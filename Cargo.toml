@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["apps/*", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "UNLICENSED"
+
+[workspace.dependencies]
+resellermail-core = { path = "crates/core" }
+resellermail-config = { path = "crates/config" }
+resellermail-database = { path = "crates/database" }
+resellermail-api-common = { path = "crates/api-common" }
+resellermail-runtime = { path = "crates/runtime" }
+resellermail-mail-engine = { path = "crates/mail-engine" }
+
+anyhow = "1"
+async-trait = "0.1.92"
+axum = "0.8.9"
+config = { version = "0.15.27", default-features = false }
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate"] }
+thiserror = "2"
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["request-id", "trace", "timeout", "limit", "util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+utoipa = "6"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+
+[profile.release]
+strip = true
