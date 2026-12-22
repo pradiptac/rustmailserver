@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/* Every colour in the portals comes from these daisyUI theme variables. White
+   labelling a reseller means supplying another theme, not other markup. */
+@plugin "daisyui" {
+  themes: false;
+  logs: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "resellermail";
+  default: true;
+  color-scheme: light;
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(97% 0.006 230);
+  --color-base-300: oklch(91% 0.012 230);
+  --color-base-content: oklch(27% 0.03 240);
+  --color-primary: oklch(47% 0.1 215);
+  --color-primary-content: oklch(99% 0.005 215);
+  --color-secondary: oklch(45% 0.05 250);
+  --color-secondary-content: oklch(98% 0.005 250);
+  --color-accent: oklch(72% 0.14 65);
+  --color-accent-content: oklch(24% 0.05 65);
+  --color-neutral: oklch(30% 0.03 240);
+  --color-neutral-content: oklch(97% 0.006 230);
+  --color-info: oklch(48% 0.11 245);
+  --color-info-content: oklch(98% 0.01 245);
+  --color-success: oklch(46% 0.11 155);
+  --color-success-content: oklch(98% 0.01 155);
+  --color-warning: oklch(80% 0.14 80);
+  --color-warning-content: oklch(27% 0.06 80);
+  --color-error: oklch(50% 0.18 27);
+  --color-error-content: oklch(98% 0.01 27);
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "resellermail-dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: oklch(26% 0.02 240);
+  --color-base-200: oklch(21% 0.02 240);
+  --color-base-300: oklch(35% 0.022 240);
+  --color-base-content: oklch(93% 0.01 230);
+  --color-primary: oklch(76% 0.1 210);
+  --color-primary-content: oklch(22% 0.04 215);
+  --color-secondary: oklch(75% 0.05 250);
+  --color-secondary-content: oklch(22% 0.03 250);
+  --color-accent: oklch(78% 0.13 70);
+  --color-accent-content: oklch(24% 0.05 65);
+  --color-neutral: oklch(38% 0.02 240);
+  --color-neutral-content: oklch(96% 0.006 230);
+  --color-info: oklch(76% 0.1 240);
+  --color-info-content: oklch(22% 0.04 245);
+  --color-success: oklch(78% 0.13 155);
+  --color-success-content: oklch(22% 0.05 155);
+  --color-warning: oklch(83% 0.13 80);
+  --color-warning-content: oklch(27% 0.06 80);
+  --color-error: oklch(74% 0.14 25);
+  --color-error-content: oklch(22% 0.06 27);
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
