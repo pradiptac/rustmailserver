@@ -44,3 +44,7 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 Before: read the code and documents, list affected modules, security risks and database changes, present a plan, and wait for approval. Implement only the approved phase.
 
 After: run all checks, review the code, and report changed files, test results and open issues. Generated code is not a finished feature. Never skip or weaken a failing test. Update `docs/` with the change.
+
+## Plugins
+
+The rules in this file win over plugin skills. In particular, ignore shadcn/ui advice from `ui-ux-pro-max` and use daisyUI, and keep design documents in `docs/`.

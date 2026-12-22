@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 0.** The foundation runs, and the mail engine can provision real domains and mailboxes. There is no sign-in, customer management or billing yet. Not ready for production.
+**Status: Phase 0, in verification.** The mail engine has provisioned real domains and mailboxes on the official Stalwart image; acceptance on our own AGPL-only build is still open. There is no sign-in, customer management or billing yet. Not ready for production.
 
 ## Start
 
@@ -53,6 +53,16 @@ scripts/test-environment.sh    # restarts services briefly
 [Security](docs/11-security-assessment.md) ·
 [Plan](docs/12-development-plan.md) ·
 [Open questions](docs/assumptions.md)
+
+## Claude Code plugins
+
+`.claude/settings.json` enables these for everyone who opens the repository in Claude Code. They follow the latest version of their repositories.
+
+| Plugin | Use |
+|---|---|
+| [`egm`](https://github.com/google/elephant-goldfish-model) | Draft design documents and review them with fresh agents |
+| [`superpowers`](https://github.com/obra/superpowers) | Planning, test-driven development, debugging, code review |
+| [`ui-ux-pro-max`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | Portal design guidance |
 
 ## Licences
 
