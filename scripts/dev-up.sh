@@ -51,7 +51,10 @@ if ! grep -q '^STALWART_API_KEY=' .env; then
 fi
 
 echo "==> Starting services"
-compose up -d --wait --remove-orphans
+# `migrate` runs as a dependency of the others. Naming it here would make
+# --wait fail, because that treats every exited container as an error.
+mapfile -t services < <(compose config --services | grep -vx migrate)
+compose up -d --wait --remove-orphans "${services[@]}"
 
 cat <<EOF
 
