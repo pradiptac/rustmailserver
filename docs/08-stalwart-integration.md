@@ -49,4 +49,4 @@ Upstream does not publish or test this variant as its main image, so every upgra
 
 ## Upgrades
 
-Change version and commit in the Dockerfile → build → `scripts/test-live.sh` → staging node → backup → production, one node at a time.
+Change version, commit and, if needed, the Rust image in the Dockerfile (upstream declares no minimum; v1.3.2 needs Rust 1.98) → build → `scripts/test-live.sh` → staging node → backup → production, one node at a time.

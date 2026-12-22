@@ -7,7 +7,9 @@
 # Behind a TLS-intercepting proxy, pass the CA as a build secret:
 #   docker build --secret id=ca,src=/path/to/ca-bundle.crt ...
 
-ARG RUST_IMAGE=docker.io/library/rust:1.97-trixie
+# Stalwart 1.3.2 depends on crates that need Rust 1.98. The platform's own
+# toolchain is independent of this one.
+ARG RUST_IMAGE=docker.io/library/rust:1.98-trixie
 ARG RUNTIME_IMAGE=docker.io/library/debian:trixie-slim
 
 FROM ${RUST_IMAGE} AS builder
@@ -19,7 +21,9 @@ ARG CARGO_PROFILE_RELEASE_LTO=true
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 ENV CARGO_PROFILE_RELEASE_LTO=${CARGO_PROFILE_RELEASE_LTO} \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${CARGO_PROFILE_RELEASE_CODEGEN_UNITS} \
-    CARGO_NET_GIT_FETCH_WITH_CLI=true
+    CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_HTTP_MULTIPLEXING=false \
+    CARGO_NET_RETRY=10
 
 RUN apt-get update \
     && apt-get install -yq --no-install-recommends clang libclang-dev cmake \
@@ -34,23 +38,26 @@ RUN --mount=type=secret,id=ca set -eu; \
       echo "Commit mismatch: ${STALWART_VERSION} is ${actual}, expected ${STALWART_COMMIT}" >&2; exit 1; \
     fi
 
-RUN --mount=type=secret,id=ca set -eu; \
+# Downloads and compiled crates live in cache mounts, so an interrupted build
+# continues where it stopped. The grep fails the build if anything in the
+# dependency graph switches the enterprise feature on.
+RUN --mount=type=secret,id=ca \
+    --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,id=stalwart-target,target=/src/target \
+    set -eu; \
     if [ -s /run/secrets/ca ]; then \
       export GIT_SSL_CAINFO=/run/secrets/ca CARGO_HTTP_CAINFO=/run/secrets/ca; \
     fi; \
-    cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-
-# Fail the build if anything in the dependency graph switches the feature on.
-RUN set -eu; \
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"; \
     cargo tree --locked --offline -p stalwart --no-default-features \
       --features "${STALWART_FEATURES}" -e normal,build,features > /tmp/features.txt; \
     if grep -i 'feature "enterprise"' /tmp/features.txt; then \
       echo "The enterprise feature is enabled; refusing to build." >&2; exit 1; \
-    fi
-
-RUN cargo build --locked --offline --release -p stalwart \
-      --no-default-features --features "${STALWART_FEATURES}" \
-    && install -D -m 0755 target/release/stalwart /out/stalwart
+    fi; \
+    cargo build --locked --offline --release -p stalwart \
+      --no-default-features --features "${STALWART_FEATURES}"; \
+    install -D -m 0755 target/release/stalwart /out/stalwart
 
 FROM ${RUNTIME_IMAGE}
 ARG STALWART_VERSION=v1.3.2
