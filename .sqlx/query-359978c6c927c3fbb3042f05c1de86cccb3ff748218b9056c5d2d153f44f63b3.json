@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.api_keys SET last_used_at = now()\n                 WHERE id = $1 AND coalesce(last_used_at < now() - interval '1 minute', true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "359978c6c927c3fbb3042f05c1de86cccb3ff748218b9056c5d2d153f44f63b3"
+}

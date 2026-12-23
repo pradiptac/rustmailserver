@@ -45,7 +45,7 @@ macro_rules! typed_id {
 }
 
 typed_id!(
-    UserId, SessionId, ResellerId, CustomerId, DomainId, MailboxId, MailNodeId
+    UserId, SessionId, ApiKeyId, ResellerId, CustomerId, DomainId, MailboxId, MailNodeId
 );
 
 /// Who sent a request, as far as the network tells. For the audit trail.

@@ -57,11 +57,46 @@ pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)
 };
+/// Requests with one API key. Works without Redis, like other requests of people
+/// who are signed in.
+pub const API_KEY: Limit = Limit {
+    fail_open: true,
+    ..limit("api-key", 300, 60)
+};
+/// Unknown API keys per address. Nobody can guess one, so requests may go on
+/// without Redis.
+pub const UNKNOWN_KEY: Limit = Limit {
+    fail_open: true,
+    ..limit("unknown-key", 30, 300)
+};
 /// People who are signed in stay so without Redis.
 pub const REFRESH: Limit = Limit {
     fail_open: true,
     ..limit("refresh", 120, 60)
 };
+
+impl Limit {
+    /// From the count including this request, and the seconds until it ends.
+    fn decide(self, counted: Result<(u64, i64), redis::RedisError>) -> Result<(), ApiError> {
+        match counted {
+            Ok((count, _)) if count <= self.max => Ok(()),
+            Ok((_, ttl)) => Err(ApiError::rate_limited(
+                u64::try_from(ttl).unwrap_or(1).max(1),
+            )),
+            Err(error) => {
+                tracing::error!(%error, limit = self.name, "rate limit unavailable");
+                if self.fail_open {
+                    Ok(())
+                } else {
+                    Err(ApiError::new(
+                        ErrorCode::ServiceUnavailable,
+                        "This is temporarily unavailable. Try again in a few minutes.",
+                    ))
+                }
+            }
+        }
+    }
+}
 
 impl Limits {
     /// Connects on first use.
@@ -77,6 +112,19 @@ impl Limits {
 
     pub async fn check_ip(&self, limit: Limit, ip: IpAddr) -> Result<(), ApiError> {
         self.check(limit, &network(ip)).await
+    }
+
+    /// Whether an address has reached the limit, without counting this request.
+    pub async fn check_reached(&self, limit: Limit, ip: IpAddr) -> Result<(), ApiError> {
+        let key = format!("limit:{}:{}", limit.name, network(ip));
+        let result: Result<(Option<u64>, i64), _> = redis::pipe()
+            .cmd("GET")
+            .arg(&key)
+            .cmd("TTL")
+            .arg(&key)
+            .query_async(&mut self.0.clone())
+            .await;
+        limit.decide(result.map(|(count, ttl)| (count.map_or(0, |n| n + 1), ttl)))
     }
 
     pub async fn check(&self, limit: Limit, who: &str) -> Result<(), ApiError> {
@@ -98,23 +146,7 @@ impl Limits {
             .arg(&key)
             .query_async(&mut self.0.clone())
             .await;
-        match result {
-            Ok((count, _)) if count <= limit.max => Ok(()),
-            Ok((_, ttl)) => Err(ApiError::rate_limited(
-                u64::try_from(ttl).unwrap_or(1).max(1),
-            )),
-            Err(error) => {
-                tracing::error!(%error, limit = limit.name, "rate limit unavailable");
-                if limit.fail_open {
-                    Ok(())
-                } else {
-                    Err(ApiError::new(
-                        ErrorCode::ServiceUnavailable,
-                        "This is temporarily unavailable. Try again in a few minutes.",
-                    ))
-                }
-            }
-        }
+        limit.decide(result)
     }
 }
 

@@ -6,6 +6,7 @@
 mod delay;
 mod emails;
 mod jwt;
+mod keys;
 mod links;
 mod login;
 mod mfa;
@@ -23,9 +24,10 @@ use secrecy::ExposeSecret;
 use sqlx::PgConnection;
 
 pub use emails::Notice;
+pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
-pub use sessions::{LoginRecord, SessionInfo, end_all as end_all_sessions};
+pub use sessions::{LoginRecord, NEEDS_SESSION, SessionInfo, end_all as end_all_sessions};
 
 /// Lifetime of an access token.
 pub const ACCESS_TOKEN_SECONDS: u64 = 600;
@@ -50,6 +52,13 @@ pub enum AuthError {
     WeakPassword(&'static str),
     #[error("{0}")]
     NotAllowed(&'static str),
+    #[error("{0}")]
+    Conflict(&'static str),
+    #[error("{message}")]
+    Invalid {
+        field: &'static str,
+        message: &'static str,
+    },
     #[error("not found")]
     NotFound,
     #[error("too many password checks at once")]

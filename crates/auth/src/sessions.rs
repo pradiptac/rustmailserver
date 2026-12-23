@@ -7,7 +7,10 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{Auth, AuthError, Notice, Tokens, UserRow, login, record_own};
+use crate::{Auth, AuthError, Notice, Tokens, UserRow, keys, login, record_own};
+
+/// Answer to an API key where someone has to be signed in.
+pub const NEEDS_SESSION: &str = "This cannot be done with an API key. Sign in instead.";
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct SessionInfo {
@@ -44,6 +47,14 @@ pub(crate) async fn lock_user(conn: &mut PgConnection, user: UserId) -> Result<(
     Ok(())
 }
 
+/// The session of the caller. With an API key there is none, and nothing about
+/// the own account can be changed.
+pub(crate) fn of(identity: &Identity) -> Result<SessionId, AuthError> {
+    identity
+        .session()
+        .ok_or(AuthError::NotAllowed(NEEDS_SESSION))
+}
+
 /// Locks the user and checks that the session still counts and, if given, that
 /// the password is still the one that was verified. Hashing takes long enough
 /// for a reset or a block to happen in between.
@@ -65,7 +76,7 @@ pub(crate) async fn recheck(
     let session = sqlx::query_scalar!(
         "SELECT 1 FROM identity.user_sessions
          WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()",
-        identity.session_id.as_uuid()
+        of(identity)?.as_uuid()
     )
     .fetch_optional(&mut *conn)
     .await?;
@@ -110,7 +121,7 @@ impl Auth {
              SELECT $1, user_id, 'active', ip, user_agent, expires_at
              FROM identity.user_sessions WHERE id = $2",
             session.as_uuid(),
-            identity.session_id.as_uuid()
+            of(identity)?.as_uuid()
         )
         .execute(&mut *conn)
         .await?;
@@ -130,7 +141,7 @@ impl Auth {
         sqlx::query!(
             "UPDATE identity.user_sessions SET revoked_at = now(), revoke_reason = 'signed_out'
              WHERE id = $1 AND revoked_at IS NULL",
-            identity.session_id.as_uuid()
+            of(identity)?.as_uuid()
         )
         .execute(tx.conn())
         .await?;
@@ -139,7 +150,7 @@ impl Auth {
             Action::SignedOut,
             &UserRow::from(identity),
             Some(client),
-            json!({"session_id": identity.session_id}),
+            json!({"session_id": of(identity)?}),
         )
         .await?;
         tx.commit().await?;
@@ -156,7 +167,7 @@ impl Auth {
                WHERE user_id = $1 AND stage = 'active' AND revoked_at IS NULL AND expires_at > now()
                ORDER BY last_seen_at DESC"#,
             identity.user_id.as_uuid(),
-            identity.session_id.as_uuid()
+            of(identity)?.as_uuid()
         )
         .fetch_all(tx.conn())
         .await?;
@@ -249,7 +260,8 @@ impl Auth {
         Ok(Page::from_rows(rows, page.limit, |row| row.id))
     }
 
-    /// Ends all sessions and returns tokens of a new one.
+    /// Ends all sessions, revokes all API keys and returns tokens of a new
+    /// session.
     pub async fn change_password(
         &self,
         identity: &Identity,
@@ -275,6 +287,7 @@ impl Auth {
         let mut tx = self.db.begin(identity.scope()).await?;
         recheck(tx.conn(), identity, Some(&verified)).await?;
         crate::links::store_password(tx.conn(), user.id, &hash).await?;
+        let keys = keys::revoke_all(tx.conn(), user.id).await?;
         let (tokens, _) = self
             .replace_sessions(tx.conn(), identity, "password_changed")
             .await?;
@@ -283,7 +296,7 @@ impl Auth {
             Action::PasswordChanged,
             &user,
             Some(client),
-            json!({}),
+            json!({"api_keys_revoked": keys}),
         )
         .await?;
         self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged)

@@ -1,4 +1,4 @@
-use resellermail_core::{CustomerId, ResellerId};
+use resellermail_core::{ApiKeyId, CustomerId, ResellerId};
 use resellermail_database::PgPool;
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -6,7 +6,10 @@ use crate::Tenant;
 
 /// What a signed-in user may reach. Private inside: see [`crate::Identity`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Scope(Reach);
+pub struct Scope {
+    reach: Reach,
+    api_key: Option<ApiKeyId>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reach {
@@ -26,22 +29,23 @@ pub struct ScopeFilter {
 }
 
 impl Scope {
-    pub(crate) const fn of(tenant: Tenant) -> Self {
-        Self(match tenant {
+    pub(crate) const fn of(tenant: Tenant, api_key: Option<ApiKeyId>) -> Self {
+        let reach = match tenant {
             Tenant::Platform => Reach::Platform,
             Tenant::Master(id) | Tenant::Reseller(id) => Reach::Reseller(id),
             Tenant::Customer(id) => Reach::Customer(id),
-        })
+        };
+        Self { reach, api_key }
     }
 
     pub fn filter(self) -> ScopeFilter {
         ScopeFilter {
-            all: self.0 == Reach::Platform,
-            reseller: match self.0 {
+            all: self.reach == Reach::Platform,
+            reseller: match self.reach {
                 Reach::Reseller(id) => Some(id.as_uuid()),
                 _ => None,
             },
-            customer: match self.0 {
+            customer: match self.reach {
                 Reach::Customer(id) => Some(id.as_uuid()),
                 _ => None,
             },
@@ -50,7 +54,7 @@ impl Scope {
 
     /// Value of `app.scope`, which the row-level security policies read.
     fn setting(self) -> String {
-        match self.0 {
+        match self.reach {
             Reach::Platform => "platform".into(),
             Reach::Reseller(id) => format!("reseller:{id}"),
             Reach::Customer(id) => format!("customer:{id}"),
@@ -70,7 +74,7 @@ impl Db {
 
     pub async fn begin(&self, scope: Scope) -> Result<ScopedTx, sqlx::Error> {
         Ok(ScopedTx {
-            tx: self.open(&scope.setting()).await?,
+            tx: self.open(&scope.setting(), scope.api_key).await?,
             scope,
         })
     }
@@ -78,16 +82,26 @@ impl Db {
     /// Without tenant limits. Only for work that no user is signed in for:
     /// sign-in itself, links from emails, workers and server commands.
     pub async fn begin_system(&self) -> Result<SystemTx, sqlx::Error> {
-        Ok(SystemTx(self.open("system").await?))
+        Ok(SystemTx(self.open("system", None).await?))
     }
 
-    async fn open(&self, scope: &str) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    /// The audit trail reads `app.api_key`, so no action with a key can forget
+    /// to mention it.
+    async fn open(
+        &self,
+        scope: &str,
+        api_key: Option<ApiKeyId>,
+    ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
         let mut tx = self.0.begin().await?;
         // `true`: ends with the transaction, so a pooled connection never
         // carries one user's scope into the next request.
-        sqlx::query!("SELECT set_config('app.scope', $1, true)", scope)
-            .fetch_one(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "SELECT set_config('app.scope', $1, true), set_config('app.api_key', $2, true) AS key",
+            scope,
+            api_key.map(|id| id.to_string()).unwrap_or_default()
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         Ok(tx)
     }
 }

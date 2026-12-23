@@ -12,7 +12,7 @@ use super::resellers::Suspend;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, page_request},
     limits,
 };
 
@@ -29,12 +29,12 @@ pub struct ListParams {
 
 /// Domains in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/domains", tag = "domains", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Domain>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Domain>> {
     let who = actor.user_id.to_string();
@@ -68,13 +68,13 @@ pub struct AddDomain {
 /// regularly for 30 days. After the proof the domain is set up on the mail
 /// server, and `records` then lists what mail needs.
 #[utoipa::path(post, path = "/api/v1/domains", tag = "domains", request_body = AddDomain,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 201, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn add(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Body(body): Body<AddDomain>,
 ) -> Result<(StatusCode, ApiResponse<DomainDetail>)> {
@@ -89,11 +89,11 @@ pub async fn add(
 }
 
 #[utoipa::path(get, path = "/api/v1/domains/{id}", tag = "domains",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DomainDetail>), (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<DomainDetail>> {
     let id = DomainId::from_uuid(id);
@@ -106,11 +106,11 @@ pub async fn get(
 /// Without proof of ownership it is gone at once. Otherwise it is `deleting`
 /// until the mail server has removed it.
 #[utoipa::path(delete, path = "/api/v1/domains/{id}", tag = "domains",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
 pub async fn delete(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<StatusCode> {
@@ -124,12 +124,12 @@ pub async fn delete(
 /// This happens in the background: the answer has the state from before. Read
 /// the domain again after a few seconds.
 #[utoipa::path(post, path = "/api/v1/domains/{id}/check", tag = "domains",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn check(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<(StatusCode, ApiResponse<DomainDetail>)> {
     let who = actor.user_id.to_string();
@@ -144,12 +144,12 @@ pub async fn check(
 /// Nobody can sign in or send, and mail to it is refused. Stored mail is kept.
 /// Not available to the customer itself.
 #[utoipa::path(post, path = "/api/v1/domains/{id}/suspend", tag = "domains",
-    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn suspend(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<Suspend>,
@@ -164,12 +164,12 @@ pub async fn suspend(
 
 /// Lift the suspension of a domain.
 #[utoipa::path(post, path = "/api/v1/domains/{id}/restore", tag = "domains",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn restore(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<DomainDetail>> {
@@ -200,14 +200,14 @@ pub struct CloudflarePreview {
 /// Changes nothing. `conflict` marks existing records that are in the way.
 #[utoipa::path(post, path = "/api/v1/domains/{id}/cloudflare/preview", tag = "domains",
     params(("id" = Uuid, Path)), request_body = CloudflarePreview,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Plan>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError), (status = 429, body = ApiError),
               (status = 503, body = ApiError)))]
 pub async fn cloudflare_preview(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
     Body(body): Body<CloudflarePreview>,
 ) -> Result<ApiResponse<Plan>> {
@@ -236,14 +236,14 @@ pub struct CloudflareApply {
 ///
 /// The answer shows the state afterwards.
 #[utoipa::path(post, path = "/api/v1/domains/{id}/cloudflare/apply", tag = "domains",
-    params(("id" = Uuid, Path)), request_body = CloudflareApply, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = CloudflareApply, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Plan>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError), (status = 429, body = ApiError),
               (status = 503, body = ApiError)))]
 pub async fn cloudflare_apply(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<CloudflareApply>,

@@ -13,7 +13,7 @@ use super::resellers::Suspend;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
     limits,
 };
 
@@ -32,12 +32,12 @@ pub struct ListParams {
 
 /// Mailboxes in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/mailboxes", tag = "mailboxes", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Mailbox>> {
     let who = actor.user_id.to_string();
@@ -81,12 +81,12 @@ pub struct CreateMailbox {
 /// mailbox of the first.
 #[utoipa::path(post, path = "/api/v1/mailboxes", tag = "mailboxes",
     params(("Idempotency-Key" = Option<String>, Header)), request_body = CreateMailbox,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn create(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<CreateMailbox>,
@@ -108,11 +108,11 @@ pub async fn create(
 }
 
 #[utoipa::path(get, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Mailbox>> {
     let id = MailboxId::from_uuid(id);
@@ -130,13 +130,13 @@ pub struct ChangeMailbox {
 
 /// Change the name or the size of a mailbox.
 #[utoipa::path(patch, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
-    params(("id" = Uuid, Path)), request_body = ChangeMailbox, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = ChangeMailbox, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn change(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<ChangeMailbox>,
@@ -165,12 +165,12 @@ pub struct DeleteParams {
 /// It is closed at once: nobody can sign in, and mail to it is refused. It can
 /// be restored for 30 days and is then destroyed with all mail.
 #[utoipa::path(delete, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
-    params(("id" = Uuid, Path), DeleteParams), security(("access_token" = [])),
+    params(("id" = Uuid, Path), DeleteParams), security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn delete(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Params(params): Params<DeleteParams>,
@@ -194,13 +194,13 @@ pub struct SetAliases {
 
 /// Replace the aliases of a mailbox.
 #[utoipa::path(put, path = "/api/v1/mailboxes/{id}/aliases", tag = "mailboxes",
-    params(("id" = Uuid, Path)), request_body = SetAliases, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = SetAliases, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn set_aliases(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<SetAliases>,
@@ -224,7 +224,8 @@ pub struct NewPassword {
 /// Set a new password for a mailbox.
 ///
 /// Mail programs are signed out within seconds. The audit log shows who did
-/// it, also to the customer.
+/// it, also to the customer. Not possible with an API key, because it opens the
+/// mail that is already there.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/password", tag = "mailboxes",
     params(("id" = Uuid, Path)), request_body = NewPassword, security(("access_token" = [])),
     responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
@@ -252,12 +253,12 @@ pub async fn reset_password(
 /// Nobody can sign in or send. Incoming mail is still stored, except with the
 /// reason `abuse`: then it is refused.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/suspend", tag = "mailboxes",
-    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn suspend(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<Suspend>,
@@ -277,12 +278,12 @@ pub async fn suspend(
 /// A deleted mailbox returns to the state it had: if it was suspended, it is
 /// suspended again.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/restore", tag = "mailboxes",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn restore(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Mailbox>> {
@@ -310,12 +311,12 @@ pub struct ImportMailboxes {
 /// request with the same `Idempotency-Key` creates nothing and has no passwords.
 #[utoipa::path(post, path = "/api/v1/mailboxes/import", tag = "mailboxes",
     params(("Idempotency-Key" = Option<String>, Header)), request_body = ImportMailboxes,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<ImportResult>), (status = 403, body = ApiError),
               (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn import(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<ImportMailboxes>,
@@ -331,11 +332,11 @@ pub async fn import(
 
 /// How far an import is.
 #[utoipa::path(get, path = "/api/v1/mailboxes/imports/{id}", tag = "mailboxes",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Import>), (status = 404, body = ApiError)))]
 pub async fn import_state(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Import>> {
     let data = state.mailboxes.import_state(&actor, id).await?;
