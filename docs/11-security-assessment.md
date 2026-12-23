@@ -56,6 +56,18 @@ An independent review found no way around the two-step rule and no access across
 
 Our own tests found two more: deleting a domain that is in use removed its DKIM keys before the server refused, and a build could leave out a new migration.
 
+## Review of Phase 4
+
+An independent review found no access across tenants, no domain without proof and no leak of the Cloudflare token, but twelve defects, all fixed:
+
+- A lost answer of the mail server could leave a suspension undone; a domain waiting for its deletion could not be suspended.
+- Many slow claims could delay everyone's suspensions.
+- `dns_ok` stayed true when DNS broke for good; SPF records with errors, or with a refusing term before ours, counted as right; our suggestion could exceed ten lookups.
+- At Cloudflare, replacing an alias could weaken a DMARC policy, the preview could hide records that would go, existing senders could be lost, and very long names caused an internal error.
+- `name_taken` outlived the proof, and a proven claim expired; international reserved names had no effect; the check that each key is held by one process passed when a container was missing.
+
+Limits that remain: SPF lookups inside included records are not counted. Claims have no limit per reseller, only 50 per customer and 200 an hour per user, so many of them can still delay the proof of other new domains.
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.

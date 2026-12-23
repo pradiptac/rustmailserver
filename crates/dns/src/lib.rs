@@ -16,7 +16,7 @@ mod record;
 mod resolver;
 mod text;
 
-pub use cloudflare::{CLOUDFLARE_API, Change, ChangeAction, Cloudflare, Plan};
+pub use cloudflare::{CLOUDFLARE_API, Change, ChangeAction, Cloudflare, MAX_LABELS, Plan};
 pub use error::{CloudflareError, DnsError};
 pub use record::{ExpectedRecord, Finding, RecordPurpose, RecordState, RecordType};
 pub use resolver::{DnsSettings, Resolver};

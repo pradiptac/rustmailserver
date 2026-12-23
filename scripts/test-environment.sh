@@ -68,11 +68,17 @@ pass "provisioning key cannot open a customer's mailbox or its rules"
 
 # Each process has its own key and no other. Looks at everything Docker passes
 # to the containers, not only at the names we expect.
-holds() { docker inspect "$(compose ps -q "$1")" | grep -qF -- "$(value "STALWART_$2_KEY")"; }
+declare -A passed
+for service in $(compose config --services | grep -vx migrate); do
+  passed[$service]="$(docker inspect "$(compose ps -q "$service")")" || fail "cannot inspect $service"
+done
+for key in API QUEUE MONITOR; do [[ -n "$(value "STALWART_${key}_KEY")" ]] || fail "no $key key"; done
+holds() { [[ "${passed[$1]}" == *"$(value "STALWART_$2_KEY")"* ]]; }
 for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
   service="${pair%%:*}" own="${pair##*:}"
   holds "$service" "$own" || fail "$service lacks its key"
-  for other in $(compose config --services | grep -vxE "$service|migrate"); do
+  for other in "${!passed[@]}"; do
+    [[ "$other" != "$service" ]] || continue
     ! holds "$other" "$own" || fail "$other holds the key of $service"
   done
 done

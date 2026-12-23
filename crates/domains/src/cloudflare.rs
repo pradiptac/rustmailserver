@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use resellermail_audit::Action;
 use resellermail_core::{Client, DomainId};
-use resellermail_dns::{CloudflareError, ExpectedRecord, Plan, RecordPurpose};
+use resellermail_dns::{CloudflareError, ExpectedRecord, Plan, RecordPurpose, RecordState};
 use resellermail_rbac::{Identity, Permission};
 use secrecy::SecretString;
 use serde_json::json;
@@ -48,6 +48,15 @@ fn wanted(domain: &DomainDetail) -> Result<Vec<ExpectedRecord>, DomainError> {
     Ok(records)
 }
 
+/// Names whose record was right at the last check.
+fn confirmed_names(domain: &DomainDetail) -> Vec<String> {
+    let records = domain.records.iter();
+    records
+        .filter(|record| record.state == Some(RecordState::Verified))
+        .map(|record| record.name.clone())
+        .collect()
+}
+
 async fn within<T>(
     call: impl Future<Output = Result<T, CloudflareError>>,
 ) -> Result<T, CloudflareError> {
@@ -84,9 +93,10 @@ impl Domains {
         let domain = find(&mut tx, id).await?;
         tx.commit().await?;
         let records = wanted(&domain)?;
+        let confirmed = confirmed_names(&domain);
         let call = self
             .cloudflare
-            .preview(token, &domain.domain.name, &records);
+            .preview(token, &domain.domain.name, &records, &confirmed);
         Ok(within(call).await?)
     }
 
@@ -105,6 +115,7 @@ impl Domains {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let domain = find(&mut tx, id).await?;
         let records = wanted(&domain)?;
+        let confirmed = confirmed_names(&domain);
         let entry = Entry {
             actor,
             domain: id,
@@ -120,7 +131,7 @@ impl Domains {
 
         let call = self
             .cloudflare
-            .apply(token, name, &records, fingerprint, replace);
+            .apply(token, name, &records, &confirmed, fingerprint, replace);
         let result = within(call).await;
         // Whatever happened, the caller gets the answer of Cloudflare.
         if let Err(error) = self.after_apply(&entry, name, &result).await {

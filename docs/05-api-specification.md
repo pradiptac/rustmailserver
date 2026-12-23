@@ -59,12 +59,12 @@ Paths are below `/api/v1`.
 | `GET /domains/{id}` | With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it, which it refuses while there are mailboxes |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
-| `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Effects in [08](08-stalwart-integration.md) |
-| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` or `conflict` with the existing ones |
+| `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
+| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add`, `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
 | `POST /domains/{id}/cloudflare/apply` | `token`, the `fingerprint` of the preview, and in `replace` the conflicts to resolve. All or nothing; `409` if DNS has changed since |
 
-- **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide.
-- **Records:** `missing`, `incorrect` (see `found`, for SPF also `suggestion`), `propagating` (one of two resolvers sees it), `verified`, `provider_failure` (nothing known yet). If lookups fail later, the last state stays and `failing_since` is set. `dns_ok` sums up the records for mail.
+- **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide. It does not expire while the proof is there.
+- **Records:** `missing`, `incorrect` (see `found`, for SPF also `suggestion`), `propagating` (one of two resolvers sees it), `verified`, `provider_failure` (nothing known yet). If lookups fail later, the last state stays and `failing_since` is set. `dns_ok` sums up the records for mail; it turns false when lookups have failed for 24 hours.
 - **Cloudflare token:** used for the one request and never stored or logged. It needs `Zone: Read` and `DNS: Edit` for this zone only.
 - **Audit:** `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
 - **Limits per user:** 60 checks and 20 Cloudflare requests in 10 minutes; adding shares the limit for creating tenants.

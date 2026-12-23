@@ -29,7 +29,7 @@ const RECORDS_PER_PAGE: usize = 100;
 /// Per name. More records than this at one name are not a normal zone.
 const MAX_PAGES: usize = 20;
 /// Each label costs a request while the zone is searched.
-const MAX_LABELS: usize = 10;
+pub const MAX_LABELS: usize = 10;
 const MAX_MESSAGE: usize = 300;
 
 /// What a write would do. It holds until `fingerprint` changes.
@@ -66,6 +66,9 @@ pub enum ChangeAction {
     Add,
     /// Existing records have to go first, which needs consent.
     Conflict,
+    /// A conflict that only the owner of the zone can resolve: we could not show
+    /// all that would be deleted, or could not take over what it does.
+    Manual,
 }
 
 /// Holds no credential. The token is passed to each call. Clones share their
@@ -172,15 +175,17 @@ impl Cloudflare {
         Ok(Self { http, base })
     }
 
-    /// Only reads.
+    /// Only reads. `confirmed` are names whose DKIM or DMARC record public DNS
+    /// already shows to be right. An alias there leads to it and stays.
     pub async fn preview(
         &self,
         token: &SecretString,
         domain: &str,
         records: &[ExpectedRecord],
+        confirmed: &[String],
     ) -> Result<Plan, CloudflareError> {
         let (zone, wanted, existing) = self.read(token, domain, records).await?;
-        Ok(plan(&zone, &steps(&zone, &wanted, &existing)))
+        Ok(plan(&zone, &steps(&zone, &wanted, confirmed, &existing)))
     }
 
     /// Adds what is missing, and replaces what is in the way for the purposes
@@ -195,11 +200,12 @@ impl Cloudflare {
         token: &SecretString,
         domain: &str,
         records: &[ExpectedRecord],
+        confirmed: &[String],
         fingerprint: &str,
         replace: &[RecordPurpose],
     ) -> Result<Plan, CloudflareError> {
         let (zone, wanted, mut existing) = self.read(token, domain, records).await?;
-        let steps = steps(&zone, &wanted, &existing);
+        let steps = steps(&zone, &wanted, confirmed, &existing);
         let before = plan(&zone, &steps);
         if before.fingerprint != fingerprint {
             return Err(CloudflareError::Changed);
@@ -208,10 +214,10 @@ impl Cloudflare {
         let mut deletes = Vec::new();
         let mut posts = Vec::new();
         for step in &steps {
-            if step.change.action == ChangeAction::Conflict
-                && !replace.contains(&step.change.purpose)
-            {
-                continue;
+            match step.change.action {
+                ChangeAction::Manual => continue,
+                ChangeAction::Conflict if !replace.contains(&step.change.purpose) => continue,
+                _ => {}
             }
             for record in &step.delete {
                 // An alias can be in the way of two purposes.
@@ -251,7 +257,10 @@ impl Cloudflare {
         );
         existing.retain(|record| !deletes.contains(&record.id));
         existing.extend(created);
-        Ok(plan(&zone, &self::steps(&zone, &wanted, &existing)))
+        Ok(plan(
+            &zone,
+            &self::steps(&zone, &wanted, confirmed, &existing),
+        ))
     }
 
     /// The zone, the checked records, and what exists at their names.
@@ -515,14 +524,27 @@ fn mx_parts(value: &str) -> Option<(u16, String)> {
     Some((priority.parse().ok()?, normalize(host)?))
 }
 
-fn steps<'a>(zone: &Zone, wanted: &[ExpectedRecord], existing: &'a [Record]) -> Vec<Step<'a>> {
+fn steps<'a>(
+    zone: &Zone,
+    wanted: &[ExpectedRecord],
+    confirmed: &[String],
+    existing: &'a [Record],
+) -> Vec<Step<'a>> {
     wanted
         .iter()
-        .map(|expected| step(zone, expected, existing))
+        .map(|expected| {
+            let confirmed = confirmed.iter().any(|name| same_name(name, &expected.name));
+            step(zone, expected, confirmed, existing)
+        })
         .collect()
 }
 
-fn step<'a>(zone: &Zone, expected: &ExpectedRecord, existing: &'a [Record]) -> Step<'a> {
+fn step<'a>(
+    zone: &Zone,
+    expected: &ExpectedRecord,
+    confirmed: bool,
+    existing: &'a [Record],
+) -> Step<'a> {
     let here = || {
         existing
             .iter()
@@ -554,11 +576,28 @@ fn step<'a>(zone: &Zone, expected: &ExpectedRecord, existing: &'a [Record]) -> S
             .into_iter()
             .collect(),
     };
-    let conflict = !aliases.is_empty()
+    // Only at names that exist for one record alone.
+    let leads_to_it = confirmed
+        && !aliases.is_empty()
+        && relevant.is_empty()
+        && matches!(expected.purpose, RecordPurpose::Dkim | RecordPurpose::Dmarc);
+    let conflict = !leads_to_it && !aliases.is_empty()
         || judged.verdict == Verdict::Wrong && expected.purpose != RecordPurpose::Ownership;
-    let action = if conflict {
+    let shown: Vec<String> = aliases
+        .iter()
+        .map(|alias| alias.value())
+        .chain(values.iter().cloned())
+        .collect();
+    let existing = text::clean_all(shown.iter().map(String::as_str));
+    let all_shown = shown.iter().collect::<BTreeSet<_>>().len() <= existing.len();
+    let senders_lost = expected.purpose == RecordPurpose::Spf
+        && judged.verdict == Verdict::Wrong
+        && judged.suggestion.is_none();
+    let action = if conflict && (!all_shown || senders_lost) {
+        ChangeAction::Manual
+    } else if conflict {
         ChangeAction::Conflict
-    } else if kept.is_empty() {
+    } else if kept.is_empty() && !leads_to_it {
         ChangeAction::Add
     } else {
         ChangeAction::Keep
@@ -567,16 +606,15 @@ fn step<'a>(zone: &Zone, expected: &ExpectedRecord, existing: &'a [Record]) -> S
         (RecordPurpose::Dmarc, Some((_, value))) if conflict => text::clean(value, MAX_MESSAGE),
         _ => judged.suggestion.unwrap_or_else(|| expected.value.clone()),
     };
-    let mut delete = aliases.clone();
+    let mut delete = if conflict {
+        aliases.clone()
+    } else {
+        Vec::new()
+    };
     if conflict && expected.purpose != RecordPurpose::Ownership {
         let stays = |record: &Record| kept.iter().any(|(kept, _)| kept.id == record.id);
         delete.extend(relevant.iter().map(|(r, _)| *r).filter(|r| !stays(r)));
     }
-    let shown: Vec<String> = aliases
-        .iter()
-        .map(|alias| alias.value())
-        .chain(values)
-        .collect();
     Step {
         change: Change {
             purpose: expected.purpose,
@@ -584,9 +622,9 @@ fn step<'a>(zone: &Zone, expected: &ExpectedRecord, existing: &'a [Record]) -> S
             record_type: expected.record_type(),
             value,
             action,
-            existing: text::clean_all(shown.iter().map(String::as_str)),
+            existing,
         },
-        add: kept.is_empty(),
+        add: kept.is_empty() && !leads_to_it,
         seen: aliases
             .into_iter()
             .chain(relevant.iter().map(|(record, _)| *record))
@@ -611,6 +649,7 @@ fn plan(zone: &Zone, steps: &[Step<'_>]) -> Plan {
                 step.change.purpose,
                 step.change.name,
                 step.change.value,
+                step.change.action,
                 seen
             ])
         })

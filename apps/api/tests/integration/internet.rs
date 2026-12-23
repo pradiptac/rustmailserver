@@ -328,9 +328,12 @@ impl MailEngine for FakeEngine {
         enabled: bool,
     ) -> Result<(), MailError> {
         self.called(format!("enabled {enabled}"))?;
-        let mut domains = self.domains.lock().unwrap();
-        let domain = domains.values_mut().find(|domain| domain.id == *id);
-        domain.ok_or(MailError::NotFound)?.enabled = enabled;
+        {
+            let mut domains = self.domains.lock().unwrap();
+            let domain = domains.values_mut().find(|domain| domain.id == *id);
+            domain.ok_or(MailError::NotFound)?.enabled = enabled;
+        }
+        self.answer().await;
         Ok(())
     }
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {

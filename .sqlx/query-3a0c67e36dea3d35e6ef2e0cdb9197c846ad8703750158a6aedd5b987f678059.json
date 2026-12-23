@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                ORDER BY d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, node.id AS node, d.next_run_at,\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, node.id AS node, d.next_run_at,\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -88,6 +88,17 @@
       },
       {
         "ordinal": 8,
+        "name": "name_taken",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name_taken"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "node",
         "type_info": "Uuid",
         "origin": {
@@ -98,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -109,19 +120,19 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "seconds!",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "expired!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "customer_active!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -131,7 +142,8 @@
       "Left": [
         "Text",
         "Float8",
-        "Int4"
+        "Int4",
+        "Bool"
       ]
     },
     "nullable": [
@@ -140,6 +152,7 @@
       false,
       false,
       null,
+      true,
       true,
       false,
       false,
@@ -150,5 +163,5 @@
       null
     ]
   },
-  "hash": "3d9bd3b9139b8b29967a5452b40597872a2af90a7bff3839eb551b427d28c874"
+  "hash": "3a0c67e36dea3d35e6ef2e0cdb9197c846ad8703750158a6aedd5b987f678059"
 }

@@ -125,7 +125,7 @@ impl Setup {
 
     async fn preview(&self, records: &[ExpectedRecord]) -> Plan {
         self.cloudflare
-            .preview(&token(), "example.test", records)
+            .preview(&token(), "example.test", records, &[])
             .await
             .unwrap()
     }
@@ -137,7 +137,7 @@ impl Setup {
         replace: &[RecordPurpose],
     ) -> Result<Plan, CloudflareError> {
         self.cloudflare
-            .apply(&token(), "example.test", records, fingerprint, replace)
+            .apply(&token(), "example.test", records, &[], fingerprint, replace)
             .await
     }
 
@@ -231,7 +231,7 @@ fn actions(plan: &Plan) -> Vec<ChangeAction> {
     plan.changes.iter().map(|change| change.action).collect()
 }
 
-use ChangeAction::{Add, Conflict, Keep};
+use ChangeAction::{Add, Conflict, Keep, Manual};
 
 #[tokio::test]
 async fn an_empty_zone_gets_all_records_in_one_transaction() {
@@ -478,7 +478,7 @@ async fn the_longest_visible_zone_is_used() {
     )];
     let plan = setup
         .cloudflare
-        .preview(&token(), "Mail.Shop.example.test.", &records)
+        .preview(&token(), "Mail.Shop.example.test.", &records, &[])
         .await
         .unwrap();
     assert_eq!(plan.zone, "shop.example.test");
@@ -490,7 +490,7 @@ async fn the_longest_visible_zone_is_used() {
     )];
     let error = setup
         .cloudflare
-        .preview(&token(), "other.test", &records)
+        .preview(&token(), "other.test", &records, &[])
         .await;
     assert_eq!(error, Err(CloudflareError::ZoneNotFound));
 }
@@ -510,7 +510,7 @@ async fn a_zone_of_another_name_is_never_used() {
         .await;
     let result = Cloudflare::without_proxy(&server.uri())
         .unwrap()
-        .preview(&token(), "example.test", &wanted())
+        .preview(&token(), "example.test", &wanted(), &[])
         .await;
     assert_eq!(result, Err(CloudflareError::ZoneNotFound));
 }
@@ -541,7 +541,10 @@ async fn senseless_input_is_refused_before_any_call() {
         ("ex..test", mx("ex..test", "10 mail.example.net")),
         ("a.b.c.d.e.f.g.h.i.j.k", vec![]),
     ] {
-        let result = setup.cloudflare.preview(&token(), domain, &records).await;
+        let result = setup
+            .cloudflare
+            .preview(&token(), domain, &records, &[])
+            .await;
         assert!(
             matches!(result, Err(CloudflareError::Invalid(_))),
             "{domain} {records:?} {result:?}"
@@ -550,7 +553,7 @@ async fn senseless_input_is_refused_before_any_call() {
     for bad in ["", "with\nnewline", "with space", "ü"] {
         let result = setup
             .cloudflare
-            .preview(&bad.into(), "example.test", &wanted())
+            .preview(&bad.into(), "example.test", &wanted(), &[])
             .await;
         assert_eq!(result, Err(CloudflareError::Unauthorized));
     }
@@ -636,7 +639,7 @@ async fn errors_are_classified() {
                 .await;
             let error = setup
                 .cloudflare
-                .preview(&token(), "example.test", &wanted())
+                .preview(&token(), "example.test", &wanted(), &[])
                 .await
                 .unwrap_err();
             assert_eq!(error, expected, "{at}");
@@ -672,7 +675,9 @@ async fn a_refused_batch_changes_nothing_and_tells_no_secrets() {
 #[tokio::test]
 async fn an_unreachable_server_is_unavailable() {
     let closed = Cloudflare::without_proxy("http://127.0.0.1:1").unwrap();
-    let error = closed.preview(&token(), "example.test", &wanted()).await;
+    let error = closed
+        .preview(&token(), "example.test", &wanted(), &[])
+        .await;
     assert_eq!(
         error,
         Err(CloudflareError::Unavailable("connection failed"))
@@ -687,7 +692,7 @@ async fn an_unreachable_server_is_unavailable() {
         .await;
     let error = setup
         .cloudflare
-        .preview(&token(), "example.test", &wanted())
+        .preview(&token(), "example.test", &wanted(), &[])
         .await;
     assert_eq!(error, Err(CloudflareError::Unavailable("timed out")));
 }
@@ -741,4 +746,63 @@ fn plans_have_the_agreed_json_form() {
         schemas["CloudflareChange"]["properties"]["record_type"],
         Value::Null
     );
+}
+
+#[tokio::test]
+async fn an_alias_to_a_right_record_stays() {
+    let setup = setup(vec![
+        cname("d", "_dmarc.example.test", "dmarc.other.test"),
+        cname("k", "rm._domainkey.example.test", "key.other.test"),
+    ])
+    .await;
+    let records = [only(RecordPurpose::Dkim), only(RecordPurpose::Dmarc)].concat();
+    let names = ["_dmarc.example.test".to_owned()];
+    let preview = setup
+        .cloudflare
+        .preview(&token(), "example.test", &records, &names)
+        .await
+        .unwrap();
+    assert_eq!(actions(&preview), [Conflict, Keep]);
+    assert_eq!(preview.changes[1].existing, ["CNAME dmarc.other.test"]);
+    let apply = |names| {
+        let all = &RecordPurpose::ALL;
+        let (cloudflare, print) = (&setup.cloudflare, &preview.fingerprint);
+        let (token, records) = (token(), &records);
+        async move {
+            cloudflare
+                .apply(&token, "example.test", records, names, print, all)
+                .await
+        }
+    };
+    // It counts what was shown, not what has become of it since.
+    assert_eq!(apply(&[]).await, Err(CloudflareError::Changed));
+    apply(&names).await.unwrap();
+    assert_eq!(setup.ids(), ["d", "new1"]);
+}
+
+#[tokio::test]
+async fn what_cannot_be_shown_or_kept_is_not_replaced() {
+    let mut records: Vec<Value> = (0..11)
+        .map(|n| {
+            mx(
+                &format!("m{n}"),
+                "example.test",
+                &format!("mx{n}.other.test"),
+                10,
+            )
+        })
+        .collect();
+    let many = (0..10).map(|n| format!("include:s{n}.other.test "));
+    let spf = format!("\"v=spf1 {}-all\"", many.collect::<String>());
+    records.push(txt("spf", "example.test", &spf));
+    let setup = setup(records).await;
+    let wanted = [only(RecordPurpose::Mx), only(RecordPurpose::Spf)].concat();
+    let plan = setup.preview(&wanted).await;
+    assert_eq!(actions(&plan), [Manual, Manual]);
+    let after = setup
+        .apply(&wanted, &plan.fingerprint, &RecordPurpose::ALL)
+        .await
+        .unwrap();
+    assert_eq!(after, plan);
+    assert!(setup.batches().await.is_empty());
 }

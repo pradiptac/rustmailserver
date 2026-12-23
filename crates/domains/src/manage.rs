@@ -63,7 +63,7 @@ impl Row {
             dns_ok: self.dns_ok,
             created_at: self.created_at,
             verified_at: self.verified_at,
-            expires_at: (status == DomainStatus::Pending).then_some(expires),
+            expires_at: (status == DomainStatus::Pending && !self.name_taken).then_some(expires),
             mail_node: self.mail_node_id.filter(|_| platform),
             last_error: self.last_error.filter(|_| platform),
         })
@@ -77,7 +77,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
         Row,
         r#"SELECT d.id, d.customer_id, d.name, d.state AS "state!", d.name_taken,
                   d.suspension_reason,
-                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'
+                       AND coalesce(r.failing_since > now() - interval '24 hours', true))
                    FROM mail.domain_dns_records r
                    WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                   d.created_at, d.verified_at, d.mail_node_id, d.last_error
@@ -139,7 +140,8 @@ async fn select(
             Row,
             r#"SELECT d.id, d.customer_id, d.name, d.state AS "state!", d.name_taken,
                       d.suspension_reason,
-                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'
+                           AND coalesce(r.failing_since > now() - interval '24 hours', true))
                        FROM mail.domain_dns_records r
                        WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                       d.created_at, d.verified_at, d.mail_node_id, d.last_error
@@ -177,7 +179,8 @@ async fn select(
         )
         SELECT d.id AS "id!", d.customer_id AS "customer_id!", d.name AS "name!",
                d.state AS "state!", d.name_taken AS "name_taken!", d.suspension_reason,
-               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'
+                    AND coalesce(r.failing_since > now() - interval '24 hours', true))
                 FROM mail.domain_dns_records r
                 WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error
@@ -389,14 +392,15 @@ impl Domains {
         let (before, rank) = target(&mut tx, id).await?;
         not_a_customer(actor)?;
         match before.domain.status {
-            DomainStatus::Verified | DomainStatus::Active | DomainStatus::Suspended => {}
+            // Mail works until the mail server has deleted the domain.
+            DomainStatus::Verified
+            | DomainStatus::Active
+            | DomainStatus::Suspended
+            | DomainStatus::Deleting => {}
             DomainStatus::Pending => {
                 return Err(DomainError::Conflict(
                     "This domain is not in use yet. Delete it instead.",
                 ));
-            }
-            DomainStatus::Deleting => {
-                return Err(DomainError::Conflict("This domain is being deleted."));
             }
         }
         may_lift(actor, rank)?;
@@ -424,7 +428,7 @@ impl Domains {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let (before, rank) = target(&mut tx, id).await?;
         not_a_customer(actor)?;
-        if before.domain.status != DomainStatus::Suspended {
+        if before.domain.suspension_reason.is_none() {
             return Ok(before);
         }
         may_lift(actor, rank)?;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                  d.suspension_reason,\n                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')\n                   FROM mail.domain_dns_records r\n                   WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                  d.created_at, d.verified_at, d.mail_node_id, d.last_error\n           FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id\n           WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3\n               OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2))",
+  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                  d.suspension_reason,\n                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                       AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                   FROM mail.domain_dns_records r\n                   WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                  d.created_at, d.verified_at, d.mail_node_id, d.last_error\n           FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id\n           WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3\n               OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -142,5 +142,5 @@
       true
     ]
   },
-  "hash": "7c058aa4fff9fae0d007b7e94f433dcfa8998f0856abac10d635a05d5f0b9f19"
+  "hash": "95b575f4713f33c086df9d36a914a562ecc2bfbed2a461762422b4fc7e73fa95"
 }

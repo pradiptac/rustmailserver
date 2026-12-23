@@ -121,7 +121,7 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     let domains = Domains::new(
         Db::new(pool.clone()),
         Cloudflare::new(&settings.dns.cloudflare_url)?,
-        ReservedNames::new(reserved.chain([node_host.as_str(), portal.as_deref().unwrap_or("")])),
+        ReservedNames::new(reserved.chain([node_host.as_str(), portal.as_deref().unwrap_or("")]))?,
     );
     let limits = Limits::new(redis.clone())?;
     let state = AppState::new(auth, domains, nodes, limits, trusted_proxies);

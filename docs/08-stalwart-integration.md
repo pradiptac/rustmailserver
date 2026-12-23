@@ -11,7 +11,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `health` | `x:Domain/query` with limit 1, which also proves the key works |
 | `create_domain`, `find_domain` | `x:Domain/query`, `/get`, `/set` create |
 | `get_domain_dns_records` | `x:Domain/get`, property `dnsZoneFile` |
-| `set_domain_enabled` | patch `isEnabled` |
+| `set_domain_enabled` | patch `enable` |
 | `delete_domain` | destroy the domain; if only `x:DkimSignature` objects are left, set DKIM to manual, destroy them and try again |
 | `create_account` | `x:Account/set` create, `@type: User` |
 | `update_account` | patch `description`, `quotas/maxDiskQuota` |
@@ -39,7 +39,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched.
 - **Suspension has no flag.** `AccessBlocked` disables `authenticate` and `emailSend`. `FullyBlocked` also disables `emailReceive`. Other permission changes on the account are kept.
 - **A fully blocked mailbox bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
-- **A disabled domain** (`isEnabled: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
+- **A disabled domain** (`enable: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
 - **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so the worker waits for both before a customer sees the records. Until the customer publishes them, receivers see failing signatures. Phase 5 should block sending until DNS is verified.
 - **DKIM keys are not replaced by themselves.** Stalwart does that every 90 days only when it publishes DNS itself, which we do not use. Published records stay valid.
 - **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `v=spf1 mx ~all` and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.

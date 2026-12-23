@@ -13,14 +13,16 @@ stateDiagram-v2
   deleting --> deleted: removed from the mail server
 ```
 
-The API only writes what is wanted. `provisioning-worker` claims the domain that is due first (`FOR UPDATE SKIP LOCKED` with a lease of two minutes) and does one step.
+The API only writes what is wanted. `provisioning-worker` claims a due domain (`FOR UPDATE SKIP LOCKED` with a lease of two minutes) and does one step.
 
 - **Every step can be repeated.** A worker that dies is replaced when its lease ends. The mail server recognises our domain by its marker; deletion removes only a domain that carries it.
 - **A request during the work is not lost:** the worker postpones the next step only if nobody asked for one meanwhile.
 - **Failures** are repeated after 10 seconds, then ever later, at most hourly. The platform sees the kind of failure in `last_error`.
-- **Checks:** every minute in the first hour, every 10 minutes on the first day, then hourly, after a month daily. Daily once all records are right. Four domains at the same time.
-- **Two resolvers** (Cloudflare and Google) must agree on a proof. They see the names of checked domains. If one fails, nothing is concluded and the last result stays.
-- **A suspended domain** is switched off on the mail server, see [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).
+- **Order:** changes on the mail server, such as suspensions, go before lookups. Two of the four parallel slots never take claims without proof, because anyone can add those and make their lookups slow.
+- **Checks:** every minute in the first hour, every 10 minutes on the first day, then hourly, after a month daily. Daily once all records are right. After a failed lookup between 5 minutes and an hour, depending on the age.
+- **Two resolvers** (Cloudflare and Google) must agree on a proof. They see the names of checked domains. If one fails, nothing is concluded and the last result stays. After 24 hours of failures `dns_ok` turns false.
+- **A proven claim to a name in use** does not expire while the proof is there.
+- **A suspended domain** is switched off on the mail server, also while its deletion waits. Before each call the state there is stored as unknown, so a lost answer leads to another call. See [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).
 
 ## Mailboxes (Phase 5)
 

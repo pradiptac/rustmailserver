@@ -1,7 +1,11 @@
 //! Compares published records with the expected one by meaning, not by text.
 //! The values come from strangers and can be anything.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    net::{Ipv4Addr, Ipv6Addr},
+    str::FromStr,
+};
 
 use crate::{ExpectedRecord, RecordPurpose, text};
 
@@ -9,6 +13,8 @@ use crate::{ExpectedRecord, RecordPurpose, text};
 /// shorter.
 const MERGE_INPUT: usize = 16 * 1024;
 const MERGE_OUTPUT: usize = 2048;
+/// With more, mail servers ignore the record (RFC 7208, 4.6.4).
+const SPF_LOOKUPS: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
@@ -166,71 +172,157 @@ pub(crate) fn dmarc_policy(value: &str) -> Option<u8> {
     }
 }
 
-/// The terms after `v=spf1`. None if it is no SPF record.
-fn spf_terms(value: &str) -> Option<impl Iterator<Item = &str>> {
-    let (version, terms) = value.split_once(' ').unwrap_or((value, ""));
-    version
-        .eq_ignore_ascii_case("v=spf1")
-        .then(|| terms.split(' ').filter(|term| !term.is_empty()))
-}
-
 struct Mechanism {
     qualifier: char,
     /// In lower case, such as `include:example.net`.
     body: String,
+    text: String,
 }
 
-/// None for modifiers, such as `redirect=example.net`.
-fn mechanism(term: &str) -> Option<Mechanism> {
-    let (qualifier, body) = match term.chars().next()? {
-        c @ ('+' | '-' | '~' | '?') => (c, &term[1..]),
-        _ => ('+', term),
+impl Mechanism {
+    /// None if mail servers would not understand it (RFC 7208, 5).
+    fn parse(term: &str) -> Option<Self> {
+        let (qualifier, body) = match term.chars().next()? {
+            c @ ('+' | '-' | '~' | '?') => (c, &term[1..]),
+            _ => ('+', term),
+        };
+        let body = body.to_ascii_lowercase();
+        let end = body.find([':', '/']).unwrap_or(body.len());
+        let (name, rest) = body.split_at(end);
+        let value = rest.strip_prefix(':');
+        let valid = match name {
+            "all" => rest.is_empty(),
+            "include" | "exists" => value.is_some_and(|value| !value.is_empty()),
+            "ptr" => rest.is_empty() || value.is_some_and(|value| !value.is_empty()),
+            "a" | "mx" => is_host_range(rest),
+            "ip4" => value.is_some_and(|value| is_network::<Ipv4Addr>(value, 32)),
+            "ip6" => value.is_some_and(|value| is_network::<Ipv6Addr>(value, 128)),
+            _ => false,
+        };
+        valid.then(|| Self {
+            qualifier,
+            text: term.to_owned(),
+            body,
+        })
+    }
+
+    fn needs_lookup(&self) -> bool {
+        let name = self.body.split([':', '/']).next();
+        name.is_some_and(|name| ["include", "exists", "ptr", "a", "mx"].contains(&name))
+    }
+}
+
+fn is_prefix_length(text: &str, max: u8) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit()) && text.parse::<u8>().is_ok_and(|n| n <= max)
+}
+
+fn is_network<A: FromStr>(value: &str, max: u8) -> bool {
+    let (address, length) = match value.split_once('/') {
+        Some((address, length)) => (address, Some(length)),
+        None => (value, None),
     };
-    let end = body.find([':', '/', '=']);
-    if end.is_some_and(|at| body[at..].starts_with('=')) {
-        return None;
-    }
-    Some(Mechanism {
-        qualifier,
-        body: body.to_ascii_lowercase(),
-    })
+    address.parse::<A>().is_ok() && length.is_none_or(|length| is_prefix_length(length, max))
 }
 
-/// The mechanisms before `all`, and the qualifier of `all`. Nothing after `all`
-/// is ever evaluated.
-fn spf_mechanisms(value: &str) -> Option<(Vec<Mechanism>, Option<char>)> {
-    let mut before = Vec::new();
-    for mechanism in spf_terms(value)?.filter_map(mechanism) {
-        if mechanism.body == "all" {
-            return Some((before, Some(mechanism.qualifier)));
+/// What may follow `a` and `mx`: `:example.net/24//64`, each part optional.
+fn is_host_range(rest: &str) -> bool {
+    let (rest, v6) = match rest.split_once("//") {
+        Some((rest, length)) => (rest, Some(length)),
+        None => (rest, None),
+    };
+    let (host, v4) = match rest.split_once('/') {
+        Some((host, length)) => (host, Some(length)),
+        None => (rest, None),
+    };
+    (host.is_empty() || host.strip_prefix(':').is_some_and(|host| !host.is_empty()))
+        && v4.is_none_or(|length| is_prefix_length(length, 32))
+        && v6.is_none_or(|length| is_prefix_length(length, 128))
+}
+
+/// What follows `v=spf1`. None if it is no SPF record.
+fn spf_terms(value: &str) -> Option<&str> {
+    let (version, terms) = value.split_once(' ').unwrap_or((value, ""));
+    version.eq_ignore_ascii_case("v=spf1").then_some(terms)
+}
+
+/// A valid SPF record.
+struct Spf {
+    /// Up to `all`. Nothing after it is ever evaluated.
+    mechanisms: Vec<Mechanism>,
+    /// The qualifier of `all`.
+    all: Option<char>,
+    /// Such as `redirect=example.net`: name in lower case and the whole term.
+    modifiers: BTreeMap<String, String>,
+}
+
+impl Spf {
+    /// None if it has an error anywhere: mail servers then ignore all of it.
+    fn parse(value: &str) -> Option<Self> {
+        let terms = spf_terms(value)?;
+        let mut spf = Self {
+            mechanisms: Vec::new(),
+            all: None,
+            modifiers: BTreeMap::new(),
+        };
+        for term in terms.split(' ').filter(|term| !term.is_empty()) {
+            // The first of these characters tells modifiers from mechanisms.
+            let end = term.find([':', '/', '=']);
+            if let Some(end) = end.filter(|at| term[*at..].starts_with('=')) {
+                let name = term[..end].to_ascii_lowercase();
+                let valid = name.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+                let known = ["redirect", "exp"].contains(&name.as_str());
+                let empty = end + 1 == term.len();
+                let repeated = spf.modifiers.insert(name, term.to_owned()).is_some();
+                if !valid || known && (empty || repeated) {
+                    return None;
+                }
+                continue;
+            }
+            let mechanism = Mechanism::parse(term)?;
+            if spf.all.is_some() {
+                continue;
+            }
+            if mechanism.body == "all" {
+                spf.all = Some(mechanism.qualifier);
+            } else {
+                spf.mechanisms.push(mechanism);
+            }
         }
-        before.push(mechanism);
+        Some(spf)
     }
-    Some((before, None))
+
+    /// Lookups of this record alone. Included records need more, which we don't
+    /// follow.
+    fn lookups(&self) -> usize {
+        let redirect = self.all.is_none() && self.modifiers.contains_key("redirect");
+        let mechanisms = self.mechanisms.iter().filter(|m| m.needs_lookup());
+        mechanisms.count() + usize::from(redirect)
+    }
+
+    fn allowed(&self) -> impl Iterator<Item = &Mechanism> {
+        self.mechanisms.iter().filter(|m| m.qualifier == '+')
+    }
+
+    /// The first match decides, so anything that does not allow must not come
+    /// before. A `redirect` is not followed: it only counts when nothing before
+    /// it matches.
+    fn allows(&self, body: &str) -> bool {
+        let mut first = self.mechanisms.iter().take_while(|m| m.qualifier == '+');
+        first.any(|m| m.body == body)
+    }
 }
 
-/// What the expected record allows to send.
-fn spf_ours(expected: &str) -> Option<Vec<String>> {
-    let (mechanisms, _) = spf_mechanisms(expected)?;
-    let ours = mechanisms.into_iter().filter(|m| m.qualifier == '+');
-    Some(ours.map(|m| m.body).collect())
-}
-
-/// A `redirect` is not followed: it only counts when nothing before it matches,
-/// so ours has to be in the record itself.
 fn spf_allows(expected: &str, value: &str) -> bool {
-    let (Some(ours), Some((theirs, all))) = (spf_ours(expected), spf_mechanisms(value)) else {
+    let (Some(expected), Some(theirs)) = (Spf::parse(expected), Spf::parse(value)) else {
         return false;
     };
     // `+all` allows the whole world.
-    all != Some('+')
-        && ours.iter().all(|body| {
-            // The first match decides.
-            theirs
-                .iter()
-                .find(|m| m.body == *body)
-                .is_some_and(|m| m.qualifier == '+')
-        })
+    theirs.all != Some('+')
+        && theirs.lookups() <= SPF_LOOKUPS
+        && expected.allowed().all(|ours| theirs.allows(&ours.body))
 }
 
 /// One record that allows what all of theirs allow, and ours. None if theirs
@@ -241,56 +333,67 @@ fn merge_spf(expected: &str, theirs: &[&str]) -> Option<String> {
     if !usable {
         return None;
     }
-    let mut terms: Vec<(Mechanism, String)> = Vec::new();
-    let mut all: Option<char> = None;
-    let mut modifiers: BTreeMap<String, &str> = BTreeMap::new();
+    let expected = Spf::parse(expected)?;
+    let mut merged = Spf {
+        mechanisms: Vec::new(),
+        all: None,
+        modifiers: BTreeMap::new(),
+    };
     for value in theirs {
-        let own_all = spf_mechanisms(value)?.1;
-        let mut ended = false;
-        for term in spf_terms(value)? {
-            if let Some(known) = mechanism(term) {
-                ended |= known.body == "all";
-                if !ended && terms.iter().all(|(other, _)| other.body != known.body) {
-                    terms.push((known, term.to_owned()));
-                }
-                continue;
-            }
-            let (name, target) = term.split_once('=')?;
-            let name = name.to_ascii_lowercase();
-            if name != "redirect" {
-                modifiers.entry(name).or_insert(term);
-            } else if own_all.is_some() {
+        let spf = Spf::parse(value)?;
+        let mut mechanisms = spf.mechanisms;
+        for (name, term) in spf.modifiers {
+            if name == "redirect" {
                 // Without effect next to `all`.
-            } else if theirs.len() == 1 {
-                modifiers.entry(name).or_insert(term);
-            } else {
-                // Only works at the end of a record of its own.
-                let include = format!("include:{target}");
-                terms.extend(mechanism(&include).map(|m| (m, include)));
+                if spf.all.is_some() {
+                    continue;
+                }
+                if theirs.len() > 1 {
+                    // Only works at the end of a record of its own.
+                    let (_, target) = term.split_once('=')?;
+                    mechanisms.push(Mechanism::parse(&format!("include:{target}"))?);
+                    continue;
+                }
+            }
+            merged.modifiers.entry(name).or_insert(term);
+        }
+        for mechanism in mechanisms {
+            if merged.mechanisms.iter().all(|m| m.body != mechanism.body) {
+                merged.mechanisms.push(mechanism);
             }
         }
         // The more lenient end, so that nobody's mail is refused by the merge.
-        let own_all = own_all.map(|q| if q == '+' { '~' } else { q });
+        let all = spf.all.map(|q| if q == '+' { '~' } else { q });
         let leniency = |q: &char| ['-', '~', '?'].iter().position(|known| known == q);
-        all = all.into_iter().chain(own_all).max_by_key(leniency);
+        merged.all = merged.all.into_iter().chain(all).max_by_key(leniency);
     }
-    let ours = spf_ours(expected)?;
-    // A term that refuses what ours allows would win, because it comes first.
-    terms.retain(|(m, _)| m.qualifier == '+' || !ours.contains(&m.body));
-    let missing: Vec<String> = ours
-        .into_iter()
-        .filter(|body| terms.iter().all(|(m, _)| m.body != *body))
-        .collect();
+    // What one record refuses must not hide what another allows.
+    if theirs.len() > 1 {
+        merged.mechanisms.sort_by_key(|m| m.qualifier != '+');
+    }
+    for (at, ours) in expected.allowed().enumerate() {
+        if merged.allows(&ours.body) {
+            continue;
+        }
+        merged.mechanisms.retain(|m| m.body != ours.body);
+        let refuses = merged.mechanisms.iter().any(|m| m.qualifier != '+');
+        let end = merged.mechanisms.len();
+        let ours = Mechanism::parse(&ours.text)?;
+        let at = if refuses { at.min(end) } else { end };
+        merged.mechanisms.insert(at, ours);
+    }
+    if merged.lookups() > SPF_LOOKUPS {
+        return None;
+    }
 
-    let mut merged = String::from("v=spf1");
-    let texts = terms.into_iter().map(|(_, text)| text).chain(missing);
-    let end = all.map(|qualifier| format!("{qualifier}all"));
-    let modifiers = modifiers.into_values().map(str::to_owned);
-    for term in texts.chain(end).chain(modifiers) {
-        merged.push(' ');
-        merged.push_str(&term);
+    let mut text = String::from("v=spf1");
+    let mechanisms = merged.mechanisms.into_iter().map(|m| m.text);
+    let all = merged.all.map(|qualifier| format!("{qualifier}all"));
+    for term in mechanisms.chain(all).chain(merged.modifiers.into_values()) {
+        text.push(' ');
+        text.push_str(&term);
     }
-    (merged.len() <= MERGE_OUTPUT).then_some(merged)
+    (text.len() <= MERGE_OUTPUT).then_some(text)
 }
 
 #[cfg(test)]
@@ -391,6 +494,20 @@ mod tests {
                 (&["v=spf1 -mx mx -all"], Wrong),
                 (&["v=spf1 mx +all"], Wrong),
                 (&["v=spf1 mx all"], Wrong),
+                // Errors anywhere make mail servers ignore the whole record.
+                (&["v=spf1 foo mx -all"], Wrong),
+                (&["v=spf1 mx -all foo"], Wrong),
+                (&["v=spf1 mx include -all"], Wrong),
+                (&["v=spf1 mx ip4:192.0.2.300 -all"], Wrong),
+                (&["v=spf1 mx ip6:2001:db8::/129 -all"], Wrong),
+                (
+                    &["v=spf1 ip4:192.0.2.0/24 ip6:2001:db8::/32 a/24 a:x.test/24//64 mx x=y -all"],
+                    Right,
+                ),
+                // These could refuse us before ours is reached.
+                (&["v=spf1 -ip4:0.0.0.0/0 mx -all"], Wrong),
+                (&["v=spf1 ?include:other.test mx -all"], Wrong),
+                (&["v=spf1 mx -include:other.test -all"], Right),
                 (&["v=spf1 mx -all", "v=spf1 include:other.test -all"], Wrong),
             ],
         );
@@ -422,6 +539,10 @@ mod tests {
             ),
             (&["v=spf1 -all mx"], "v=spf1 mx -all"),
             (&["v=spf1 ~mx a -all"], "v=spf1 a mx -all"),
+            (
+                &["v=spf1 -ip4:192.0.2.0/24 a mx -all"],
+                "v=spf1 mx -ip4:192.0.2.0/24 a -all",
+            ),
             // `+all` lets everybody send.
             (&["v=spf1 mx +all"], "v=spf1 mx ~all"),
             // Two records are invalid; the more lenient end wins.
@@ -449,11 +570,36 @@ mod tests {
     }
 
     #[test]
+    fn spf_stays_within_ten_lookups() {
+        let spf = |count: usize| {
+            let includes = (0..count).map(|n| format!("include:s{n}.test "));
+            format!("v=spf1 {}ip4:192.0.2.1", includes.collect::<String>())
+        };
+        let nine = check(RecordPurpose::Spf, "v=spf1 mx -all", &[&spf(9)]);
+        assert_eq!(nine.suggestion, Some(format!("{} mx", spf(9))));
+        let ten = check(RecordPurpose::Spf, "v=spf1 mx -all", &[&spf(10)]);
+        assert_eq!((ten.verdict, ten.suggestion), (Wrong, None));
+        for (record, verdict) in [
+            (format!("{} mx", spf(9)), Right),
+            (format!("{} mx", spf(10)), Wrong),
+            (format!("{} mx redirect=x.test", spf(9)), Wrong),
+        ] {
+            let judged = check(RecordPurpose::Spf, "v=spf1 mx -all", &[&record]);
+            assert_eq!(judged.verdict, verdict, "{record}");
+        }
+    }
+
+    #[test]
     fn no_suggestion_from_unusable_or_huge_records() {
         let huge = format!("v=spf1 {} -all", "ip4:192.0.2.1/28 a:x.test ".repeat(300));
         let long: String = (0..500).map(|n| format!("a:h{n}.other.test ")).collect();
         let long = format!("v=spf1 {long}-all");
-        for answer in ["v=spf1 a\u{7} -all", "v=spf1 a:\u{fc}.test -all", &long] {
+        for answer in [
+            "v=spf1 foo -all",
+            "v=spf1 a\u{7} -all",
+            "v=spf1 a:\u{fc}.test -all",
+            &long,
+        ] {
             let judged = check(RecordPurpose::Spf, "v=spf1 mx -all", &[answer]);
             assert_eq!(judged.verdict, Wrong);
             assert_eq!(judged.suggestion, None);

@@ -347,7 +347,7 @@ impl World {
         let domains = Domains::new(
             Db::new(app.clone()),
             Cloudflare::without_proxy(&format!("{}/cloudflare", internet.url)).unwrap(),
-            ReservedNames::new(["platform.test"]),
+            ReservedNames::new(["platform.test"]).unwrap(),
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];

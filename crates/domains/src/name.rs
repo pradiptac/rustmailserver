@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use resellermail_dns::MAX_LABELS;
 use url::Host;
 
 use crate::DomainError;
@@ -31,7 +32,10 @@ pub fn normalize(name: &str) -> Result<String, DomainError> {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
-    if labels.len() < 2 || name.len() > MAX_LENGTH || !labels.iter().all(valid) {
+    if !(2..=MAX_LABELS).contains(&labels.len())
+        || name.len() > MAX_LENGTH
+        || !labels.iter().all(valid)
+    {
         return Err(invalid);
     }
     Ok(name)
@@ -42,15 +46,28 @@ pub fn normalize(name: &str) -> Result<String, DomainError> {
 pub struct ReservedNames(Arc<[String]>);
 
 impl ReservedNames {
-    /// Each name covers everything below it.
-    pub fn new<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
-        Self(
-            names
-                .into_iter()
-                .map(|name| name.trim().trim_end_matches('.').to_ascii_lowercase())
-                .filter(|name| !name.is_empty())
-                .collect(),
-        )
+    /// Each name covers everything below it. Unlike a customer's domain it can
+    /// be a single label. Addresses are skipped, because nobody can add those.
+    pub fn new<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Self, DomainError> {
+        let mut reserved = Vec::new();
+        for name in names {
+            let name = name.trim();
+            let name = name.strip_suffix('.').unwrap_or(name);
+            if name.is_empty() {
+                continue;
+            }
+            match Host::parse(name) {
+                Ok(Host::Domain(name)) => reserved.push(name),
+                Ok(_) => {}
+                Err(_) => {
+                    return Err(DomainError::Invalid {
+                        field: "dns.reserved_names",
+                        message: "One of the reserved names is invalid.",
+                    });
+                }
+            }
+        }
+        Ok(Self(reserved.into()))
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -80,6 +97,9 @@ mod tests {
     #[test]
     fn refuses_what_is_no_domain() {
         let long = format!("{}.example", vec!["a"; 100].join("."));
+        // As deep as the records can be set at Cloudflare.
+        assert!(normalize("a.b.c.d.e.f.g.h.example.com").is_ok());
+        assert!(normalize("a.b.c.d.e.f.g.h.i.example.com").is_err());
         for input in [
             "",
             "example",
@@ -106,13 +126,27 @@ mod tests {
 
     #[test]
     fn reserves_names_with_everything_below() {
-        let reserved = ReservedNames::new(["Platform.test.", "", "mx.host.example"]);
-        for name in ["platform.test", "a.b.platform.test", "mx.host.example"] {
+        let names = [
+            "Platform.test.",
+            "",
+            "mx.host.example",
+            "Bücher.example",
+            "localhost",
+            "127.0.0.1",
+        ];
+        let reserved = ReservedNames::new(names).unwrap();
+        for name in [
+            "platform.test",
+            "a.b.platform.test",
+            "mx.host.example",
+            "xn--bcher-kva.example",
+        ] {
             assert!(reserved.contains(name), "{name}");
         }
         for name in ["myplatform.test", "host.example", "platform.test.example"] {
             assert!(!reserved.contains(name), "{name}");
         }
         assert!(!ReservedNames::default().contains("example.com"));
+        assert!(ReservedNames::new(["not a name"]).is_err());
     }
 }

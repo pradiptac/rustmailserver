@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.last_error\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n               ORDER BY d.id DESC LIMIT $4",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n        ), page AS (\n            SELECT d.* FROM customers t CROSS JOIN LATERAL (\n                SELECT * FROM mail.domains d\n                WHERE d.customer_id = t.id AND d.status <> 'deleted'\n                  AND ($5::text IS NULL OR d.state = $5)\n                  AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)\n                  AND ($7::uuid IS NULL OR d.id < $7)\n                ORDER BY d.id DESC LIMIT $8) d\n            ORDER BY d.id DESC LIMIT $8\n        )\n        SELECT d.id AS \"id!\", d.customer_id AS \"customer_id!\", d.name AS \"name!\",\n               d.state AS \"state!\", d.name_taken AS \"name_taken!\", d.suspension_reason,\n               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                    AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                FROM mail.domain_dns_records r\n                WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n               d.created_at AS \"created_at!\", d.verified_at, d.mail_node_id, d.last_error\n        FROM page d ORDER BY d.id DESC\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "customer_id",
+        "name": "customer_id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "name",
+        "name": "name!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "name_taken",
+        "name": "name_taken!",
         "type_info": "Bool",
         "origin": {
           "Table": {
@@ -77,7 +77,7 @@
       },
       {
         "ordinal": 7,
-        "name": "created_at",
+        "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -122,6 +122,10 @@
     ],
     "parameters": {
       "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
         "Text",
         "Text",
         "Uuid",
@@ -142,5 +146,5 @@
       true
     ]
   },
-  "hash": "961424af2db10d5b4e0d17b2a236eed4162d0c78cc872bb3d3eb83cddafd7162"
+  "hash": "cb468fed5a0b5923f40435024a83357feeed0ea849e0072735628cbdca3d897c"
 }

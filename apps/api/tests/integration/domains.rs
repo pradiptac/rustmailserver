@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use resellermail_mail_engine::MailError;
+use resellermail_provisioning_worker::work;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -386,11 +387,8 @@ async fn a_claim_is_deleted_at_once_and_an_active_domain_by_the_worker() {
     assert_eq!(read(&w, &token, &id).await["last_error"], Value::Null);
     assert_eq!(read(&w, &token, &id).await["status"], "deleting");
     add(&w, &token, "example.com").await.expect(409);
-    for action in ["suspend", "cloudflare/preview"] {
-        let path = format!("/api/v1/domains/{id}/{action}");
-        let body = json!({"reason": "abuse", "token": "x"});
-        w.post(&path, body).token(&boss).send().await.expect(409);
-    }
+    let key = json!({"token": TOKEN});
+    cloudflare(&w, &boss, &id, "preview", key).await.expect(409);
 
     *w.engine.in_use.lock().unwrap() = false;
     w.provision_later().await;
@@ -462,6 +460,243 @@ async fn a_worker_that_dies_is_replaced_at_every_step() {
     die().await;
     assert_eq!(row(&w, &id).await.0, "deleted");
     assert_eq!(w.engine.has("example.com"), None);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_lost_answer_does_not_leave_a_suspension_undone() {
+    let (w, _, token) = world().await;
+    let boss = platform(&w).await;
+    let id = active(&w, &token, "example.com").await;
+    // The server switches, but the worker never hears of it. Before the next
+    // attempt the decision is reversed.
+    for (first, then, enabled) in [("suspend", "restore", true), ("restore", "suspend", false)] {
+        act(&w, &boss, &id, "suspend").await.expect(200);
+        if first == "restore" {
+            w.provision().await;
+        }
+        act(&w, &boss, &id, first).await.expect(200);
+        *w.engine.hangs.lock().unwrap() = true;
+        let worker = w.worker();
+        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
+        assert!(step.await.is_err());
+        *w.engine.hangs.lock().unwrap() = false;
+        assert_eq!(w.engine.has("example.com"), Some(!enabled));
+        act(&w, &boss, &id, then).await.expect(200);
+        w.provision_later().await;
+        assert_eq!(
+            w.engine.has("example.com"),
+            Some(enabled),
+            "{first}, {then}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_domain_being_deleted_can_be_suspended() {
+    let (w, _, token) = world().await;
+    let boss = platform(&w).await;
+    let id = active(&w, &token, "example.com").await;
+    *w.engine.in_use.lock().unwrap() = true;
+    delete(&w, &token, &id).await.expect(204);
+    w.provision().await;
+    assert_eq!(w.engine.has("example.com"), Some(true));
+    let shown = act(&w, &boss, &id, "suspend").await.expect(200);
+    assert_eq!(shown.data()["status"], "deleting");
+    assert_eq!(shown.data()["suspension_reason"], "abuse");
+    w.provision().await;
+    assert_eq!(w.engine.has("example.com"), Some(false));
+    act(&w, &token, &id, "restore").await.expect(403);
+    act(&w, &boss, &id, "restore").await.expect(200);
+    w.provision().await;
+    assert_eq!(w.engine.has("example.com"), Some(true));
+
+    // Suspended and deleted before the worker came to it.
+    act(&w, &boss, &id, "suspend").await.expect(200);
+    delete(&w, &boss, &id).await.expect(204);
+    w.provision().await;
+    assert_eq!(w.engine.has("example.com"), Some(false));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn suspensions_do_not_wait_behind_slow_claims() {
+    let (w, customer, token) = world().await;
+    let boss = platform(&w).await;
+    let id = active(&w, &token, "example.com").await;
+    let other = active(&w, &token, "example.org").await;
+    sqlx::query(
+        "INSERT INTO mail.domains (id, customer_id, name, next_run_at)
+         SELECT gen_random_uuid(), $1, 'd' || n || '.example', now() - interval '1 hour'
+         FROM generate_series(1, 200) n",
+    )
+    .bind(customer)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value)
+         SELECT id, customer_id, 'ownership', '_resellermail.' || name, 'x=y'
+         FROM mail.domains WHERE status = 'pending'",
+    )
+    .execute(&w.root)
+    .await
+    .unwrap();
+    w.internet.zones.lock().unwrap().slow = Duration::from_secs(2);
+    let running = tokio::spawn(work(w.worker(), Duration::from_millis(50)));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    act(&w, &boss, &id, "suspend").await.expect(200);
+    delete(&w, &token, &other).await.expect(204);
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(w.engine.has("example.com"), Some(false));
+    assert_eq!(w.engine.has("example.org"), None);
+    running.abort();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn changes_on_the_mail_server_go_before_lookups() {
+    let (w, _, token) = world().await;
+    let boss = platform(&w).await;
+    let id = active(&w, &token, "example.com").await;
+    active(&w, &token, "example.org").await;
+    act(&w, &boss, &id, "suspend").await.expect(200);
+    w.sql("UPDATE mail.domains SET next_run_at = now() - interval '1 hour' WHERE name = 'example.org'")
+        .await;
+    assert!(w.worker().run_once().await.unwrap());
+    assert_eq!(w.engine.has("example.com"), Some(false));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn cloudflare_keeps_an_alias_to_a_right_record() {
+    let (w, _, token) = world().await;
+    let id = active(&w, &token, ZONE).await;
+    let alias = json!({"id": "a1", "type": "CNAME", "name": format!("_dmarc.{ZONE}"),
+                       "content": "dmarc.other.example"});
+    w.internet.zones.lock().unwrap().cloudflare = vec![alias];
+    let key = json!({"token": TOKEN});
+    let dmarc = async || {
+        let plan = cloudflare(&w, &token, &id, "preview", key.clone())
+            .await
+            .expect(200);
+        planned(plan.data())
+            .last()
+            .map(|(_, action)| action.to_string())
+    };
+    assert_eq!(dmarc().await.as_deref(), Some("conflict"));
+    // Public DNS follows the alias.
+    let mut record = read(&w, &token, &id).await["records"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    record["value"] = json!("v=DMARC1; p=reject");
+    w.internet.publish(&record);
+    w.provision_later().await;
+    assert_eq!(dmarc().await.as_deref(), Some("keep"));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn dns_that_stays_broken_is_no_longer_ok() {
+    let (w, _, token) = world().await;
+    let id = active(&w, &token, "example.com").await;
+    for record in read(&w, &token, &id).await["records"].as_array().unwrap() {
+        w.internet.publish(record);
+    }
+    w.provision_later().await;
+    w.internet.down([true, true]);
+    w.provision_later().await;
+    for (since, ok) in [("23 hours", true), ("25 hours", false)] {
+        sqlx::query(
+            "UPDATE mail.domain_dns_records SET failing_since = now() - $1::text::interval",
+        )
+        .bind(since)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        assert_eq!(read(&w, &token, &id).await["dns_ok"], ok, "{since}");
+        let list = w.get("/api/v1/domains").token(&token).send().await;
+        assert_eq!(list.expect(200).data()[0]["dns_ok"], ok, "{since}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_proof_of_a_taken_name_counts_as_long_as_it_is_there() {
+    let (w, _, first) = world().await;
+    active(&w, &first, "example.com").await;
+    let second = admin_of(&w, w.customer(None).await).await;
+    let claim = add(&w, &second, "example.com").await.expect(201);
+    let id = id_of(claim.data());
+    w.internet.publish(&claim.data()["records"][0]);
+    w.provision().await;
+    w.sql("UPDATE mail.domains SET created_at = now() - interval '40 days' WHERE name_taken")
+        .await;
+    w.provision_later().await;
+    let shown = read(&w, &second, &id).await;
+    assert_eq!(shown["name_taken"], true);
+    assert_eq!(shown["expires_at"], Value::Null);
+    // A failed lookup says nothing.
+    w.internet.down([true, true]);
+    w.provision_later().await;
+    assert_eq!(read(&w, &second, &id).await["name_taken"], true);
+    w.internet.down([false, false]);
+    w.sql("UPDATE mail.domains SET created_at = now() WHERE name_taken")
+        .await;
+    w.internet.zones.lock().unwrap().seen = Default::default();
+    w.provision_later().await;
+    assert_eq!(read(&w, &second, &id).await["name_taken"], false);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn queries_alone_separate_tenants() {
+    let w = World::new().await;
+    let t = w.tree().await;
+    w.check_node().await;
+    let owner = w.sign_in(&t.customer_admin).await;
+    let id = active(&w, &owner, "example.com").await;
+    w.sql(
+        "DO $$ DECLARE t regclass; BEGIN
+           FOREACH t IN ARRAY ARRAY['mail.domains', 'mail.domain_dns_records',
+               'customer.customers', 'reseller.resellers']::regclass[] LOOP
+             EXECUTE format('ALTER TABLE %s DISABLE ROW LEVEL SECURITY', t);
+           END LOOP; END $$",
+    )
+    .await;
+    for user in [
+        &t.sibling_admin,
+        &t.sibling_customer_admin,
+        &t.master_customer_admin,
+    ] {
+        let token = w.sign_in(user).await;
+        show(&w, &token, &id).await.expect(404);
+        delete(&w, &token, &id).await.expect(404);
+        for action in ["check", "suspend", "restore"] {
+            act(&w, &token, &id, action).await.expect(404);
+        }
+        let key = json!({"token": TOKEN, "fingerprint": "x"});
+        for step in ["preview", "apply"] {
+            cloudflare(&w, &token, &id, step, key.clone())
+                .await
+                .expect(404);
+        }
+        let list = w.get("/api/v1/domains").token(&token).send().await;
+        assert_eq!(list.expect(200).data(), &json!([]));
+        let path = format!("/api/v1/domains?customer={}", t.customer);
+        w.get(&path).token(&token).send().await.expect(404);
+        let body = json!({"customer": t.customer, "name": "example.org"});
+        w.post("/api/v1/domains", body)
+            .token(&token)
+            .send()
+            .await
+            .expect(404);
+    }
+    assert_eq!(read(&w, &owner, &id).await["status"], "active");
 }
 
 #[tokio::test]

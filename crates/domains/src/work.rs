@@ -55,6 +55,7 @@ pub struct Worker {
     /// Name of the mail node that `engine` talks to.
     node: Arc<str>,
     pace: Pace,
+    claims: bool,
 }
 
 struct Claimed {
@@ -64,13 +65,15 @@ struct Claimed {
     status: String,
     suspended: bool,
     engine_id: Option<String>,
-    engine_enabled: bool,
+    /// None: a call to the mail server was not confirmed.
+    engine_enabled: Option<bool>,
     failures: i16,
     node: Uuid,
     /// To notice a request that arrives during the work.
     next_run_at: time::OffsetDateTime,
     seconds: f64,
     expired: bool,
+    name_taken: bool,
     customer_active: bool,
 }
 
@@ -130,10 +133,20 @@ impl Worker {
             resolver,
             node: node.into(),
             pace,
+            claims: true,
         }
     }
 
-    /// Works on the domain that is due first. `false` if there is none.
+    /// Leaves domains without proof to other workers. Anybody can add those, and
+    /// make their lookups slow.
+    #[must_use]
+    pub fn without_claims(mut self) -> Self {
+        self.claims = false;
+        self
+    }
+
+    /// Works on the domain that is due first; those that need a change on the mail
+    /// server go before mere lookups. `false` if there is none.
     /// `Err` means that the result could not be stored; the domain comes back.
     pub async fn run_once(&self) -> Result<bool, sqlx::Error> {
         let Some(domain) = self.claim().await? else {
@@ -166,13 +179,14 @@ impl Worker {
                 WHERE d.status <> 'deleted' AND d.next_run_at <= now()
                   AND (d.leased_until IS NULL OR d.leased_until <= now())
                   AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)
-                ORDER BY d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+                  AND ($4 OR d.status <> 'pending')
+                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED
             )
             UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)
             FROM due, node WHERE d.id = due.id
             RETURNING d.id, d.customer_id, d.name, d.status,
                 d.suspension_reason IS NOT NULL AS "suspended!", d.engine_id, d.engine_enabled,
-                d.failures, node.id AS node, d.next_run_at,
+                d.failures, d.name_taken, node.id AS node, d.next_run_at,
                 extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
                     AS "seconds!",
                 d.created_at < now() - make_interval(days => $3) AS "expired!",
@@ -180,7 +194,8 @@ impl Worker {
             "#,
             &*self.node,
             LEASE_SECONDS,
-            CLAIM_DAYS
+            CLAIM_DAYS,
+            self.claims
         )
         .fetch_optional(tx.conn())
         .await?;
@@ -217,7 +232,8 @@ impl Worker {
     /// Returns when to come back.
     async fn step(&self, domain: &Claimed) -> Result<Duration, StepError> {
         match domain.status.as_str() {
-            "pending" if domain.expired => self.expire(domain).await,
+            // A proven claim waits for a decision of the platform, not its owner.
+            "pending" if domain.expired && !domain.name_taken => self.expire(domain).await,
             // Restoring the customer does not wake the domain; an hour is short
             // enough, and its owner can ask for a check.
             "pending" | "verified" if !domain.customer_active => Ok(HOUR),
@@ -278,6 +294,10 @@ impl Worker {
     async fn prove(&self, domain: &Claimed) -> Result<Duration, StepError> {
         let states = self.check_records(domain).await?;
         if states != [RecordState::Verified] {
+            let gone = [RecordState::Missing, RecordState::Incorrect];
+            if domain.name_taken && states.iter().any(|state| gone.contains(state)) {
+                self.set_name_taken(domain, false).await?;
+            }
             return Ok(next_check(&states, domain.seconds));
         }
         let mut tx = self.db.begin_system().await?;
@@ -306,19 +326,24 @@ impl Worker {
                     .is_some_and(|error| error.is_unique_violation()) =>
             {
                 drop(tx);
-                let mut tx = self.db.begin_system().await?;
-                sqlx::query!(
-                    "UPDATE mail.domains SET name_taken = true WHERE id = $1 AND status = 'pending'",
-                    domain.id
-                )
-                .execute(tx.conn())
-                .await?;
-                tx.commit().await?;
+                self.set_name_taken(domain, true).await?;
                 return Ok(HOUR);
             }
             Err(error) => return Err(error.into()),
         }
         Ok(Duration::ZERO)
+    }
+
+    async fn set_name_taken(&self, domain: &Claimed, taken: bool) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.domains SET name_taken = $2 WHERE id = $1 AND status = 'pending'",
+            domain.id,
+            taken
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
     }
 
     /// Creates the domain on the mail server and learns its records.
@@ -377,30 +402,44 @@ impl Worker {
         Ok(Duration::ZERO)
     }
 
-    /// Applies or lifts a suspension, then checks the records.
+    /// Applies or lifts a suspension, or checks the records. Not both in one
+    /// step, so that slow lookups don't hold up the next suspension.
     async fn maintain(&self, domain: &Claimed) -> Result<Duration, StepError> {
-        let enabled = !domain.suspended;
-        if domain.engine_enabled != enabled {
-            let id = domain
-                .engine_id
-                .clone()
-                .ok_or(DomainError::Data("engine ID"))?;
-            self.engine
-                .set_domain_enabled(&EngineDomainId(id), enabled)
-                .await?;
-            let mut tx = self.db.begin_system().await?;
-            sqlx::query!(
-                "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1",
-                domain.id,
-                enabled
-            )
-            .execute(tx.conn())
-            .await?;
-            tx.commit().await?;
-            tracing::info!(domain_id = %domain.id, enabled, "domain switched on the mail server");
+        if domain.engine_enabled != Some(!domain.suspended) {
+            let id = domain.engine_id.clone();
+            let id = EngineDomainId(id.ok_or(DomainError::Data("engine ID"))?);
+            self.switch(domain, &id).await?;
+            return Ok(Duration::ZERO);
         }
         let states = self.check_records(domain).await?;
         Ok(next_check(&states, domain.seconds))
+    }
+
+    /// Switches the domain on the mail server as the database asks.
+    async fn switch(&self, domain: &Claimed, id: &EngineDomainId) -> Result<(), StepError> {
+        let enabled = !domain.suspended;
+        // From here on the state is unknown until the server confirms it.
+        self.set_engine_enabled(domain, None).await?;
+        self.engine.set_domain_enabled(id, enabled).await?;
+        self.set_engine_enabled(domain, Some(enabled)).await?;
+        tracing::info!(domain_id = %domain.id, enabled, "domain switched on the mail server");
+        Ok(())
+    }
+
+    async fn set_engine_enabled(
+        &self,
+        domain: &Claimed,
+        enabled: Option<bool>,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1",
+            domain.id,
+            enabled
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
     }
 
     async fn remove(&self, domain: &Claimed) -> Result<Duration, StepError> {
@@ -408,6 +447,10 @@ impl Worker {
         // crash, or belong to something else after a repeated deletion.
         match self.engine.find_domain(&domain.name).await? {
             Some(found) if found.owner_ref == Some(domain.id) => {
+                // The server may refuse the deletion for a long time.
+                if domain.engine_enabled != Some(!domain.suspended) {
+                    self.switch(domain, &found.id).await?;
+                }
                 self.engine.delete_domain(&found.id).await?;
             }
             Some(_) => {
@@ -501,7 +544,7 @@ fn next_check(states: &[RecordState], seconds: f64) -> Duration {
     if states.contains(&RecordState::Propagating) {
         MINUTE
     } else if states.contains(&RecordState::ProviderFailure) {
-        5 * MINUTE
+        patience(seconds).clamp(5 * MINUTE, HOUR)
     } else if states.iter().all(|state| *state == RecordState::Verified) {
         DAY
     } else {
@@ -593,6 +636,8 @@ mod tests {
         assert_eq!(next_check(&[Missing], 2.0 * 86400.0), HOUR);
         assert_eq!(next_check(&[Missing], old), DAY);
         assert_eq!(next_check(&[Propagating, Missing], old), MINUTE);
-        assert_eq!(next_check(&[ProviderFailure, Verified], old), 5 * MINUTE);
+        for (seconds, next) in [(5.0, 5 * MINUTE), (7200.0, 10 * MINUTE), (old, HOUR)] {
+            assert_eq!(next_check(&[ProviderFailure, Verified], seconds), next);
+        }
     }
 }
