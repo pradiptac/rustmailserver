@@ -1,5 +1,8 @@
-import { PageHeader } from "@resellermail/portal/components/ui";
+import type { Metadata } from "next";
+import { Dashboard } from "@/dashboard";
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 export default function Page() {
-  return <PageHeader title="Dashboard" />;
+  return <Dashboard />;
 }
