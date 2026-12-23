@@ -23,6 +23,9 @@ enum Kind {
     Forwarder,
     Import,
     ApiKey,
+    /// A reseller or a customer.
+    Tenant,
+    Document,
 }
 
 enum Access {
@@ -44,7 +47,10 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{ApiKey, Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, User};
+    use Kind::{
+        ApiKey, Customer, Document, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, Tenant,
+        User,
+    };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -275,7 +281,29 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("POST /api/v1/api-keys", Permission),
         (
             "DELETE /api/v1/api-keys/{id}",
-            On(ApiKey, "api-keys:manage", none),
+            On(ApiKey, "api-keys:manage", none.clone()),
+        ),
+        // Only for the platform.
+        ("GET /api/v1/tax-settings", Permission),
+        ("POST /api/v1/tax-settings", Permission),
+        ("POST /api/v1/credit-notes", Permission),
+        (
+            "GET /api/v1/billing-profiles/{id}",
+            On(Tenant, "billing:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/billing-profiles/{id}",
+            On(
+                Tenant,
+                "billing:manage",
+                json!({"legal_name": "N", "address": "A", "state_code": "27"}),
+            ),
+        ),
+        ("GET /api/v1/charges", Permission),
+        ("GET /api/v1/invoices", Permission),
+        (
+            "GET /api/v1/invoices/{id}",
+            On(Document, "billing:read", none),
         ),
     ])
 }
@@ -368,6 +396,10 @@ fn mentions() -> Vec<(&'static str, Access)> {
             "GET /api/v1/api-keys?user={id}",
             On(User, "api-keys:manage", Value::Null),
         ),
+        (
+            "GET /api/v1/charges?reseller={id}",
+            On(Reseller, "billing:read", Value::Null),
+        ),
     ]
 }
 
@@ -408,7 +440,9 @@ fn any_body(route: &str) -> Value {
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
-           "csv": "", "expires_at": "2030-01-01T00:00:00Z"})
+           "csv": "", "expires_at": "2030-01-01T00:00:00Z", "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
+           "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
+           "item": 1, "net_minor": 1})
 }
 
 #[tokio::test]
@@ -515,6 +549,10 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/invoices",
+    "GET /api/v1/invoices/{id}",
+    "GET /api/v1/charges",
+    "GET /api/v1/billing-profiles/{id}",
 ];
 
 /// The key of a super administrator, with everything a key can have and even
@@ -590,6 +628,9 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
+         UNION ALL SELECT 'profile ' || t::text FROM billing.profiles t
+         UNION ALL SELECT 'document ' || t::text FROM billing.documents t
+         UNION ALL SELECT 'tax ' || t::text FROM billing.tax_settings t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -617,6 +658,8 @@ struct Scene {
     mail_of: BTreeMap<Uuid, Mail>,
     /// An API key of each user.
     key_of: BTreeMap<Uuid, Uuid>,
+    /// An invoice of each reseller and each customer.
+    document_of: BTreeMap<Uuid, Uuid>,
 }
 
 /// An API key that nobody knows the secret of.
@@ -630,6 +673,26 @@ async fn key_row(w: &World, user: Uuid) -> Uuid {
     )
     .bind(id)
     .bind(user)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
+}
+
+/// An invoice of the platform for a reseller or a customer.
+async fn document_for(w: &World, tenant: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        r#"INSERT INTO billing.documents (id, kind, number, issued_on, buyer_reseller_id,
+               buyer_customer_id, seller, buyer, place_of_supply, net_minor, cgst_minor,
+               sgst_minor, igst_minor, total_minor)
+           SELECT $1, 'invoice', 'T/' || (SELECT count(*) FROM billing.documents), '2027-01-01',
+               (SELECT id FROM reseller.resellers WHERE id = $2),
+               (SELECT id FROM customer.customers WHERE id = $2), p, p, '27', 1, 0, 0, 0, 1
+           FROM (SELECT '{"legal_name": "N", "address": "A", "state_code": "27"}'::jsonb) x (p)"#,
+    )
+    .bind(id)
+    .bind(tenant)
     .execute(&w.root)
     .await
     .unwrap();
@@ -741,7 +804,15 @@ async fn scene(w: &World) -> Scene {
         domain_of.insert(customer, domain);
         mail_of.insert(customer, mail_in(w, customer, domain).await);
     }
+    let mut document_of = BTreeMap::new();
+    let resellers = [&a, &b]
+        .into_iter()
+        .flat_map(|t| [t.master, t.reseller, t.sibling]);
+    for tenant in resellers.chain(domain_of.keys().copied()) {
+        document_of.insert(tenant, document_for(w, tenant).await);
+    }
     let mut scene = Scene {
+        document_of,
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
         mail_node,
@@ -775,6 +846,9 @@ struct Caller<'a> {
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
     api_keys: BTreeSet<Uuid>,
+    /// Resellers and customers.
+    tenants: BTreeSet<Uuid>,
+    documents: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -799,6 +873,8 @@ impl Caller<'_> {
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
             Kind::ApiKey => &self.api_keys,
+            Kind::Tenant => &self.tenants,
+            Kind::Document => &self.documents,
         }
     }
 
@@ -825,6 +901,8 @@ const SUPER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -839,6 +917,8 @@ const MASTER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 const RESELLER: &[&str] = &[
     "users:read",
@@ -852,6 +932,8 @@ const RESELLER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 const SUPPORT: &[&str] = &[
     "users:read",
@@ -862,6 +944,7 @@ const SUPPORT: &[&str] = &[
     "mail-nodes:read",
     "domains:read",
     "mailboxes:read",
+    "billing:read",
 ];
 const STAFF: &[&str] = &[
     "users:read",
@@ -879,6 +962,8 @@ const CUSTOMER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 
 impl Scene {
@@ -932,6 +1017,17 @@ impl Scene {
                     .collect(),
                 api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
+                tenants: resellers.iter().chain(customers).copied().collect(),
+                // What a customer bought from the platform is not shown to its
+                // reseller, which may be a later one.
+                documents: resellers
+                    .iter()
+                    .chain(customers.iter().filter(|_| {
+                        user.role.starts_with("CUSTOMER")
+                            || ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&user.role)
+                    }))
+                    .map(|id| self.document_of[id])
+                    .collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
             };
@@ -1085,6 +1181,7 @@ async fn foreign_ids_do_not_exist() {
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
     let api_keys: Vec<Uuid> = scene.key_of.values().copied().collect();
+    let documents: Vec<Uuid> = scene.document_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -1113,13 +1210,14 @@ async fn foreign_ids_do_not_exist() {
             );
             let everything = match kind {
                 Kind::User => &users,
-                Kind::Reseller | Kind::Customer => &tenants,
+                Kind::Reseller | Kind::Customer | Kind::Tenant => &tenants,
                 Kind::MailNode => &nodes,
                 Kind::Domain => &domains,
                 Kind::Mailbox => &mailboxes,
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
                 Kind::ApiKey => &api_keys,
+                Kind::Document => &documents,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1209,6 +1307,7 @@ async fn lists_contain_exactly_the_scope() {
                 Kind::Forwarder,
                 None,
             ),
+            ("/api/v1/invoices", "billing:read", Kind::Document, None),
         ] {
             if !caller.may(needs) {
                 w.get(path)
@@ -1272,7 +1371,8 @@ async fn the_same_requests_work_inside_the_scope() {
                     w.user(home, "CUSTOMER_ADMIN").await.id
                 }
                 Kind::Customer if in_path => w.customer(Some(a.reseller)).await,
-                Kind::Customer => a.customer,
+                Kind::Customer | Kind::Tenant => a.customer,
+                Kind::Document => scene.document_of[&a.reseller],
                 Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,

@@ -5,12 +5,16 @@ mod account;
 mod api_keys;
 mod audit;
 mod auth;
+mod billing_profiles;
+mod credit_notes;
 mod customers;
 mod domains;
 mod forwarders;
+mod invoices;
 mod mail_nodes;
 mod mailboxes;
 mod resellers;
+mod tax_settings;
 mod users;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -88,4 +92,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))
+        .routes(routes!(tax_settings::list, tax_settings::add))
+        .routes(routes!(billing_profiles::get, billing_profiles::put))
+        .routes(routes!(invoices::list))
+        .routes(routes!(invoices::get))
+        .routes(routes!(invoices::charges))
+        .routes(routes!(credit_notes::issue))
 }
