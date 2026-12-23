@@ -952,7 +952,12 @@ async fn an_unclear_refund_is_never_done_twice_nor_returned() {
         assert_eq!(s.balance().await, 0, "{fault:?}");
         let row = s.payment(&payment).await;
         assert_eq!(row["refunds"][0]["status"], "requested", "{fault:?}");
+        let before = s.w.razorpay.calls("POST /payments/:id/refund");
         s.w.work_on_payments_later().await;
+        // Looked up first, not only protected by the key of the call.
+        let again = usize::from(!matches!(fault, Fault::LostAnswer));
+        let calls = s.w.razorpay.calls("POST /payments/:id/refund");
+        assert_eq!(calls, before + again, "{fault:?}");
         let row = s.payment(&payment).await;
         assert_eq!(row["refunds"][0]["status"], "done", "{fault:?}");
         assert_eq!(s.w.razorpay.books.lock().unwrap().refunds.len(), n + 1);
@@ -1181,6 +1186,25 @@ async fn a_lost_dispute_takes_the_money_and_a_won_one_returns_it() {
     let disputed = told.iter().filter(|t| *t == "A payment is disputed");
     assert_eq!(disputed.count(), 3);
     books_are_right(&s.w).await;
+}
+
+/// The wallet holds enough, but it came from another payment.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_the_bank_took_is_not_refunded_as_well() {
+    let s = shop().await;
+    let (payment, id) = s.paid(1_000).await;
+    s.paid(5_000).await;
+    let event = s.w.razorpay.dispute_event("lost", "disp_1", &payment, 600);
+    notify(&s.w, &event).await;
+    s.w.work_on_payments().await;
+    assert_eq!(s.balance().await, 5_400);
+    s.refund(id, "a", json!({"amount_minor": 401}))
+        .await
+        .expect_error(409, "CONFLICT");
+    let rest = s.refund(id, "b", json!({})).await.expect(202);
+    assert_eq!(rest.data()["amount_minor"], 400);
+    assert_eq!(s.balance().await, 5_000);
 }
 
 #[tokio::test]

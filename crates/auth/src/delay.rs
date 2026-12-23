@@ -42,6 +42,8 @@ pub(crate) async fn begin(db: &Db, key: &[u8; 32], policy: Policy) -> Result<(),
     .execute(tx.conn())
     .await?;
     // The first `free` attempts cost nothing; then 2, 4, 8, ... seconds.
+    // `now()` is the start of a transaction: another attempt may have begun later
+    // and be counted first, so the comparison needs the clock.
     let counted = sqlx::query!(
         "INSERT INTO identity.attempt_delays AS d (key, failures, blocked_until)
          VALUES ($1, 1, now())
@@ -52,7 +54,7 @@ pub(crate) async fn begin(db: &Db, key: &[u8; 32], policy: Policy) -> Result<(),
                  ELSE least($3, power(2, least(d.failures + 2 - $2, 12)))
              END),
              updated_at = now()
-         WHERE d.blocked_until <= now()
+         WHERE d.blocked_until <= clock_timestamp()
          RETURNING failures",
         key,
         policy.free,

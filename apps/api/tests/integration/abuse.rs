@@ -4,6 +4,7 @@ use aws_lc_rs::signature::Ed25519KeyPair;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
+use crate::charging::futures_join;
 use crate::world::{Home, PASSWORD, PORTAL, World, code, link_token, random_ip, unix_now};
 
 const WRONG: &str = "wrong-password-x";
@@ -313,6 +314,21 @@ async fn the_same_code_twice_at_the_same_moment() {
     let mut results = [x.status.as_u16(), y.status.as_u16()];
     results.sort_unstable();
     assert_eq!(results, [200, 422]);
+}
+
+/// The delay starts with the fifth attempt, whichever of them began first.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn attempts_at_the_same_moment_do_not_delay_each_other() {
+    let w = World::new().await;
+    for round in 0..60 {
+        let peer = random_ip();
+        let body = json!({"email": format!("nobody{round}@example.com"), "password": WRONG});
+        let calls = (0..4).map(|_| w.post("/api/v1/auth/login", body.clone()).from(peer).send());
+        for reply in futures_join(calls).await {
+            assert_eq!(reply.status, 401, "{round}: {}", reply.body);
+        }
+    }
 }
 
 #[tokio::test]
