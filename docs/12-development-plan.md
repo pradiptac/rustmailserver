@@ -22,6 +22,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 
 **Phase 5:** `python3 scripts/test-mailboxes.py` runs the lifecycle through the API with real SMTP and IMAP, also while the worker is killed. It writes the proof of ownership and the DNS results to the database, because its domains do not exist. **Still unproven:** delivery from and to the internet, which needs a server with port 25.
 
+**Phase 6:** `python3 scripts/test-billing.py` shows on the running environment that an unpaid customer keeps its mail for 7 days, is then blocked, and after payment finds the mail of the time in between; that a payment lifts no suspension for abuse; and that a killed worker charges once. Money under parallel requests and repeated notifications are covered by the integration tests, with a simulated Razorpay. **Still unproven:** everything against the real Razorpay, which needs test keys.
+
 ## Notes for later phases
 
 | Phase | Note |

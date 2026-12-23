@@ -35,6 +35,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Buyer learns prices of the levels above | Own amounts only, neutral messages, names of plans per seller | Done |
 | Unpaid customer lifts a block for abuse by paying | Two separate blocks, the strictest counts | Done |
 | API key leaks | Limited permissions, never money, users or keys; expiry, networks, email to the owner, revocation at once | Done |
+| Notification lost during an outage of Razorpay | Open links are asked for; what was given up can be sent again from Razorpay's dashboard | Done against a simulated Razorpay |
 | Fault in calculation goes unnoticed | Balances are compared with the ledger; the readiness check reports a difference | Done; alert in 9 |
 | Outbound spam from one customer hurts everyone | 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, enforced by the mail server; no sending before SPF and DKIM were right; suspension for abuse stops mail in both directions | Done; signals planned, 9 |
 | One customer keeps the mail server busy so that others wait | Changes limited per user, repeated suspensions do nothing, blocking has its own loop, all others take turns | Done |
@@ -82,6 +83,17 @@ An independent review found no access across tenants, no domain without proof an
 - `name_taken` outlived the proof, and a proven claim expired; international reserved names had no effect; the check that each key is held by one process passed when a container was missing.
 
 Limits that remain: SPF lookups inside included records are not counted. Claims have no limit per reseller, only 50 per customer and 200 an hour per user, so many of them can still delay the proof of other new domains.
+
+## Review of Phase 6
+
+Two independent reviews, one of money and one of security, found no way into another tenant's money or documents, no double credit or charge, and no way to separate a balance from its ledger. Thirteen defects, with one from our own review, all fixed with a test each:
+
+- **Time:** a payment made on the last day could be refunded and the customer blocked if its notification came late; after a long downtime the block could follow one hour after the warning; a renewal paid early started another plan before the paid period was over, and additions after it were charged too little; a cheaper plan ordered while unpaid made the used days cheaper.
+- **Outages:** a notification that was given up could not be sent again; a voucher written late used the tax of the wrong day; an amount too high for online payment kept an unpaid customer open for ever.
+- **Privacy:** after a move, ended subscriptions still showed what the old reseller had asked for; the preview of a change revealed whether prices above the caller fall.
+- **Other:** closing a reseller and paying back could block each other in the database; an API key could end a paid subscription by closing the customer; four lists had no limit on requests.
+
+Limits that remain: disputes are believed as reported, because Razorpay offers no confirmed way to ask. Someone with the webhook secret could take from a wallet what one payment brought in, but never add money.
 
 ## Accepted for now
 

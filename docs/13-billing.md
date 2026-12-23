@@ -42,8 +42,9 @@ stateDiagram-v2
 
 | Situation | Rule |
 |---|---|
-| More: no limit and no price falls, same interval | At once, charged by day until the period ends; online, once paid |
-| Every other change | At the next renewal, if the use fits by then. Otherwise the old plan is renewed and a message is sent |
+| More: same interval, no limit falls, nor what the lowest buyer pays or its customer is asked | At once, charged by day until the period ends; online, once paid. A higher level whose price falls pays nothing more; the answer must not reveal that |
+| Every other change | At the next renewal, if the use fits by then. Otherwise the old plan is renewed and a message is sent. Online it can only be paid once the old period is over, because paying starts it |
+| Change while unpaid | Refused, because a cheaper plan would also make the used days cheaper. Pay first, or cancel and order again |
 | Paid within 7 days | The new period follows the old one |
 | Paid after the block | The new period starts on the day of payment, and the 7 days are charged too. Paying late never saves money |
 | Unpaid, blocked | What exists stays; nothing can be added |
@@ -54,7 +55,7 @@ stateDiagram-v2
 
 **The billing block is not a suspension.** It has a column of its own on the customer, and the strictest of both decides about the mail. Payment lifts only the billing block, and restoring a customer never lifts it. Mail of a blocked customer keeps arriving and is stored, forwarding addresses keep working, and its users can still sign in to pay. Nothing is ever deleted because of an unpaid bill.
 
-**Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks.
+**Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks. If a payment link is still open when the block is due, Razorpay is asked first, for one day at most.
 
 ## Wallet
 
