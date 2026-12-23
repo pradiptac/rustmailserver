@@ -34,7 +34,8 @@ export function Subscriptions({ customer, reseller, section }: {
   const me = useMe();
   const links = useLinks();
   const filters = useFilters();
-  const status = filters.choice("subscription_status", known(STATUS));
+  const name = section ? "subscription_status" : "status";
+  const status = filters.choice(name, known(STATUS));
   const list = useList(
     "/api/v1/subscriptions",
     { customer, reseller, status },
@@ -84,7 +85,7 @@ export function Subscriptions({ customer, reseller, section }: {
     >
       {!customer && (
         <FilterBar>
-          <SelectFilter filters={filters} name="subscription_status" label="Status" options={options(STATUS)} />
+          <SelectFilter filters={filters} name={name} label="Status" options={options(STATUS)} />
         </FilterBar>
       )}
       <DataTable
@@ -258,7 +259,7 @@ export function SubscriptionDetails({ id }: { id: string }) {
   const direct = platform && row && !row.sale_price;
   return (
     <>
-      <PageHeader title={row ? `Subscription of ${row.customer_name}` : "Subscription"}>
+      <PageHeader title={row ? `Subscription of ${row.customer_name}` : "Subscription"} back={links.subscriptions ? { href: links.subscriptions, label: "Subscriptions" } : undefined}>
         {row && manage && !changing && (
           <SubscriptionActions subscription={row} changed={found.set} change={() => setChanging(true)} />
         )}

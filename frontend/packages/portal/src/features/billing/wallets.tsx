@@ -12,7 +12,7 @@ import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Wallet, WalletEntry } from "../../lib/api-types";
 import { dateTime, money, words } from "../../lib/format";
-import { LinkTo } from "../../lib/links";
+import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
@@ -205,6 +205,7 @@ function AdjustDialog({ wallet, what, reverses, close, done }: {
 /** One wallet, with what its keeper can do: enter payments, corrections and the credit limit. */
 export function WalletDetails({ reseller }: { reseller: string }) {
   const me = useMe();
+  const links = useLinks();
   const path = { id: reseller };
   const found = useApi("/api/v1/wallets/{id}", { path });
   const owner = useApi("/api/v1/resellers/{id}", may(me, "resellers:read") ? { path } : null);
@@ -223,7 +224,7 @@ export function WalletDetails({ reseller }: { reseller: string }) {
   };
   return (
     <>
-      <PageHeader title={found.data ? `Wallet of ${found.data.reseller_name}` : "Wallet"}>
+      <PageHeader title={found.data ? `Wallet of ${found.data.reseller_name}` : "Wallet"} back={links.wallets ? { href: links.wallets, label: "Wallets" } : undefined}>
         {keeper && found.data && (
           <>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen("payment")}>

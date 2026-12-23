@@ -11,7 +11,7 @@ import { Card, Facts, Loaded, PageHeader, Screen } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Document, DocumentDetail, DocumentItem, DocumentKind } from "../../lib/api-types";
 import { date, money } from "../../lib/format";
-import { LinkTo } from "../../lib/links";
+import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { ApiFailure, download, errorText } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
@@ -178,6 +178,7 @@ function CreditNote({ invoice, item, close, done }: { invoice: DocumentDetail; i
 
 export function InvoiceDetails({ id }: { id: string }) {
   const me = useMe();
+  const links = useLinks();
   const found = useApi("/api/v1/invoices/{id}", { path: { id } }, (row) => (row.pdf_ready ? null : 5000));
   const [item, setItem] = useState<DocumentItem | null>(null);
   const [issued, setIssued] = useState<Document | null>(null);
@@ -213,7 +214,7 @@ export function InvoiceDetails({ id }: { id: string }) {
   ];
   return (
     <>
-      <PageHeader title={row ? `${KINDS[row.kind]} ${row.number}` : "Invoice"}>{row && <PdfButton document={row} />}</PageHeader>
+      <PageHeader title={row ? `${KINDS[row.kind]} ${row.number}` : "Invoice"} back={links.invoices ? { href: links.invoices, label: "Invoices" } : undefined}>{row && <PdfButton document={row} />}</PageHeader>
       {issued && (
         <Hint>
           <p>

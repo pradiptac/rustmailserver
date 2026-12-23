@@ -16,7 +16,7 @@ type Details =
   | "mailNode"
   /** The ID is that of the reseller. */
   | "wallet";
-type Lists = "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users";
+type Lists = "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";
 
 /** Addresses of the pages of a portal. What it has no page for is left out. */
 export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
