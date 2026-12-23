@@ -40,14 +40,14 @@ def enter(name):
         done = call("POST", "/me/mfa/confirm", {"code": totp(account["secret"])})
         live.token = done["sign_in"]["access_token"]
         save()
-    elif answer["stage"] == "mfa_required":
-        # Each code works once.
-        last = account.get("step", 0)
-        until("a new code", lambda: time.time() // 30 > last, 35)
-        account["step"] = time.time() // 30
-        save()
-        done = call("POST", "/auth/mfa/verify", {"code": totp(account["secret"])})
-        live.token = done["access_token"]
+    elif answer["stage"] == "mfa_pending":
+        # Each code works once, and somebody may have used the present one.
+        def verify():
+            try:
+                return call("POST", "/auth/mfa/verify", {"code": totp(account["secret"])})
+            except SystemExit:
+                time.sleep(10)
+        live.token = until("a code that is not used yet", verify, 70)["access_token"]
 
 
 def save():
@@ -62,7 +62,8 @@ def person(name, email, display, role, tenant=None, permissions=None):
     body = {"email": email, "display_name": display, "role": role}
     if tenant:
         body["tenant"] = {"kind": tenant[0], "id": tenant[1]}
-    user = call("POST", "/users", body, 201)["id"]
+    known = call("GET", f"/users?search={email}")
+    user = known[0]["id"] if known else call("POST", "/users", body, 201)["id"]
     if permissions:
         call("PUT", f"/users/{user}/permissions", {"permissions": permissions})
     keep = live.token
@@ -154,7 +155,7 @@ call("PUT", "/me/support-contact", {"email": "help@bluewave.test", "phone": "+91
      "help_url": "https://help.bluewave.test", "opening_hours": "Mon to Sat, 9:00 to 19:00"})
 below = named("/resellers", "Coastal Web Studio", kind="reseller", parent=master)
 person("staff", "ravi@bluewave.test", "Ravi Das", "RESELLER_STAFF", ("master", master),
-       ["customers:read", "domains:read", "mailboxes:read"])
+       ["mailboxes:manage"])
 person("reseller", "meera@coastalweb.test", "Meera Nair", "RESELLER_ADMIN", ("reseller", below))
 if call("GET", "/prices?limit=200") and not any(p.get("plan_name") == "Office Mail"
                                                for p in call("GET", "/prices?limit=200")):
