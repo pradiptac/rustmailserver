@@ -206,8 +206,8 @@ fn inbox(user: &str, password: &str) -> Result<usize, String> {
     Ok(exists)
 }
 
-/// The server accepts five messages per second from one IP address and closes
-/// the connection beyond that. The tests run in parallel, so they take turns.
+/// The server accepts five connections per second from one IP address and closes
+/// further ones. The tests run in parallel, so they take turns.
 fn pace() {
     static LAST: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = LAST.lock().unwrap_or_else(|e| e.into_inner());
@@ -978,5 +978,24 @@ async fn uses_and_app_passwords_of_a_mailbox() {
         .await
         .unwrap();
     assert_eq!(inbox(&alice, NEW_PASSWORD), Ok(0));
+    world.remove().await;
+}
+
+/// A company whose scanner or alerts write to one mailbox all day.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn one_mailbox_gets_many_messages_and_an_outside_address_25_an_hour() {
+    let world = Fixture::new(&["alice", "bob"]).await;
+    let (alice, bob) = (world.address("alice"), world.address("bob"));
+    for number in 0..30 {
+        send(&alice, PASSWORD, &bob, number.to_string()).unwrap();
+    }
+    wait_for_inbox(&bob, PASSWORD, 30);
+    let outside = format!("{}@outside.example", Uuid::new_v4().simple());
+    let sent = (0..30)
+        .map(|number| send(&alice, PASSWORD, &outside, number.to_string()))
+        .take_while(Result::is_ok)
+        .count();
+    assert_eq!(sent, 25);
     world.remove().await;
 }

@@ -35,6 +35,8 @@ pub struct Settings {
     pub emails: Option<EmailSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
+    /// The usage worker, which writes the configuration of the webmail.
+    pub webmail: Option<WebmailSettings>,
     /// The provisioning worker looks records up, the API asks Cloudflare.
     #[serde(default)]
     pub dns: DnsSettings,
@@ -99,6 +101,20 @@ impl MailSettings {
                 "mail.base_url or mail.node_hostname has no valid host name",
             ))
     }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct WebmailSettings {
+    /// Where people open the webmail of the platform, without a path.
+    pub origin: String,
+    /// How the reverse proxy reaches the webmail.
+    pub server_url: String,
+    /// How the reverse proxy and the webmail reach the mail server.
+    pub mail_url: String,
+    /// The webmail reads this directory.
+    pub config_dir: PathBuf,
+    /// The reverse proxy reads this directory.
+    pub proxy_dir: PathBuf,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -331,6 +347,14 @@ impl Settings {
         {
             return Err(ConfigError::Invalid(
                 "emails.portal_url must use https in production",
+            ));
+        }
+        if let Some(webmail) = &self.webmail
+            && production
+            && !webmail.origin.starts_with("https://")
+        {
+            return Err(ConfigError::Invalid(
+                "webmail.origin must use https in production",
             ));
         }
         if let Some(smtp) = &self.smtp

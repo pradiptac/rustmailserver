@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Builds the images. The first Stalwart build compiles the whole mail server.
-# Usage: scripts/build-images.sh [stalwart|platform|portal ...]   (default: all)
+# Usage: scripts/build-images.sh [stalwart|platform|portal|webmail ...]   (default: all)
 # `portal` builds all three portals.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# DEV_IMAGE_TAG: for a second environment on the same machine.
+tag="${DEV_IMAGE_TAG:-dev}"
 args=(--progress "${BUILD_PROGRESS:-auto}")
 # Behind an HTTPS proxy, pass it on together with its CA.
 if [[ -n "${HTTPS_PROXY:-}" ]]; then
@@ -14,7 +16,7 @@ if [[ -n "${BUILD_CA_FILE:-${SSL_CERT_FILE:-}}" ]]; then
   args+=(--secret "id=ca,src=${BUILD_CA_FILE:-$SSL_CERT_FILE}")
 fi
 
-(($#)) || set -- stalwart platform portal
+(($#)) || set -- stalwart platform portal webmail
 for image in "$@"; do
   case "$image" in
     stalwart)
@@ -25,12 +27,14 @@ for image in "$@"; do
         -t resellermail/stalwart:1.3.2-agpl infrastructure/stalwart ;;
     platform)
       docker build "${args[@]}" -f infrastructure/docker/rust.Dockerfile \
-        -t resellermail/platform:dev . ;;
+        -t "resellermail/platform:$tag" . ;;
     portal)
       for app in admin-portal reseller-portal customer-portal; do
         docker build "${args[@]}" -f infrastructure/docker/portal.Dockerfile \
-          --build-arg APP="$app" -t "resellermail/$app:dev" .
+          --build-arg APP="$app" -t "resellermail/$app:$tag" .
       done ;;
+    webmail)
+      docker build "${args[@]}" -t resellermail/webmail:1.25.1 infrastructure/webmail ;;
     *) echo "unknown image: $image" >&2; exit 2 ;;
   esac
 done
