@@ -1,6 +1,6 @@
 # 11. Security assessment
 
-Status: **done** is in the code and tested, **in review** is in the code and part of the phase under review, **planned** has a phase.
+Status: **done** is in the code and tested, **planned** has a phase.
 
 | Threat | Control | Status |
 |---|---|---|
@@ -20,11 +20,11 @@ Status: **done** is in the code and tested, **in review** is in the code and par
 | Stolen refresh token | Single use; reuse ends the session | Done |
 | Second factor bypassed or replayed | A half-finished session can do nothing else; each code works once, also in parallel | Done |
 | Staff raise their own rights | Rank check on every change, no change to oneself | Done |
-| Personal permissions give too much | Short fixed list, only for reseller staff, enforced by foreign keys; granted only by administrators who hold them; staff never act on colleagues | In review, 2 |
-| Suspension or block lifted from below | Authority of whoever set it is stored and compared; nobody changes their own tenant | In review, 2 |
-| Customer slips under a reseller that is being closed | Lock on the reseller's row, see [04](04-database-schema.md#locks) | In review, 2 |
-| Previous reseller keeps access to a moved customer | Scope is read from the database on every request | In review, 2 |
-| Cancelling an invitation deletes a real user | Refused by the code and by a database policy once a password is set | In review, 2 |
+| Personal permissions give too much | Short fixed list, only for reseller staff, enforced by foreign keys; granted only by administrators who hold them; staff never act on colleagues | Done |
+| Suspension or block lifted from below | Authority of whoever set it is stored and compared; nobody changes their own tenant | Done |
+| Customer slips under a reseller that is being closed | Lock on the reseller's row, see [04](04-database-schema.md#locks) | Done |
+| Previous reseller keeps access to a moved customer | Scope is read from the database on every request | Done |
+| Cancelling an invitation deletes a real user | Refused by the code and by a database policy once a password is set | Done |
 | Stolen database backup | Passwords, tokens and recovery codes hashed; TOTP secrets and queued emails encrypted with a key outside the database | Done |
 | XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded | Planned, 7 |
@@ -35,6 +35,12 @@ Status: **done** is in the code and tested, **in review** is in the code and par
 An independent review of the finished code found no way around sign-in, MFA or the tenant boundary, and eleven smaller defects. Ten are fixed: a password change could overwrite a reset that happened meanwhile; audit searches could occupy all database connections; the portal buffered requests of any size; customers saw the IP address of platform staff; a block from above could be lifted from below; a copied refresh token survived a password change; strangers could use up someone's reset links; a key rotation could lose queued emails; signing out and blocking could deadlock; a forwarded address was believed without a proxy.
 
 The eleventh, an invitation that was never accepted and occupies its address, can now be cancelled.
+
+## Review of Phase 2
+
+An independent review found no access across tenants, and five defects, all fixed: masters could not create resellers, because the row policy refused the insert; moving a customer out of a suspended reseller let its users sign in again; the audit entry of a move named the new reseller; the database alone would have let a customer's scope change its owner; a NUL character in a filter caused an internal error. The tests found one more: signing in while the invitation is cancelled caused an internal error.
+
+Open: staff of a reseller can be given `users:manage` and in a master `resellers:manage`, but two-step verification stays optional for them, unlike for administrators. **Proposal:** require it as soon as someone has a personal permission.
 
 ## Accepted for now
 
