@@ -40,6 +40,7 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
       reseller,
       search: filters.get(name),
       status: filters.choice(state, STATUS.map(([value]) => value)),
+      problems: filters.get(state) === "problems" || undefined,
     },
     { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : null) },
   );
@@ -60,7 +61,7 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
     >
       <FilterBar>
         <SearchFilter filters={filters} name={name} label="Search domains" />
-        <SelectFilter filters={filters} name={state} label="Status" options={STATUS} />
+        <SelectFilter filters={filters} name={state} label="Status" options={[...STATUS, ["problems", "DNS problems"]]} />
       </FilterBar>
       <DataTable<Domain>
         list={list}

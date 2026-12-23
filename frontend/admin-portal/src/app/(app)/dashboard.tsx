@@ -18,7 +18,7 @@ function tasks({ mail_nodes, domains, subscriptions }: Figures) {
     { count: mail_nodes?.unknown ?? 0, bad: false, href: "/mail-nodes", one: "mail node was not checked lately", many: "mail nodes were not checked lately", hint: "The monitoring may have stopped." },
     { count: subscriptions?.blocked ?? 0, bad: true, href: "/subscriptions?status=blocked", one: "subscription is blocked", many: "subscriptions are blocked", hint: "Unpaid for too long: nobody can read or send mail." },
     { count: subscriptions?.grace ?? 0, bad: false, href: "/subscriptions?status=grace", one: "subscription is unpaid", many: "subscriptions are unpaid", hint: "Mail still works for some days." },
-    { count: domains?.problems ?? 0, bad: false, href: "/domains?status=active", one: "domain has DNS problems", many: "domains have DNS problems", hint: "Mail may not arrive, or arrive as spam." },
+    { count: domains?.problems ?? 0, bad: false, href: "/domains?status=problems", one: "domain has DNS problems", many: "domains have DNS problems", hint: "Mail may not arrive, or arrive as spam." },
   ].filter(({ count }) => count > 0);
 }
 

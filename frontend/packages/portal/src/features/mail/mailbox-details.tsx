@@ -16,7 +16,7 @@ import { ApiFailure } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
 import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
-import { PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
+import { CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
 import { PasswordShown } from "./password-shown";
 import { MailboxBadge, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
@@ -93,6 +93,7 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
           <Aliases box={box} changed={changed} readOnly={!manage} />
           {/* Read again once a new password or a revocation has reached the mail server. */}
           {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+          <Connection box={box} />
           <OwnerSets />
         </>
       )}
@@ -209,6 +210,50 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
         </div>
         {!readOnly && <SubmitButton pending={pending} small>Save</SubmitButton>}
       </form>
+    </Card>
+  );
+}
+
+const PROTOCOLS = {
+  imap: { name: "Incoming mail (IMAP)", use: "imap" },
+  pop3: { name: "Incoming mail (POP3)", use: "pop3" },
+  smtp: { name: "Outgoing mail (SMTP)", use: "sending" },
+} as const;
+
+/** What to enter in Outlook, Thunderbird or a phone. Shows only what is allowed. */
+function Connection({ box }: { box: Mailbox }) {
+  const settings = useApi("/api/v1/mailboxes/{id}/connection", { path: { id: box.id } });
+  return (
+    <Card title="Set up a mail program">
+      <Loaded from={settings}>
+        {({ username, servers, webmail_url }) => {
+          const usable = servers.filter(({ protocol }) => box.allowed[PROTOCOLS[protocol].use]);
+          return (
+            <div className="space-y-5">
+              <p>
+                Mail can be read without any setup in{" "}
+                <a href={webmail_url} target="_blank" rel="noopener" className="link">
+                  webmail<span className="sr-only"> (opens in a new tab)</span>
+                </a>
+                .
+              </p>
+              {servers.length > 0 && usable.length === 0 && <p>Mail programs are switched off for this mailbox.</p>}
+              {usable.length > 0 && (
+                <>
+                  <CopyValue label="User name" value={username} hint="The password is that of the mailbox, or an app password." />
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {usable.map(({ protocol, host, port }) => (
+                      <div key={protocol}>
+                        <CopyValue label={PROTOCOLS[protocol].name} value={host} hint={`Port ${port}, encryption SSL/TLS`} />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        }}
+      </Loaded>
     </Card>
   );
 }

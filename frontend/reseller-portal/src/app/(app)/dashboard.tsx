@@ -44,7 +44,7 @@ function tasks({ domains, subscriptions, wallet }: Figures) {
     domains && {
       count: domains.problems,
       bad: false,
-      href: "/domains?status=active",
+      href: "/domains?status=problems",
       text: some(domains.problems, "domain has DNS problems", "domains have DNS problems"),
       hint: "Mail may not arrive, or arrive as spam.",
     },
