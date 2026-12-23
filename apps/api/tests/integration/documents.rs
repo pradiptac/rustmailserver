@@ -7,7 +7,7 @@ use time::{Date, format_description::well_known::Iso8601};
 use uuid::Uuid;
 
 use crate::{
-    charging::{balance, books_are_right, futures_join, subscription},
+    charging::{balance, books_are_right, deadlocks, futures_join, nothing_below, subscription},
     world::{Home, Reply, User, World},
 };
 
@@ -827,6 +827,42 @@ async fn credit_notes_never_exceed_the_item() {
         .send()
         .await
         .expect_error(422, "VALIDATION_FAILED");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn closing_a_reseller_and_a_credit_note_never_block_each_other() {
+    let w = World::new().await;
+    let admin = platform(&w).await;
+    let t = w.tree().await;
+    profile(&w, t.master, "Master", "27").await;
+    let subscription = subscription(&w, t.customer).await;
+    Sale::new(subscription, t.master, "2027-01-02T00:00:00Z", 100_000)
+        .store(&w)
+        .await;
+    all_monthly(&w, "2027-02-01").await;
+    nothing_below(&w, t.master).await;
+    let invoice: Uuid = sqlx::query_scalar("SELECT id FROM billing.documents")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    let token = w.sign_in(&admin).await;
+    let body = json!({"invoice": invoice, "item": 1, "net_minor": 100, "reason": "Outage"});
+    // Or the first closing would succeed.
+    credit(&w, &token, "first", body.clone()).await.expect(201);
+    let path = format!("/api/v1/resellers/{}/close", t.master);
+    for round in 0..40 {
+        w.reset_limits(admin.id).await;
+        let key = format!("r{round}");
+        let closing = futures_join((0..4).map(|_| w.post(&path, json!({})).token(&token).send()));
+        let (closed, note) = tokio::join!(closing, credit(&w, &token, &key, body.clone()));
+        note.expect(201);
+        for reply in closed {
+            reply.expect_error(409, "CONFLICT");
+        }
+    }
+    assert_eq!(balance(&w, t.master).await, 41 * 118);
+    assert_eq!(deadlocks(&w).await, 0);
 }
 
 #[tokio::test]

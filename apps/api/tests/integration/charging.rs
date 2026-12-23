@@ -185,6 +185,29 @@ async fn many_charges_at_once_never_exceed_balance_and_credit() {
     books_are_right(&w).await;
 }
 
+/// How often PostgreSQL had to break a deadlock in this database.
+pub async fn deadlocks(w: &World) -> i64 {
+    sqlx::query_scalar("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap()
+}
+
+/// Closes everything below this master, so that closing it comes to its wallet.
+pub async fn nothing_below(w: &World, master: Uuid) {
+    for sql in [
+        "UPDATE customer.customers SET status = 'closed' WHERE reseller_id = $1 OR reseller_id IN
+             (SELECT id FROM reseller.resellers WHERE parent_id = $1)",
+        "UPDATE reseller.resellers SET status = 'closed' WHERE parent_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(master)
+            .execute(&w.root)
+            .await
+            .unwrap();
+    }
+}
+
 /// Runs all at the same time.
 pub async fn futures_join<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
     let mut pending: Vec<_> = futures.map(|f| (Box::pin(f), None)).collect();

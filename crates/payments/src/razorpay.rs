@@ -261,7 +261,7 @@ impl Razorpay {
             .basic_auth(&self.key_id, Some(self.key_secret.expose_secret()))
             .send()
             .await
-            .map_err(|e| ProviderError::Unclear(http::reason(&e)))?;
+            .map_err(|e| http::unreachable(&e))?;
         let status = response.status();
         tracing::debug!(status = status.as_u16(), "Razorpay call");
         match status {
@@ -271,15 +271,13 @@ impl Razorpay {
             }
             StatusCode::CONFLICT => return Err(ProviderError::InProgress),
             _ if status.is_success() || status.is_client_error() => {}
-            _ => return Err(ProviderError::Unclear("server error")),
+            _ => return Err(ProviderError::Unreachable("server error")),
         }
-        let body = http::read_body(response, MAX_BODY)
-            .await
-            .map_err(ProviderError::Unclear)?;
+        let body = http::read_body(response, MAX_BODY).await?;
         if status.is_client_error() {
             // Without its envelope the answer comes from something in between.
             let failure = serde_json::from_slice::<Failure>(&body)
-                .map_err(|_| ProviderError::Unclear("an error that is not documented"))?;
+                .map_err(|_| ProviderError::Unreachable("an error that is not documented"))?;
             let text = failure.error.description.unwrap_or_default();
             if text.to_lowercase().contains("in progress") {
                 return Err(ProviderError::InProgress);

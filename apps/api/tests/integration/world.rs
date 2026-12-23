@@ -185,7 +185,7 @@ pub struct Call<'a> {
     method: String,
     path: String,
     headers: HeaderMap,
-    body: Option<Value>,
+    body: Option<String>,
     peer: IpAddr,
 }
 
@@ -197,7 +197,11 @@ impl Call<'_> {
         self.headers.insert(name, value.parse().unwrap());
         self
     }
-    pub fn json(mut self, body: Value) -> Self {
+    pub fn json(self, body: Value) -> Self {
+        self.text(body.to_string())
+    }
+    /// JSON exactly as it is written.
+    pub fn text(mut self, body: String) -> Self {
         self.body = Some(body);
         self
     }
@@ -212,10 +216,10 @@ impl Call<'_> {
         for (name, value) in &self.headers {
             request = request.header(name, value);
         }
-        let body = match &self.body {
+        let body = match self.body {
             Some(body) => {
                 request = request.header("content-type", "application/json");
-                Body::from(body.to_string())
+                Body::from(body)
             }
             None => Body::empty(),
         };

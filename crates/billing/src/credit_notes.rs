@@ -89,8 +89,14 @@ pub async fn issue(
 
     let mut tx = tx.into_system().await?;
     let conn = tx.conn();
-    // Before the documents, as everywhere.
+    // The reseller, its wallet, then the documents: in this order everywhere.
     if let Buyer::Reseller(reseller) = buyer {
+        sqlx::query!(
+            "SELECT id FROM reseller.resellers WHERE id = $1 FOR SHARE",
+            reseller
+        )
+        .fetch_one(&mut *conn)
+        .await?;
         sqlx::query!(
             "SELECT reseller_id FROM reseller.reseller_wallets WHERE reseller_id = $1 FOR UPDATE",
             reseller
