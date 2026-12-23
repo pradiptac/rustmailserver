@@ -396,6 +396,7 @@ impl World {
             .await
             .unwrap();
         for limit in [
+            "list",
             "search",
             "mailbox",
             "mailbox-change",

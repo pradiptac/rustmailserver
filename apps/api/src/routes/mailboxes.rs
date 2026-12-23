@@ -24,6 +24,8 @@ pub struct ListParams {
     cursor: Option<Uuid>,
     status: Option<MailboxStatus>,
     customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    reseller: Option<Uuid>,
     domain: Option<Uuid>,
     import: Option<Uuid>,
     /// Part of the address, in any case.
@@ -49,6 +51,7 @@ pub async fn list(
     let filter = MailboxFilter {
         status: params.status,
         customer: params.customer,
+        reseller: params.reseller,
         domain: params.domain,
         import: params.import,
         search: params.search.filter(|text| !text.is_empty()),

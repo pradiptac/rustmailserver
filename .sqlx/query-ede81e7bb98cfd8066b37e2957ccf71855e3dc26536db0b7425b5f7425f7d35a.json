@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name FROM customer.customers\n                 WHERE ($1 OR id = $3 OR reseller_id IN (\n                           SELECT descendant_id FROM reseller.reseller_hierarchy\n                           WHERE ancestor_id = $2))\n                   AND strpos(lower(name), $4) > 0\n                 ORDER BY starts_with(lower(name), $4) DESC, id DESC LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ede81e7bb98cfd8066b37e2957ccf71855e3dc26536db0b7425b5f7425f7d35a"
+}

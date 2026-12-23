@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_tokens SET used_at = now()\n         WHERE user_id = $1 AND used_at IS NULL AND ($2::text IS NULL OR purpose = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f07e87724204e3dc9217972fdd2ccf830be7db906d50e3b673fa8c4f499e0c9"
+}

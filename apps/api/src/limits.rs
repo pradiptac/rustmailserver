@@ -34,6 +34,8 @@ pub const INVITE: Limit = limit("invite", 100, 3600);
 pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
+/// Own name and contact, per user.
+pub const OWN_DATA: Limit = limit("own-data", 60, 3600);
 /// New mailboxes and forwarding addresses per user.
 pub const MAILBOX: Limit = limit("mailbox", 300, 3600);
 /// Changes of mailboxes and forwarding addresses per user. Each is work for the
@@ -66,6 +68,11 @@ pub const LIST: Limit = Limit {
 pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)
+};
+/// The figures of the first page, per user: counts whole tables.
+pub const SUMMARY: Limit = Limit {
+    fail_open: true,
+    ..limit("summary", 60, 60)
 };
 /// The limit for a list, which can also be searched.
 pub fn reading(search: Option<&str>) -> Limit {

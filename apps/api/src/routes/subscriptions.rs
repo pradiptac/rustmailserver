@@ -23,6 +23,8 @@ pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
     customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    reseller: Option<Uuid>,
     status: Option<Status>,
 }
 
@@ -41,6 +43,7 @@ pub async fn list(
     let page = page_request(params.limit, params.cursor)?;
     let filter = SubscriptionFilter {
         customer: params.customer,
+        reseller: params.reseller,
         status: params.status,
     };
     let page = state.billing.subscriptions(&actor, filter, page).await?;

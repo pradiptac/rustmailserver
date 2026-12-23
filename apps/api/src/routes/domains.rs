@@ -23,6 +23,8 @@ pub struct ListParams {
     cursor: Option<Uuid>,
     status: Option<DomainStatus>,
     customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    reseller: Option<Uuid>,
     /// Part of the name, in any case.
     search: Option<String>,
 }
@@ -46,6 +48,7 @@ pub async fn list(
     let filter = DomainFilter {
         status: params.status,
         customer: params.customer,
+        reseller: params.reseller,
         search: params.search.filter(|text| !text.is_empty()),
     };
     let page = state.domains.list(&actor, &filter, page).await?;

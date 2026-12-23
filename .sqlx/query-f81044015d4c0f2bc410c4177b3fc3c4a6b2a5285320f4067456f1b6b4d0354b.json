@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name, c.contact_email, c.contact_phone, c.reseller_id IS NULL AS \"direct!\",\n                      (SELECT l.state FROM billing.limits(c.id) l) AS billing_state,\n                      c.billing_blocked_at IS NOT NULL AS billing_blocked\n               FROM customer.customers c WHERE c.id = $1 AND c.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "contact_email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "contact_email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "contact_phone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "contact_phone"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "direct!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "billing_state",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "billing_blocked",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f81044015d4c0f2bc410c4177b3fc3c4a6b2a5285320f4067456f1b6b4d0354b"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\", coalesce(sum(amount_minor), 0)::bigint AS \"amount_minor!\"\n           FROM billing.payments\n           WHERE $1 AND outcome = 'applied'\n             AND created_at >= date_trunc('month', now(), 'Asia/Kolkata')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "amount_minor!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3c3b285ab2efb8c3fa648c0c3748bc5469030d0ba1af333ca368e1552f623ce9"
+}

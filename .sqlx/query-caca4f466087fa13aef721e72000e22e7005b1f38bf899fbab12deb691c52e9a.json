@@ -1,0 +1,93 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT a.id, a.local_part || '@' || d.name AS \"address!\",\n                       a.mailbox_id AS \"mailbox!\", m.local_part || '@' || d.name AS \"mailbox_address!\",\n                       a.domain_id AS domain, a.customer_id AS customer, c.name AS customer_name\n                FROM mail.addresses a\n                JOIN mail.domains d ON d.id = a.domain_id\n                JOIN mail.mailboxes m ON m.id = a.mailbox_id\n                JOIN customer.customers c ON c.id = a.customer_id\n                WHERE a.alias AND ($1::uuid IS NULL OR a.domain_id = $1)\n                  AND ($2::text IS NULL OR strpos(a.local_part || '@' || d.name, lower($2)) > 0)\n                  AND ($3::uuid IS NULL OR a.id < $3)\n                ORDER BY a.id DESC LIMIT $4\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "mailbox!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "mailbox_address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "domain",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "customer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "caca4f466087fa13aef721e72000e22e7005b1f38bf899fbab12deb691c52e9a"
+}

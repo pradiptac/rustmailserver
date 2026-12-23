@@ -3,6 +3,7 @@
 //! Knows nothing about HTTP. Every operation that changes something writes its
 //! audit entry in the same transaction.
 
+mod address;
 mod delay;
 mod emails;
 mod jwt;

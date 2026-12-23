@@ -10,6 +10,10 @@ pub enum Notice<'a> {
     MfaDisabled,
     MfaReset,
     RecoveryCodeUsed { left: i64 },
+    ConfirmEmail { token: &'a str, hours: i32 },
+    EmailTaken,
+    EmailChangeRequested { new: &'a str },
+    EmailChanged { new: &'a str },
 }
 
 const NOT_YOU: &str = "If this was not you, reset your password now and tell your administrator.";
@@ -75,6 +79,37 @@ impl Notice<'_> {
                 format!(
                     "Someone signed in to your account with a recovery code. You have {left} \
                      left.\n\n{NOT_YOU}"
+                ),
+            ),
+            Self::ConfirmEmail { token, hours } => (
+                "Confirm your new address",
+                format!(
+                    "Someone wants to use this address to sign in to ResellerMail.\n\nConfirm it \
+                     here:\n{}\n\nThe link works once and for {hours} hours. If you did not ask \
+                     for it, ignore this email; nothing changes.",
+                    link(portal, "confirm-email", token)
+                ),
+            ),
+            Self::EmailTaken => (
+                "Your address is already in use",
+                "Someone wanted to use this address for another ResellerMail account. It already \
+                 belongs to an account, so nothing was changed. If this was not you, ignore this \
+                 email."
+                    .to_owned(),
+            ),
+            Self::EmailChangeRequested { new } => (
+                "Your address is about to change",
+                format!(
+                    "Someone who knows your password asked to change the address of your account \
+                     to {new}. It changes when the link in the email to that address is used.\n\n\
+                     If this was not you, change your password now. The link then stops working."
+                ),
+            ),
+            Self::EmailChanged { new } => (
+                "Your address was changed",
+                format!(
+                    "From now on, sign in to your account with {new}. Your other sessions were \
+                     ended.\n\nIf this was not you, tell your administrator at once."
                 ),
             ),
         };

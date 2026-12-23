@@ -24,9 +24,15 @@ pub struct Reseller {
     pub kind: ResellerKind,
     /// Master reseller above. Absent if there is none in your scope.
     pub parent: Option<Uuid>,
+    pub parent_name: Option<String>,
     pub name: String,
     pub contact_email: Option<String>,
     pub contact_phone: Option<String>,
+    /// Customers directly under it that are not closed.
+    pub customers: i64,
+    /// What is in its wallet. Absent if you may not see bills, or if it is not
+    /// directly below you.
+    pub balance_minor: Option<i64>,
     pub status: TenantStatus,
     pub suspension_reason: Option<SuspensionReason>,
     #[serde(with = "time::serde::rfc3339")]
@@ -37,6 +43,9 @@ struct Row {
     id: Uuid,
     kind: String,
     parent_id: Option<Uuid>,
+    parent_name: Option<String>,
+    customers: i64,
+    balance_minor: Option<i64>,
     name: String,
     contact_email: Option<String>,
     contact_phone: Option<String>,
@@ -56,6 +65,9 @@ impl TryFrom<Row> for Reseller {
                 _ => return Err(TenantError::Data("reseller kind")),
             },
             parent: row.parent_id,
+            parent_name: row.parent_name,
+            customers: row.customers,
+            balance_minor: row.balance_minor,
             name: row.name,
             contact_email: row.contact_email,
             contact_phone: row.contact_phone,
@@ -90,6 +102,7 @@ pub struct ResellerFilter {
 /// Newest first. `id` narrows the result to one reseller.
 async fn select(
     tx: &mut ScopedTx,
+    actor: &Identity,
     id: Option<Uuid>,
     filter: &ResellerFilter,
     page: PageRequest,
@@ -100,6 +113,13 @@ async fn select(
         r#"
         SELECT r.id, r.kind,
                CASE WHEN $2::uuid IS DISTINCT FROM r.id THEN r.parent_id END AS parent_id,
+               (SELECT p.name FROM reseller.resellers p
+                WHERE p.id = r.parent_id AND $2::uuid IS DISTINCT FROM r.id) AS parent_name,
+               (SELECT count(*) FROM customer.customers c
+                WHERE c.reseller_id = r.id AND c.status <> 'closed') AS "customers!",
+               (SELECT w.balance_minor FROM reseller.reseller_wallets w
+                WHERE w.reseller_id = r.id AND $9 AND ($1 OR $2 IN (r.id, r.parent_id)))
+                   AS balance_minor,
                r.name, r.contact_email, r.contact_phone, r.status, r.suspension_reason, r.created_at
         FROM reseller.resellers r
         WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -119,17 +139,18 @@ async fn select(
         filter.search.as_deref(),
         page.before,
         page.limit + 1,
+        actor.has(Permission::BillingRead),
     )
     .fetch_all(tx.conn())
     .await
 }
 
-async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Reseller, TenantError> {
+async fn find(tx: &mut ScopedTx, actor: &Identity, id: Uuid) -> Result<Reseller, TenantError> {
     let one = PageRequest {
         limit: 1,
         before: None,
     };
-    select(tx, Some(id), &ResellerFilter::default(), one)
+    select(tx, actor, Some(id), &ResellerFilter::default(), one)
         .await?
         .pop()
         .ok_or(TenantError::NotFound)?
@@ -162,7 +183,7 @@ async fn target(
         status: TenantStatus::parse(&row.status)?,
         rank: row.status_rank,
     };
-    Ok((find(tx, id).await?, current, tenant))
+    Ok((find(tx, actor, id).await?, current, tenant))
 }
 
 impl Tenants {
@@ -176,7 +197,7 @@ impl Tenants {
         if let Some(parent) = filter.parent {
             resolve_reseller(&mut tx, parent).await?;
         }
-        let rows = select(&mut tx, None, filter, page).await?;
+        let rows = select(&mut tx, actor, None, filter, page).await?;
         tx.commit().await?;
         page_of(Page::from_rows(rows, page.limit, |row| row.id))
     }
@@ -187,7 +208,7 @@ impl Tenants {
         id: ResellerId,
     ) -> Result<Reseller, TenantError> {
         let mut tx = self.begin(actor, Permission::ResellersRead).await?;
-        let reseller = find(&mut tx, id.as_uuid()).await?;
+        let reseller = find(&mut tx, actor, id.as_uuid()).await?;
         tx.commit().await?;
         Ok(reseller)
     }
@@ -246,7 +267,7 @@ impl Tenants {
         entry
             .record(&mut tx, Action::ResellerCreated, json!({"name": name}))
             .await?;
-        let reseller = find(&mut tx, id).await?;
+        let reseller = find(&mut tx, actor, id).await?;
         tx.commit().await?;
         Ok(reseller)
     }
@@ -276,7 +297,7 @@ impl Tenants {
         )
         .execute(tx.conn())
         .await?;
-        let after = find(&mut tx, id).await?;
+        let after = find(&mut tx, actor, id).await?;
         let entry = Entry {
             actor,
             resource: ("reseller", id),
@@ -444,6 +465,6 @@ async fn set_status(
     .execute(tx.conn())
     .await?;
     entry.record(&mut tx, action, detail).await?;
-    let reseller = find(&mut tx, id).await?;
+    let reseller = find(&mut tx, entry.actor, id).await?;
     Ok((tx, reseller))
 }

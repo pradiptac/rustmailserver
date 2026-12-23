@@ -1,6 +1,6 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_billing::plans::{Contents, NewPlan, Plan, PlanStatus};
+use resellermail_billing::plans::{Contents, NewPlan, Plan, PlanFilter, PlanStatus};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -19,6 +19,8 @@ pub struct ListParams {
     cursor: Option<Uuid>,
     /// Only the platform sees retired ones.
     status: Option<PlanStatus>,
+    /// Part of the name, in any case.
+    search: Option<String>,
 }
 
 /// What you can buy, newest first. The platform sees all plans.
@@ -31,9 +33,16 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Plan>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::LIST, &who).await?;
+    state
+        .limits
+        .check(limits::reading(params.search.as_deref()), &who)
+        .await?;
     let page = page_request(params.limit, params.cursor)?;
-    let page = state.billing.plans(&actor, params.status, page).await?;
+    let filter = PlanFilter {
+        status: params.status,
+        search: params.search.filter(|text| !text.is_empty()),
+    };
+    let page = state.billing.plans(&actor, &filter, page).await?;
     Ok(ListResponse {
         data: page.items,
         page: PageInfo {

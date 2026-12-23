@@ -5,7 +5,7 @@
 use ipnetwork::IpNetwork;
 use resellermail_core::{Client, Page, PageRequest, UserId};
 use resellermail_rbac::{ScopedTx, Tenant};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -36,6 +36,8 @@ actions! {
     MfaDisabled = "mfa.disabled", "security";
     RecoveryCodeUsed = "mfa.recovery_code_used", "security";
     RecoveryCodesReplaced = "mfa.recovery_codes_replaced", "security";
+    UserEmailChangeRequested = "user.email_change_requested", "security";
+    UserEmailChanged = "user.email_changed", "security";
     InvitationAccepted = "user.invitation_accepted", "security";
     UserInvited = "user.invited", "admin";
     UserRenamed = "user.renamed", "admin";
@@ -154,13 +156,34 @@ pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sql
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = AuditCategory)]
+pub enum Category {
+    /// Sign-in, passwords and everything else about the safety of accounts.
+    Security,
+    Admin,
+}
+
+impl Category {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Security => "security",
+            Self::Admin => "admin",
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Filter {
+    pub category: Option<Category>,
     pub action: Option<String>,
     pub actor: Option<Uuid>,
     pub resource: Option<Uuid>,
     pub from: Option<time::OffsetDateTime>,
     pub to: Option<time::OffsetDateTime>,
+    /// Only entries about this tenant itself. Find it in the scope first.
+    pub tenant: Option<Tenant>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -176,6 +199,8 @@ pub struct Entry {
     /// Absent, like `ip` and `request_id`, when the actor is outside the
     /// reader's scope.
     pub actor_email: Option<String>,
+    /// Like `actor_email`.
+    pub actor_name: Option<String>,
     pub resource_type: String,
     pub resource_id: Uuid,
     pub reseller_id: Option<Uuid>,
@@ -193,13 +218,20 @@ pub async fn search(
     page: PageRequest,
 ) -> Result<Page<Entry>, sqlx::Error> {
     let scope = tx.scope().filter();
-    let rows = if scope.all {
+    let category = filter.category.map(Category::as_str);
+    let (reseller, customer) = (
+        filter.tenant.and_then(Tenant::reseller_id),
+        filter.tenant.and_then(Tenant::customer_id),
+    );
+    // With a tenant, the second query is better for the platform as well: it
+    // goes through the index of that tenant.
+    let rows = if scope.all && reseller.is_none() && customer.is_none() {
         sqlx::query_as!(
             Entry,
             r#"
         SELECT a.id AS "id!", a.created_at AS "created_at!", a.category AS "category!",
                a.action AS "action!", a.actor_user_id AS "actor_user_id?",
-               u.email AS "actor_email?", a.resource_type AS "resource_type!",
+               u.email AS "actor_email?", u.display_name AS "actor_name?", a.resource_type AS "resource_type!",
                a.resource_id AS "resource_id!", a.reseller_id AS "reseller_id?",
                a.customer_id AS "customer_id?",
                host(a.ip) AS "ip?",
@@ -212,6 +244,7 @@ pub async fn search(
           AND ($4::timestamptz IS NULL OR a.created_at >= $4)
           AND ($5::timestamptz IS NULL OR a.created_at < $5)
           AND ($6::uuid IS NULL OR a.id < $6)
+          AND ($8::text IS NULL OR a.category = $8)
         ORDER BY a.id DESC LIMIT $7
         "#,
             filter.action.as_deref(),
@@ -221,6 +254,7 @@ pub async fn search(
             filter.to,
             page.before,
             page.limit + 1,
+            category,
         )
         .fetch_all(tx.conn())
         .await?
@@ -237,8 +271,16 @@ pub async fn search(
         ), customers AS MATERIALIZED (
             SELECT id FROM customer.customers
             WHERE id = $2 OR reseller_id IN (SELECT id FROM resellers)
+        ), chosen_resellers AS MATERIALIZED (
+            SELECT id FROM resellers
+            WHERE $11::uuid IS NULL AND $12::uuid IS NULL
+            UNION ALL SELECT $11 WHERE $13 OR $11 IN (SELECT id FROM resellers)
+        ), chosen_customers AS MATERIALIZED (
+            SELECT id FROM customers
+            WHERE $11::uuid IS NULL AND $12::uuid IS NULL
+            UNION ALL SELECT $12 WHERE $13 OR $12 IN (SELECT id FROM customers)
         ), entries AS (
-            SELECT a.* FROM resellers t CROSS JOIN LATERAL (
+            SELECT a.* FROM chosen_resellers t CROSS JOIN LATERAL (
                 SELECT * FROM audit.audit_logs a WHERE a.reseller_id = t.id
           AND ($3::text IS NULL OR a.action = $3)
           AND ($4::uuid IS NULL OR a.actor_user_id = $4)
@@ -246,9 +288,10 @@ pub async fn search(
           AND ($6::timestamptz IS NULL OR a.created_at >= $6)
           AND ($7::timestamptz IS NULL OR a.created_at < $7)
           AND ($8::uuid IS NULL OR a.id < $8)
+          AND ($10::text IS NULL OR a.category = $10)
                 ORDER BY a.id DESC LIMIT $9) a
             UNION ALL
-            SELECT a.* FROM customers t CROSS JOIN LATERAL (
+            SELECT a.* FROM chosen_customers t CROSS JOIN LATERAL (
                 SELECT * FROM audit.audit_logs a WHERE a.customer_id = t.id
           AND ($3::text IS NULL OR a.action = $3)
           AND ($4::uuid IS NULL OR a.actor_user_id = $4)
@@ -256,13 +299,14 @@ pub async fn search(
           AND ($6::timestamptz IS NULL OR a.created_at >= $6)
           AND ($7::timestamptz IS NULL OR a.created_at < $7)
           AND ($8::uuid IS NULL OR a.id < $8)
+          AND ($10::text IS NULL OR a.category = $10)
                 ORDER BY a.id DESC LIMIT $9) a
         ), newest AS (
             SELECT * FROM entries ORDER BY id DESC LIMIT $9
         )
         SELECT a.id AS "id!", a.created_at AS "created_at!", a.category AS "category!",
                a.action AS "action!", a.actor_user_id AS "actor_user_id?",
-               u.email AS "actor_email?", a.resource_type AS "resource_type!",
+               u.email AS "actor_email?", u.display_name AS "actor_name?", a.resource_type AS "resource_type!",
                a.resource_id AS "resource_id!", a.reseller_id AS "reseller_id?",
                a.customer_id AS "customer_id?",
                CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN host(a.ip) END AS "ip?",
@@ -270,7 +314,7 @@ pub async fn search(
                CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.detail
                     ELSE a.detail - 'api_key_id' END AS "detail!"
         FROM newest a LEFT JOIN identity.users u ON u.id = a.actor_user_id
-             AND (u.reseller_id IN (SELECT id FROM resellers)
+             AND ($13 OR u.reseller_id IN (SELECT id FROM resellers)
                   OR u.customer_id IN (SELECT id FROM customers))
         ORDER BY a.id DESC LIMIT $9
         "#,
@@ -283,6 +327,10 @@ pub async fn search(
             filter.to,
             page.before,
             page.limit + 1,
+            category,
+            reseller,
+            customer,
+            scope.all,
         )
         .fetch_all(tx.conn())
         .await?

@@ -3,7 +3,7 @@ use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_auth::{LoginRecord, SessionInfo, Tokens};
 use resellermail_core::SessionId;
 use resellermail_rbac::{Identity, Permission, Role, Stage};
-use resellermail_tenants::TenantRef;
+use resellermail_tenants::{OwnTenant, TenantRef};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -27,19 +27,18 @@ pub struct Me {
     tenant: TenantRef,
     /// Absent for the platform.
     tenant_name: Option<String>,
+    /// Whether the tenant buys from the platform and not from a reseller.
+    /// Absent for the platform.
+    direct: Option<bool>,
     mfa_enabled: bool,
     /// Whether the role or a personal permission requires two-step verification.
     mfa_required: bool,
     stage: SignInStage,
 }
 
-/// The signed-in user. Also answers before the second factor, so that the
-/// portal knows which step comes next.
-#[utoipa::path(get, path = "/api/v1/me", tag = "account", security(("access_token" = [])),
-    responses((status = 200, body = ApiResponse<Me>), (status = 401, body = ApiError)))]
-pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
-    ApiResponse {
-        data: Me {
+impl From<Identity> for Me {
+    fn from(identity: Identity) -> Self {
+        Self {
             id: identity.user_id.as_uuid(),
             mfa_required: identity.mfa_required(),
             role: identity.role,
@@ -50,12 +49,123 @@ pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
             },
             tenant: identity.tenant.into(),
             tenant_name: identity.tenant_name,
+            direct: identity.direct,
             mfa_enabled: identity.mfa_enabled,
             stage: identity.stage.into(),
             email: identity.email,
             display_name: identity.display_name,
-        },
+        }
     }
+}
+
+/// The signed-in user. Also answers before the second factor, so that the
+/// portal knows which step comes next.
+#[utoipa::path(get, path = "/api/v1/me", tag = "account", security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Me>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError)))]
+pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
+    ApiResponse {
+        data: identity.into(),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct RenameOwn {
+    display_name: String,
+}
+
+/// Change your own name.
+#[utoipa::path(patch, path = "/api/v1/me", tag = "account", request_body = RenameOwn,
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Me>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError), (status = 422, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn rename(
+    State(state): State<AppState>,
+    SignedIn(mut identity): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<RenameOwn>,
+) -> Result<ApiResponse<Me>> {
+    let who = identity.user_id.to_string();
+    state.limits.check(limits::OWN_DATA, &who).await?;
+    identity.display_name = state
+        .users
+        .rename_own(&identity, &body.display_name, &client)
+        .await?;
+    Ok(ApiResponse {
+        data: identity.into(),
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeEmail {
+    email: String,
+    #[schema(value_type = String, format = Password)]
+    current_password: SecretString,
+}
+
+/// Ask for another sign-in address. It counts once the link sent to it was used,
+/// within 24 hours. The answer does not say whether the address is already taken.
+#[utoipa::path(post, path = "/api/v1/me/email", tag = "account", request_body = ChangeEmail,
+    security(("access_token" = [])),
+    responses((status = 202), (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
+pub async fn change_email(
+    State(state): State<AppState>,
+    SignedIn(identity): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<ChangeEmail>,
+) -> Result<StatusCode> {
+    limit_confirmations(&state, &identity).await?;
+    state
+        .auth
+        .request_email_change(&identity, &body.email, &body.current_password, &client)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Your own organization, for its administrators.
+#[utoipa::path(get, path = "/api/v1/me/tenant", tag = "account",
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<OwnTenant>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError)))]
+pub async fn tenant(
+    State(state): State<AppState>,
+    SignedIn(identity): SignedIn,
+) -> Result<ApiResponse<OwnTenant>> {
+    let data = state.tenants.own(&identity).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeContact {
+    /// Empty text removes it.
+    contact_email: Option<String>,
+    /// Empty text removes it.
+    contact_phone: Option<String>,
+}
+
+/// Change the contact of your own organization. Absent fields stay as they are.
+/// The name can only be changed by whoever is above it.
+#[utoipa::path(patch, path = "/api/v1/me/tenant", tag = "account",
+    request_body = ChangeContact, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<OwnTenant>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError), (status = 422, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn change_tenant(
+    State(state): State<AppState>,
+    SignedIn(identity): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<ChangeContact>,
+) -> Result<ApiResponse<OwnTenant>> {
+    let who = identity.user_id.to_string();
+    state.limits.check(limits::OWN_DATA, &who).await?;
+    let data = state
+        .tenants
+        .change_own(&identity, body.contact_email, body.contact_phone, &client)
+        .await?;
+    Ok(ApiResponse { data })
 }
 
 /// Own active sessions, most recent first.

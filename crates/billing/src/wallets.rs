@@ -35,6 +35,7 @@ const KEY_USED: BillingError = BillingError::Conflict(
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Wallet {
     pub reseller: Uuid,
+    pub reseller_name: String,
     pub currency: String,
     /// In paise. Below zero if credit is used.
     pub balance_minor: i64,
@@ -42,6 +43,14 @@ pub struct Wallet {
     pub credit_limit_minor: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WalletFilter {
+    /// Only balances below this amount.
+    pub below_minor: Option<i64>,
+    /// Part of the name of the reseller.
+    pub search: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -165,8 +174,10 @@ async fn lock_open(tx: &mut ScopedTx, reseller: Uuid) -> Result<(), BillingError
 async fn find(conn: &mut PgConnection, reseller: Uuid) -> Result<Wallet, BillingError> {
     Ok(sqlx::query_as!(
         Wallet,
-        "SELECT reseller_id AS reseller, currency, balance_minor, credit_limit_minor, updated_at
-         FROM reseller.reseller_wallets WHERE reseller_id = $1",
+        r#"SELECT w.reseller_id AS reseller, r.name AS reseller_name, w.currency, w.balance_minor,
+                  w.credit_limit_minor, w.updated_at
+           FROM reseller.reseller_wallets w JOIN reseller.resellers r ON r.id = w.reseller_id
+           WHERE w.reseller_id = $1"#,
         reseller
     )
     .fetch_one(conn)
@@ -196,6 +207,39 @@ impl Wallets {
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, BillingError> {
         actor.require(needs)?;
         Ok(self.auth.db().begin(actor.scope()).await?)
+    }
+
+    /// The wallets in the scope, that of the newest reseller first.
+    pub async fn list(
+        &self,
+        actor: &Identity,
+        filter: &WalletFilter,
+        page: PageRequest,
+    ) -> Result<Page<Wallet>, BillingError> {
+        let mut tx = self.begin(actor, Permission::BillingRead).await?;
+        let scope = tx.scope().filter();
+        let rows = sqlx::query_as!(
+            Wallet,
+            r#"SELECT w.reseller_id AS reseller, r.name AS reseller_name, w.currency,
+                      w.balance_minor, w.credit_limit_minor, w.updated_at
+               FROM reseller.reseller_wallets w JOIN reseller.resellers r ON r.id = w.reseller_id
+               WHERE ($1 OR w.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                              WHERE ancestor_id = $2))
+                 AND ($3::bigint IS NULL OR w.balance_minor < $3)
+                 AND ($4::text IS NULL OR strpos(lower(r.name), lower($4)) > 0)
+                 AND ($5::uuid IS NULL OR w.reseller_id < $5)
+               ORDER BY w.reseller_id DESC LIMIT $6"#,
+            scope.all,
+            scope.reseller,
+            filter.below_minor,
+            filter.search.as_deref(),
+            page.before,
+            page.limit + 1
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(Page::from_rows(rows, page.limit, |row| row.reseller))
     }
 
     pub async fn get(

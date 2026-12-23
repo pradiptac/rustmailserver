@@ -3,7 +3,9 @@ use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::UserId;
 use resellermail_rbac::{Permission, Role};
 use resellermail_tenants::TenantRef;
-use resellermail_users::{Invitation, User, UserStatus};
+use resellermail_users::{
+    GrantableRole, Invitation, User, UserFilter, UserPermissions, UserStatus,
+};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -26,24 +28,36 @@ pub struct ListParams {
     reseller: Option<Uuid>,
     /// Only users of this customer.
     customer: Option<Uuid>,
+    role: Option<Role>,
+    /// Part of the address or the name, in any case.
+    search: Option<String>,
 }
 
 /// Users in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/users", tag = "users", params(ListParams),
     security(("access_token" = [])),
-    responses((status = 200, body = ListResponse<User>), (status = 403, body = ApiError),
-              (status = 404, body = ApiError)))]
+    responses((status = 200, body = ListResponse<User>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError), (status = 404, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
     SignedIn(actor): SignedIn,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<User>> {
-    let page = page_request(params.limit, params.cursor)?;
-    let tenant = (params.reseller, params.customer);
-    let page = state
-        .users
-        .list(&actor, params.status, tenant, page)
+    let who = actor.user_id.to_string();
+    state
+        .limits
+        .check(limits::reading(params.search.as_deref()), &who)
         .await?;
+    let page = page_request(params.limit, params.cursor)?;
+    let filter = UserFilter {
+        status: params.status,
+        role: params.role,
+        reseller: params.reseller,
+        customer: params.customer,
+        search: params.search.filter(|text| !text.is_empty()),
+    };
+    let page = state.users.list(&actor, &filter, page).await?;
     Ok(ListResponse {
         data: page.items,
         page: PageInfo {
@@ -144,6 +158,52 @@ pub struct SetPermissions {
 }
 
 /// Set the permissions of a staff member.
+/// What this person was given on top of the role, and what you could give.
+#[utoipa::path(get, path = "/api/v1/users/{id}/permissions", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<UserPermissions>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError), (status = 404, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn permissions(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<ApiResponse<UserPermissions>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = UserId::from_uuid(id);
+    let data = state.users.permissions(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RoleParams {
+    /// For users of this reseller. Your own tenant without both.
+    reseller: Option<Uuid>,
+    /// For users of this customer.
+    customer: Option<Uuid>,
+}
+
+/// The roles that you can give in a tenant, by invitation or by change.
+#[utoipa::path(get, path = "/api/v1/roles", tag = "users", params(RoleParams),
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Vec<GrantableRole>>),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 422, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn roles(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Params(params): Params<RoleParams>,
+) -> Result<ApiResponse<Vec<GrantableRole>>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let tenant = (params.reseller, params.customer);
+    let data = state.users.roles(&actor, tenant).await?;
+    Ok(ApiResponse { data })
+}
+
 #[utoipa::path(put, path = "/api/v1/users/{id}/permissions", tag = "users",
     params(("id" = Uuid, Path)), request_body = SetPermissions, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<User>), (status = 403, body = ApiError),

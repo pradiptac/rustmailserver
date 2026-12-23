@@ -33,29 +33,43 @@ pub(crate) async fn store_password(
     .execute(&mut *conn)
     .await?;
     // Links requested before the change must not undo it.
+    end_links(conn, user, None).await
+}
+
+/// Uses up the open links of a user, all or those for one purpose.
+pub(crate) async fn end_links(
+    conn: &mut PgConnection,
+    user: UserId,
+    purpose: Option<&str>,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE identity.user_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL",
-        user.as_uuid()
+        "UPDATE identity.user_tokens SET used_at = now()
+         WHERE user_id = $1 AND used_at IS NULL AND ($2::text IS NULL OR purpose = $2)",
+        user.as_uuid(),
+        purpose
     )
-    .execute(&mut *conn)
+    .execute(conn)
     .await?;
     Ok(())
 }
 
-async fn insert_token(
+/// `new_email` belongs to the purpose `email_change`.
+pub(crate) async fn insert_token(
     conn: &mut PgConnection,
     user: UserId,
     purpose: &str,
     minutes: i32,
+    new_email: Option<&str>,
 ) -> Result<SecretString, AuthError> {
     let token = OpaqueToken::generate()?;
     sqlx::query!(
-        "INSERT INTO identity.user_tokens (token_hash, user_id, purpose, expires_at)
-         VALUES ($1, $2, $3, now() + make_interval(mins => $4))",
+        "INSERT INTO identity.user_tokens (token_hash, user_id, purpose, expires_at, new_email)
+         VALUES ($1, $2, $3, now() + make_interval(mins => $4), $5)",
         &token.hash[..],
         user.as_uuid(),
         purpose,
-        minutes
+        minutes,
+        new_email
     )
     .execute(conn)
     .await?;
@@ -69,14 +83,8 @@ impl Auth {
         conn: &mut PgConnection,
         user: UserId,
     ) -> Result<SecretString, AuthError> {
-        sqlx::query!(
-            "UPDATE identity.user_tokens SET used_at = now()
-             WHERE user_id = $1 AND purpose = 'invitation' AND used_at IS NULL",
-            user.as_uuid()
-        )
-        .execute(&mut *conn)
-        .await?;
-        insert_token(conn, user, "invitation", INVITATION_DAYS * 24 * 60).await
+        end_links(conn, user, Some("invitation")).await?;
+        insert_token(conn, user, "invitation", INVITATION_DAYS * 24 * 60, None).await
     }
 
     /// Queues an invitation email in the caller's transaction.
@@ -136,7 +144,7 @@ impl Auth {
             return Ok(());
         };
         let id = UserId::from_uuid(user.id);
-        let token = insert_token(tx.conn(), id, "password_reset", RESET_MINUTES).await?;
+        let token = insert_token(tx.conn(), id, "password_reset", RESET_MINUTES, None).await?;
         let notice = Notice::PasswordReset {
             token: token.expose_secret(),
             minutes: RESET_MINUTES,
@@ -163,7 +171,7 @@ impl Auth {
     }
 
     /// Uses a link up, exactly once, and returns its user in the given status.
-    async fn use_link(
+    pub(crate) async fn use_link(
         &self,
         tx: &mut SystemTx,
         token: &str,

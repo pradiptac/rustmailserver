@@ -5,7 +5,7 @@ use resellermail_auth::normalize_email;
 use resellermail_core::{Client, Page, PageRequest};
 use resellermail_domains::normalize_name;
 use resellermail_rbac::{Identity, Permission, ScopedTx};
-use resellermail_tenants::resolve_customer;
+use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
@@ -32,6 +32,7 @@ pub enum ForwarderStatus {
 pub struct Forwarder {
     pub id: Uuid,
     pub customer: Uuid,
+    pub customer_name: String,
     pub domain: Uuid,
     pub address: String,
     pub destinations: Vec<String>,
@@ -53,6 +54,8 @@ pub struct NewForwarder {
 #[derive(Clone, Debug, Default)]
 pub struct ForwarderFilter {
     pub customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    pub reseller: Option<Uuid>,
     pub domain: Option<Uuid>,
     /// Part of the address.
     pub search: Option<String>,
@@ -61,6 +64,7 @@ pub struct ForwarderFilter {
 struct Row {
     id: Uuid,
     customer_id: Uuid,
+    customer_name: String,
     domain_id: Uuid,
     address: String,
     destinations: Vec<String>,
@@ -75,6 +79,7 @@ impl Row {
         Ok(Forwarder {
             id: self.id,
             customer: self.customer_id,
+            customer_name: self.customer_name,
             domain: self.domain_id,
             address: self.address,
             destinations: self.destinations,
@@ -99,7 +104,8 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
         r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
                f.status AS "status!", f.server_work AS "server_work!",
-               f.created_at AS "created_at!", f.last_error
+               f.created_at AS "created_at!", f.last_error,
+               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
            WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3
                OR f.customer_id IN (
@@ -230,22 +236,28 @@ impl Mailboxes {
         if let Some(customer) = filter.customer {
             resolve_customer(&mut tx, customer).await?;
         }
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
+        }
         let scope = tx.scope().filter();
         let rows = sqlx::query_as!(
             Row,
             r#"
             WITH customers AS MATERIALIZED (
                 SELECT c.id FROM customer.customers c
-                WHERE (c.id = $3
+                WHERE ($1 OR c.id = $3
                        OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                             WHERE ancestor_id = $2))
+                  AND ($9::uuid IS NULL OR c.reseller_id IN (
+                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))
             )
             SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
                f.status AS "status!", f.server_work AS "server_work!",
-               f.created_at AS "created_at!", f.last_error
+               f.created_at AS "created_at!", f.last_error,
+               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
             FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
-            WHERE f.status <> 'deleted' AND ($1 OR f.customer_id IN (SELECT id FROM customers))
+            WHERE f.status <> 'deleted' AND (($1 AND $9::uuid IS NULL) OR f.customer_id IN (SELECT id FROM customers))
               AND ($4::uuid IS NULL OR f.customer_id = $4)
               AND ($5::uuid IS NULL OR f.domain_id = $5)
               AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)
@@ -260,6 +272,7 @@ impl Mailboxes {
             filter.search.as_deref(),
             page.before,
             page.limit + 1,
+            filter.reseller,
         )
         .fetch_all(tx.conn())
         .await?;

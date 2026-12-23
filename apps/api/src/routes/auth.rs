@@ -218,6 +218,30 @@ pub async fn reset_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct ConfirmEmail {
+    /// From the link in the email.
+    token: String,
+}
+
+/// Confirm a new sign-in address with the link sent to it. Ends all sessions
+/// but the one that asked for the change.
+#[utoipa::path(post, path = "/api/v1/auth/email/confirm", tag = "auth",
+    request_body = ConfirmEmail,
+    responses((status = 204), (status = 422, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn confirm_email(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<ConfirmEmail>,
+) -> Result<StatusCode> {
+    state.limits.check_ip(limits::LINK, client.ip).await?;
+    state
+        .auth
+        .confirm_email_change(&body.token, &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Accept an invitation by choosing a password.
 #[utoipa::path(post, path = "/api/v1/auth/invitation/accept", tag = "auth",
     request_body = NewPassword, responses((status = 204), (status = 422, body = ApiError)))]

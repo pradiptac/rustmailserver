@@ -91,6 +91,8 @@ pub struct User {
     /// Added for this person, on top of what the role includes.
     pub permissions: Vec<Permission>,
     pub tenant: TenantRef,
+    /// Absent for the platform.
+    pub tenant_name: Option<String>,
     pub mfa_enabled: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
@@ -106,6 +108,7 @@ struct Row {
     tenant_kind: String,
     reseller_id: Option<Uuid>,
     customer_id: Option<Uuid>,
+    tenant_name: Option<String>,
     mfa_enabled: bool,
     created_at: time::OffsetDateTime,
 }
@@ -132,6 +135,7 @@ impl TryFrom<Row> for User {
                 .collect::<Result<_, _>>()?,
             email: row.email,
             display_name: row.display_name,
+            tenant_name: row.tenant_name,
             mfa_enabled: row.mfa_enabled,
             created_at: row.created_at,
         })
@@ -157,7 +161,10 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p
-                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!",
+               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
+                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
+                   AS tenant_name
         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
         WHERE u.id = $4 AND ($1 OR u.customer_id = $3
                OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -179,12 +186,14 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
 /// condition over all tenants would read the users of the whole platform.
 async fn select(
     tx: &mut ScopedTx,
-    status: Option<UserStatus>,
+    filter: &UserFilter,
     tenant: Option<Tenant>,
     page: PageRequest,
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
-    let status = status.map(UserStatus::as_str);
+    let status = filter.status.map(UserStatus::as_str);
+    let role = filter.role.map(Role::as_str);
+    let search = filter.search.as_deref();
     let (in_reseller, in_customer) = (
         tenant.and_then(Tenant::reseller_id),
         tenant.and_then(Tenant::customer_id),
@@ -200,11 +209,17 @@ async fn select(
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p
-                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!",
+               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
+                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
+                   AS tenant_name
         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
         WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)
           AND ($4::uuid IS NULL OR u.reseller_id = $4)
           AND ($5::uuid IS NULL OR u.customer_id = $5)
+          AND ($6::text IS NULL OR ur.role = $6)
+          AND ($7::text IS NULL OR strpos(u.email, lower($7)) > 0
+               OR strpos(lower(u.display_name), lower($7)) > 0)
         ORDER BY u.id DESC LIMIT $3
         "#,
             status,
@@ -212,6 +227,8 @@ async fn select(
             page.limit + 1,
             in_reseller,
             in_customer,
+            role,
+            search,
         )
         .fetch_all(tx.conn())
         .await;
@@ -231,11 +248,19 @@ async fn select(
             SELECT u.* FROM chosen t CROSS JOIN LATERAL (
                 SELECT * FROM identity.users u WHERE u.reseller_id = t.id
                   AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)
+                  AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM identity.user_roles x
+                                                   WHERE x.user_id = u.id AND x.role = $8))
+                  AND ($9::text IS NULL OR strpos(u.email, lower($9)) > 0
+                       OR strpos(lower(u.display_name), lower($9)) > 0)
                 ORDER BY u.id DESC LIMIT $5) u
             UNION ALL
             SELECT u.* FROM customers t CROSS JOIN LATERAL (
                 SELECT * FROM identity.users u WHERE u.customer_id = t.id
                   AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)
+                  AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM identity.user_roles x
+                                                   WHERE x.user_id = u.id AND x.role = $8))
+                  AND ($9::text IS NULL OR strpos(u.email, lower($9)) > 0
+                       OR strpos(lower(u.display_name), lower($9)) > 0)
                 ORDER BY u.id DESC LIMIT $5) u
         ), newest AS (
             SELECT * FROM users ORDER BY id DESC LIMIT $5
@@ -247,7 +272,10 @@ async fn select(
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
                ARRAY(SELECT p.permission FROM identity.user_permissions p
-                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!",
+               coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
+                        (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
+                   AS tenant_name
         FROM newest u JOIN identity.user_roles ur ON ur.user_id = u.id
         ORDER BY u.id DESC LIMIT $5
         "#,
@@ -258,6 +286,8 @@ async fn select(
         page.limit + 1,
         in_reseller,
         in_customer,
+        role,
+        search,
     )
     .fetch_all(tx.conn())
     .await
@@ -339,6 +369,32 @@ fn valid_name(name: &str) -> Result<String, UserError> {
     Ok(name.to_owned())
 }
 
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct UserPermissions {
+    /// What this person has on top of the role.
+    pub granted: Vec<Permission>,
+    /// All that you can choose from when you replace them.
+    pub grantable: Vec<Permission>,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct GrantableRole {
+    pub role: Role,
+    /// What you can give to a person with this role on top of it.
+    pub permissions: Vec<Permission>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UserFilter {
+    pub status: Option<UserStatus>,
+    pub role: Option<Role>,
+    /// Only users of this reseller, without those of its customers.
+    pub reseller: Option<Uuid>,
+    pub customer: Option<Uuid>,
+    /// Part of the address or name.
+    pub search: Option<String>,
+}
+
 pub struct Invitation {
     pub email: String,
     pub display_name: String,
@@ -365,23 +421,12 @@ impl Users {
     pub async fn list(
         &self,
         actor: &Identity,
-        status: Option<UserStatus>,
-        (reseller, customer): (Option<Uuid>, Option<Uuid>),
+        filter: &UserFilter,
         page: PageRequest,
     ) -> Result<Page<User>, UserError> {
         let mut tx = self.begin(actor, Permission::UsersRead).await?;
-        let tenant = match (reseller, customer) {
-            (None, None) => None,
-            (Some(id), None) => Some(resolve_reseller(&mut tx, id).await?),
-            (None, Some(id)) => Some(Tenant::Customer(resolve_customer(&mut tx, id).await?)),
-            (Some(_), Some(_)) => {
-                return Err(UserError::Invalid {
-                    field: "customer",
-                    message: "Filter by reseller or by customer.",
-                });
-            }
-        };
-        let rows = select(&mut tx, status, tenant, page).await?;
+        let tenant = named(&mut tx, filter.reseller, filter.customer).await?;
+        let rows = select(&mut tx, filter, tenant, page).await?;
         tx.commit().await?;
         let Page { items, next } = Page::from_rows(rows, page.limit, |row| row.id);
         Ok(Page {
@@ -398,6 +443,62 @@ impl Users {
         let row = find(&mut tx, id.as_uuid()).await?;
         tx.commit().await?;
         row.ok_or(UserError::NotFound)?.try_into()
+    }
+
+    /// What the caller could give to a user with [`Users::set_permissions`].
+    /// Nothing if the caller may not change that user at all.
+    pub async fn permissions(
+        &self,
+        actor: &Identity,
+        id: UserId,
+    ) -> Result<UserPermissions, UserError> {
+        let mut tx = self.begin(actor, Permission::UsersRead).await?;
+        let row = find(&mut tx, id.as_uuid())
+            .await?
+            .ok_or(UserError::NotFound)?;
+        tx.commit().await?;
+        let kind = row.tenant()?.kind();
+        let user = User::try_from(row)?;
+        let may_change =
+            actor.has(Permission::UsersManage) && id != actor.user_id && actor.outranks(user.role);
+        let grantable = Permission::ALL
+            .iter()
+            .copied()
+            .filter(|p| may_change && p.grantable(user.role, kind))
+            // What the user already has may stay.
+            .filter(|p| actor.has(*p) || user.permissions.contains(p))
+            .collect();
+        Ok(UserPermissions {
+            granted: user.permissions,
+            grantable,
+        })
+    }
+
+    /// The roles that the caller could give to somebody in a tenant, or in its
+    /// own one.
+    pub async fn roles(
+        &self,
+        actor: &Identity,
+        (reseller, customer): (Option<Uuid>, Option<Uuid>),
+    ) -> Result<Vec<GrantableRole>, UserError> {
+        let mut tx = self.begin(actor, Permission::UsersManage).await?;
+        let tenant = named(&mut tx, reseller, customer)
+            .await?
+            .unwrap_or(actor.tenant);
+        tx.commit().await?;
+        Ok(Role::ALL
+            .iter()
+            .copied()
+            .filter(|role| check_role(actor, *role, tenant).is_ok())
+            .map(|role| GrantableRole {
+                role,
+                permissions: Permission::ALL
+                    .iter()
+                    .copied()
+                    .filter(|p| p.grantable(role, tenant.kind()) && actor.has(*p))
+                    .collect(),
+            })
+            .collect())
     }
 
     pub async fn invite(
@@ -565,6 +666,36 @@ impl Users {
         tx.commit().await?;
         target.user.permissions = wanted;
         Ok(target.user)
+    }
+
+    /// The caller's own name. Returns it as it is stored.
+    pub async fn rename_own(
+        &self,
+        actor: &Identity,
+        name: &str,
+        client: &Client,
+    ) -> Result<String, UserError> {
+        let name = valid_name(name)?;
+        let mut tx = self.auth.db().begin(actor.scope()).await?;
+        let before = sqlx::query_scalar!(
+            r#"UPDATE identity.users SET display_name = $2, updated_at = now() WHERE id = $1
+               RETURNING old.display_name AS "before!""#,
+            actor.user_id.as_uuid(),
+            name
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        record(
+            &mut tx,
+            Action::UserRenamed,
+            actor,
+            (actor.user_id, actor.tenant),
+            client,
+            json!({"from": before, "to": name}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(name)
     }
 
     pub async fn rename(
@@ -772,6 +903,25 @@ impl Users {
 }
 
 /// May `actor` give `role` to someone in `tenant`?
+/// The tenant that a request names, if any.
+async fn named(
+    tx: &mut ScopedTx,
+    reseller: Option<Uuid>,
+    customer: Option<Uuid>,
+) -> Result<Option<Tenant>, UserError> {
+    Ok(match (reseller, customer) {
+        (None, None) => None,
+        (Some(id), None) => Some(resolve_reseller(tx, id).await?),
+        (None, Some(id)) => Some(Tenant::Customer(resolve_customer(tx, id).await?)),
+        (Some(_), Some(_)) => {
+            return Err(UserError::Invalid {
+                field: "customer",
+                message: "Name a reseller or a customer, not both.",
+            });
+        }
+    })
+}
+
 fn check_role(actor: &Identity, role: Role, tenant: Tenant) -> Result<(), UserError> {
     if !role.fits(tenant.kind()) {
         return Err(UserError::Invalid {

@@ -18,6 +18,8 @@ pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
     customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    reseller: Option<Uuid>,
     domain: Option<Uuid>,
     /// Part of the address, in any case.
     search: Option<String>,
@@ -41,6 +43,7 @@ pub async fn list(
     let page = page_request(params.limit, params.cursor)?;
     let filter = ForwarderFilter {
         customer: params.customer,
+        reseller: params.reseller,
         domain: params.domain,
         search: params.search.filter(|text| !text.is_empty()),
     };

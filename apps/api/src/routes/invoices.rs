@@ -1,10 +1,11 @@
 use axum::extract::State;
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_billing::{
-    documents::{self, Document, DocumentDetail, DocumentKind},
+    documents::{self, Document, DocumentDetail, DocumentFilter, DocumentKind},
     statements::{self, Statement, StatementFilter, parse_month},
 };
 use serde::Deserialize;
+use time::Date;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
@@ -21,13 +22,23 @@ pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
     kind: Option<DocumentKind>,
+    /// Only what this reseller got.
+    reseller: Option<Uuid>,
+    /// Only what this customer got.
+    customer: Option<Uuid>,
+    /// Issued on this day or later, for example `2027-01-31`.
+    from: Option<Date>,
+    /// Issued on this day or earlier.
+    to: Option<Date>,
 }
 
 /// Invoices, credit notes and vouchers of the platform, newest first, without
 /// their items. A reseller sees its own and those below it, a customer its own.
 #[utoipa::path(get, path = "/api/v1/invoices", tag = "billing", params(ListParams),
     security(("access_token" = []), ("api_key" = [])),
-    responses((status = 200, body = ListResponse<Document>), (status = 403, body = ApiError)))]
+    responses((status = 200, body = ListResponse<Document>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 422, body = ApiError),
+              (status = 429, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
     Caller(actor): Caller,
@@ -36,7 +47,14 @@ pub async fn list(
     let who = actor.user_id.to_string();
     state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
-    let page = documents::list(state.auth.db(), &actor, params.kind, page).await?;
+    let filter = DocumentFilter {
+        kind: params.kind,
+        reseller: params.reseller,
+        customer: params.customer,
+        from: params.from,
+        to: params.to,
+    };
+    let page = documents::list(state.auth.db(), &actor, filter, page).await?;
     Ok(ListResponse {
         data: page.items,
         page: PageInfo {
