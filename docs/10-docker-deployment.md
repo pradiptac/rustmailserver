@@ -8,10 +8,24 @@
 |---|---|---|
 | `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
-| `mail-admin` | API, monitoring and provisioning workers, Stalwart | no |
-| `edge` | API, provisioning and billing workers, portal, Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
+| `mail-admin` | API, monitoring and provisioning workers, Stalwart; fixed addresses | no |
+| `mail-edge` | Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
+| `webmail` | Webmail, proxy, Stalwart | no |
+| `web` | Proxy | yes; port 8090 on `127.0.0.1` |
+| `edge` | API, provisioning and billing workers, portal, Mailpit | yes; ports bind to `127.0.0.1` |
 
-`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`.
+`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
+
+If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DEV_SUBNET` in `.env` before the first start.
+
+### Networks of the mail server
+
+The HTTP port of Stalwart believes the `X-Forwarded-For` header, so whoever reaches it can claim any address and get it banned.
+
+- **Development:** port 8080 is published on `127.0.0.1` for our scripts. Anybody on the machine could therefore ban an address on the development mail server. This is accepted there and only there.
+- **Production:** do not publish it at all, **and not Stalwart's port 443 either.** Only the proxy, the webmail and our processes may reach it. Our processes need fixed addresses, or a network only they are in, which goes on the allowed list with `stalwart_bootstrap.py bans <network>`. The proxy and the webmail must not be on it: visitors come through them.
+
+`scripts/test-environment.sh` checks which of our processes reach the port.
 
 [Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, and all mail that the mail node sends to outside addresses, so none reaches a real person. In production the mail node delivers directly.
 
@@ -40,6 +54,48 @@ The API, the notification worker and the billing worker need all six and do not 
 
 Names below the domain of the brands that are in use, such as those in `RM__DNS__RESERVED_NAMES` and the mail node, cannot become a brand. Put every other name you use there into `RM__DNS__RESERVED_NAMES` before resellers can choose addresses.
 
+## Webmail
+
+`scripts/build-images.sh webmail` builds Bulwark from the archive of its official release, pinned by SHA-256. We do not use the official image, because our build environment cannot reach the host that serves its layers. The archive holds the same build. `LICENSE` and `NOTICE` are in the image.
+
+```mermaid
+flowchart LR
+  B[Browser] --> T[Traefik]
+  T -->|/jmap, /.well-known/jmap| S[Stalwart]
+  T -->|everything else| W[Bulwark]
+  W --> S
+  P[(PostgreSQL)] --> U[usage-worker]
+  U -->|hosts, brands, logos| W
+  U -->|hosts, rules| T
+```
+
+- **The usage worker writes both configurations** every 20 seconds if a brand changed, into two volumes that the webmail and Traefik mount read-only. A new, changed or switched-off brand shows within a minute.
+- **Traefik does not get the Docker socket,** which would be the keys to the machine. It reads the rules from a file.
+- **Only known hosts answer.** Bulwark shows the list of all brands to a host it does not know. New hosts therefore get to Bulwark first and to Traefik last, and those that end the other way round.
+- **Former addresses of a brand** redirect to the current one.
+- **Of the mail server only JMAP is reachable,** not its administration, sign-in pages or `/api`.
+- **Traefik overwrites `X-Forwarded-For`,** sets the usual security headers, and HSTS with HTTPS. Bulwark brings its own content security policy.
+- **Bulwark** runs read-only, without root and capabilities, without its administration, telemetry and update check. `WEBMAIL_SESSION_SECRET` encrypts "stay signed in"; a new one signs those people out.
+- **AGPL:** everybody who uses it must be able to get its source. "About" in the webmail links to the exact version (`SOURCE_CODE_URL`). If we ever change the code, the link must lead to our version. **Needs legal review before launch.**
+
+| Setting of the usage worker | Development |
+|---|---|
+| `RM__WEBMAIL__SERVER_URL` | Bulwark as Traefik reaches it: `http://webmail:3000` |
+| `RM__WEBMAIL__MAIL_URL` | Stalwart as both reach it: `http://stalwart:8080` |
+| `RM__WEBMAIL__CONFIG_DIR` | Volume for Bulwark |
+| `RM__WEBMAIL__PROXY_DIR` | Volume for Traefik |
+
+It also needs the addresses of the portals above.
+
+### Updating the webmail
+
+Bulwark handles mail from strangers in the browser, so install security releases **within days**. Its own update check is off: watch the releases of `bulwarkmail/webmail` on GitHub.
+
+1. Read the notes of all releases since ours, for new settings and new paths that the browser needs.
+2. In `infrastructure/webmail/Dockerfile` change version, `BULWARK_SHA256` (from `SHA256SUMS` of the release), the sums of `LICENSE` and `NOTICE` if they changed, and the Node image if theirs did. Change the version in `scripts/build-images.sh`, and tag and `SOURCE_CODE_URL` in the Compose file.
+3. `scripts/build-images.sh webmail`, `scripts/dev-up.sh`, `node scripts/test-webmail.mjs`, and look at a brand.
+4. Staging, then production. The old image stays for the way back. Settings of users are in the volume `webmail-data`; back it up first.
+
 ## Production (Phase 10)
 
 Separate Compose projects as in blueprint section 21: `control-plane`, `database`, one per mail node, `monitoring`, `backup`.
@@ -48,6 +104,9 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - Traefik sends `/api/v1` straight to the API and must overwrite `X-Forwarded-For`. The portal drops that header unless `BEHIND_PROXY=true`, which is only safe if the portal cannot be reached directly. Without it, everyone who comes through the portal shares the limits of one address. `RM__HTTP__TRUSTED_PROXIES` names Traefik's network only.
 - **Brands:** a wildcard DNS record and a wildcard certificate for the domain of the brands cover portals and webmail. Traefik routes `admin`, `reseller`, `my` and `webmail` by name first, then `<name>-mail`, and any other single label to the customer portal. No host below this domain may serve content of others or set cookies with `Domain`.
 - **What the customer portal does:** it asks `GET /api/v1/brand?host=` with the host Traefik received, never one from the client's `X-Forwarded-Host`; caches by that host; redirects to `portal_url` if it differs; and passes `Origin` on unchanged. For logos it passes on `Content-Type`, `X-Content-Type-Options`, `Content-Disposition`, `Content-Security-Policy` and `Cache-Control`.
+- **Rules of Traefik:** `admin`, `reseller`, `my` and the brands go in a file that is part of the deployment; the webmail's file comes from the usage worker, in the same directory. The names `<name>-mail` are listed one by one there, and Traefik prefers the longer rule: give the wildcard rule for brands a low `priority`. Hosts without a rule get `404`.
+- **Certificates:** `*.example.com` covers `acme.example.com` and `acme-mail.example.com`, because `-mail` is no further level. It needs the DNS challenge, so Traefik holds a DNS token for this zone only. Give it as the default certificate of the entry point; the worker's rules only switch TLS on, on the entry point `websecure`.
+- **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
@@ -61,6 +120,7 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 |---|---|---|
 | Platform database | Base backup and WAL | RPO 5 min, RTO 1 h |
 | Stalwart databases: mail, DKIM keys, settings | Base backup and WAL per node | RPO 15 min, RTO 4 h |
+| Volume `webmail-data`: settings of the webmail | Daily copy | RPO 24 h |
 | `/etc/stalwart/config.json` | Configuration management | with each change |
 | Secrets | Secret manager's own backup | |
 

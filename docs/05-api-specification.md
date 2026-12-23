@@ -85,11 +85,13 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /mailboxes` | Filters `status`, `customer`, `domain`, `import`, `search` (part of the address) |
-| `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows) and `aliases`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
-| `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name` and `quota_bytes`, not below what the mailbox holds |
+| `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows) `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
+| `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
-| `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed |
+| `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed. Two-step sign-in stays, unless `remove_two_step` is `true` |
+| `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
+| `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
 | `POST /mailboxes/import` | `202`. `{"csv": "..."}`, see below |
@@ -98,11 +100,13 @@ Paths are below `/api/v1`.
 - **Status:** `provisioning` (not on the mail server yet), `active`, `suspended`, `deleting` (can be restored until `purge_at`), `purging` (being destroyed).
 - **`access`** says what the mailbox may do, with everything taken into account: `full`, `no_sending`, `blocked` or `refused`, see [09](09-provisioning-workflow.md#access). `domain_suspended` stops mail besides.
 - **`pending`** is `true` until the mail server has the latest change. `used_bytes` is from the last check (`checked_at`), at most a day old while the server answers.
+- **`allowed`:** `imap`, `pop3`, `manage_sieve` (filters from mail programs) and `sending`. Only the fields that are sent change. Sending covers mail programs and webmail. IMAP and POP3 do not concern the webmail. **Every change closes all open connections of the mailbox.** `access` applies besides, and the choice stays when a suspension ends. POP3 is off for new mailboxes: most programs that use it take the mail off the server, which people notice when it is missing elsewhere. Mailboxes from before this choice existed keep it.
+- **App passwords** are created by the owner in the webmail. The list is what the worker saw at `checked_at`. Asking for it starts a new look if that is older than a minute: `checking` is `true` until then, so ask again after a few seconds. `two_step` is `null` until the first look.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
 - **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
-- **Audit:** `mailbox.created`, `.changed`, `.password_reset`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
+- **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
 
 ### Forwarding addresses
 
