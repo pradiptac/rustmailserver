@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.voucher_id AS voucher, v.number, a.amount_minor\n         FROM billing.document_advances a JOIN billing.documents v ON v.id = a.voucher_id\n         WHERE a.document_id = $1 ORDER BY v.id",
+  "query": "SELECT a.voucher_id AS voucher, v.number, v.issued_on, a.amount_minor\n         FROM billing.document_advances a JOIN billing.documents v ON v.id = a.voucher_id\n         WHERE a.document_id = $1 ORDER BY v.id",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "issued_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "issued_on"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "amount_minor",
         "type_info": "Int8",
         "origin": {
@@ -45,8 +56,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "c006adaffc583d4cba8bc73d395469f6880354feb6f31ca604bf615c39241a89"
+  "hash": "21207b2ef01ba083889ecbe80f772114b78dba20e9db0c7f15ba8d4fb63a2216"
 }

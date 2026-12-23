@@ -1,0 +1,6 @@
+[advisories]
+# Both are in quick-xml 0.38 and need XML from an attacker. Typst brings it along to
+# read bibliography styles, through citationberg, whose latest version has no fix
+# yet. Our template has no bibliography, and nothing that people enter is read as
+# XML. Remove both as soon as `cargo update` brings quick-xml 0.41.
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]

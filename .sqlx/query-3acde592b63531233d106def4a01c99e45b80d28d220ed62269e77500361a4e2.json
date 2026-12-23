@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,\n                description, created_at\n         FROM reseller.wallet_ledger WHERE reseller_id = $1 AND request_key = $2",
+  "query": "SELECT e.id, e.sequence, e.kind, e.credit_minor, e.debit_minor, e.balance_after_minor,\n                e.reference, e.description, r.payment_entry_id AS \"reverses?\",\n                b.entry_id AS \"reversed_by?\", e.created_at\n         FROM reseller.wallet_ledger e\n         LEFT JOIN billing.payment_reversals r ON r.entry_id = e.id\n         LEFT JOIN billing.payment_reversals b ON b.payment_entry_id = e.id\n         WHERE e.reseller_id = $1 AND e.request_key = $2",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,28 @@
       },
       {
         "ordinal": 8,
+        "name": "reverses?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_reversals",
+            "name": "payment_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reversed_by?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_reversals",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -118,8 +140,10 @@
       false,
       false,
       false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "a8dcd089df119abc962b8e8448c34c90376430021831eec281f181778edaefb5"
+  "hash": "3acde592b63531233d106def4a01c99e45b80d28d220ed62269e77500361a4e2"
 }

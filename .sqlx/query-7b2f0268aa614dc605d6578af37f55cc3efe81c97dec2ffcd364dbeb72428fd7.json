@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.reseller_id, e.kind FROM billing.summary_entries e\n           WHERE e.sent_at IS NULL\n           GROUP BY e.reseller_id, e.kind\n           HAVING CASE WHEN e.kind = ANY($1)\n                  THEN max(e.created_at) <= now() - make_interval(mins => $2)\n                      OR min(e.created_at) <= now() - make_interval(mins => $3)\n                  ELSE (max(e.created_at) <= now() - make_interval(mins => $4)\n                        OR min(e.created_at) <= now() - make_interval(mins => $5))\n                      AND NOT EXISTS (\n                          SELECT 1 FROM billing.summary_entries s\n                          WHERE s.reseller_id = e.reseller_id AND s.kind = e.kind\n                            AND s.sent_at >= billing.today()::timestamp AT TIME ZONE 'Asia/Kolkata')\n                  END\n           ORDER BY min(e.created_at) LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.summary_entries",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.summary_entries",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7b2f0268aa614dc605d6578af37f55cc3efe81c97dec2ffcd364dbeb72428fd7"
+}

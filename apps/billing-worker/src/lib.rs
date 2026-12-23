@@ -1,18 +1,24 @@
 //! The job loops. A library, so that the integration tests can run them.
 
-use std::{convert::Infallible, time::Duration};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
-use resellermail_billing::work::Worker;
+use resellermail_billing::{BillingError, work::Worker};
 use resellermail_payments::Lane;
 use resellermail_runtime::repeat;
-use tokio::task::JoinSet;
+use tokio::{
+    sync::Semaphore,
+    task::{JoinSet, spawn_blocking},
+};
 
 /// A renewal may wait for a wallet that others use, so several run at once.
 const RENEWALS: usize = 2;
+const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
+/// For the largest document this takes a few seconds.
+const WRITING_TAKES_AT_MOST: Duration = Duration::from_secs(90);
 
 /// Down once the balance of a wallet differs from its ledger.
 pub struct BooksCheck(pub Worker);
@@ -45,6 +51,60 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
     first_end(loops).await
 }
 
+/// Writes the PDF files of documents, one at a time.
+#[derive(Clone)]
+pub struct Files {
+    worker: Worker,
+    /// Held by the thread that writes, because nobody can stop it: a second file
+    /// is not begun while one takes too long.
+    turn: Arc<Semaphore>,
+}
+
+impl Files {
+    pub fn new(worker: Worker) -> Self {
+        Self {
+            worker,
+            turn: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    /// `false` if no file is due. A document that fails is tried again later,
+    /// and nothing else waits for it.
+    pub async fn write_once(&self) -> Result<bool, BillingError> {
+        let Ok(turn) = Arc::clone(&self.turn).acquire_owned().await else {
+            return Ok(false);
+        };
+        let Some(detail) = self.worker.next_file().await? else {
+            return Ok(false);
+        };
+        let id = detail.document.id;
+        let writing = spawn_blocking(move || {
+            let _turn = turn;
+            resellermail_documents_pdf::render(&detail)
+        });
+        let why = match tokio::time::timeout(WRITING_TAKES_AT_MOST, writing).await {
+            Ok(Ok(Ok(bytes))) => {
+                self.worker.store_file(id, &bytes).await?;
+                return Ok(true);
+            }
+            Ok(Ok(Err(error))) => {
+                tracing::error!(document = %id, %error, "a PDF file could not be written");
+                "layout"
+            }
+            Ok(Err(error)) => {
+                tracing::error!(document = %id, %error, "writing a PDF file stopped");
+                "panic"
+            }
+            Err(_) => {
+                tracing::error!(document = %id, "writing a PDF file takes too long");
+                "timeout"
+            }
+        };
+        self.worker.file_failed(id, why).await?;
+        Ok(true)
+    }
+}
+
 /// Runs until it is dropped, which is safe at any point: whatever was being
 /// worked on becomes due again.
 pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
@@ -56,6 +116,21 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
             async move { worker.renew_once().await }
         }));
     }
+    let files = Files::new(worker.clone());
+    loops.spawn(repeat(idle, move || {
+        let files = files.clone();
+        async move { files.write_once().await }
+    }));
+    let summaries = worker.clone();
+    loops.spawn(repeat(MINUTE, move || {
+        let worker = summaries.clone();
+        async move { worker.summary_once().await }
+    }));
+    let orders = worker.clone();
+    loops.spawn(repeat(HOUR, move || {
+        let worker = orders.clone();
+        async move { worker.forget_once().await }
+    }));
     let invoices = worker.clone();
     loops.spawn(repeat(HOUR, move || {
         let worker = invoices.clone();

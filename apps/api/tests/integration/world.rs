@@ -144,7 +144,9 @@ pub enum Home {
 pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
+    /// `Null` if it is not JSON.
     pub body: Value,
+    pub bytes: Vec<u8>,
 }
 
 impl Reply {
@@ -234,6 +236,7 @@ impl Call<'_> {
             status: parts.status,
             headers: parts.headers,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            bytes: bytes.into(),
         }
     }
 }
@@ -679,6 +682,7 @@ impl World {
         Reply {
             status: done.status,
             body: json!({"data": done.data()["sign_in"]}),
+            bytes: Vec::new(),
             headers: done.headers,
         }
     }

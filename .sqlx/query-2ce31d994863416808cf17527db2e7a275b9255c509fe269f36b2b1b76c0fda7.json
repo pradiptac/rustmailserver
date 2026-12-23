@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM billing.summary_entries\n         WHERE id = ANY($1) OR (reseller_id = $2 AND sent_at < now() - make_interval(days => $3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ce31d994863416808cf17527db2e7a275b9255c509fe269f36b2b1b76c0fda7"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.document_file_work SET\n                 failures = least(failures + 1, 1000), last_error = 'unfinished',\n                 next_run_at = now()\n                     + make_interval(secs => least($1 * 2 ^ least(failures, 20), 86400))\n             WHERE document_id = (\n                 SELECT document_id FROM billing.document_file_work\n                 WHERE done_at IS NULL AND next_run_at <= now()\n                 ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n             RETURNING document_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.document_file_work",
+            "name": "document_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46019356f1dce1c3a2f9e69ef579a99fb914cbbbef038f576429b54a853150b5"
+}

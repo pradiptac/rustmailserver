@@ -27,6 +27,7 @@ resellermail-dns = { path = "crates/dns" }
 resellermail-domains = { path = "crates/domains" }
 resellermail-mailboxes = { path = "crates/mailboxes" }
 resellermail-billing = { path = "crates/billing" }
+resellermail-documents-pdf = { path = "crates/documents-pdf" }
 resellermail-payments = { path = "crates/payments" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
@@ -46,6 +47,8 @@ ipnet = "2.12"
 ipnetwork = "0.21"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport"] }
+# Only for tests: reads the text of the PDF files that we write.
+pdf-extract = "0.12.1"
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 secrecy = { version = "0.10.3", features = ["serde"] }
@@ -61,6 +64,10 @@ tower-http = { version = "0.7.1", features = ["request-id", "trace", "timeout", 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
+# Exact versions: another one may lay out a document differently.
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
 utoipa = { version = "6", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }

@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.customer_name AS customer, e.notice AS \"notice: Json<Notice>\",\n                  CASE WHEN e.kind IN ('failed', 'last_day') THEN s.status = 'grace'\n                       WHEN e.kind IN ('ending', 'ending_tomorrow') THEN s.status <> 'ended'\n                       ELSE true END AS \"still_true!\"\n           FROM billing.summary_entries e JOIN billing.subscriptions s ON s.id = e.subscription_id\n           WHERE e.reseller_id = $1 AND e.kind = $2 AND e.sent_at IS NULL\n           ORDER BY e.customer_name, e.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.summary_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.summary_entries",
+            "name": "customer_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "notice: Json<Notice>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "billing.summary_entries",
+            "name": "notice"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "still_true!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a6c5cfea28ea5eeb9e901049a496d758067e81894d35c3921d1303a6323e81e8"
+}

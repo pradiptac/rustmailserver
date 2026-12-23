@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,\n                    description, created_at\n             FROM reseller.wallet_ledger\n             WHERE reseller_id = $1\n               AND ($2::uuid IS NULL OR sequence < (SELECT l.sequence FROM reseller.wallet_ledger l\n                                                    WHERE l.reseller_id = $1 AND l.id = $2))\n             ORDER BY sequence DESC LIMIT $3",
+  "query": "SELECT e.id, e.sequence, e.kind, e.credit_minor, e.debit_minor, e.balance_after_minor,\n                    e.reference, e.description, r.payment_entry_id AS \"reverses?\",\n                    b.entry_id AS \"reversed_by?\", e.created_at\n             FROM reseller.wallet_ledger e\n             LEFT JOIN billing.payment_reversals r ON r.entry_id = e.id\n             LEFT JOIN billing.payment_reversals b ON b.payment_entry_id = e.id\n             WHERE e.reseller_id = $1\n               AND ($2::uuid IS NULL OR e.sequence < (SELECT l.sequence FROM reseller.wallet_ledger l\n                                                    WHERE l.reseller_id = $1 AND l.id = $2))\n             ORDER BY e.sequence DESC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,28 @@
       },
       {
         "ordinal": 8,
+        "name": "reverses?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_reversals",
+            "name": "payment_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reversed_by?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_reversals",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -119,8 +141,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "3e9ed1ddefbdd4e0c9d3cf63566035752c84cb9e376a2fd9fa229a694d2c1d54"
+  "hash": "cb73edfb1ca148774534cebf4a5ae1092c06998596edb853e5f247d7f8c565b2"
 }

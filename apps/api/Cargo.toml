@@ -47,6 +47,7 @@ uuid.workspace = true
 argon2.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
+pdf-extract.workspace = true
 resellermail-billing-worker.workspace = true
 resellermail-crypto.workspace = true
 resellermail-monitoring-worker.workspace = true

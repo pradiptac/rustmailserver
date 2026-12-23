@@ -13,6 +13,7 @@ pub mod charge;
 pub mod credit_notes;
 pub mod documents;
 pub mod emails;
+pub mod files;
 pub mod gstin;
 pub mod money;
 pub mod orders;
@@ -26,6 +27,7 @@ pub mod requests;
 pub mod settings;
 pub mod statements;
 pub mod subscriptions;
+mod summaries;
 pub mod tax;
 pub mod tenants;
 pub mod wallet;
@@ -64,6 +66,9 @@ pub enum BillingError {
     /// Its seller does not offer this to the buyer. The same care applies.
     #[error("not for sale")]
     NoPrice(Buyer),
+    /// The PDF file of a document.
+    #[error("the file is not written yet")]
+    NotWritten,
     #[error(transparent)]
     Rbac(#[from] RbacError),
     #[error(transparent)]

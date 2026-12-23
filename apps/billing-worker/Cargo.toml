@@ -15,6 +15,7 @@ async-trait.workspace = true
 resellermail-api-common.workspace = true
 resellermail-billing.workspace = true
 resellermail-crypto.workspace = true
+resellermail-documents-pdf.workspace = true
 resellermail-payments.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true

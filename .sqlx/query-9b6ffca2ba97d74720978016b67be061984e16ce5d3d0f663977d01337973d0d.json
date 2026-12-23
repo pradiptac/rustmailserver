@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.number, f.bytes AS \"bytes?\"\n           FROM billing.documents d LEFT JOIN billing.document_files f ON f.document_id = d.id\n           WHERE d.id = $1 AND ($2 OR d.buyer_customer_id = $4\n               OR d.buyer_reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                          WHERE ancestor_id = $3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes?",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "billing.document_files",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "9b6ffca2ba97d74720978016b67be061984e16ce5d3d0f663977d01337973d0d"
+}

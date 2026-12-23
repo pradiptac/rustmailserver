@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.document_files (document_id, bytes) VALUES ($1, $2)\n             ON CONFLICT (document_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83ee54dbb1596bef70de02e5f164247c8d4f35850a1fd99086df7c5108103526"
+}

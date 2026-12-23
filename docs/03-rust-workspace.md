@@ -22,6 +22,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
 | `mailboxes` | 5 | Mailboxes, aliases, forwarding addresses and CSV import for users; the steps of the provisioning worker, comparison included. One crate, because all share the addresses and the locks |
 | `billing` | 6 | Plans, prices, subscriptions, wallets, tax documents; the steps of the billing worker for renewals. One crate, because one transaction touches all of them |
+| `documents-pdf` | 7 | Sets a tax document as PDF. A crate of its own, so that only the billing worker compiles and contains Typst and the fonts |
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `mail-nodes` | 8 | Placement, migration; extends `nodes` |
 | `usage`, `monitoring`, `abuse` | 9 | Operations |
@@ -35,5 +36,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 - `unsafe` is forbidden; `unwrap`, `expect`, `panic` and `print` are compile errors outside tests.
 - Libraries return typed errors (`thiserror`). `anyhow` is for binaries only.
 - A new dependency needs a reason. `csv` (Phase 5): spreadsheets write quoted cells with commas and line breaks inside, which splitting at commas gets wrong.
+- `typst`, `typst-layout`, `typst-pdf` (Phase 7, Apache-2.0): tables over several pages and the letters of Indian scripts, which simple PDF libraries do not join. Pinned exactly, because the same document must become the same bytes. The template can reach no file, package or address, and gets customer text only as data. It brings about 200 crates, all with permissive licences. `.cargo/audit.toml` ignores two advisories in its XML reader, which we never use. `pdf-extract` reads the text back, in tests only.
+- The fonts in `crates/documents-pdf/fonts` are Noto Sans (OFL) with fewer characters; `src/fonts.rs` says how they were made.
 - Secrets are `SecretString`, which prints as `[REDACTED]`.
 - SQL uses `sqlx::query!` with committed metadata in `.sqlx`. After changing a query: `eval "$(scripts/test-db.sh)"; cargo sqlx migrate run; cargo sqlx prepare --workspace` (needs `sqlx-cli` 0.9). CI checks that it is current.

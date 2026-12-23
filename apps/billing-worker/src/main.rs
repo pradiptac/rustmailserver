@@ -1,6 +1,6 @@
 //! Billing worker: renews subscriptions, blocks those that stay unpaid,
-//! compares the wallets with their ledgers, and collects and returns money
-//! online.
+//! writes the PDF files of documents, compares the wallets with their ledgers,
+//! and collects and returns money online.
 
 use std::{sync::Arc, time::Duration};
 

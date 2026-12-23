@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.credit_minor,\n                  EXISTS (SELECT 1 FROM billing.payment_reversals r\n                          WHERE r.payment_entry_id = l.id) AS \"reversed!\"\n           FROM reseller.wallet_ledger l\n           WHERE l.id = $1 AND l.reseller_id = $2 AND l.kind = 'manual_payment'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "credit_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.wallet_ledger",
+            "name": "credit_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reversed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "487d4aa403422856048dfcda4b751287d6f0eeb6e4ce1dc4d089b6e94c6fdf9b"
+}

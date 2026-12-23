@@ -116,9 +116,13 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 | `billing.profiles`, `billing.profile_versions` | Address, state and GSTIN of a buyer, and every earlier version, for invoices about earlier months |
 | `billing.documents`, `billing.document_items` | Invoices, credit notes, receipt and refund vouchers. Each charge is on one invoice only |
 | `billing.document_advances` | Which vouchers an invoice uses up |
+| `billing.document_files` | The PDF file of a document, written once |
+| `billing.document_file_work` | Which files are open, and when to try again. Filled by a trigger. Only for `system` |
+| `billing.payment_reversals` | Which correction took back which payment. `settled_at`: the refund voucher is decided |
+| `billing.summary_entries` | What resellers are told in the next summary. Erased 30 days after it was sent. Only for `system` |
 | `billing.number_series` | Last number per kind and financial year, because sequences leave gaps |
 
-- **Append-only** for the application: ledger, charges, payments, documents and tax settings.
+- **Append-only** for the application: ledger, charges, payments, documents, their files and tax settings.
 - **Balances** change only through `reseller.post_wallet_entry`, which runs with the rights of the owner and only in the scope `system`. The application cannot write the ledger or a balance itself, only a credit limit.
 - **Reading and writing have separate policies.** Outside `system` and `platform`, a reseller can write only its own prices and the addresses of tenants it sees. It could otherwise give itself a balance or a price if one check in the code were missing.
 - **What belongs to a customer directly** (payments, invoices, charges by the platform) is shown to that customer only, so that moving it reveals nothing to its new reseller.

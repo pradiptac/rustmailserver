@@ -353,6 +353,10 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "GET /api/v1/invoices/{id}",
             On(Document, "billing:read", none.clone()),
         ),
+        (
+            "GET /api/v1/invoices/{id}/pdf",
+            On(Document, "billing:read", none.clone()),
+        ),
         ("GET /api/v1/api-keys", Permission),
         ("POST /api/v1/api-keys", Permission),
         (
@@ -727,6 +731,7 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/wallets/{id}/entries",
     "GET /api/v1/invoices",
     "GET /api/v1/invoices/{id}",
+    "GET /api/v1/invoices/{id}/pdf",
     "GET /api/v1/charges",
     "GET /api/v1/billing-profiles/{id}",
 ];
@@ -806,6 +811,7 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
          UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
          UNION ALL SELECT 'entry ' || t::text FROM reseller.wallet_ledger t
+         UNION ALL SELECT 'reversal ' || t::text FROM billing.payment_reversals t
          UNION ALL SELECT 'request ' || t::text FROM billing.payment_requests t
          UNION ALL SELECT 'payment ' || t::text FROM billing.payments t
          UNION ALL SELECT 'refund ' || t::text FROM billing.refunds t
@@ -876,7 +882,7 @@ async fn key_row(w: &World, user: Uuid) -> Uuid {
     id
 }
 
-/// An invoice of the platform for a reseller or a customer.
+/// An invoice of the platform for a reseller or a customer, with its file.
 async fn document_for(w: &World, tenant: Uuid) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
@@ -893,6 +899,11 @@ async fn document_for(w: &World, tenant: Uuid) -> Uuid {
     .execute(&w.root)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO billing.document_files (document_id, bytes) VALUES ($1, '%PDF-')")
+        .bind(id)
+        .execute(&w.root)
+        .await
+        .unwrap();
     id
 }
 

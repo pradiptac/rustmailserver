@@ -59,6 +59,10 @@ pub struct WalletEntry {
     /// The charge, the payment, or what a person entered.
     pub reference: String,
     pub description: String,
+    /// The payment that this correction takes back.
+    pub reverses: Option<Uuid>,
+    /// The correction that took this payment back.
+    pub reversed_by: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -87,6 +91,8 @@ pub struct Adjustment {
     /// credits and for debits.
     pub reference: String,
     pub description: Option<String>,
+    /// A payment in the same wallet that did not last.
+    pub reverses: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -221,13 +227,16 @@ impl Wallets {
         owner(&mut tx, reseller.as_uuid()).await?;
         let rows = sqlx::query_as!(
             WalletEntry,
-            "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,
-                    description, created_at
-             FROM reseller.wallet_ledger
-             WHERE reseller_id = $1
-               AND ($2::uuid IS NULL OR sequence < (SELECT l.sequence FROM reseller.wallet_ledger l
+            r#"SELECT e.id, e.sequence, e.kind, e.credit_minor, e.debit_minor, e.balance_after_minor,
+                    e.reference, e.description, r.payment_entry_id AS "reverses?",
+                    b.entry_id AS "reversed_by?", e.created_at
+             FROM reseller.wallet_ledger e
+             LEFT JOIN billing.payment_reversals r ON r.entry_id = e.id
+             LEFT JOIN billing.payment_reversals b ON b.payment_entry_id = e.id
+             WHERE e.reseller_id = $1
+               AND ($2::uuid IS NULL OR e.sequence < (SELECT l.sequence FROM reseller.wallet_ledger l
                                                     WHERE l.reseller_id = $1 AND l.id = $2))
-             ORDER BY sequence DESC LIMIT $3",
+             ORDER BY e.sequence DESC LIMIT $3"#,
             reseller.as_uuid(),
             page.before,
             page.limit + 1
@@ -303,6 +312,12 @@ impl Wallets {
                 (EntryKind::ManualDebit, "Correction")
             }
         };
+        if wanted.reverses.is_some() && kind != EntryKind::ManualDebit {
+            return Err(invalid(
+                "reverses",
+                "Only a correction that takes money away can take a payment back.",
+            ));
+        }
         let name = kind.as_str();
         let description = valid_text(
             wanted.description.as_deref().unwrap_or(usual),
@@ -315,8 +330,12 @@ impl Wallets {
         if let Some(known) = with_key(tx.conn(), reseller, key).await? {
             let same = known.kind == name
                 && known.credit_minor + known.debit_minor == wanted.amount
-                && known.reference == reference;
+                && known.reference == reference
+                && known.reverses == wanted.reverses;
             return if same { Ok(known) } else { Err(KEY_USED) };
+        }
+        if let Some(payment) = wanted.reverses {
+            reversible(tx.conn(), reseller, payment, wanted.amount).await?;
         }
         let entry = wallet::Entry {
             kind,
@@ -341,7 +360,11 @@ impl Wallets {
         if wanted.direction == Direction::Credit {
             renew::wake(tx.conn(), reseller).await?;
         }
-        let detail = json!({"kind": name, "amount_minor": wanted.amount, "reference": reference});
+        let mut detail =
+            json!({"kind": name, "amount_minor": wanted.amount, "reference": reference});
+        if let Some(payment) = wanted.reverses {
+            detail["reverses"] = json!(payment);
+        }
         self.record(
             &mut tx,
             actor,
@@ -357,6 +380,20 @@ impl Wallets {
         if kind == EntryKind::ManualPayment {
             documents::try_manual_payment(tx.conn(), entry.id).await?;
         }
+        if let Some(payment) = wanted.reverses {
+            sqlx::query!(
+                "INSERT INTO billing.payment_reversals (entry_id, payment_entry_id) VALUES ($1, $2)",
+                entry.id,
+                payment
+            )
+            .execute(tx.conn())
+            .await?;
+            documents::try_reversal(tx.conn(), entry.id).await?;
+        }
+        let entry = WalletEntry {
+            reverses: wanted.reverses,
+            ..entry
+        };
         tx.commit().await?;
         Ok(entry)
     }
@@ -530,14 +567,54 @@ async fn with_key(
 ) -> Result<Option<WalletEntry>, sqlx::Error> {
     sqlx::query_as!(
         WalletEntry,
-        "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,
-                description, created_at
-         FROM reseller.wallet_ledger WHERE reseller_id = $1 AND request_key = $2",
+        r#"SELECT e.id, e.sequence, e.kind, e.credit_minor, e.debit_minor, e.balance_after_minor,
+                e.reference, e.description, r.payment_entry_id AS "reverses?",
+                b.entry_id AS "reversed_by?", e.created_at
+         FROM reseller.wallet_ledger e
+         LEFT JOIN billing.payment_reversals r ON r.entry_id = e.id
+         LEFT JOIN billing.payment_reversals b ON b.payment_entry_id = e.id
+         WHERE e.reseller_id = $1 AND e.request_key = $2"#,
         reseller,
         key
     )
     .fetch_optional(conn)
     .await
+}
+
+/// Whether `amount` of this payment can be taken back. The wallet is locked, so
+/// nobody else does it meanwhile.
+async fn reversible(
+    conn: &mut PgConnection,
+    reseller: Uuid,
+    payment: Uuid,
+    amount: i64,
+) -> Result<(), BillingError> {
+    let found = sqlx::query!(
+        r#"SELECT l.credit_minor,
+                  EXISTS (SELECT 1 FROM billing.payment_reversals r
+                          WHERE r.payment_entry_id = l.id) AS "reversed!"
+           FROM reseller.wallet_ledger l
+           WHERE l.id = $1 AND l.reseller_id = $2 AND l.kind = 'manual_payment'"#,
+        payment,
+        reseller
+    )
+    .fetch_optional(conn)
+    .await?
+    .ok_or(invalid(
+        "reverses",
+        "This wallet has no payment with this ID that was entered by hand.",
+    ))?;
+    if found.reversed {
+        return Err(BillingError::Conflict(
+            "This payment was already taken back.",
+        ));
+    }
+    if amount > found.credit_minor {
+        return Err(BillingError::Conflict(
+            "This is more than the payment that is taken back.",
+        ));
+    }
+    Ok(())
 }
 
 async fn find_top_up(conn: &mut PgConnection, id: Uuid) -> Result<Option<TopUp>, sqlx::Error> {

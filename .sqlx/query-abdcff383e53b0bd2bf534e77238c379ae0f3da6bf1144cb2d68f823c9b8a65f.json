@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.document_file_work SET last_error = $2\n             WHERE document_id = $1 AND done_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "abdcff383e53b0bd2bf534e77238c379ae0f3da6bf1144cb2d68f823c9b8a65f"
+}

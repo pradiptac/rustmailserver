@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.seller AS \"seller: Json<Party>\", d.buyer AS \"buyer: Json<Party>\",\n                  d.place_of_supply, i.sac, i.tax_rate_bp\n           FROM billing.documents d JOIN billing.document_items i ON i.document_id = d.id\n           WHERE d.kind = 'receipt_voucher' AND d.payment_id = $1",
+  "query": "SELECT d.id, d.seller AS \"seller: Json<Party>\", d.buyer AS \"buyer: Json<Party>\",\n                  d.place_of_supply, i.sac, i.tax_rate_bp\n           FROM billing.documents d JOIN billing.document_items i ON i.document_id = d.id\n           WHERE d.kind = 'receipt_voucher' AND d.id = $1",
   "describe": {
     "columns": [
       {
@@ -84,5 +84,5 @@
       false
     ]
   },
-  "hash": "f347fffe1900e708c7b6a27adb18620a89ef788867524bb56f7383afd24e78e2"
+  "hash": "3f1e40cfdc13b50377f0120259dc801daae22b3d547eab7ed85d5fe2e9627ace"
 }
