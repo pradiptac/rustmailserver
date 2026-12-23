@@ -10,6 +10,7 @@
 //! buying also charges resellers above the user.
 
 pub mod charge;
+pub mod documents;
 pub mod money;
 pub mod period;
 pub mod prices;
