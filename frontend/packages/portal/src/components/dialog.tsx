@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ErrorAlert, SubmitButton, useSubmit } from "./form";
 
 /**
@@ -57,11 +57,17 @@ export function FormDialog({ title, submit, danger, close, action, children }: {
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     if ((await action(data)) !== false) close();
   });
+  const form = useRef<HTMLFormElement>(null);
+  const wrong = Object.keys(fields).join();
+  useEffect(() => {
+    if (wrong) form.current?.querySelector<HTMLElement>("[aria-invalid]")?.focus();
+  }, [wrong]);
   return (
     <Dialog title={title} close={close} locked={pending}>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <ErrorAlert>{message}</ErrorAlert>
+      <form ref={form} onSubmit={onSubmit} className="space-y-4">
         {typeof children === "function" ? children(fields) : children}
+        {/* Next to the button: in a long dialog nobody would see it at the top. */}
+        <ErrorAlert>{message}</ErrorAlert>
         <div className="modal-action">
           <button type="button" className="btn" onClick={() => !pending && close()}>
             Cancel

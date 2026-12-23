@@ -4,7 +4,7 @@ import { Shell } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
 import {
-  Activity, AtSign, Building2, Forward, Globe, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  Activity, AtSign, Building2, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
   ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
   Shield, Store, Tag, UserCog, Users, Wallet, CreditCard, LifeBuoy,
 } from "lucide-react";
@@ -27,6 +27,9 @@ const LINKS = {
   mailboxes: "/mailboxes",
   aliases: "/aliases",
   forwarders: "/forwarding",
+  subscriptions: "/subscriptions",
+  invoices: "/invoices",
+  wallets: "/wallets",
   importMailboxes: "/mailboxes/import",
 } satisfies PortalLinks;
 
@@ -70,6 +73,7 @@ const PORTAL: Portal = {
         { label: "Subscriptions", href: "/subscriptions", icon: Repeat, needs: ["billing:read"] },
         { label: "Wallets", href: "/wallets", icon: Wallet, needs: ["billing:read"] },
         { label: "Payments", href: "/payments", icon: CreditCard, needs: ["billing:read"] },
+        { label: "Payment requests", href: "/payment-requests", icon: HandCoins, needs: ["billing:read"] },
         { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"] },
         { label: "Tax settings", href: "/tax-settings", icon: Percent, needs: ["billing:read"] },
       ],

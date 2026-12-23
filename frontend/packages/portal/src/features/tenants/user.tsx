@@ -131,7 +131,9 @@ function Permissions({ user, done }: { user: User; done: () => unknown }) {
       {({ granted, grantable }) =>
         grantable.length === 0 && granted.length === 0 ? null : (
           <Card title="Permissions">
-            <p className="mb-4 max-w-prose text-base-content/75">{ROLE_HINTS[user.role]}</p>
+            <p className="mb-4 max-w-prose text-base-content/75">
+              {grantable.length > 0 ? ROLE_HINTS[user.role] : "Besides what the role includes, this person may:"}
+            </p>
             {grantable.length === 0 ? (
               <ul className="list-disc space-y-1 pl-5">
                 {granted.map((permission) => <li key={permission}>{PERMISSIONS[permission]}</li>)}

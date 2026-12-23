@@ -34,7 +34,7 @@ export function totp(secret) {
 }
 
 /** A code that was not used yet: each works once in its 30 seconds. */
-async function freshCode(name) {
+export async function freshCode(name) {
   mkdirSync(STATES, { recursive: true });
   const file = path.join(STATES, `${name}.step`);
   const now = () => Math.floor(Date.now() / 30_000);
@@ -58,17 +58,17 @@ async function setUp(page, name) {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 }
 
-/** Text of the newest email to an address. */
+/** Text of the newest email to an address, with this subject if one is given. */
 export async function latestEmail(to, subject) {
   for (let i = 0; i < 40; i++) {
-    const query = encodeURIComponent(`to:${to} subject:"${subject}"`);
+    const query = encodeURIComponent(`to:${to}${subject ? ` subject:"${subject}"` : ""}`);
     const { messages } = await (await fetch(`${MAILPIT}/api/v1/search?query=${query}`)).json();
     if (messages.length > 0) {
       return (await (await fetch(`${MAILPIT}/api/v1/message/${messages[0].ID}`)).json()).Text;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  throw new Error(`no email "${subject}" to ${to}`);
+  throw new Error(`no email "${subject ?? ""}" to ${to}`);
 }
 
 /**
