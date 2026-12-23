@@ -679,7 +679,9 @@ async fn what_is_not_offered_cannot_be_ordered() {
     // Without the address of the master.
     run(
         &s.w,
-        "DELETE FROM billing.profiles WHERE reseller_id = $1",
+        "WITH old AS (DELETE FROM billing.profile_versions v USING billing.profiles p
+                      WHERE v.profile_id = p.id AND p.reseller_id = $1)
+         DELETE FROM billing.profiles WHERE reseller_id = $1",
         s.t.master,
     )
     .await;
