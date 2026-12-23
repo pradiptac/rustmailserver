@@ -230,7 +230,10 @@ impl Visit<'_> {
             };
             self.tell(conn, self.payer, &notice).await?;
         }
-        let paying = left <= PAY_BEFORE_DAYS && self.is_direct() && !self.open.cancelled;
+        // Paying starts the new plan, so another one waits for the end of what is
+        // already paid.
+        let same = self.target.is_none_or(|target| target == self.open.is);
+        let paying = left <= PAY_BEFORE_DAYS && self.is_direct() && !self.open.cancelled && same;
         let mut error = None;
         if paying {
             let (wanted, lines) = match self.offer(conn).await {

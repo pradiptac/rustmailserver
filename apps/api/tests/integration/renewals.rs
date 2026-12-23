@@ -923,6 +923,79 @@ async fn an_open_question_about_more_is_not_replaced_too_early() {
     assert_eq!(asked[0].1, "cancelling");
 }
 
+/// Paying early would start the new plan while the old one is still paid.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn another_plan_is_paid_for_once_the_period_is_over() {
+    let (Shop { w, boss, .. }, customer, _, id) = direct().await;
+    let token = w.sign_in(&boss).await;
+    let present = state(&w, id).await.plan_id;
+    let limits = async || -> (i64, i64) {
+        sqlx::query_as("SELECT mailboxes, storage_bytes FROM billing.limits($1)")
+            .bind(customer)
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    let before = limits().await;
+    let order = async |plan: Uuid, interval: &str| {
+        let body = json!({"plan": plan, "interval": interval, "extra_mailboxes": 0,
+            "amount_minor": 0});
+        post(&w, &token, &format!("subscriptions/{id}/change"), body)
+            .await
+            .expect(200);
+    };
+    let open = async || {
+        let asked = requests(&w, id).await;
+        asked.iter().filter(|r| r.1 == "creating").count()
+    };
+    ends_in(&w, id, 6).await;
+    run(&w).await;
+    assert_eq!(open().await, 1);
+    for (mailboxes, interval) in [(2, "month"), (50, "year")] {
+        let other = plan(&w, mailboxes).await;
+        price(&w, other, None, interval, 90_000).await;
+        // A wish that is only for later, whatever its size.
+        sqlx::query(
+            "UPDATE billing.subscriptions SET next_plan_id = $2, next_interval = $3,
+                 next_extra_mailboxes = 0, version = version + 1 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(other)
+        .bind(interval)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        w.sql("UPDATE billing.payment_requests SET status = 'cancelled'")
+            .await;
+        for left in [6, 1] {
+            ends_in(&w, id, left).await;
+            run(&w).await;
+            assert_eq!(open().await, 0, "{mailboxes} {left}");
+        }
+        assert_eq!(limits().await, before);
+    }
+    // Taking the wish back asks for the present plan, a new one withdraws that.
+    order(present, "month").await;
+    run(&w).await;
+    assert_eq!(open().await, 1);
+    let small = plan(&w, 1).await;
+    price(&w, small, None, "month", 5_000).await;
+    order(small, "month").await;
+    run(&w).await;
+    assert_eq!(open().await, 0);
+    assert_eq!(limits().await, before);
+
+    ends_in(&w, id, 0).await;
+    run(&w).await;
+    assert_eq!(open().await, 1);
+    let asked = requests(&w, id).await;
+    let last = asked.last().unwrap();
+    assert_eq!(last.2, 5_900);
+    assert!(pay(&w, last.0).await);
+    assert_eq!(state(&w, id).await.plan_id, small);
+}
+
 /// What costs nothing cannot be paid, so it is just renewed.
 #[tokio::test]
 #[ignore = "needs services"]
