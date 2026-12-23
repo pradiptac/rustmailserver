@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
 import { safeNext } from "../src/lib/next-page.ts";
 
@@ -37,4 +38,15 @@ test("the page after the sign-in is always one of this portal", () => {
   ]) {
     assert.equal(safeNext(evil), "/", String(evil));
   }
+});
+
+test("a brand colour is kept if it can be seen, and moved if not", () => {
+  const teal = brandColors("#0f766e");
+  assert.equal(teal?.light.color, "#0f766e");
+  assert.equal(teal?.light.text, "#ffffff");
+  const yellow = brandColors("#facc15");
+  assert.equal(yellow?.dark.color, "#facc15");
+  assert.equal(yellow?.dark.text, "#0a0a0a");
+  assert.notEqual(yellow?.light.color, "#facc15");
+  for (const wrong of ["#777777", "teal", "#fff", ""]) assert.equal(brandColors(wrong), null, wrong);
 });

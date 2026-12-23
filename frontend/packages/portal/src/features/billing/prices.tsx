@@ -239,7 +239,11 @@ export function Prices({ plan, reseller, customer, section }: {
         empty={
           single
             ? "No price of its own: the prices for everybody apply."
-            : "A plan can only be ordered once it has a price. Set the first one."
+            : platform
+              ? "A plan can only be ordered once it has a price. Set the first one."
+              : me.tenant.kind === "master"
+                ? "Your resellers can only order plans that you have given a price. What your own customers pay you is shown with their subscriptions. Set the first one."
+                : "What your customers pay you is shown with their subscriptions, so that you can see your margin. Set the first one."
         }
       />
       {open === "new" && <PriceDialog buyer={{ reseller, customer }} close={close} done={() => changed("The price was set. It counts for new orders and renewals.")} />}
@@ -259,10 +263,13 @@ export function Prices({ plan, reseller, customer, section }: {
         >
           {open.price.buyer_name ? (
             <p>{open.price.buyer_name} then pays the price for everybody, if there is one.</p>
+          ) : me.tenant.kind === "reseller" ? (
+            <p>Subscriptions of your customers go on. From their next renewal, no price is shown with them.</p>
           ) : (
             <p>
-              Without a price, nobody can order {open.price.plan_display_name} from you ({PAID[open.price.interval].toLowerCase()}), and
-              running subscriptions <strong>cannot be renewed</strong>. Their mail is blocked 7 days after the end of the period.
+              Without a price, {platform ? "nobody" : "no reseller"} can order {open.price.plan_display_name} from you ({PAID[open.price.interval].toLowerCase()}), and
+              what was bought at it <strong>cannot be renewed</strong>. The mail of those customers is blocked 7 days after the end of the
+              period.{!platform && " Subscriptions of your own customers go on."}
             </p>
           )}
         </FormDialog>

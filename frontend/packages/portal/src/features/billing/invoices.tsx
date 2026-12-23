@@ -125,9 +125,9 @@ export function Invoices({ reseller, customer, section }: { reseller?: string; c
         empty={
           filtered
             ? "No document matches these filters."
-            : platform || me.tenant.kind !== "customer"
-              ? "No invoice yet. Resellers get one at the beginning of each month for the month before, and a voucher for each payment."
-              : "No invoice yet. You get one for each payment."
+            : me.tenant.kind === "customer" || customer
+              ? "No invoice yet. There is one for each payment."
+              : "No invoice yet. There is one at the beginning of each month for the month before, and a voucher for each payment into the wallet."
         }
       />
     </Screen>

@@ -89,7 +89,7 @@ export function SupportContactForm() {
     <>
       <PageHeader
         title="Support contact"
-        hint={me.tenant.kind === "reseller" ? "Your customers see this in their portal. What you leave empty is not shown." : "Your resellers and your direct customers see this in their portals. What you leave empty is not shown."}
+        hint={me.tenant.kind === "reseller" ? "Your customers see this in their portal. What you leave empty is not shown." : "Your resellers and customers see this in their portals. What you leave empty is not shown."}
       />
       <Card>
         <Loaded from={found}>

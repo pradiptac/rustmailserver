@@ -59,12 +59,14 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
       header: "What",
       cell: (row) => (
         <>
-          {row.description || KINDS[row.kind]}
-          <span className="block text-sm break-all text-base-content/75">
-            {KINDS[row.kind] ?? words(row.kind)}
-            {/* The number of a charge says nothing to people. */}
-            {row.kind !== "charge" && ` · ${row.reference}`}
-            {row.reversed_by && " · taken back later"}
+          {row.description || (KINDS[row.kind] ?? words(row.kind))}
+          <span className="block text-sm break-words text-base-content/75">
+            {[
+              row.description && row.description !== KINDS[row.kind] && (KINDS[row.kind] ?? words(row.kind)),
+              // The number of a charge says nothing to people.
+              row.kind !== "charge" && row.reference,
+              row.reversed_by && "taken back later",
+            ].filter(Boolean).join(" · ")}
           </span>
         </>
       ),

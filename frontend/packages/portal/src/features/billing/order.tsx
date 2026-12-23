@@ -248,9 +248,10 @@ function SalePrices({ customer }: { customer: string }) {
   if (!prices.data) return null;
   if (apply.length === 0) {
     return (
-      <Hint tone="warning">
-        <p>You have not set a price for this customer yet. Do that under “My prices” first; without one, no plan can be ordered.</p>
-      </Hint>
+      <p>
+        You have not set a price that applies to this customer. You can order anyway. If you set one under “My prices”, it is shown with
+        the subscription.
+      </p>
     );
   }
   return (
