@@ -23,8 +23,10 @@ pub(crate) const LEASE_SECONDS: f64 = 120.0;
 const STEP_TIMEOUT: Duration = Duration::from_secs(90);
 const KEEP_BODIES_DAYS: i32 = 90;
 /// A notification that cannot be finished is given up after this many attempts:
-/// about 5 hours.
+/// about 5 hours. Those that did not reach the provider do not count.
 const MAX_ATTEMPTS: i16 = 12;
+/// So long a notification waits for a provider that cannot be reached.
+const LONGEST_OUTAGE: f64 = 5.0 * 86_400.0;
 
 /// What one job loop works on, so that no kind of work waits for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,12 +74,22 @@ impl From<sqlx::Error> for StepError {
 }
 
 impl StepError {
+    /// The provider was away or did not let us in. Says nothing about the work.
+    const fn is_outage(&self) -> bool {
+        matches!(
+            self,
+            Self::Timeout
+                | Self::Provider(ProviderError::Unreachable(_) | ProviderError::NotNow(_))
+        )
+    }
+
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::Provider(error) => match error {
                 ProviderError::Refused(_) => "refused",
                 ProviderError::NotNow(_) => "not_now",
                 ProviderError::InProgress => "in_progress",
+                ProviderError::Unreachable(_) => "unreachable",
                 ProviderError::Unclear(_) => "unclear",
                 ProviderError::Invalid(_) => "invalid",
             },
@@ -92,6 +104,10 @@ impl StepError {
 /// what failed together does not come back together.
 pub(crate) fn backoff(failures: i16, id: Uuid) -> f64 {
     let seconds = f64::from(10 << i32::from(failures.clamp(0, 9))).min(3600.0);
+    spread(seconds, id)
+}
+
+fn spread(seconds: f64, id: Uuid) -> f64 {
     seconds * (1.0 + f64::from(id.as_bytes()[15]) / 1024.0)
 }
 
@@ -108,7 +124,8 @@ struct Claimed {
     event: String,
     body: Option<Value>,
     failures: i16,
-    created_at: OffsetDateTime,
+    received_at: OffsetDateTime,
+    age: f64,
 }
 
 impl Worker {
@@ -153,7 +170,8 @@ impl Worker {
              )
              UPDATE billing.payment_webhooks w SET leased_until = now() + make_interval(secs => $1)
              FROM due WHERE w.id = due.id
-             RETURNING w.id, w.event, w.body, w.failures, w.received_at AS created_at"#,
+             RETURNING w.id, w.event, w.body, w.failures, w.received_at,
+                 extract(epoch FROM now() - w.received_at)::float8 AS "age!""#,
             LEASE_SECONDS
         )
         .fetch_optional(tx.conn())
@@ -163,16 +181,30 @@ impl Worker {
             return Ok(false);
         };
         let last = claimed.failures + 1 >= MAX_ATTEMPTS;
-        let (done, error) = match limited(self.notification(&claimed, last)).await {
-            Ok(()) => (true, None),
+        let retry = backoff(claimed.failures, claimed.id);
+        let mut given_up = false;
+        let (failures, next, error) = match limited(self.notification(&claimed, last)).await {
+            Ok(()) => (claimed.failures, retry, None),
             Err(error) => {
+                let outage = error.is_outage();
+                given_up = if outage {
+                    claimed.age >= LONGEST_OUTAGE
+                } else {
+                    last
+                };
                 tracing::warn!(notification = %claimed.id, event = claimed.event, %error,
-                    failures = claimed.failures + 1, "payment notification failed");
-                if last {
+                    failures = claimed.failures, "payment notification failed");
+                if given_up {
                     tracing::error!(notification = %claimed.id, event = claimed.event,
-                        received_at = %claimed.created_at, "payment notification given up");
+                        received_at = %claimed.received_at, "payment notification given up");
                 }
-                (last, Some(error.kind()))
+                if outage {
+                    // As long again as it has waited already.
+                    let next = spread(claimed.age.clamp(10.0, 3600.0), claimed.id);
+                    (claimed.failures, next, Some(error.kind()))
+                } else {
+                    (claimed.failures + 1, retry, Some(error.kind()))
+                }
             }
         };
         let mut tx = self.db().begin_system().await?;
@@ -180,18 +212,19 @@ impl Worker {
             "UPDATE billing.payment_webhooks SET
                  leased_until = NULL, last_error = $3,
                  processed_at = CASE WHEN $2 THEN now() END,
-                 failures = CASE WHEN $3::text IS NULL THEN failures ELSE failures + 1 END,
-                 next_run_at = now() + make_interval(secs => $4)
+                 failures = $4,
+                 next_run_at = now() + make_interval(secs => $5)
              WHERE id = $1 AND processed_at IS NULL",
             claimed.id,
-            done,
+            error.is_none() || given_up,
             error,
-            backoff(claimed.failures, claimed.id)
+            failures,
+            next
         )
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
-        if last && error.is_some() {
+        if given_up {
             let mut tx = self.db().begin_system().await?;
             let text = format!(
                 "Razorpay reported \"{}\", but it could not be processed. If it was about money \
@@ -247,7 +280,10 @@ impl Worker {
         let mut tx = self.db().begin_system().await?;
         sqlx::query!(
             "UPDATE billing.payment_webhooks
-             SET body = NULL, processed_at = coalesce(processed_at, now())
+             SET body = NULL, processed_at = coalesce(processed_at, now()),
+                 -- Not done, so it counts as given up.
+                 last_error = CASE WHEN processed_at IS NULL
+                                   THEN coalesce(last_error, 'erased') ELSE last_error END
              WHERE body IS NOT NULL AND received_at < now() - make_interval(days => $1)",
             KEEP_BODIES_DAYS
         )

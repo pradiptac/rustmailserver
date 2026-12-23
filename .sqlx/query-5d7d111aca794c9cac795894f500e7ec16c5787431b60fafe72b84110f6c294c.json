@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.payment_webhooks AS known (id, provider, event_id, event, body)\n             VALUES ($1, 'razorpay', $2, $3, $4)\n             ON CONFLICT (provider, event_id) DO UPDATE\n             SET body = excluded.body, received_at = now(), processed_at = NULL,\n                 next_run_at = now(), leased_until = NULL, failures = 0, last_error = NULL\n             WHERE known.processed_at IS NOT NULL AND known.last_error IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d7d111aca794c9cac795894f500e7ec16c5787431b60fafe72b84110f6c294c"
+}

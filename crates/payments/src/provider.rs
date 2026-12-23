@@ -15,7 +15,10 @@ pub enum ProviderError {
     /// The same or another call about this is still being worked on.
     #[error("the payment provider is still working on it")]
     InProgress,
-    /// No answer, or none that can be understood. It may have been done.
+    /// No answer from the provider itself. It may have been done.
+    #[error("the payment provider cannot be reached: {0}")]
+    Unreachable(&'static str),
+    /// An answer that cannot be understood. It may have been done.
     #[error("no clear answer from the payment provider: {0}")]
     Unclear(&'static str),
     #[error("payment provider: {0}")]

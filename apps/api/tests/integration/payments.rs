@@ -142,6 +142,13 @@ async fn notify(w: &World, body: &Value) {
     signed(w, WEBHOOK_SECRET, body).await.expect(204);
 }
 
+/// The same content in other bytes.
+fn in_another_order(body: &Value) -> String {
+    let fields = body.as_object().unwrap().iter().rev();
+    let fields: Vec<_> = fields.map(|(k, v)| format!("{}: {v}", json!(k))).collect();
+    format!("{{{}}}", fields.join(", "))
+}
+
 async fn stored(w: &World) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM billing.payment_webhooks")
         .fetch_one(&w.root)
@@ -1195,17 +1202,127 @@ async fn a_notification_that_is_given_up_is_reported() {
     let payment = s.w.razorpay.pay(request);
     let event = s.w.razorpay.payment_event("payment.captured", &payment);
     notify(&s.w, &event).await;
-    sqlx::query("UPDATE billing.payment_webhooks SET failures = 11")
-        .execute(&s.w.root)
-        .await
-        .unwrap();
-    s.w.razorpay
-        .next("GET /payments/:id", Fault::Status(StatusCode::BAD_GATEWAY));
+    s.w.sql("UPDATE billing.payment_webhooks SET failures = 11")
+        .await;
+    let down = || {
+        let fault = Fault::Status(StatusCode::BAD_GATEWAY);
+        s.w.razorpay.next("GET /payments/:id", fault);
+    };
+    // The provider being away is no failure of the notification,
+    down();
     s.w.work_on_payments().await;
+    assert!(s.told().await.is_empty());
+    // but not for ever.
+    s.w.sql("UPDATE billing.payment_webhooks SET received_at = now() - interval '6 days'")
+        .await;
+    down();
+    s.w.work_on_payments_later().await;
     assert_eq!(s.told().await, ["A payment notification was given up"]);
     // The link still leads to the money.
     s.w.work_on_payments_later().await;
     assert_eq!(s.balance().await, 1_000);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_answer_that_makes_no_sense_is_given_up() {
+    let s = shop().await;
+    let (payment, _) = s.paid(1_000).await;
+    let mut event = s.w.razorpay.payment_event("payment.captured", &payment);
+    event["payload"]["payment"]["entity"]["id"] = json!("pay_unknown");
+    notify(&s.w, &event).await;
+    for _ in 0..13 {
+        s.w.work_on_payments_later().await;
+    }
+    assert_eq!(s.told().await, ["A payment notification was given up"]);
+}
+
+/// Neither a long outage nor giving up loses a refund for good.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_refund_survives_an_outage_and_can_be_sent_again() {
+    let s = shop().await;
+    let (payment, _) = s.paid(1_000).await;
+    let away = [
+        Fault::Status(StatusCode::SERVICE_UNAVAILABLE),
+        Fault::Status(StatusCode::UNAUTHORIZED),
+        Fault::Status(StatusCode::TOO_MANY_REQUESTS),
+        Fault::LostRequest,
+    ];
+    let refund = s.w.razorpay.refund_by_hand(&payment, 300);
+    let event = s.w.razorpay.refund_event("refund.processed", &refund);
+    notify(&s.w, &event).await;
+    for fault in away.iter().cycle().take(16) {
+        s.w.razorpay.next("GET /payments/:id", fault.clone());
+        s.w.work_on_payments_later().await;
+    }
+    assert_eq!(s.balance().await, 1_000);
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 700);
+    assert_eq!(s.told().await, ["A payment was paid back at Razorpay"]);
+
+    // Given up, and later even erased.
+    let refund = s.w.razorpay.refund_by_hand(&payment, 200);
+    let event = s.w.razorpay.refund_event("refund.processed", &refund);
+    notify(&s.w, &event).await;
+    s.w.sql(
+        "UPDATE billing.payment_webhooks SET received_at = now() - interval '6 days'
+         WHERE processed_at IS NULL",
+    )
+    .await;
+    s.w.razorpay.next("GET /payments/:id", away[0].clone());
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.told().await, ["A payment notification was given up"]);
+    s.w.sql("UPDATE billing.payment_webhooks SET received_at = now() - interval '91 days'")
+        .await;
+    let worker = s.w.payment_worker();
+    worker.erase_old_notifications().await.unwrap();
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 700);
+    notify(&s.w, &event).await;
+    worker.erase_old_notifications().await.unwrap();
+    s.w.work_on_payments().await;
+    assert_eq!(s.balance().await, 500);
+    assert_eq!(s.told().await, ["A payment was paid back at Razorpay"]);
+
+    // What was done stays done, whatever comes again and in which bytes.
+    let calls = s.w.razorpay.calls("GET /payments/:id");
+    notify(&s.w, &event).await;
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.w.razorpay.calls("GET /payments/:id"), calls);
+    let other = in_another_order(&event);
+    let before = stored(&s.w).await;
+    s.w.call("POST", "/api/v1/webhooks/razorpay")
+        .header("x-razorpay-signature", &sign(WEBHOOK_SECRET, &other))
+        .text(other)
+        .send()
+        .await
+        .expect(204);
+    s.w.work_on_payments().await;
+    assert_eq!(stored(&s.w).await, before + 1);
+    assert_eq!(s.w.razorpay.calls("GET /payments/:id"), calls + 1);
+    assert_eq!(s.balance().await, 500);
+    books_are_right(&s.w).await;
+}
+
+/// Never looked at within 90 days, for example because no worker ran.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_notification_that_was_never_processed_can_be_sent_again() {
+    let s = shop().await;
+    let (payment, _) = s.paid(1_000).await;
+    let refund = s.w.razorpay.refund_by_hand(&payment, 300);
+    let event = s.w.razorpay.refund_event("refund.processed", &refund);
+    notify(&s.w, &event).await;
+    s.w.sql("UPDATE billing.payment_webhooks SET received_at = now() - interval '91 days'")
+        .await;
+    let worker = s.w.payment_worker();
+    worker.erase_old_notifications().await.unwrap();
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 1_000);
+    notify(&s.w, &event).await;
+    s.w.work_on_payments().await;
+    assert_eq!(s.balance().await, 700);
 }
 
 // Who sees and does what --------------------------------------------------

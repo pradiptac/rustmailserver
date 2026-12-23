@@ -57,9 +57,14 @@ impl Payments {
         // signed identifies itself.
         let id: String = sha256(body).iter().map(|b| format!("{b:02x}")).collect();
         let mut tx = self.auth.db().begin_system().await?;
+        // One that was given up starts anew, as if it came for the first time.
         sqlx::query!(
-            "INSERT INTO billing.payment_webhooks (id, provider, event_id, event, body)
-             VALUES ($1, 'razorpay', $2, $3, $4) ON CONFLICT (provider, event_id) DO NOTHING",
+            "INSERT INTO billing.payment_webhooks AS known (id, provider, event_id, event, body)
+             VALUES ($1, 'razorpay', $2, $3, $4)
+             ON CONFLICT (provider, event_id) DO UPDATE
+             SET body = excluded.body, received_at = now(), processed_at = NULL,
+                 next_run_at = now(), leased_until = NULL, failures = 0, last_error = NULL
+             WHERE known.processed_at IS NOT NULL AND known.last_error IS NOT NULL",
             Uuid::now_v7(),
             id,
             event,
