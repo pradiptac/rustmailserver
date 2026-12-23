@@ -42,6 +42,14 @@ export function Dashboard() {
             )}
             <Stats figures={data} domains={sees && !domains.loading ? domains.rows : null} />
             <Attention domains={domains.rows} />
+            {!data.usage && !data.domains && !data.subscription && (
+              <Card title="Nothing to manage yet">
+                <p>
+                  Your account may not look at mailboxes or the subscription. An administrator of {me.tenant_name ?? "your company"} can
+                  allow it, under “Staff”. To read your own mail, open the webmail.
+                </p>
+              </Card>
+            )}
           </>
         )}
       </Loaded>
@@ -70,22 +78,18 @@ function SubscriptionNote({ subscription }: { subscription: OwnSubscription | nu
 }
 
 function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | null }) {
-  const { usage, subscription, mailboxes } = figures;
+  const { usage, subscription } = figures;
   const renews = subscription?.period_end;
+  if (!usage && !domains && !subscription) return null;
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {mailboxes && (
+      {usage && (
         <Stat
           label="Mailboxes"
           icon={Inbox}
           href="/mailboxes"
-          value={usage && usage.mailboxes_included > 0 ? `${number(usage.mailboxes)} of ${number(usage.mailboxes_included)}` : number(mailboxes.active + mailboxes.provisioning + mailboxes.suspended)}
-          detail={
-            [
-              mailboxes.suspended > 0 && `${number(mailboxes.suspended)} suspended`,
-              mailboxes.deleting > 0 && `${number(mailboxes.deleting)} deleted, can be restored`,
-            ].filter(Boolean).join(", ") || undefined
-          }
+          value={number(usage.mailboxes)}
+          detail={usage.mailboxes_included > 0 ? `of ${number(usage.mailboxes_included)} in the subscription` : "No subscription yet"}
         />
       )}
       {usage && (
@@ -132,7 +136,7 @@ type Step = { title: string; done: boolean; text: string; link: ReactNode };
 function FirstSteps({ figures, domains }: { figures: Figures; domains: Domain[] }) {
   const { direct } = useMe();
   const { webmail_url } = useHome();
-  const { subscription, mailboxes } = figures;
+  const { subscription, usage } = figures;
   const first = domains.find((domain) => domain.status !== "deleting");
   const next = (href: string, label: string) => <Link href={href} className="btn btn-primary btn-sm">{label}</Link>;
   const steps: Step[] = [
@@ -156,7 +160,7 @@ function FirstSteps({ figures, domains }: { figures: Figures; domains: Domain[] 
     },
     {
       title: "Create the first mailbox",
-      done: Boolean(mailboxes && mailboxes.active + mailboxes.suspended + mailboxes.provisioning > 0),
+      done: Boolean(usage && usage.mailboxes > 0),
       text: "With an address and a password for each person.",
       link: next("/mailboxes", "Create mailbox"),
     },
