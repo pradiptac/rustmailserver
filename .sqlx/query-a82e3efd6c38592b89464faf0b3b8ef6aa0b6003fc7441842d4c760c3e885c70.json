@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT identity.tenant_active(NULL, $1) AS \"active!\",\n                      (SELECT count(*) FROM mail.domains\n                       WHERE customer_id = $1 AND status = 'pending') AS \"claims!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "claims!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a82e3efd6c38592b89464faf0b3b8ef6aa0b6003fc7441842d4c760c3e885c70"
+}

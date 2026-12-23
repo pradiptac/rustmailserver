@@ -6,23 +6,33 @@ use std::{collections::BTreeSet, time::Duration};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Home, PASSWORD, Reply, Tree, User, World, code, link_token};
+use crate::{
+    matrix::active_domain,
+    world::{Home, PASSWORD, Reply, Tree, User, World, code, link_token},
+};
 
-const RESELLER_GRANTS: [&str; 4] = [
+const RESELLER_GRANTS: [&str; 5] = [
     "audit:read",
     "customers:manage",
+    "domains:manage",
     "users:manage",
     "users:support",
 ];
-const MASTER_GRANTS: [&str; 5] = [
+const MASTER_GRANTS: [&str; 6] = [
     "audit:read",
     "customers:manage",
+    "domains:manage",
     "resellers:manage",
     "users:manage",
     "users:support",
 ];
 /// What the role alone includes.
-const STAFF_BASIS: [&str; 3] = ["customers:read", "resellers:read", "users:read"];
+const STAFF_BASIS: [&str; 4] = [
+    "customers:read",
+    "domains:read",
+    "resellers:read",
+    "users:read",
+];
 
 /// `body`: `Value::Null` for none.
 async fn send(w: &World, token: &str, method: &str, path: &str, body: Value) -> Reply {
@@ -170,6 +180,7 @@ struct Targets {
     person: Uuid,
     invited: Uuid,
     reseller: Uuid,
+    domain: Uuid,
 }
 
 /// In an order in which every request succeeds with all permissions.
@@ -184,6 +195,7 @@ fn routes(t: &Targets) -> Vec<Route> {
     let user = |rest: &str| format!("/users/{}{rest}", t.person);
     let customer = |rest: &str| format!("/customers/{}{rest}", t.customer);
     let reseller = |rest: &str| format!("/resellers/{}{rest}", t.reseller);
+    let domain = |rest: &str| format!("/domains/{}{rest}", t.domain);
     let none = || Value::Null;
     let name = || json!({"name": "New name"});
     let abuse = || json!({"reason": "abuse"});
@@ -197,6 +209,8 @@ fn routes(t: &Targets) -> Vec<Route> {
         customer(""),
         "/resellers".into(),
         reseller(""),
+        "/domains".into(),
+        domain(""),
     ] {
         all.push(route(None, "GET", path, none(), 200));
     }
@@ -223,6 +237,16 @@ fn routes(t: &Targets) -> Vec<Route> {
         route(needs, "POST", "/users".into(), new_user, 201),
         route(needs, "POST", waiting("/invitation"), none(), 202),
         route(needs, "DELETE", waiting(""), none(), 204),
+    ]);
+
+    let needs = Some("domains:manage");
+    let new = json!({"customer": t.customer, "name": format!("d{}.example", t.person.simple())});
+    all.extend([
+        route(needs, "POST", "/domains".into(), new, 201),
+        route(needs, "POST", domain("/check"), none(), 202),
+        route(needs, "POST", domain("/suspend"), abuse(), 200),
+        route(needs, "POST", domain("/restore"), none(), 200),
+        route(needs, "DELETE", domain(""), none(), 204),
     ]);
 
     let needs = Some("customers:manage");
@@ -275,12 +299,15 @@ async fn each_permission_opens_exactly_its_routes() {
             &RESELLER_GRANTS[..],
         ),
     ];
+    let node = w.check_node().await;
     for (admin, home_id, home, grantable) in homes {
         let alone = grantable.iter().map(std::slice::from_ref);
         for granted in alone.chain([&[][..], grantable]) {
             let (_, token) = staff(&w, admin, home, granted).await;
             let customer = w.customer(Some(tree.reseller)).await;
+            let domain = active_domain(&w, customer, node).await;
             let targets = Targets {
+                domain,
                 home: home_id,
                 customer,
                 person: w.user(Home::Customer(customer), "CUSTOMER_STAFF").await.id,
@@ -617,6 +644,7 @@ async fn permissions_work_and_end_at_once() {
         [
             "audit:read",
             "customers:read",
+            "domains:read",
             "resellers:read",
             "users:read",
             "users:support"

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains\n             SET status = 'verified', verified_at = now(), mail_node_id = $2, name_taken = false\n             WHERE id = $1 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64d9bbfc0c9e5bde601c977343c6e18f2cdb6d299733c31d7e062cf8924fa6e0"
+}

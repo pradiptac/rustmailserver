@@ -34,6 +34,11 @@ pub const INVITE: Limit = limit("invite", 100, 3600);
 pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
+/// Asking for a check of a domain, per user.
+pub const CHECK: Limit = limit("check", 60, 600);
+/// Calls to Cloudflare per user. Each brings a token, so this also keeps the
+/// API from being used to try tokens out.
+pub const CLOUDFLARE: Limit = limit("cloudflare", 20, 600);
 /// Reading and changing the mail queue, per user.
 pub const QUEUE: Limit = limit("queue", 60, 60);
 pub const SEARCH: Limit = Limit {

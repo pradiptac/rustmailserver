@@ -5,6 +5,7 @@ mod account;
 mod audit;
 mod auth;
 mod customers;
+mod domains;
 mod mail_nodes;
 mod resellers;
 mod users;
@@ -51,6 +52,13 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::restore))
         .routes(routes!(customers::close))
         .routes(routes!(customers::move_to))
+        .routes(routes!(domains::list, domains::add))
+        .routes(routes!(domains::get, domains::delete))
+        .routes(routes!(domains::check))
+        .routes(routes!(domains::suspend))
+        .routes(routes!(domains::restore))
+        .routes(routes!(domains::cloudflare_preview))
+        .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(audit::search))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))

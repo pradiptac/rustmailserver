@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Home, PASSWORD, Reply, Tree, User, World};
+use crate::{
+    internet::{TOKEN, ZONE},
+    world::{Home, PASSWORD, Reply, Tree, User, World},
+};
 
 /// What an ID names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +18,7 @@ enum Kind {
     Reseller,
     Customer,
     MailNode,
+    Domain,
 }
 
 enum Access {
@@ -36,7 +40,7 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, MailNode, Reseller, User};
+    use Kind::{Customer, Domain, MailNode, Reseller, User};
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -141,7 +145,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "POST /api/v1/customers/{id}/suspend",
-            On(Customer, "customers:manage", reason),
+            On(Customer, "customers:manage", reason.clone()),
         ),
         (
             "POST /api/v1/customers/{id}/restore",
@@ -170,7 +174,41 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "DELETE /api/v1/mail-nodes/{id}/queue/{message}",
-            On(MailNode, "mail-queue:manage", none),
+            On(MailNode, "mail-queue:manage", none.clone()),
+        ),
+        ("GET /api/v1/domains", Permission),
+        ("POST /api/v1/domains", Permission),
+        (
+            "GET /api/v1/domains/{id}",
+            On(Domain, "domains:read", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/domains/{id}",
+            On(Domain, "domains:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/domains/{id}/check",
+            On(Domain, "domains:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/domains/{id}/suspend",
+            On(Domain, "domains:manage", reason),
+        ),
+        (
+            "POST /api/v1/domains/{id}/restore",
+            On(Domain, "domains:manage", none),
+        ),
+        (
+            "POST /api/v1/domains/{id}/cloudflare/preview",
+            On(Domain, "domains:manage", json!({"token": TOKEN})),
+        ),
+        (
+            "POST /api/v1/domains/{id}/cloudflare/apply",
+            On(
+                Domain,
+                "domains:manage",
+                json!({"token": TOKEN, "fingerprint": "x"}),
+            ),
         ),
     ])
 }
@@ -239,6 +277,18 @@ fn mentions() -> Vec<(&'static str, Access)> {
             "GET /api/v1/users?customer={id}",
             On(Customer, "users:read", Value::Null),
         ),
+        (
+            "POST /api/v1/domains",
+            On(
+                Customer,
+                "domains:manage",
+                json!({"customer": "{id}", "name": "{new}.example"}),
+            ),
+        ),
+        (
+            "GET /api/v1/domains?customer={id}",
+            On(Customer, "domains:read", Value::Null),
+        ),
     ]
 }
 
@@ -277,7 +327,8 @@ fn any_body(route: &str) -> Value {
     }
     json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
-           "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null})
+           "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
+           "fingerprint": "x"})
 }
 
 #[tokio::test]
@@ -353,6 +404,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'mfa ' || t::text FROM identity.mfa_settings t
          UNION ALL SELECT format('session %s %s', id, revoked_at) FROM identity.user_sessions
          UNION ALL SELECT 'node ' || t::text FROM infrastructure.mail_nodes t
+         UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
+         UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -374,6 +427,37 @@ struct Scene {
     full_staff: User,
     mail_node: Uuid,
     customer_of: BTreeMap<Uuid, Uuid>,
+    /// An active domain of each customer.
+    domain_of: BTreeMap<Uuid, Uuid>,
+}
+
+/// As the worker leaves it, without a mail server.
+pub async fn active_domain(w: &World, customer: Uuid, node: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    let name = format!("d{}.{ZONE}", id.simple());
+    sqlx::query(
+        "INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id,
+             engine_id, engine_enabled, next_run_at)
+         VALUES ($1, $2, $3, 'active', now(), $4, 'e1', true, now() + interval '1 day')",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(&name)
+    .bind(node)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value)
+         VALUES ($1, $2, 'mx', $3, '10 mx.platform.test')",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(&name)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
 }
 
 async fn scene(w: &World) -> Scene {
@@ -400,11 +484,18 @@ async fn scene(w: &World) -> Scene {
             .fetch_all(&w.root)
             .await
             .unwrap();
+    let customer_of: BTreeMap<Uuid, Uuid> = customer_of.into_iter().collect();
+    let mail_node = w.check_node().await;
+    let mut domain_of = BTreeMap::new();
+    for customer in customer_of.values().copied().collect::<BTreeSet<_>>() {
+        domain_of.insert(customer, active_domain(w, customer, mail_node).await);
+    }
     Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
-        mail_node: w.check_node().await,
-        customer_of: customer_of.into_iter().collect(),
+        mail_node,
+        customer_of,
+        domain_of,
         a,
         b,
         direct,
@@ -421,6 +512,7 @@ struct Caller<'a> {
     resellers: BTreeSet<Uuid>,
     customers: BTreeSet<Uuid>,
     mail_nodes: BTreeSet<Uuid>,
+    domains: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -432,6 +524,7 @@ impl Caller<'_> {
             Kind::Reseller => &self.resellers,
             Kind::Customer => &self.customers,
             Kind::MailNode => &self.mail_nodes,
+            Kind::Domain => &self.domains,
         }
     }
 
@@ -442,7 +535,7 @@ impl Caller<'_> {
     }
 }
 
-/// Permissions by role, as the plans of Phases 2 and 3 have them.
+/// Permissions by role, as the plans of Phases 2 to 4 have them.
 const SUPER: &[&str] = &[
     "users:read",
     "users:manage",
@@ -454,6 +547,8 @@ const SUPER: &[&str] = &[
     "customers:manage",
     "mail-nodes:read",
     "mail-queue:manage",
+    "domains:read",
+    "domains:manage",
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -464,6 +559,8 @@ const MASTER: &[&str] = &[
     "resellers:manage",
     "customers:read",
     "customers:manage",
+    "domains:read",
+    "domains:manage",
 ];
 const RESELLER: &[&str] = &[
     "users:read",
@@ -473,6 +570,8 @@ const RESELLER: &[&str] = &[
     "resellers:read",
     "customers:read",
     "customers:manage",
+    "domains:read",
+    "domains:manage",
 ];
 const SUPPORT: &[&str] = &[
     "users:read",
@@ -481,9 +580,22 @@ const SUPPORT: &[&str] = &[
     "resellers:read",
     "customers:read",
     "mail-nodes:read",
+    "domains:read",
 ];
-const STAFF: &[&str] = &["users:read", "resellers:read", "customers:read"];
-const CUSTOMER: &[&str] = &["users:read", "users:manage", "users:support", "audit:read"];
+const STAFF: &[&str] = &[
+    "users:read",
+    "resellers:read",
+    "customers:read",
+    "domains:read",
+];
+const CUSTOMER: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "domains:read",
+    "domains:manage",
+];
 
 impl Scene {
     fn users(&self) -> Vec<&User> {
@@ -525,6 +637,7 @@ impl Scene {
                     .then_some(self.mail_node)
                     .into_iter()
                     .collect(),
+                domains: customers.iter().map(|id| self.domain_of[id]).collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
             };
@@ -672,6 +785,7 @@ async fn foreign_ids_do_not_exist() {
     // The ID of a customer is no reseller's, and the reverse.
     let tenants = [scene.resellers(), scene.customers()].concat();
     let nodes = vec![scene.mail_node];
+    let domains: Vec<Uuid> = scene.domain_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -701,6 +815,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::User => &users,
                 Kind::Reseller | Kind::Customer => &tenants,
                 Kind::MailNode => &nodes,
+                Kind::Domain => &domains,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -782,6 +897,7 @@ async fn lists_contain_exactly_the_scope() {
                 Kind::Customer,
                 Some("reseller"),
             ),
+            ("/api/v1/domains", "domains:read", Kind::Domain, None),
         ] {
             if !caller.holds.contains(&needs) {
                 w.get(path)
@@ -844,6 +960,7 @@ async fn the_same_requests_work_inside_the_scope() {
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,
                 Kind::Reseller => a.reseller,
                 Kind::MailNode => scene.mail_node,
+                Kind::Domain => active_domain(&w, a.customer, scene.mail_node).await,
             };
             // Bring the target into the state that the request changes.
             let prepare = match (kind, route.rsplit('/').next().unwrap()) {
@@ -864,6 +981,10 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Customer, "restore") => {
                     Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
                 }
+                (Kind::Domain, "restore") => Some(
+                    "UPDATE mail.domains SET suspension_reason = 'abuse', suspension_rank = 0
+                     WHERE id = $1",
+                ),
                 _ => None,
             };
             if let Some(sql) = prepare {
@@ -874,6 +995,14 @@ async fn the_same_requests_work_inside_the_scope() {
                 Value::Null => Value::Null,
                 body => serde_json::from_str(&caller.fill(&body.to_string())).unwrap(),
             };
+            let mut body = body;
+            if route.ends_with("/cloudflare/apply") {
+                let preview = route.replace("/apply", "/preview");
+                let plan = send(&w, &preview, id, Some(&token), &body)
+                    .await
+                    .expect(200);
+                body["fingerprint"] = plan.data()["fingerprint"].clone();
+            }
             let before = state_of(&w).await;
             let reply = send(&w, &route, id, Some(&token), &body).await;
             if !reply.status.is_success() {
@@ -882,7 +1011,8 @@ async fn the_same_requests_work_inside_the_scope() {
             }
             // The comparison in the test above would notice this change. A
             // reseller has only itself to move a customer to.
-            if !route.starts_with("GET") && !(route.ends_with("/move") && !master) {
+            let reads = route.starts_with("GET") || route.ends_with("/preview");
+            if !reads && !(route.ends_with("/move") && !master) {
                 assert_ne!(state_of(&w).await, before, "{route} did nothing");
             }
         }
@@ -919,6 +1049,10 @@ async fn filters_return_only_the_named_tenant() {
         (
             format!("users?customer={}", a.customer),
             vec![a.customer_admin.id, a.customer_staff.id],
+        ),
+        (
+            format!("domains?customer={}", a.customer),
+            vec![scene.domain_of[&a.customer]],
         ),
     ];
     // The platform reads through a different query than everyone else.

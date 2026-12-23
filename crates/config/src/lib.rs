@@ -33,6 +33,9 @@ pub struct Settings {
     pub auth: Option<AuthSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
+    /// The provisioning worker looks records up, the API asks Cloudflare.
+    #[serde(default)]
+    pub dns: DnsSettings,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -60,11 +63,10 @@ pub struct RedisSettings {
 #[derive(Clone, Debug, Deserialize)]
 pub struct MailSettings {
     pub base_url: String,
-    /// Provisioning in the API, counting the queue in the monitoring worker.
+    /// Each process has a key of its own, which can do nothing else: the queue
+    /// in the API, provisioning in the provisioning worker, counting the queue
+    /// in the monitoring worker.
     pub api_key: SecretString,
-    /// Lists, retries and cancels waiting messages. Only for the API: it could
-    /// also download their content.
-    pub queue_key: Option<SecretString>,
     /// PEM file with a private CA that signed the mail node's certificate.
     pub ca_certificate_path: Option<PathBuf>,
     /// Name under which the monitoring worker registers the node. The API works
@@ -95,6 +97,42 @@ impl MailSettings {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct DnsSettings {
+    /// Two independent resolvers with JSON answers over HTTPS, comma-separated.
+    pub resolvers: String,
+    pub cloudflare_url: String,
+    /// Comma-separated names that no customer can add, with everything below.
+    pub reserved_names: String,
+}
+
+impl Default for DnsSettings {
+    fn default() -> Self {
+        Self {
+            resolvers: "https://cloudflare-dns.com/dns-query,https://dns.google/resolve".into(),
+            cloudflare_url: "https://api.cloudflare.com/client/v4".into(),
+            reserved_names: String::new(),
+        }
+    }
+}
+
+impl DnsSettings {
+    pub fn resolver_urls(&self) -> Result<[String; 2], ConfigError> {
+        let urls: Vec<String> = self
+            .resolvers
+            .split(',')
+            .map(|url| url.trim().to_owned())
+            .collect();
+        <[String; 2]>::try_from(urls)
+            .ok()
+            .filter(|[a, b]| !a.is_empty() && !b.is_empty() && a != b)
+            .ok_or(ConfigError::Invalid(
+                "dns.resolvers must name two different resolvers",
+            ))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct AuthSettings {
     /// Ed25519 private key for access tokens, PKCS#8 DER in base64.
     pub signing_key: SecretString,
@@ -106,6 +144,13 @@ pub struct AuthSettings {
     pub encryption_keys: SecretString,
     /// Origin of the portal: used in links and to check the `Origin` header.
     pub portal_url: String,
+}
+
+impl AuthSettings {
+    pub fn portal_host(&self) -> Option<String> {
+        let url = url::Url::parse(&self.portal_url).ok()?;
+        url.host_str().map(str::to_owned)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -176,6 +221,13 @@ impl Settings {
             }
         }
         let production = self.environment == Environment::Production;
+        let mut dns = self.dns.resolver_urls()?.to_vec();
+        dns.push(self.dns.cloudflare_url.clone());
+        if production && !dns.iter().all(|url| url.starts_with("https://")) {
+            return Err(ConfigError::Invalid(
+                "dns.resolvers and dns.cloudflare_url must use https in production",
+            ));
+        }
         if let Some(auth) = &self.auth
             && production
             && !auth.portal_url.starts_with("https://")
@@ -287,6 +339,36 @@ mod tests {
         assert_eq!(named.hostname().unwrap(), "mx.example.com");
         assert!(mail(&[("RM__MAIL__BASE_URL", "nonsense")]).is_err());
         assert!(mail(&[("RM__MAIL__NODE_NAME", "")]).is_err());
+    }
+
+    #[test]
+    fn dns_has_two_resolvers_over_https() {
+        let dns = |environment, extra: &[(&'static str, &'static str)]| {
+            let mut vars = BASE.to_vec();
+            vars[0].1 = environment;
+            vars.extend(extra);
+            load(&vars)
+        };
+        assert!(dns("production", &[]).is_ok());
+        for resolvers in [
+            "https://a.example",
+            "https://a.example,https://a.example",
+            ",",
+        ] {
+            assert!(dns("development", &[("RM__DNS__RESOLVERS", resolvers)]).is_err());
+        }
+        let local = [(
+            "RM__DNS__RESOLVERS",
+            "http://127.0.0.1/a, http://127.0.0.1/b",
+        )];
+        let settings = dns("development", &local).unwrap();
+        assert_eq!(
+            settings.dns.resolver_urls().unwrap()[1],
+            "http://127.0.0.1/b"
+        );
+        assert!(dns("production", &local).is_err());
+        let plain = [("RM__DNS__CLOUDFLARE_URL", "http://127.0.0.1")];
+        assert!(dns("production", &plain).is_err());
     }
 
     #[test]

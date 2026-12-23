@@ -6,6 +6,7 @@ use resellermail_rbac::{Permission, Role, TenantKind};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::matrix::active_domain;
 use crate::world::{Home, User, World};
 
 async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
@@ -35,7 +36,8 @@ async fn every_table_with_tenant_data_is_protected_and_empty_without_a_scope() {
     let tree = w.tree().await;
     w.sign_in(&tree.master_admin).await;
     w.sign_in(&tree.customer_admin).await;
-    w.check_node().await;
+    let node = w.check_node().await;
+    active_domain(&w, tree.customer, node).await;
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT format('%s.%s', n.nspname, c.relname), c.relrowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -568,4 +570,77 @@ async fn foreign_keys_refuse_permissions_that_do_not_fit() {
         .unwrap();
     let changed = sqlx::query(promote).bind(staff.id).execute(&mut *tx).await;
     assert_eq!(changed.unwrap().rows_affected(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn policies_alone_separate_domains() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    let node = w.check_node().await;
+    let ours = active_domain(&w, a.customer, node).await;
+    let foreign = active_domain(&w, b.customer, node).await;
+    for (scope, sees) in [
+        (format!("customer:{}", a.customer), true),
+        (format!("reseller:{}", a.reseller), true),
+        (format!("reseller:{}", a.master), true),
+        (format!("reseller:{}", a.sibling), false),
+        // The ID of one kind of tenant is none of the other.
+        (format!("customer:{}", a.reseller), false),
+        (format!("reseller:{}", a.customer), false),
+    ] {
+        let expected = Vec::from_iter(sees.then_some(ours));
+        let mut tx = scoped(&w, &scope).await;
+        for sql in [
+            "SELECT id FROM mail.domains",
+            "SELECT domain_id FROM mail.domain_dns_records",
+            "UPDATE mail.domains SET next_run_at = now() RETURNING id",
+            "UPDATE mail.domain_dns_records SET checked_at = now() RETURNING domain_id",
+        ] {
+            let seen: Vec<Uuid> = sqlx::query_scalar(sql).fetch_all(&mut *tx).await.unwrap();
+            assert_eq!(seen, expected, "{scope}: {sql}");
+        }
+        drop(tx);
+
+        for customer in [b.customer, a.customer] {
+            if sees && customer == a.customer {
+                continue;
+            }
+            let mut tx = scoped(&w, &scope).await;
+            let added = sqlx::query(
+                "INSERT INTO mail.domains (id, customer_id, name) VALUES ($1, $2, 'x.example')",
+            )
+            .bind(Uuid::now_v7())
+            .bind(customer)
+            .execute(&mut *tx)
+            .await;
+            assert_refused_by_policy(added, "domain for a foreign customer");
+        }
+        if !sees {
+            continue;
+        }
+        let mut tx = scoped(&w, &scope).await;
+        let given = sqlx::query("UPDATE mail.domains SET customer_id = $1")
+            .bind(b.customer)
+            .execute(&mut *tx)
+            .await;
+        assert!(given.is_err(), "domain given away");
+        // A record of a foreign domain under the caller's own customer.
+        let mut tx = scoped(&w, &scope).await;
+        let added = sqlx::query(
+            "INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value)
+             VALUES ($1, $2, 'spf', 'x.example', 'v')",
+        )
+        .bind(foreign)
+        .bind(a.customer)
+        .execute(&mut *tx)
+        .await;
+        assert_foreign_key(added, "record of a foreign domain");
+        let mut tx = scoped(&w, &scope).await;
+        let gone = sqlx::query("DELETE FROM mail.domains")
+            .execute(&mut *tx)
+            .await;
+        let error = gone.unwrap_err().to_string();
+        assert!(error.contains("permission denied"), "{error}");
+    }
 }

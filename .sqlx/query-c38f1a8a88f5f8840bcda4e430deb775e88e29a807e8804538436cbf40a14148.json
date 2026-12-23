@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domain_dns_records\n         SET state = $4, found = $5, suggestion = $6, checked_at = now(), failing_since = NULL\n         WHERE domain_id = $1 AND purpose = $2 AND name = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c38f1a8a88f5f8840bcda4e430deb775e88e29a807e8804538436cbf40a14148"
+}

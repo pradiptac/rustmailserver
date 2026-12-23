@@ -1,5 +1,7 @@
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
+use resellermail_dns::CloudflareError;
+use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
 use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
@@ -87,6 +89,58 @@ impl From<UserError> for Failure {
 impl From<TenantError> for Failure {
     fn from(error: TenantError) -> Self {
         UserError::from(error).into()
+    }
+}
+
+impl From<DomainError> for Failure {
+    fn from(error: DomainError) -> Self {
+        Self(match error {
+            DomainError::NotFound => not_found(),
+            DomainError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
+            DomainError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            DomainError::Invalid { field, message } => ApiError::invalid(field, message),
+            DomainError::Rbac(error) => return error.into(),
+            DomainError::Cloudflare(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<CloudflareError> for Failure {
+    fn from(error: CloudflareError) -> Self {
+        Self(match error {
+            CloudflareError::Unauthorized => {
+                ApiError::invalid("token", "Cloudflare does not accept this token.")
+            }
+            CloudflareError::Forbidden => ApiError::invalid(
+                "token",
+                "This token lacks a permission. It needs Zone Read and DNS Edit for this domain.",
+            ),
+            CloudflareError::ZoneNotFound => ApiError::invalid(
+                "token",
+                "This token cannot see the domain. Is it managed at Cloudflare?",
+            ),
+            CloudflareError::Changed => ApiError::new(
+                ErrorCode::Conflict,
+                "The DNS records have changed since the preview. Look at it again.",
+            ),
+            CloudflareError::RateLimited { retry_after } => {
+                ApiError::rate_limited(retry_after.unwrap_or(60))
+            }
+            CloudflareError::Refused(message) => ApiError::new(
+                ErrorCode::Conflict,
+                format!("Cloudflare refused the change: {message}"),
+            ),
+            CloudflareError::Unavailable(_) | CloudflareError::Protocol(_) => {
+                tracing::warn!(%error, "cloudflare");
+                ApiError::new(
+                    ErrorCode::ServiceUnavailable,
+                    "No clear answer from Cloudflare. Look at the preview again to see what was \
+                     changed.",
+                )
+            }
+            CloudflareError::Invalid(_) => ApiError::internal(error),
+        })
     }
 }
 

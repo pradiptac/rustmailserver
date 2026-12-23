@@ -1,0 +1,222 @@
+//! Domains of customers: claim, proof of ownership, DNS records, suspension.
+//!
+//! What a user asks for is only written to the database. The provisioning
+//! worker carries it out ([`Worker`]), so nothing is lost while the mail server
+//! or DNS does not answer. A domain reaches the mail server only after its owner
+//! has proven the ownership: otherwise mail from other customers to, say, a
+//! large mail provider would be delivered to whoever claimed its name.
+
+mod cloudflare;
+mod manage;
+mod name;
+mod work;
+
+pub use manage::{DomainFilter, NewDomain};
+pub use name::ReservedNames;
+pub use work::{Pace, Worker};
+
+use resellermail_core::{Client, CustomerId, DomainId};
+use resellermail_dns::{Cloudflare, CloudflareError, RecordPurpose, RecordState, RecordType};
+use resellermail_rbac::{Db, Identity, Permission, RbacError, ScopedTx, Tenant};
+use resellermail_tenants::{SuspensionReason, TenantError};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+/// A claim without proof ends after this time.
+const CLAIM_DAYS: i32 = 30;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DomainError {
+    #[error("not found")]
+    NotFound,
+    #[error("{0}")]
+    Forbidden(&'static str),
+    #[error("{0}")]
+    Conflict(&'static str),
+    #[error("{message}")]
+    Invalid {
+        field: &'static str,
+        message: &'static str,
+    },
+    #[error(transparent)]
+    Rbac(#[from] RbacError),
+    #[error(transparent)]
+    Cloudflare(#[from] CloudflareError),
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("unexpected value in the database: {0}")]
+    Data(&'static str),
+    #[error(transparent)]
+    Crypto(#[from] resellermail_crypto::CryptoError),
+}
+
+impl From<TenantError> for DomainError {
+    fn from(error: TenantError) -> Self {
+        match error {
+            TenantError::NotFound => Self::NotFound,
+            TenantError::Forbidden(message) => Self::Forbidden(message),
+            TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Invalid { field, message } => Self::Invalid { field, message },
+            TenantError::Rbac(error) => Self::Rbac(error),
+            TenantError::Database(error) => Self::Database(error),
+            TenantError::Data(what) => Self::Data(what),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DomainStatus {
+    /// Waits for the proof of ownership.
+    Pending,
+    /// Proven; the mail server is being set up.
+    Verified,
+    /// On the mail server. Mail arrives once the DNS records are right.
+    Active,
+    /// Nobody can sign in or send, and mail to the domain is refused. Stored
+    /// mail is kept.
+    Suspended,
+    /// Being removed from the mail server.
+    Deleting,
+}
+
+impl DomainStatus {
+    const ALL: [Self; 5] = [
+        Self::Pending,
+        Self::Verified,
+        Self::Active,
+        Self::Suspended,
+        Self::Deleting,
+    ];
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Verified => "verified",
+            Self::Active => "active",
+            Self::Suspended => "suspended",
+            Self::Deleting => "deleting",
+        }
+    }
+    fn parse(text: &str) -> Result<Self, DomainError> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.as_str() == text)
+            .ok_or(DomainError::Data("domain status"))
+    }
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Domain {
+    pub id: Uuid,
+    pub customer: Uuid,
+    /// International names in punycode.
+    pub name: String,
+    pub status: DomainStatus,
+    /// Ownership is proven, but the name is already in use by another customer
+    /// of the platform. Its operator has to decide.
+    pub name_taken: bool,
+    pub suspension_reason: Option<SuspensionReason>,
+    /// Whether all records for mail were right at the last check. Absent until
+    /// there are any.
+    pub dns_ok: Option<bool>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub verified_at: Option<OffsetDateTime>,
+    /// When a claim without proof ends.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    /// Only for the platform.
+    pub mail_node: Option<Uuid>,
+    /// Why the last step on the mail server failed; it is repeated. Only for
+    /// the platform.
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct DomainDetail {
+    #[serde(flatten)]
+    pub domain: Domain,
+    /// What the owner has to publish: first the proof of ownership, then the
+    /// records for mail.
+    pub records: Vec<Record>,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = DomainRecord)]
+pub struct Record {
+    pub purpose: RecordPurpose,
+    #[serde(rename = "type")]
+    pub record_type: RecordType,
+    pub name: String,
+    pub value: String,
+    /// Absent until the first check.
+    pub state: Option<RecordState>,
+    /// What is published instead.
+    pub found: Vec<String>,
+    /// To publish instead of `value`, because it keeps what is there already.
+    pub suggestion: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub checked_at: Option<OffsetDateTime>,
+    /// Since when DNS cannot be asked; `state` is older than that.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub failing_since: Option<OffsetDateTime>,
+}
+
+fn parse_purpose(text: &str) -> Result<RecordPurpose, DomainError> {
+    RecordPurpose::parse(text).ok_or(DomainError::Data("record purpose"))
+}
+
+/// What signed-in users can see and do.
+#[derive(Clone)]
+pub struct Domains {
+    db: Db,
+    cloudflare: Cloudflare,
+    reserved: ReservedNames,
+}
+
+impl Domains {
+    pub const fn new(db: Db, cloudflare: Cloudflare, reserved: ReservedNames) -> Self {
+        Self {
+            db,
+            cloudflare,
+            reserved,
+        }
+    }
+
+    async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, DomainError> {
+        actor.require(needs)?;
+        Ok(self.db.begin(actor.scope()).await?)
+    }
+}
+
+/// Everything an audit entry of a user needs besides the action.
+struct Entry<'a> {
+    actor: &'a Identity,
+    domain: DomainId,
+    customer: Uuid,
+    client: &'a Client,
+}
+
+impl Entry<'_> {
+    async fn record(
+        &self,
+        tx: &mut ScopedTx,
+        action: resellermail_audit::Action,
+        detail: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        resellermail_audit::record(
+            tx.conn(),
+            resellermail_audit::Event {
+                action,
+                actor: Some(self.actor.user_id),
+                resource: ("domain", self.domain.as_uuid()),
+                tenant: Tenant::Customer(CustomerId::from_uuid(self.customer)),
+                client: Some(self.client),
+                detail,
+            },
+        )
+        .await
+    }
+}

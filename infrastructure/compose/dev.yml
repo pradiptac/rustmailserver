@@ -104,8 +104,9 @@ services:
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       RM__MAIL__BASE_URL: http://stalwart:8080
-      RM__MAIL__API_KEY: ${STALWART_API_KEY:-}
-      RM__MAIL__QUEUE_KEY: ${STALWART_QUEUE_KEY:-}
+      # Not the provisioning key: that one could reset the password of any
+      # mailbox, and this process faces the internet.
+      RM__MAIL__API_KEY: ${STALWART_QUEUE_KEY:-}
     networks: [data, mail-admin, edge]
     ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
     depends_on:
@@ -115,7 +116,12 @@ services:
   provisioning-worker:
     <<: *rust
     command: ["resellermail-provisioning-worker"]
-    environment: *rust-env
+    # `edge` for DNS lookups over HTTPS.
+    networks: [data, mail-admin, edge]
+    environment:
+      <<: *rust-env
+      RM__MAIL__BASE_URL: http://stalwart:8080
+      RM__MAIL__API_KEY: ${STALWART_API_KEY:-}
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]

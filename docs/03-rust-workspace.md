@@ -18,7 +18,8 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `users` | 1 | User management, permissions of single staff members, server commands for administrators |
 | `tenants` | 2 | Resellers and customers: list, create, edit, suspend, restore, close, move. One crate, because both share status, scope and locking rules |
 | `nodes` | 3 | Mail nodes: registration, checks, state, mail queue with audit entries |
-| `domains`, `dns` | 4 | Ownership checks, records, Cloudflare |
+| `dns` | 4 | Looks records up at two resolvers, compares them by meaning, sets them at Cloudflare. Knows no tenants |
+| `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
 | `mailboxes`, `aliases`, `provisioning` | 5 | Lifecycle, jobs, reconciliation |
 | `plans`, `subscriptions`, `billing`, `payments`, `wallet` | 6 | Money |
 | `mail-nodes` | 8 | Placement, migration; extends `nodes` |
@@ -26,7 +27,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. The loop of `monitoring-worker` is a library, so that the integration tests can run it.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `dns` depends only on `crypto`. The loops of `monitoring-worker` and `provisioning-worker` are libraries, so that the integration tests can use them.
 
 ## Rules
 

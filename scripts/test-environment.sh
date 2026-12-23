@@ -65,6 +65,18 @@ for answer in "$mailbox" "$rules"; do
   grep -qE '"(forbidden|accountNotFound)"' <<<"$answer" || fail "provisioning key opens a mailbox: $answer"
 done
 pass "provisioning key cannot open a customer's mailbox or its rules"
+
+# Each process has its own key and no other. Looks at everything Docker passes
+# to the containers, not only at the names we expect.
+holds() { docker inspect "$(compose ps -q "$1")" | grep -qF -- "$(value "STALWART_$2_KEY")"; }
+for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
+  service="${pair%%:*}" own="${pair##*:}"
+  holds "$service" "$own" || fail "$service lacks its key"
+  for other in $(compose config --services | grep -vxE "$service|migrate"); do
+    ! holds "$other" "$own" || fail "$other holds the key of $service"
+  done
+done
+pass "each mail key is held by one process; the API has none for provisioning"
 [[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
 pass "recovery administrator is gone"
 

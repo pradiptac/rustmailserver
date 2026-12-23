@@ -1,0 +1,598 @@
+use std::{sync::Arc, time::Duration};
+
+use resellermail_audit::{Action, Event};
+use resellermail_core::CustomerId;
+use resellermail_dns::{ExpectedRecord, Finding, RecordPurpose, RecordState, Resolver};
+use resellermail_mail_engine::{
+    CreateDomainRequest, DnsRecord, EngineDomainId, MailEngine, MailError,
+};
+use resellermail_nodes::Failure;
+use resellermail_rbac::{Db, SystemTx, Tenant};
+use serde_json::json;
+use tokio::task::JoinSet;
+use uuid::Uuid;
+
+use crate::{CLAIM_DAYS, DomainError, parse_purpose};
+
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
+const DAY: Duration = Duration::from_secs(24 * 3600);
+/// Another worker takes over a domain after this time. Longer than any step.
+const LEASE_SECONDS: f64 = 120.0;
+const STEP_TIMEOUT: Duration = Duration::from_secs(90);
+/// Ed25519 and RSA, which the mail server generates after the domain.
+const DKIM_KEYS: usize = 2;
+/// Collects no reports and asks nobody to refuse mail: a stricter policy is
+/// right only after the owner has seen that all of their senders pass.
+const DMARC: &str = "v=DMARC1; p=none";
+/// `~all`, not the `-all` of the mail server: other services may send for the
+/// domain as well, and their mail should not be lost.
+const SPF: &str = "v=spf1 mx ~all";
+
+/// How long the worker waits for the mail server's DKIM keys within one step.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    pub keys_every: Duration,
+    pub keys_at_most: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            keys_every: Duration::from_secs(1),
+            keys_at_most: Duration::from_secs(20),
+        }
+    }
+}
+
+/// Brings domains into the state that the database asks for, one step at a
+/// time. Every step can be repeated.
+#[derive(Clone)]
+pub struct Worker {
+    db: Db,
+    engine: Arc<dyn MailEngine>,
+    resolver: Resolver,
+    /// Name of the mail node that `engine` talks to.
+    node: Arc<str>,
+    pace: Pace,
+}
+
+struct Claimed {
+    id: Uuid,
+    customer_id: Uuid,
+    name: String,
+    status: String,
+    suspended: bool,
+    engine_id: Option<String>,
+    engine_enabled: bool,
+    failures: i16,
+    node: Uuid,
+    /// To notice a request that arrives during the work.
+    next_run_at: time::OffsetDateTime,
+    seconds: f64,
+    expired: bool,
+    customer_active: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum StepError {
+    #[error(transparent)]
+    Mail(#[from] MailError),
+    #[error("the mail server has no DKIM keys yet")]
+    Keys,
+    #[error("no result in time")]
+    Timeout,
+    #[error(transparent)]
+    Domain(#[from] DomainError),
+}
+
+impl From<sqlx::Error> for StepError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Domain(error.into())
+    }
+}
+
+impl StepError {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Mail(error) => Failure::from(error).as_str(),
+            Self::Keys => "keys_missing",
+            Self::Timeout => "timeout",
+            Self::Domain(_) => "internal",
+        }
+    }
+}
+
+/// Often while someone is probably waiting, rarely later.
+const fn patience(seconds: f64) -> Duration {
+    if seconds < 3600.0 {
+        MINUTE
+    } else if seconds < 86400.0 {
+        Duration::from_secs(600)
+    } else if seconds < 30.0 * 86400.0 {
+        HOUR
+    } else {
+        DAY
+    }
+}
+
+impl Worker {
+    pub fn new(
+        db: Db,
+        engine: Arc<dyn MailEngine>,
+        resolver: Resolver,
+        node: &str,
+        pace: Pace,
+    ) -> Self {
+        Self {
+            db,
+            engine,
+            resolver,
+            node: node.into(),
+            pace,
+        }
+    }
+
+    /// Works on the domain that is due first. `false` if there is none.
+    /// `Err` means that the result could not be stored; the domain comes back.
+    pub async fn run_once(&self) -> Result<bool, sqlx::Error> {
+        let Some(domain) = self.claim().await? else {
+            return Ok(false);
+        };
+        let result = tokio::time::timeout(STEP_TIMEOUT, self.step(&domain))
+            .await
+            .unwrap_or(Err(StepError::Timeout));
+        match result {
+            Ok(next) => self.release(&domain, next, None).await?,
+            Err(error) => {
+                // 10 s, 20 s, 40 s, ... up to one hour.
+                let exponent = u32::try_from(domain.failures.clamp(0, 9)).unwrap_or(0);
+                let next = Duration::from_secs(10 << exponent).min(HOUR);
+                tracing::warn!(domain_id = %domain.id, status = domain.status, %error,
+                    failures = domain.failures + 1, "domain step failed");
+                self.release(&domain, next, Some(error.kind())).await?;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn claim(&self) -> Result<Option<Claimed>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let claimed = sqlx::query_as!(
+            Claimed,
+            r#"
+            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (
+                SELECT d.id FROM mail.domains d, node
+                WHERE d.status <> 'deleted' AND d.next_run_at <= now()
+                  AND (d.leased_until IS NULL OR d.leased_until <= now())
+                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)
+                ORDER BY d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+            )
+            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)
+            FROM due, node WHERE d.id = due.id
+            RETURNING d.id, d.customer_id, d.name, d.status,
+                d.suspension_reason IS NOT NULL AS "suspended!", d.engine_id, d.engine_enabled,
+                d.failures, node.id AS node, d.next_run_at,
+                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
+                    AS "seconds!",
+                d.created_at < now() - make_interval(days => $3) AS "expired!",
+                identity.tenant_active(NULL, d.customer_id) AS "customer_active!"
+            "#,
+            &*self.node,
+            LEASE_SECONDS,
+            CLAIM_DAYS
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    /// A request that came in meanwhile keeps its time.
+    async fn release(
+        &self,
+        domain: &Claimed,
+        next: Duration,
+        error: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.domains SET
+                 leased_until = NULL,
+                 next_run_at = CASE WHEN next_run_at = $2
+                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,
+                 failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
+                 last_error = $4
+             WHERE id = $1",
+            domain.id,
+            domain.next_run_at,
+            next.as_secs_f64(),
+            error
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    /// Returns when to come back.
+    async fn step(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        match domain.status.as_str() {
+            "pending" if domain.expired => self.expire(domain).await,
+            // Restoring the customer does not wake the domain; an hour is short
+            // enough, and its owner can ask for a check.
+            "pending" | "verified" if !domain.customer_active => Ok(HOUR),
+            "pending" => self.prove(domain).await,
+            "verified" => self.provision(domain).await,
+            "active" => self.maintain(domain).await,
+            "deleting" => self.remove(domain).await,
+            _ => Err(DomainError::Data("domain status").into()),
+        }
+    }
+
+    async fn record(
+        tx: &mut SystemTx,
+        domain: &Claimed,
+        action: Action,
+    ) -> Result<(), sqlx::Error> {
+        let event = Event {
+            action,
+            actor: None,
+            resource: ("domain", domain.id),
+            tenant: Tenant::Customer(CustomerId::from_uuid(domain.customer_id)),
+            client: None,
+            detail: json!({"name": domain.name}),
+        };
+        resellermail_audit::record(tx.conn(), event).await
+    }
+
+    async fn expire(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        self.end(domain, "pending", Action::DomainClaimExpired)
+            .await?;
+        Ok(DAY)
+    }
+
+    /// Keeps the row as history.
+    async fn end(&self, domain: &Claimed, from: &str, action: Action) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let ended = sqlx::query!(
+            "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
+             WHERE id = $1 AND status = $2",
+            domain.id,
+            from
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if ended > 0 {
+            sqlx::query!(
+                "DELETE FROM mail.domain_dns_records WHERE domain_id = $1",
+                domain.id
+            )
+            .execute(tx.conn())
+            .await?;
+            Self::record(&mut tx, domain, action).await?;
+        }
+        tx.commit().await
+    }
+
+    async fn prove(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        let states = self.check_records(domain).await?;
+        if states != [RecordState::Verified] {
+            return Ok(next_check(&states, domain.seconds));
+        }
+        let mut tx = self.db.begin_system().await?;
+        // The unique index decides between customers who prove the same name at
+        // the same moment.
+        let result = sqlx::query!(
+            "UPDATE mail.domains
+             SET status = 'verified', verified_at = now(), mail_node_id = $2, name_taken = false
+             WHERE id = $1 AND status = 'pending'",
+            domain.id,
+            domain.node
+        )
+        .execute(tx.conn())
+        .await;
+        match result {
+            Ok(done) if done.rows_affected() > 0 => {
+                Self::record(&mut tx, domain, Action::DomainVerified).await?;
+                tx.commit().await?;
+                tracing::info!(domain_id = %domain.id, "domain verified");
+            }
+            // Deleted in the meantime.
+            Ok(_) => {}
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|error| error.is_unique_violation()) =>
+            {
+                drop(tx);
+                let mut tx = self.db.begin_system().await?;
+                sqlx::query!(
+                    "UPDATE mail.domains SET name_taken = true WHERE id = $1 AND status = 'pending'",
+                    domain.id
+                )
+                .execute(tx.conn())
+                .await?;
+                tx.commit().await?;
+                return Ok(HOUR);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(Duration::ZERO)
+    }
+
+    /// Creates the domain on the mail server and learns its records.
+    async fn provision(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        let request = CreateDomainRequest {
+            name: domain.name.clone(),
+            owner_ref: domain.id,
+        };
+        let engine_id = self.engine.create_domain(request).await?.value.id;
+        let started = tokio::time::Instant::now();
+        let records = loop {
+            let zone = self.engine.get_domain_dns_records(&engine_id).await?;
+            if let Some(records) = mail_records(&domain.name, zone) {
+                break records;
+            }
+            if started.elapsed() >= self.pace.keys_at_most {
+                return Err(StepError::Keys);
+            }
+            tokio::time::sleep(self.pace.keys_every).await;
+        };
+        let mut tx = self.db.begin_system().await?;
+        let active = sqlx::query!(
+            "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true
+             WHERE id = $1 AND status = 'verified'",
+            domain.id,
+            engine_id.0
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        // Otherwise it is to be deleted: that step finds it by its name.
+        if active > 0 {
+            sqlx::query!(
+                "DELETE FROM mail.domain_dns_records WHERE domain_id = $1",
+                domain.id
+            )
+            .execute(tx.conn())
+            .await?;
+            for record in records {
+                sqlx::query!(
+                    "INSERT INTO mail.domain_dns_records
+                         (domain_id, customer_id, purpose, name, value)
+                     VALUES ($1, $2, $3, $4, $5)",
+                    domain.id,
+                    domain.customer_id,
+                    record.purpose.as_str(),
+                    record.name,
+                    record.value
+                )
+                .execute(tx.conn())
+                .await?;
+            }
+            tracing::info!(domain_id = %domain.id, "domain created on the mail server");
+        }
+        tx.commit().await?;
+        Ok(Duration::ZERO)
+    }
+
+    /// Applies or lifts a suspension, then checks the records.
+    async fn maintain(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        let enabled = !domain.suspended;
+        if domain.engine_enabled != enabled {
+            let id = domain
+                .engine_id
+                .clone()
+                .ok_or(DomainError::Data("engine ID"))?;
+            self.engine
+                .set_domain_enabled(&EngineDomainId(id), enabled)
+                .await?;
+            let mut tx = self.db.begin_system().await?;
+            sqlx::query!(
+                "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1",
+                domain.id,
+                enabled
+            )
+            .execute(tx.conn())
+            .await?;
+            tx.commit().await?;
+            tracing::info!(domain_id = %domain.id, enabled, "domain switched on the mail server");
+        }
+        let states = self.check_records(domain).await?;
+        Ok(next_check(&states, domain.seconds))
+    }
+
+    async fn remove(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        // By name and owner, not by the stored ID: that may be missing after a
+        // crash, or belong to something else after a repeated deletion.
+        match self.engine.find_domain(&domain.name).await? {
+            Some(found) if found.owner_ref == Some(domain.id) => {
+                self.engine.delete_domain(&found.id).await?;
+            }
+            Some(_) => {
+                tracing::warn!(domain_id = %domain.id, "the mail server has another domain of this name");
+            }
+            None => {}
+        }
+        self.end(domain, "deleting", Action::DomainDeleted).await?;
+        tracing::info!(domain_id = %domain.id, "domain deleted");
+        Ok(DAY)
+    }
+
+    /// Looks all records of a domain up and stores what was found.
+    async fn check_records(&self, domain: &Claimed) -> Result<Vec<RecordState>, StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let rows = sqlx::query!(
+            "SELECT purpose, name, value FROM mail.domain_dns_records WHERE domain_id = $1",
+            domain.id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let mut checks = JoinSet::new();
+        for row in rows {
+            let expected = ExpectedRecord {
+                purpose: parse_purpose(&row.purpose)?,
+                name: row.name,
+                value: row.value,
+            };
+            let resolver = self.resolver.clone();
+            checks.spawn(async move {
+                let finding = resolver.check(&expected).await;
+                (expected, finding)
+            });
+        }
+        let mut findings: Vec<(ExpectedRecord, Finding)> = checks.join_all().await;
+        // Always in the same order, so that two updates never wait for each other.
+        findings.sort_by(|(a, _), (b, _)| {
+            (a.purpose.as_str(), &a.name).cmp(&(b.purpose.as_str(), &b.name))
+        });
+        let mut tx = self.db.begin_system().await?;
+        for (expected, finding) in &findings {
+            store(&mut tx, domain.id, expected, finding).await?;
+        }
+        tx.commit().await?;
+        Ok(findings
+            .into_iter()
+            .map(|(_, finding)| finding.state)
+            .collect())
+    }
+}
+
+/// A failed lookup says nothing about the record, so the last result stays.
+async fn store(
+    tx: &mut SystemTx,
+    domain: Uuid,
+    expected: &ExpectedRecord,
+    finding: &Finding,
+) -> Result<(), sqlx::Error> {
+    if finding.state == RecordState::ProviderFailure {
+        sqlx::query!(
+            "UPDATE mail.domain_dns_records
+             SET state = coalesce(state, 'provider_failure'),
+                 failing_since = coalesce(failing_since, now())
+             WHERE domain_id = $1 AND purpose = $2 AND name = $3",
+            domain,
+            expected.purpose.as_str(),
+            expected.name
+        )
+        .execute(tx.conn())
+        .await?;
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE mail.domain_dns_records
+         SET state = $4, found = $5, suggestion = $6, checked_at = now(), failing_since = NULL
+         WHERE domain_id = $1 AND purpose = $2 AND name = $3",
+        domain,
+        expected.purpose.as_str(),
+        expected.name,
+        finding.state.as_str(),
+        &finding.found,
+        finding.suggestion
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+fn next_check(states: &[RecordState], seconds: f64) -> Duration {
+    if states.contains(&RecordState::Propagating) {
+        MINUTE
+    } else if states.contains(&RecordState::ProviderFailure) {
+        5 * MINUTE
+    } else if states.iter().all(|state| *state == RecordState::Verified) {
+        DAY
+    } else {
+        patience(seconds)
+    }
+}
+
+/// The records a customer has to publish, from everything the mail server
+/// proposes. `None` until it has all DKIM keys.
+fn mail_records(domain: &str, zone: Vec<DnsRecord>) -> Option<Vec<ExpectedRecord>> {
+    let keys_below = format!("._domainkey.{domain}");
+    let record = |purpose, name: &str, value: &str| ExpectedRecord {
+        purpose,
+        name: name.to_owned(),
+        value: value.to_owned(),
+    };
+    let mut records = Vec::new();
+    let (mut keys, mut exchangers) = (0, 0);
+    for proposed in &zone {
+        let (name, value) = (&proposed.name, &proposed.value);
+        match proposed.record_type.as_str() {
+            "MX" if name == domain => {
+                exchangers += 1;
+                let value = value.trim_end_matches('.');
+                records.push(record(RecordPurpose::Mx, name, value));
+            }
+            "TXT" if name.ends_with(&keys_below) => {
+                keys += 1;
+                records.push(record(RecordPurpose::Dkim, name, value));
+            }
+            _ => {}
+        }
+    }
+    records.push(record(RecordPurpose::Spf, domain, SPF));
+    let policy = format!("_dmarc.{domain}");
+    records.push(record(RecordPurpose::Dmarc, &policy, DMARC));
+    (keys >= DKIM_KEYS && exchangers > 0).then_some(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proposed(name: &str, record_type: &str, value: &str) -> DnsRecord {
+        DnsRecord {
+            name: name.into(),
+            record_type: record_type.into(),
+            value: value.into(),
+        }
+    }
+
+    #[test]
+    fn picks_the_records_a_customer_publishes() {
+        let mut zone = vec![
+            proposed("example.com", "MX", "10 mx.host.example."),
+            proposed("example.com", "TXT", "v=spf1 mx -all"),
+            proposed("_dmarc.example.com", "TXT", "v=DMARC1; p=reject"),
+            proposed("autoconfig.example.com", "CNAME", "mx.host.example."),
+            proposed("_domainkey.example.com", "TXT", "v=DKIM1; f=strict"),
+            proposed("a._domainkey.example.com", "TXT", "v=DKIM1; k=ed25519; p=x"),
+        ];
+        assert!(mail_records("example.com", zone.clone()).is_none());
+        zone.push(proposed("b._domainkey.example.com", "TXT", "v=DKIM1; p=y"));
+        let records = mail_records("example.com", zone).unwrap();
+        let of = |purpose| {
+            records
+                .iter()
+                .filter(|r| r.purpose == purpose)
+                .map(|r| (r.name.as_str(), r.value.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(records.len(), 5);
+        assert_eq!(
+            of(RecordPurpose::Mx),
+            [("example.com", "10 mx.host.example")]
+        );
+        assert_eq!(of(RecordPurpose::Spf), [("example.com", SPF)]);
+        assert_eq!(of(RecordPurpose::Dkim).len(), 2);
+        assert_eq!(of(RecordPurpose::Dmarc), [("_dmarc.example.com", DMARC)]);
+    }
+
+    #[test]
+    fn checks_often_at_first_and_rarely_once_all_is_right() {
+        use RecordState::{Missing, Propagating, ProviderFailure, Verified};
+        let old = 90.0 * 86400.0;
+        assert_eq!(next_check(&[Verified, Verified], 5.0), DAY);
+        assert_eq!(next_check(&[Verified, Missing], 5.0), MINUTE);
+        assert_eq!(next_check(&[Missing], 7200.0), Duration::from_secs(600));
+        assert_eq!(next_check(&[Missing], 2.0 * 86400.0), HOUR);
+        assert_eq!(next_check(&[Missing], old), DAY);
+        assert_eq!(next_check(&[Propagating, Missing], old), MINUTE);
+        assert_eq!(next_check(&[ProviderFailure, Verified], old), 5 * MINUTE);
+    }
+}

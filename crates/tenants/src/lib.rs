@@ -94,14 +94,14 @@ pub enum SuspensionReason {
 }
 
 impl SuspensionReason {
-    const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Billing => "billing",
             Self::Abuse => "abuse",
             Self::Admin => "admin",
         }
     }
-    fn parse(text: &str) -> Result<Self, TenantError> {
+    pub fn parse(text: &str) -> Result<Self, TenantError> {
         [Self::Billing, Self::Abuse, Self::Admin]
             .into_iter()
             .find(|reason| reason.as_str() == text)

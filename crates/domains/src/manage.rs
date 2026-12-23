@@ -1,0 +1,516 @@
+use resellermail_audit::Action;
+use resellermail_core::{Client, DomainId, Page, PageRequest};
+use resellermail_crypto::OpaqueToken;
+use resellermail_dns::{RecordPurpose, RecordState};
+use resellermail_rbac::{Identity, Permission, ScopedTx, TenantKind};
+use resellermail_tenants::{SuspensionReason, resolve_customer};
+use secrecy::ExposeSecret;
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    CLAIM_DAYS, Domain, DomainDetail, DomainError, DomainStatus, Domains, Entry, Record,
+    name::normalize, parse_purpose,
+};
+
+/// Claims without proof that a customer may have at the same time.
+const MAX_CLAIMS: i64 = 50;
+
+pub struct NewDomain {
+    /// The caller's own customer if absent.
+    pub customer: Option<Uuid>,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DomainFilter {
+    pub status: Option<DomainStatus>,
+    pub customer: Option<Uuid>,
+    /// Part of the name.
+    pub search: Option<String>,
+}
+
+struct Row {
+    id: Uuid,
+    customer_id: Uuid,
+    name: String,
+    state: String,
+    name_taken: bool,
+    suspension_reason: Option<String>,
+    dns_ok: Option<bool>,
+    created_at: OffsetDateTime,
+    verified_at: Option<OffsetDateTime>,
+    mail_node_id: Option<Uuid>,
+    last_error: Option<String>,
+}
+
+impl Row {
+    fn into_domain(self, platform: bool) -> Result<Domain, DomainError> {
+        let status = DomainStatus::parse(&self.state)?;
+        let expires = self.created_at + time::Duration::days(CLAIM_DAYS.into());
+        Ok(Domain {
+            id: self.id,
+            customer: self.customer_id,
+            name: self.name,
+            status,
+            name_taken: self.name_taken,
+            suspension_reason: self
+                .suspension_reason
+                .as_deref()
+                .map(SuspensionReason::parse)
+                .transpose()?,
+            dns_ok: self.dns_ok,
+            created_at: self.created_at,
+            verified_at: self.verified_at,
+            expires_at: (status == DomainStatus::Pending).then_some(expires),
+            mail_node: self.mail_node_id.filter(|_| platform),
+            last_error: self.last_error.filter(|_| platform),
+        })
+    }
+}
+
+pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail, DomainError> {
+    let scope = tx.scope().filter();
+    let id = id.as_uuid();
+    let domain = sqlx::query_as!(
+        Row,
+        r#"SELECT d.id, d.customer_id, d.name, d.state AS "state!", d.name_taken,
+                  d.suspension_reason,
+                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+                   FROM mail.domain_dns_records r
+                   WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
+                  d.created_at, d.verified_at, d.mail_node_id, d.last_error
+           FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id
+           WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3
+               OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                    WHERE ancestor_id = $2))"#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(DomainError::NotFound)?
+    .into_domain(scope.all)?;
+    // Ownership first, then the order in which people think of the records.
+    let records = sqlx::query!(
+        "SELECT purpose, name, value, state, found, suggestion, checked_at, failing_since
+         FROM mail.domain_dns_records WHERE domain_id = $1
+         ORDER BY array_position(ARRAY['ownership', 'mx', 'spf', 'dkim', 'dmarc'], purpose), name",
+        id
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(|row| {
+        let purpose = parse_purpose(&row.purpose)?;
+        let state = row
+            .state
+            .map(|text| RecordState::parse(&text).ok_or(DomainError::Data("record state")));
+        Ok(Record {
+            purpose,
+            record_type: purpose.record_type(),
+            name: row.name,
+            value: row.value,
+            state: state.transpose()?,
+            found: row.found,
+            suggestion: row.suggestion,
+            checked_at: row.checked_at,
+            failing_since: row.failing_since,
+        })
+    })
+    .collect::<Result<_, DomainError>>()?;
+    Ok(DomainDetail { domain, records })
+}
+
+/// Newest first. Reads each visible customer through its index, because one
+/// condition over all of them would read the domains of the whole platform.
+async fn select(
+    tx: &mut ScopedTx,
+    filter: &DomainFilter,
+    page: PageRequest,
+) -> Result<Vec<Row>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    let status = filter.status.map(DomainStatus::as_str);
+    if scope.all && filter.customer.is_none() {
+        return sqlx::query_as!(
+            Row,
+            r#"SELECT d.id, d.customer_id, d.name, d.state AS "state!", d.name_taken,
+                      d.suspension_reason,
+                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+                       FROM mail.domain_dns_records r
+                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
+                      d.created_at, d.verified_at, d.mail_node_id, d.last_error
+               FROM mail.domains d
+               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)
+                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
+                 AND ($3::uuid IS NULL OR d.id < $3)
+               ORDER BY d.id DESC LIMIT $4"#,
+            status,
+            filter.search.as_deref(),
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await;
+    }
+    sqlx::query_as!(
+        Row,
+        r#"
+        WITH customers AS MATERIALIZED (
+            SELECT c.id FROM customer.customers c
+            WHERE ($1 OR c.id = $3
+                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                        WHERE ancestor_id = $2))
+              AND ($4::uuid IS NULL OR c.id = $4)
+        ), page AS (
+            SELECT d.* FROM customers t CROSS JOIN LATERAL (
+                SELECT * FROM mail.domains d
+                WHERE d.customer_id = t.id AND d.status <> 'deleted'
+                  AND ($5::text IS NULL OR d.state = $5)
+                  AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)
+                  AND ($7::uuid IS NULL OR d.id < $7)
+                ORDER BY d.id DESC LIMIT $8) d
+            ORDER BY d.id DESC LIMIT $8
+        )
+        SELECT d.id AS "id!", d.customer_id AS "customer_id!", d.name AS "name!",
+               d.state AS "state!", d.name_taken AS "name_taken!", d.suspension_reason,
+               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified')
+                FROM mail.domain_dns_records r
+                WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
+               d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error
+        FROM page d ORDER BY d.id DESC
+        "#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        filter.customer,
+        status,
+        filter.search.as_deref(),
+        page.before,
+        page.limit + 1,
+    )
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// Finds and locks a domain. The second value is the authority of whoever
+/// suspended it.
+async fn target(
+    tx: &mut ScopedTx,
+    id: DomainId,
+) -> Result<(DomainDetail, Option<i16>), DomainError> {
+    // Lock first: what is read afterwards is then current. Row-level security
+    // already limits this statement to the scope.
+    let rank = sqlx::query_scalar!(
+        "SELECT suspension_rank FROM mail.domains WHERE id = $1 FOR UPDATE",
+        id.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(DomainError::NotFound)?;
+    Ok((find(tx, id).await?, rank))
+}
+
+fn may_lift(actor: &Identity, rank: Option<i16>) -> Result<(), DomainError> {
+    if rank.is_some_and(|rank| rank > actor.authority()) {
+        return Err(DomainError::Forbidden(
+            "This domain was suspended by someone above you. Ask them to change it.",
+        ));
+    }
+    Ok(())
+}
+
+fn not_a_customer(actor: &Identity) -> Result<(), DomainError> {
+    if actor.tenant.kind() == TenantKind::Customer {
+        return Err(DomainError::Forbidden(
+            "Only your provider can suspend or restore a domain.",
+        ));
+    }
+    Ok(())
+}
+
+/// Lets the worker look at the domain as soon as it can.
+pub(crate) async fn wake(tx: &mut ScopedTx, id: DomainId) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.domains SET next_run_at = now() WHERE id = $1",
+        id.as_uuid()
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+impl Domains {
+    pub async fn list(
+        &self,
+        actor: &Identity,
+        filter: &DomainFilter,
+        page: PageRequest,
+    ) -> Result<Page<Domain>, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsRead).await?;
+        if let Some(customer) = filter.customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
+        let platform = tx.scope().filter().all;
+        let rows = select(&mut tx, filter, page).await?;
+        tx.commit().await?;
+        let page = Page::from_rows(rows, page.limit, |row| row.id);
+        Ok(Page {
+            items: page
+                .items
+                .into_iter()
+                .map(|row| row.into_domain(platform))
+                .collect::<Result<_, _>>()?,
+            next: page.next,
+        })
+    }
+
+    pub async fn get(&self, actor: &Identity, id: DomainId) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsRead).await?;
+        let domain = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(domain)
+    }
+
+    /// Claims a name. Says nothing about other customers who have it: that
+    /// shows only after the proof.
+    pub async fn add(
+        &self,
+        actor: &Identity,
+        new: NewDomain,
+        client: &Client,
+    ) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsManage).await?;
+        let customer = new
+            .customer
+            .or(actor.tenant.customer_id())
+            .ok_or(DomainError::Invalid {
+                field: "customer",
+                message: "Say which customer the domain is for.",
+            })?;
+        // The lock lets one claim at a time pass the limit below.
+        sqlx::query!(
+            "SELECT id FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
+            customer
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let customer = resolve_customer(&mut tx, customer).await?.as_uuid();
+        let name = normalize(&new.name)?;
+        if self.reserved.contains(&name) {
+            return Err(DomainError::Invalid {
+                field: "name",
+                message: "This name belongs to the platform.",
+            });
+        }
+        let state = sqlx::query!(
+            r#"SELECT identity.tenant_active(NULL, $1) AS "active!",
+                      (SELECT count(*) FROM mail.domains
+                       WHERE customer_id = $1 AND status = 'pending') AS "claims!""#,
+            customer
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !state.active {
+            return Err(DomainError::Conflict(
+                "This customer is suspended or closed.",
+            ));
+        }
+        if state.claims >= MAX_CLAIMS {
+            return Err(DomainError::Conflict(
+                "Too many domains are waiting for their proof. Finish or delete some first.",
+            ));
+        }
+        let id = DomainId::new();
+        let added = sqlx::query!(
+            "INSERT INTO mail.domains (id, customer_id, name) VALUES ($1, $2, $3)
+             ON CONFLICT (customer_id, name) WHERE status <> 'deleted' DO NOTHING",
+            id.as_uuid(),
+            customer,
+            name
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if added == 0 {
+            return Err(DomainError::Conflict(
+                "This customer already has the domain.",
+            ));
+        }
+        let token = OpaqueToken::generate()?;
+        sqlx::query!(
+            "INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value)
+             VALUES ($1, $2, $3, $4, $5)",
+            id.as_uuid(),
+            customer,
+            RecordPurpose::Ownership.as_str(),
+            format!("_resellermail.{name}"),
+            format!("resellermail-verify={}", token.token.expose_secret())
+        )
+        .execute(tx.conn())
+        .await?;
+        let entry = Entry {
+            actor,
+            domain: id,
+            customer,
+            client,
+        };
+        entry
+            .record(&mut tx, Action::DomainAdded, json!({"name": name}))
+            .await?;
+        let domain = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(domain)
+    }
+
+    /// Asks the worker to look at the domain now. The answer still has the
+    /// state from before.
+    pub async fn check(&self, actor: &Identity, id: DomainId) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsManage).await?;
+        let (domain, _) = target(&mut tx, id).await?;
+        wake(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(domain)
+    }
+
+    /// Suspending again replaces the reason and, if the caller stands higher,
+    /// who can lift it.
+    pub async fn suspend(
+        &self,
+        actor: &Identity,
+        id: DomainId,
+        reason: SuspensionReason,
+        client: &Client,
+    ) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsManage).await?;
+        let (before, rank) = target(&mut tx, id).await?;
+        not_a_customer(actor)?;
+        match before.domain.status {
+            DomainStatus::Verified | DomainStatus::Active | DomainStatus::Suspended => {}
+            DomainStatus::Pending => {
+                return Err(DomainError::Conflict(
+                    "This domain is not in use yet. Delete it instead.",
+                ));
+            }
+            DomainStatus::Deleting => {
+                return Err(DomainError::Conflict("This domain is being deleted."));
+            }
+        }
+        may_lift(actor, rank)?;
+        sqlx::query!(
+            "UPDATE mail.domains
+             SET suspension_reason = $2, suspension_rank = $3, next_run_at = now()
+             WHERE id = $1",
+            id.as_uuid(),
+            reason.as_str(),
+            actor.authority()
+        )
+        .execute(tx.conn())
+        .await?;
+        let detail = json!({"name": before.domain.name, "reason": reason});
+        self.finish(tx, actor, &before, client, Action::DomainSuspended, detail)
+            .await
+    }
+
+    pub async fn restore(
+        &self,
+        actor: &Identity,
+        id: DomainId,
+        client: &Client,
+    ) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsManage).await?;
+        let (before, rank) = target(&mut tx, id).await?;
+        not_a_customer(actor)?;
+        if before.domain.status != DomainStatus::Suspended {
+            return Ok(before);
+        }
+        may_lift(actor, rank)?;
+        sqlx::query!(
+            "UPDATE mail.domains
+             SET suspension_reason = NULL, suspension_rank = NULL, next_run_at = now()
+             WHERE id = $1",
+            id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
+        let detail = json!({"name": before.domain.name});
+        self.finish(tx, actor, &before, client, Action::DomainRestored, detail)
+            .await
+    }
+
+    async fn finish(
+        &self,
+        mut tx: ScopedTx,
+        actor: &Identity,
+        before: &DomainDetail,
+        client: &Client,
+        action: Action,
+        detail: serde_json::Value,
+    ) -> Result<DomainDetail, DomainError> {
+        let entry = Entry {
+            actor,
+            domain: DomainId::from_uuid(before.domain.id),
+            customer: before.domain.customer,
+            client,
+        };
+        entry.record(&mut tx, action, detail).await?;
+        let domain = find(&mut tx, entry.domain).await?;
+        tx.commit().await?;
+        Ok(domain)
+    }
+
+    /// A claim is gone at once. A domain in use is first removed from the mail
+    /// server, which refuses while it still has mailboxes. Deleting and adding a
+    /// domain again must not lift a suspension, so it needs the same authority.
+    pub async fn delete(
+        &self,
+        actor: &Identity,
+        id: DomainId,
+        client: &Client,
+    ) -> Result<(), DomainError> {
+        let mut tx = self.begin(actor, Permission::DomainsManage).await?;
+        let (DomainDetail { domain, .. }, rank) = target(&mut tx, id).await?;
+        if domain.status == DomainStatus::Deleting {
+            return Ok(());
+        }
+        may_lift(actor, rank)?;
+        let action = if domain.status == DomainStatus::Pending {
+            sqlx::query!(
+                "DELETE FROM mail.domain_dns_records WHERE domain_id = $1",
+                id.as_uuid()
+            )
+            .execute(tx.conn())
+            .await?;
+            sqlx::query!(
+                "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
+                 WHERE id = $1",
+                id.as_uuid()
+            )
+            .execute(tx.conn())
+            .await?;
+            Action::DomainDeleted
+        } else {
+            sqlx::query!(
+                "UPDATE mail.domains SET status = 'deleting', next_run_at = now() WHERE id = $1",
+                id.as_uuid()
+            )
+            .execute(tx.conn())
+            .await?;
+            Action::DomainDeletionRequested
+        };
+        let entry = Entry {
+            actor,
+            domain: id,
+            customer: domain.customer,
+            client,
+        };
+        entry
+            .record(&mut tx, action, json!({"name": domain.name}))
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

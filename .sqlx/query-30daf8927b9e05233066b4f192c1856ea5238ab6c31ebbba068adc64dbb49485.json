@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.domains (id, customer_id, name) VALUES ($1, $2, $3)\n             ON CONFLICT (customer_id, name) WHERE status <> 'deleted' DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30daf8927b9e05233066b4f192c1856ea5238ab6c31ebbba068adc64dbb49485"
+}

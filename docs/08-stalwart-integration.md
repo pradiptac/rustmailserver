@@ -11,6 +11,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `health` | `x:Domain/query` with limit 1, which also proves the key works |
 | `create_domain`, `find_domain` | `x:Domain/query`, `/get`, `/set` create |
 | `get_domain_dns_records` | `x:Domain/get`, property `dnsZoneFile` |
+| `set_domain_enabled` | patch `isEnabled` |
 | `delete_domain` | destroy the domain; if only `x:DkimSignature` objects are left, set DKIM to manual, destroy them and try again |
 | `create_account` | `x:Account/set` create, `@type: User` |
 | `update_account` | patch `description`, `quotas/maxDiskQuota` |
@@ -28,7 +29,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `retry_message` | patch `nextRetry` to now |
 | `cancel_message` | `x:QueuedMessage/set` destroy |
 
-`verify_domain` from the blueprint is not here: proving that a customer owns a domain is our DNS logic (Phase 4), not a Stalwart operation.
+`verify_domain` from the blueprint is not here: proving that a customer owns a domain is our DNS logic (crate `dns`), not a Stalwart operation.
 
 ## Behaviour that shapes the design
 
@@ -38,8 +39,10 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched.
 - **Suspension has no flag.** `AccessBlocked` disables `authenticate` and `emailSend`. `FullyBlocked` also disables `emailReceive`. Other permission changes on the account are kept.
 - **A fully blocked mailbox bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
-- **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so Phase 4 must wait for both before showing records to a customer. Until the customer publishes them, receivers see failing signatures. Sending should stay blocked until DNS is verified.
-- **The proposed DMARC policy is `p=reject`.** That is harsh for a domain that also sends through other services. Phase 4 should propose `p=none` first.
+- **A disabled domain** (`isEnabled: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
+- **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so the worker waits for both before a customer sees the records. Until the customer publishes them, receivers see failing signatures. Phase 5 should block sending until DNS is verified.
+- **DKIM keys are not replaced by themselves.** Stalwart does that every 90 days only when it publishes DNS itself, which we do not use. Published records stay valid.
+- **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `v=spf1 mx ~all` and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
 - **Settings such as routes** take effect when the server restarts.
 - **Five messages per second** are accepted from one IP address; beyond that the server closes the connection. A webmail server (Phase 7) sends for everyone from one address and needs its own rule.
@@ -64,15 +67,15 @@ Shown by the live test:
 
 ## Credentials
 
-`scripts/stalwart_bootstrap.py` creates a service account with three API keys in `Replace` mode. `scripts/test-environment.sh` checks their limits.
+`scripts/stalwart_bootstrap.py` creates a service account with three API keys in `Replace` mode. `scripts/test-environment.sh` checks their limits, and that no other container holds them.
 
 | Key | Permissions | Held by |
 |---|---|---|
-| `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*` | API |
+| `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*` | Provisioning worker |
 | `STALWART_QUEUE_KEY` | `sysQueuedMessage*` | API |
 | `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient | Monitoring worker |
 
-Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key.
+Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key. That is why the API does not have it: what a user asks for goes through the database to the worker.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 

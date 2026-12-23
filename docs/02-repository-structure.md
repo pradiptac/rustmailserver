@@ -3,7 +3,7 @@
 ```text
 apps/
   api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`
-  provisioning-worker/     mailbox and domain jobs
+  provisioning-worker/     domains now, mailboxes in Phase 5
   billing-worker/          renewals, invoices, suspension schedule
   monitoring-worker/       node health and abuse signals
   usage-worker/            mailbox usage snapshots

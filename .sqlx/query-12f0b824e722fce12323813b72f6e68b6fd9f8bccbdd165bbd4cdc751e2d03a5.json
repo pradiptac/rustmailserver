@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT purpose, name, value, state, found, suggestion, checked_at, failing_since\n         FROM mail.domain_dns_records WHERE domain_id = $1\n         ORDER BY array_position(ARRAY['ownership', 'mx', 'spf', 'dkim', 'dmarc'], purpose), name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "found",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "found"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "suggestion",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "suggestion"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "failing_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.domain_dns_records",
+            "name": "failing_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "12f0b824e722fce12323813b72f6e68b6fd9f8bccbdd165bbd4cdc751e2d03a5"
+}

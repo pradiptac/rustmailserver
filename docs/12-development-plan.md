@@ -16,16 +16,18 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 2 are approved. Phase 3 is implemented, awaiting review.
+**Status:** Phases 0 to 3 are approved. Phase 4 is implemented, awaiting review.
 
 ## Notes for later phases
 
 | Phase | Note |
 |---|---|
 | 5 | Forwarding addresses need limits on destinations before customers get them, see [08](08-stalwart-integration.md#forwarding) |
+| 5 | First real mail server: prove that mail from other customers to a suspended domain comes back with 550, and receive mail through the published records |
+| 5 | Block sending until the DNS records of a domain are right |
 | 5 | Deleting a mailbox must also cancel mail that waits for it |
 | 7 | Webmail sends from one IP address and hits the server's limit of five messages per second |
-| 5, 6 | Define what a suspension does to mail. Today it stops sign-in to the platform only; its reason is stored |
+| 5, 6 | Define what a suspension does to mail. Today suspending a customer or reseller stops sign-in to the platform only; its reason is stored. A single domain can be suspended with effect on mail |
 | 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
 | 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |
 
@@ -36,7 +38,7 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | Stalwart in Phase 3 | Core operations proven in Phase 0 | Approved: riskiest assumption first |
 | shadcn/ui | daisyUI | Product decision |
 | One `stalwart_mail` database | One per node | Independent nodes cannot share one |
-| `MailEngine::verify_domain` | DNS crate in Phase 4 | Not a mail-server operation |
+| `MailEngine::verify_domain` | Crate `dns` | Not a mail-server operation |
 | All crates at once | With their phase | No empty crates |
 | Prices, credit limits and GST data with resellers | Phase 6 | They need the wallet |
 | Official Stalwart image | Own AGPL-only build | Approved |

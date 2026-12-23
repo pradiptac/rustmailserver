@@ -40,6 +40,8 @@ text_enum!(Permission {
     ResellersManage = "resellers:manage",
     CustomersRead = "customers:read",
     CustomersManage = "customers:manage",
+    DomainsRead = "domains:read",
+    DomainsManage = "domains:manage",
     MailNodesRead = "mail-nodes:read",
     MailQueueManage = "mail-queue:manage",
 });
@@ -60,13 +62,18 @@ impl Permission {
                 self,
                 Self::ResellersManage
                     | Self::CustomersManage
+                    | Self::DomainsManage
                     | Self::UsersManage
                     | Self::UsersSupport
                     | Self::AuditRead
             ),
             (Role::ResellerStaff, TenantKind::Reseller) => matches!(
                 self,
-                Self::CustomersManage | Self::UsersManage | Self::UsersSupport | Self::AuditRead
+                Self::CustomersManage
+                    | Self::DomainsManage
+                    | Self::UsersManage
+                    | Self::UsersSupport
+                    | Self::AuditRead
             ),
             _ => false,
         }

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.domain_dns_records\n                         (domain_id, customer_id, purpose, name, value)\n                     VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a78119492632699d2dc37bc7f3a69162e9282ef3d7ed81a7f04307b573c0ff1b"
+}

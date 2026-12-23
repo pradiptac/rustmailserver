@@ -58,6 +58,16 @@ actions! {
     CustomerClosed = "customer.closed", "admin";
     CustomerMoved = "customer.moved", "admin";
     CustomerMovedAway = "customer.moved_away", "admin";
+    DomainAdded = "domain.added", "admin";
+    DomainVerified = "domain.verified", "admin";
+    DomainClaimExpired = "domain.claim_expired", "admin";
+    DomainSuspended = "domain.suspended", "admin";
+    DomainRestored = "domain.restored", "admin";
+    DomainDeletionRequested = "domain.deletion_requested", "admin";
+    DomainDeleted = "domain.deleted", "admin";
+    // Written before Cloudflare is asked.
+    DomainCloudflareRequested = "domain.cloudflare_requested", "admin";
+    DomainCloudflareFailed = "domain.cloudflare_failed", "admin";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

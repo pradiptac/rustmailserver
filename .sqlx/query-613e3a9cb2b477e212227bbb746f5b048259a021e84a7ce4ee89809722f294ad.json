@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT suspension_rank FROM mail.domains WHERE id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "suspension_rank",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "suspension_rank"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "613e3a9cb2b477e212227bbb746f5b048259a021e84a7ce4ee89809722f294ad"
+}

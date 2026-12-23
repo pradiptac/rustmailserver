@@ -5,8 +5,13 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Threat | Control | Status |
 |---|---|---|
 | Tenant reads another tenant's data | Scoped queries, matrix test over every route, row-level security | Done; each phase extends the matrix |
-| Domain hijack: adding a domain someone else hosts here | Unique domain name; ownership marker, refused by the engine | Marker done; ownership proof planned, 4 |
-| Control-plane key leaks | Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
+| Domain hijack: adding a domain someone else hosts here | Nothing reaches the mail server before a proof in DNS, seen by two resolvers and different for each claim; proven names are unique; ownership marker, refused by the engine | Done |
+| Unproven claims block the real owner | Claims may overlap and end after 30 days; 50 per customer | Done |
+| Domain expires and gets a new owner | The old customer keeps it here until the platform decides. Nobody is told automatically | Accepted: manual |
+| Customer's Cloudflare token leaks | Used for one request, `SecretString`, removed from messages of Cloudflare; not stored, logged or audited (tested) | Done |
+| Cloudflare changes break the customer's DNS | Preview first; replaced only with consent; nothing happens if DNS changed since; one transaction | Done; with a real zone: see [12](12-development-plan.md) |
+| DNS answers as an attack | Fixed resolvers over HTTPS, no redirects, limits on time and size, control characters removed | Done |
+| Provisioning key leaks | Held by the provisioning worker only, not by the API. Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
 | Queue key leaks | Would open the messages that are waiting at that moment, because Stalwart has no narrower permission. Only the API holds it; monitoring has a key that cannot | Accepted by decision |
 | Monitoring key leaks | Counts messages by address, which lets a patient holder guess who writes to whom. No content. Stalwart has no narrower permission | Accepted for now |
 | Stolen provisioning key is used to make another key | Issuing new keys removes every key of the service account | Done |

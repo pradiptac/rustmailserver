@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains\n             SET suspension_reason = $2, suspension_rank = $3, next_run_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b8f675a5b3d77bc3ced60a87cda5c1f6d0720f025bbd25ab41df5410b9fd3bc"
+}

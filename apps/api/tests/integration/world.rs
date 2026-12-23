@@ -19,7 +19,11 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::AuthSettings;
-use resellermail_mail_engine::{MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId};
+use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
+use resellermail_domains::{Domains, Pace, ReservedNames, Worker};
+use resellermail_mail_engine::{
+    MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
+};
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_rbac::Db;
@@ -31,6 +35,8 @@ use sqlx::{
 };
 use tower::ServiceExt;
 use uuid::Uuid;
+
+use crate::internet::{FakeEngine, Internet};
 
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
 pub const PORTAL: &str = "https://portal.test";
@@ -226,6 +232,8 @@ pub struct World {
     pub router: Router,
     pub auth: Arc<Auth>,
     pub queue: Arc<FakeQueue>,
+    pub engine: Arc<FakeEngine>,
+    pub internet: Internet,
     /// Superuser connection: sees everything and can move time.
     pub root: PgPool,
     /// The role the application uses, without going through its code.
@@ -335,12 +343,21 @@ impl World {
             NODE,
             Duration::from_secs(1),
         );
+        let internet = Internet::start().await;
+        let domains = Domains::new(
+            Db::new(app.clone()),
+            Cloudflare::without_proxy(&format!("{}/cloudflare", internet.url)).unwrap(),
+            ReservedNames::new(["platform.test"]),
+        );
         // One proxy network, for the tests of forwarded addresses.
-        let state = AppState::new(auth, nodes, limits, vec!["192.0.2.0/24".parse().unwrap()]);
+        let proxies = vec!["192.0.2.0/24".parse().unwrap()];
+        let state = AppState::new(auth, domains, nodes, limits, proxies);
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state, Vec::new()),
             queue,
+            engine: Arc::default(),
+            internet,
             root,
             app,
             signing_key,
@@ -368,6 +385,34 @@ impl World {
             .fetch_one(&self.root)
             .await
             .unwrap()
+    }
+
+    pub fn worker(&self) -> Worker {
+        let resolver = Resolver::new(&DnsSettings {
+            endpoints: [0, 1].map(|n| format!("{}/dns/{n}", self.internet.url)),
+            system_proxy: false,
+            ..DnsSettings::default()
+        })
+        .unwrap();
+        let pace = Pace {
+            keys_every: Duration::from_millis(5),
+            keys_at_most: Duration::from_millis(50),
+        };
+        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
+        Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)
+    }
+
+    /// Lets the provisioning worker do everything that is due now.
+    pub async fn provision(&self) {
+        let worker = self.worker();
+        while worker.run_once().await.unwrap() {}
+    }
+
+    /// The same after the waiting time of every domain.
+    pub async fn provision_later(&self) {
+        self.sql("UPDATE mail.domains SET next_run_at = now(), leased_until = NULL")
+            .await;
+        self.provision().await;
     }
 
     pub async fn reseller(&self, parent: Option<Uuid>) -> Uuid {

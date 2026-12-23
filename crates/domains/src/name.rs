@@ -1,0 +1,118 @@
+use std::sync::Arc;
+
+use url::Host;
+
+use crate::DomainError;
+
+/// Leaves room for the longest name of a record below the domain.
+const MAX_LENGTH: usize = 200;
+
+/// The form in which DNS and the mail server know a name.
+pub fn normalize(name: &str) -> Result<String, DomainError> {
+    let invalid = DomainError::Invalid {
+        field: "name",
+        message: "Enter a domain such as example.com.",
+    };
+    let name = name.trim();
+    let name = name.strip_suffix('.').unwrap_or(name);
+    // The parser also decodes `%65xample.com`, which nobody means.
+    if name.contains('%') {
+        return Err(invalid);
+    }
+    let Ok(Host::Domain(name)) = Host::parse(name) else {
+        return Err(invalid);
+    };
+    let labels: Vec<&str> = name.split('.').collect();
+    let valid = |label: &&str| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    if labels.len() < 2 || name.len() > MAX_LENGTH || !labels.iter().all(valid) {
+        return Err(invalid);
+    }
+    Ok(name)
+}
+
+/// Names of the platform itself, which no customer can add.
+#[derive(Clone, Debug, Default)]
+pub struct ReservedNames(Arc<[String]>);
+
+impl ReservedNames {
+    /// Each name covers everything below it.
+    pub fn new<'a>(names: impl IntoIterator<Item = &'a str>) -> Self {
+        Self(
+            names
+                .into_iter()
+                .map(|name| name.trim().trim_end_matches('.').to_ascii_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect(),
+        )
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.iter().any(|reserved| {
+            name.strip_suffix(reserved.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_names() {
+        for (input, expected) in [
+            (" Example.COM. ", "example.com"),
+            ("mail.example.co.uk", "mail.example.co.uk"),
+            ("Bücher.example", "xn--bcher-kva.example"),
+            ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+        ] {
+            assert_eq!(normalize(input).unwrap(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_is_no_domain() {
+        let long = format!("{}.example", vec!["a"; 100].join("."));
+        for input in [
+            "",
+            "example",
+            "example..com",
+            ".example.com",
+            "example.com..",
+            "192.0.2.1",
+            "[2001:db8::1]",
+            "a@example.com",
+            "https://example.com",
+            "example.com/x",
+            "example.com:25",
+            "exa mple.com",
+            "_dmarc.example.com",
+            "-a.example.com",
+            "*.example.com",
+            "ex%61mple.com",
+            "a\0.example",
+            &long,
+        ] {
+            assert!(normalize(input).is_err(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn reserves_names_with_everything_below() {
+        let reserved = ReservedNames::new(["Platform.test.", "", "mx.host.example"]);
+        for name in ["platform.test", "a.b.platform.test", "mx.host.example"] {
+            assert!(reserved.contains(name), "{name}");
+        }
+        for name in ["myplatform.test", "host.example", "platform.test.example"] {
+            assert!(!reserved.contains(name), "{name}");
+        }
+        assert!(!ReservedNames::default().contains("example.com"));
+    }
+}

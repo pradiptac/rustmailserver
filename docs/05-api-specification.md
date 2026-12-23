@@ -14,6 +14,7 @@ The generated contract is served at `/api/v1/openapi.json`. This page fixes the 
 | `/api/v1/users/...` | List, invite, rename, role, permissions, block, restore, reset MFA, end sessions, cancel an invitation |
 | `/api/v1/resellers/...` | List, create, read, edit, suspend, restore, close |
 | `/api/v1/customers/...` | The same, and move |
+| `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
 
@@ -49,6 +50,25 @@ Paths are below `/api/v1`.
 | `PUT /users/{id}/permissions` | Replaces the whole list; an empty one removes all |
 | `DELETE /users/{id}` | Cancels an invitation and frees the address. `409` once the user has accepted; block them instead |
 
+### Domains
+
+| Endpoint | Notes |
+|---|---|
+| `GET /domains` | Filters `status`, `customer`, `search` (part of the name) |
+| `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, or has 50 unproven ones. Says nothing about other customers with the same name |
+| `GET /domains/{id}` | With `records`: what to publish, and what was found |
+| `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it, which it refuses while there are mailboxes |
+| `POST /domains/{id}/check` | `202`. Looks again within seconds |
+| `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Effects in [08](08-stalwart-integration.md) |
+| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` or `conflict` with the existing ones |
+| `POST /domains/{id}/cloudflare/apply` | `token`, the `fingerprint` of the preview, and in `replace` the conflicts to resolve. All or nothing; `409` if DNS has changed since |
+
+- **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide.
+- **Records:** `missing`, `incorrect` (see `found`, for SPF also `suggestion`), `propagating` (one of two resolvers sees it), `verified`, `provider_failure` (nothing known yet). If lookups fail later, the last state stays and `failing_since` is set. `dns_ok` sums up the records for mail.
+- **Cloudflare token:** used for the one request and never stored or logged. It needs `Zone: Read` and `DNS: Edit` for this zone only.
+- **Audit:** `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
+- **Limits per user:** 60 checks and 20 Cloudflare requests in 10 minutes; adding shares the limit for creating tenants.
+
 ### Mail nodes
 
 | Endpoint | Notes |
@@ -80,10 +100,9 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/domains`, `/dns` | 4 | add, verify, records, check, suspend, delete |
 | `/mailboxes`, `/aliases`, `/forwarders`, `/provisioning` | 5 | lifecycle, password, quota, CSV import, jobs |
 | `/plans`, `/subscriptions`, `/invoices`, `/payments`, `/wallet` | 6 | catalogue, renewals, webhooks, ledger |
 | `/mail-nodes` | 8 | register, maintenance, drain, migrate |
 | `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |
 
-Provisioning exists only as a crate and tests today; its endpoints come with Phases 4 and 5.
+Mailboxes exist only as a crate and tests today.

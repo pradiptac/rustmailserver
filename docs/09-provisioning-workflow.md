@@ -1,4 +1,28 @@
-# 09. Provisioning workflow (Phase 5)
+# 09. Provisioning workflow
+
+## Domains (Phase 4)
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: added
+  pending --> verified: both resolvers see the proof
+  pending --> deleted: deleted, or 30 days passed
+  verified --> active: on the mail server, both DKIM keys known
+  active --> deleting: deleted
+  verified --> deleting: deleted
+  deleting --> deleted: removed from the mail server
+```
+
+The API only writes what is wanted. `provisioning-worker` claims the domain that is due first (`FOR UPDATE SKIP LOCKED` with a lease of two minutes) and does one step.
+
+- **Every step can be repeated.** A worker that dies is replaced when its lease ends. The mail server recognises our domain by its marker; deletion removes only a domain that carries it.
+- **A request during the work is not lost:** the worker postpones the next step only if nobody asked for one meanwhile.
+- **Failures** are repeated after 10 seconds, then ever later, at most hourly. The platform sees the kind of failure in `last_error`.
+- **Checks:** every minute in the first hour, every 10 minutes on the first day, then hourly, after a month daily. Daily once all records are right. Four domains at the same time.
+- **Two resolvers** (Cloudflare and Google) must agree on a proof. They see the names of checked domains. If one fails, nothing is concluded and the last result stays.
+- **A suspended domain** is switched off on the mail server, see [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).
+
+## Mailboxes (Phase 5)
 
 The engine calls exist and are tested. Jobs, workers and reconciliation are the design below.
 

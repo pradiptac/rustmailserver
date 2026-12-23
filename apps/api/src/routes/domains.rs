@@ -1,0 +1,263 @@
+use axum::{extract::State, http::StatusCode};
+use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_core::DomainId;
+use resellermail_dns::{Plan, RecordPurpose};
+use resellermail_domains::{Domain, DomainDetail, DomainFilter, DomainStatus, NewDomain};
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::resellers::Suspend;
+use crate::{
+    app::AppState,
+    error::Result,
+    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    limits,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    status: Option<DomainStatus>,
+    customer: Option<Uuid>,
+    /// Part of the name, in any case.
+    search: Option<String>,
+}
+
+/// Domains in your scope, newest first.
+#[utoipa::path(get, path = "/api/v1/domains", tag = "domains", params(ListParams),
+    security(("access_token" = [])),
+    responses((status = 200, body = ListResponse<Domain>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn list(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Params(params): Params<ListParams>,
+) -> Result<ListResponse<Domain>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
+    let page = page_request(params.limit, params.cursor)?;
+    let filter = DomainFilter {
+        status: params.status,
+        customer: params.customer,
+        search: params.search.filter(|text| !text.is_empty()),
+    };
+    let page = state.domains.list(&actor, &filter, page).await?;
+    Ok(ListResponse {
+        data: page.items,
+        page: PageInfo {
+            next_cursor: page.next,
+        },
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct AddDomain {
+    /// Your own customer if absent.
+    customer: Option<Uuid>,
+    /// International names in either form.
+    name: String,
+}
+
+/// Add a domain.
+///
+/// The answer has a TXT record to publish as proof of ownership. It is looked up
+/// regularly for 30 days. After the proof the domain is set up on the mail
+/// server, and `records` then lists what mail needs.
+#[utoipa::path(post, path = "/api/v1/domains", tag = "domains", request_body = AddDomain,
+    security(("access_token" = [])),
+    responses((status = 201, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn add(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<AddDomain>,
+) -> Result<(StatusCode, ApiResponse<DomainDetail>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::CREATE, &who).await?;
+    let new = NewDomain {
+        customer: body.customer,
+        name: body.name,
+    };
+    let data = state.domains.add(&actor, new, &client).await?;
+    Ok((StatusCode::CREATED, ApiResponse { data }))
+}
+
+#[utoipa::path(get, path = "/api/v1/domains/{id}", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 404, body = ApiError)))]
+pub async fn get(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<ApiResponse<DomainDetail>> {
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.get(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+/// Delete a domain.
+///
+/// Without proof of ownership it is gone at once. Otherwise it is `deleting`
+/// until the mail server has removed it.
+#[utoipa::path(delete, path = "/api/v1/domains/{id}", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
+pub async fn delete(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<StatusCode> {
+    let id = DomainId::from_uuid(id);
+    state.domains.delete(&actor, id, &client).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Look the records up now.
+///
+/// This happens in the background: the answer has the state from before. Read
+/// the domain again after a few seconds.
+#[utoipa::path(post, path = "/api/v1/domains/{id}/check", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn check(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<(StatusCode, ApiResponse<DomainDetail>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::CHECK, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.check(&actor, id).await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// Stop mail for a domain.
+///
+/// Nobody can sign in or send, and mail to it is refused. Stored mail is kept.
+/// Not available to the customer itself.
+#[utoipa::path(post, path = "/api/v1/domains/{id}/suspend", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn suspend(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<Suspend>,
+) -> Result<ApiResponse<DomainDetail>> {
+    let id = DomainId::from_uuid(id);
+    let data = state
+        .domains
+        .suspend(&actor, id, body.reason, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+/// Lift the suspension of a domain.
+#[utoipa::path(post, path = "/api/v1/domains/{id}/restore", tag = "domains",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn restore(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<DomainDetail>> {
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.restore(&actor, id, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+/// Longer than any token of Cloudflare; also keeps line breaks out of a header.
+fn valid_token(token: SecretString) -> Result<SecretString> {
+    let text = token.expose_secret();
+    if (1..=200).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_graphic()) {
+        return Ok(token);
+    }
+    Err(ApiError::invalid("token", "Enter an API token from Cloudflare.").into())
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CloudflarePreview {
+    /// API token with Zone Read and DNS Edit for this domain only. It is used for
+    /// this request and never stored.
+    #[schema(value_type = String, format = Password)]
+    token: SecretString,
+}
+
+/// What publishing the records at Cloudflare would change.
+///
+/// Changes nothing. `conflict` marks existing records that are in the way.
+#[utoipa::path(post, path = "/api/v1/domains/{id}/cloudflare/preview", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = CloudflarePreview,
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Plan>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
+pub async fn cloudflare_preview(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+    Body(body): Body<CloudflarePreview>,
+) -> Result<ApiResponse<Plan>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::CLOUDFLARE, &who).await?;
+    let token = valid_token(body.token)?;
+    let id = DomainId::from_uuid(id);
+    let data = state.domains.cloudflare_preview(&actor, id, &token).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CloudflareApply {
+    /// As for the preview.
+    #[schema(value_type = String, format = Password)]
+    token: SecretString,
+    /// From the preview. Nothing happens if the records have changed since.
+    fingerprint: String,
+    /// Conflicts to resolve by replacing the existing records. All others stay
+    /// as they are.
+    #[serde(default)]
+    replace: Vec<RecordPurpose>,
+}
+
+/// Publish the records at Cloudflare.
+///
+/// The answer shows the state afterwards.
+#[utoipa::path(post, path = "/api/v1/domains/{id}/cloudflare/apply", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = CloudflareApply, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Plan>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
+pub async fn cloudflare_apply(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<CloudflareApply>,
+) -> Result<ApiResponse<Plan>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::CLOUDFLARE, &who).await?;
+    let token = valid_token(body.token)?;
+    let mut replace = body.replace;
+    replace.sort_by_key(|purpose| purpose.as_str());
+    replace.dedup();
+    let id = DomainId::from_uuid(id);
+    let data = state
+        .domains
+        .cloudflare_apply(&actor, id, &token, &body.fingerprint, &replace, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}

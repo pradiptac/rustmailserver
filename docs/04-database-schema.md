@@ -1,13 +1,13 @@
 # 04. Database schema
 
-Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them, Phase 3 mail nodes and their checks; each phase adds its tables. Sections of later phases are the target design.
+Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them, Phase 3 mail nodes and their checks, Phase 4 domains; each phase adds its tables. Sections of later phases are the target design.
 
 ## Roles
 
 | Role | May |
 |---|---|
 | `platform_owner` | Own objects and run migrations. Used only by the one-shot `migrate` process. |
-| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers and mail nodes, no `UPDATE` on checks of mail nodes. |
+| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers, mail nodes and domains, no `UPDATE` on checks of mail nodes. |
 | `stalwart_node01` | Own `stalwart_mail_node01`. Cannot connect to the platform database. |
 
 ## Conventions
@@ -61,22 +61,22 @@ A change locks the tenant itself first (`FOR UPDATE`), then the reseller above i
 
 `api_keys` follows with Phase 5 (**proposal**).
 
-## Mail (Phases 4 and 5)
+## Domains (Phase 4)
+
+`migrations/0008_domains.sql`
+
+| Table | Key points |
+|---|---|
+| `mail.domains` | `id` is also the owner marker on the mail server. `status` is `pending`, `verified`, `active`, `deleting` or `deleted`; a suspension is stored beside it, and the generated column `state` shows both together. `next_run_at`, `leased_until`, `failures` and `last_error` are the worker's: no separate job table is needed. Rows are never deleted. |
+| `mail.domain_dns_records` | One row per record to publish: value, `state`, what was found, last check, since when lookups fail. Before the proof its only row is the `ownership` record, which holds the token. |
+
+- **Unique names:** one *proven* domain per name (`verified`, `active` or `deleting`) on the platform, and one claim per name and customer. Claims of different customers may overlap.
+- **Records belong to the customer of their domain,** enforced by a foreign key on `(domain_id, customer_id)`.
+- **Lock:** adding a domain locks the customer, so that parallel requests cannot pass the limit of 50 open claims.
+
+## Mail (Phase 5)
 
 ```sql
-CREATE TABLE mail.domains (
-    id uuid PRIMARY KEY,                      -- also the owner marker on the mail server
-    customer_id uuid NOT NULL REFERENCES customer.customers,
-    name text NOT NULL CHECK (name = lower(name)),
-    status text NOT NULL,
-    mail_node_id uuid REFERENCES infrastructure.mail_nodes,
-    engine_domain_id text,                    -- Stalwart ID, NULL until provisioned
-    created_at timestamptz NOT NULL DEFAULT now(),
-    deleted_at timestamptz,
-    UNIQUE (id, customer_id)
-);
-CREATE UNIQUE INDEX ON mail.domains (name) WHERE deleted_at IS NULL;
-
 CREATE TABLE mail.mailboxes (
     id uuid PRIMARY KEY,
     customer_id uuid NOT NULL,
@@ -100,7 +100,7 @@ CREATE INDEX ON mail.mailboxes (customer_id);
 
 An address in use as a mailbox, alias, forwarder or group must be unique across all four. Phase 5 adds `mail.addresses` with one unique index that each of them references.
 
-Other tables: `domain_verifications`, `domain_dns_records`, `mail_aliases`, `mail_forwarders`, `mail_groups`, `mailbox_settings`, `mail_node_assignments`, `mailbox_usage_snapshots` (partitioned by month).
+Other tables: `mail_aliases`, `mail_forwarders`, `mail_groups`, `mailbox_settings`, `mail_node_assignments`, `mailbox_usage_snapshots` (partitioned by month).
 
 ## Billing (Phase 6)
 
@@ -151,8 +151,8 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 |---|---|
 | `system` | Everything. For sign-in, links, workers and server commands. |
 | `platform` | Everything except attempt counters |
-| `reseller:<id>` | The reseller, those below it, their customers and all their users |
-| `customer:<id>` | The customer and its users |
+| `reseller:<id>` | The reseller, those below it, their customers, and all their users and domains |
+| `customer:<id>` | The customer, its users and its domains |
 | missing or unknown | Nothing |
 
 Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.

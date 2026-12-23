@@ -12,7 +12,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `MASTER_RESELLER` | 80 | reseller subtree | Own resellers and all their customers |
 | `RESELLER_ADMIN` | 70 | reseller | Own customers |
 | `RESELLER_STAFF` | 60 | as the reseller or master they work for | All its customers, limited by their permissions; no assignment to single customers |
-| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | 50, 40 | customer | Own users (admin); domains and mailboxes later |
+| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | 50, 40 | customer | Own users and domains (admin); mailboxes later |
 | `MAILBOX_USER` | | mailbox | Own mailbox settings; not a platform login |
 
 ## Permissions
@@ -29,6 +29,8 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `resellers:manage` | yes | | yes | | + in a master | | |
 | `customers:read` | yes | yes | yes | yes | yes | | |
 | `customers:manage` | yes | | yes | yes | + | | |
+| `domains:read` | yes | yes | yes | yes | yes | yes | |
+| `domains:manage` | yes | | yes | yes | + | yes | |
 | `mail-nodes:read` | yes | yes | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
 
@@ -87,6 +89,14 @@ Authority is the rank of the role, except for staff of a master. They act for th
 
 The reason does not decide who can lift a suspension. One for `abuse` set by the platform can be lifted only by a super administrator; one set by a reseller can be lifted by that reseller.
 
+## Domains
+
+- **Ownership first.** A name is only a claim until a random value, different for each claim, is found in its DNS. Only then does it reach the mail server. Otherwise anyone could add a large mail provider's domain and receive what our other customers send there.
+- **A claim blocks nobody.** The first proof wins; a later one is shown as `name_taken` and changes nothing.
+- **Names of the platform** (portal, mail node and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
+- **Suspension** follows the authority rule above. It also covers deletion: whoever cannot lift a suspension cannot delete the domain either, because adding it again would lift it. A customer can neither suspend nor restore.
+- **A suspended or closed customer** gets no new domain, and its claims rest. Its active domains keep working, see [12](12-development-plan.md#notes-for-later-phases).
+
 ## Moving a customer
 
 Needs `customers:manage`, and both the customer and the new reseller in the caller's scope. A super administrator can move to anywhere, a master within its tree. Only the platform can take a customer directly under itself.
@@ -94,7 +104,7 @@ Needs `customers:manage`, and both the customer and the new reseller in the call
 | Who | Sees afterwards |
 |---|---|
 | Previous reseller and its staff | Nothing of the customer, from the next request on. One audit entry `customer.moved_away` with its name, not where it went |
-| New reseller | The customer, its users and its whole history. Email and IP address of actors outside its scope are hidden |
+| New reseller | The customer, its users, domains and whole history. Email and IP address of actors outside its scope are hidden |
 | A master above both | Everything, as before |
 
 The customer keeps its own status. A suspension of the previous reseller no longer reaches it. Taking it out of a suspended or closed reseller therefore needs the authority to lift that suspension.
