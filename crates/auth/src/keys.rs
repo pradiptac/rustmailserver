@@ -17,7 +17,7 @@ use sqlx::PgConnection;
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-use crate::{Auth, AuthError, sessions};
+use crate::{Auth, AuthError, Notice, sessions};
 
 pub const API_KEY_PREFIX: &str = "rm_live_";
 /// Characters of the secret that stay visible, out of 43.
@@ -312,6 +312,13 @@ impl Auth {
                     "expires_at": key.expires_at.format(&Rfc3339).ok(),
                 }),
             },
+        )
+        .await?;
+        self.notify(
+            tx.conn(),
+            identity.user_id,
+            &identity.email,
+            Notice::ApiKeyCreated { name: &key.name },
         )
         .await?;
         tx.commit().await?;

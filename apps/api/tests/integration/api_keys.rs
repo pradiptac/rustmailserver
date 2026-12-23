@@ -123,6 +123,14 @@ async fn a_key_is_shown_once_and_then_works() {
     }
     let id: Uuid = data["id"].as_str().unwrap().parse().unwrap();
     assert!(w.audited("api_key.created", id).await);
+    // The owner hears of it, in case it was somebody else.
+    let told: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.outgoing_emails WHERE user_id = $1")
+            .bind(tree.reseller_admin.id)
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
+    assert_eq!(told, 1);
 }
 
 #[tokio::test]

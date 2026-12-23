@@ -5,6 +5,7 @@ pub enum Notice<'a> {
     Invitation { token: &'a str, days: i32 },
     PasswordReset { token: &'a str, minutes: i32 },
     PasswordChanged,
+    ApiKeyCreated { name: &'a str },
     MfaEnabled,
     MfaDisabled,
     MfaReset,
@@ -45,6 +46,13 @@ impl Notice<'_> {
                 format!(
                     "Your password was changed. Your other sessions were ended and your API keys \
                      were revoked.\n\n{NOT_YOU}"
+                ),
+            ),
+            Self::ApiKeyCreated { name } => (
+                "An API key was created",
+                format!(
+                    "The API key \"{name}\" was created for your account. It works without your \
+                     password until it expires or you revoke it.\n\n{NOT_YOU}"
                 ),
             ),
             Self::MfaEnabled => (

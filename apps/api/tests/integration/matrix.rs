@@ -482,7 +482,6 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/customers/{id}/suspend",
     "POST /api/v1/customers/{id}/restore",
     "POST /api/v1/customers/{id}/close",
-    "POST /api/v1/customers/{id}/move",
     "GET /api/v1/resellers",
     "POST /api/v1/resellers",
     "GET /api/v1/resellers/{id}",

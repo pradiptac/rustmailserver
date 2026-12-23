@@ -10,7 +10,7 @@ use super::resellers::{ChangeTenant, Suspend};
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, Params, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
     limits,
 };
 
@@ -183,12 +183,12 @@ pub struct MoveCustomer {
 /// Give a customer to another reseller, with users and history. The previous
 /// reseller loses access at once.
 #[utoipa::path(post, path = "/api/v1/customers/{id}/move", tag = "customers",
-    params(("id" = Uuid, Path)), request_body = MoveCustomer, security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), request_body = MoveCustomer, security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn move_to(
     State(state): State<AppState>,
-    Caller(actor): Caller,
+    SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<MoveCustomer>,
