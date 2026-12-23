@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "BAD_REQUEST_ERROR",
+    "description": "invalid input [strippedId] = [KBnb7I424Rc1R]",
+    "metadata": [],
+    "reason": null,
+    "source": null,
+    "step": null
+  }
+}

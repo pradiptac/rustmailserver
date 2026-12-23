@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.base_minor, p.extra_mailbox_minor\n         FROM billing.subscription_prices p\n         JOIN billing.subscriptions s ON s.id = p.subscription_id\n         WHERE s.id = $1 AND s.plan_id = $2 AND s.interval = $3\n           AND p.seller_id IS NOT DISTINCT FROM $4\n           AND p.buyer_reseller_id IS NOT DISTINCT FROM $5\n           AND p.buyer_customer_id IS NOT DISTINCT FROM $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "base_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscription_prices",
+            "name": "base_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "extra_mailbox_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscription_prices",
+            "name": "extra_mailbox_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "9a598d1f614bfe73d088b827d375ac010f3436d5cd13c49ae8045ae92d66101d"
+}

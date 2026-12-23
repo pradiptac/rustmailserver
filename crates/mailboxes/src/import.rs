@@ -12,14 +12,15 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    Entry, MAX_MAILBOXES, MIB, MailboxError, Mailboxes,
+    Entry, MIB, MailboxError, Mailboxes,
     address::{Place, customers_of, place},
     invalid,
-    manage::{KEY_USED, Source, Spec, check_room, insert, valid_key},
+    limits::{Limits, wrong_quota},
+    manage::{KEY_USED, Source, Spec, insert, valid_key},
 };
 
-/// More than that would not fit a customer anyway.
-const MAX_ROWS: usize = MAX_MAILBOXES as usize;
+/// Each password is hashed, which takes time.
+const MAX_ROWS: usize = 200;
 const COLUMNS: [&str; 5] = ["address", "name", "password", "quota_mb", "aliases"];
 
 /// How far an import is.
@@ -260,6 +261,7 @@ impl Mailboxes {
         )
         .execute(tx.conn())
         .await?;
+        let limits = Limits::of(&mut tx, customer).await?;
         let mut mailboxes = Vec::with_capacity(lines.len());
         for (position, (line, hash)) in lines.iter().zip(&hashes).enumerate() {
             let place = places
@@ -270,8 +272,9 @@ impl Mailboxes {
                 request_key: None,
                 position,
             };
+            let quota = limits.quota(line.spec.quota_bytes).map_err(wrong_quota)?;
             // The names were free under the same locks.
-            let mailbox = insert(&mut tx, *place, &line.spec, hash, &source)
+            let mailbox = insert(&mut tx, *place, &line.spec, quota, hash, &source)
                 .await?
                 .ok_or(MailboxError::Data("address of an import"))?;
             mailboxes.push(ImportedMailbox {
@@ -375,7 +378,18 @@ impl Mailboxes {
             let import = find(&mut tx, known.id).await?;
             return Ok((tx, places, Some(import)));
         }
+        let limits = Limits::of(&mut tx, customer).await?;
+        let more = i64::try_from(lines.len()).unwrap_or(i64::MAX);
+        limits.mailboxes(&mut tx, customer, more).await?;
         let mut problems = Problems::default();
+        for line in lines {
+            if let Err(message) = limits.quota(line.spec.quota_bytes) {
+                problems.add(line.number, "quota_mb", message);
+            }
+            if let Err(message) = limits.aliases(line.spec.aliases.len()) {
+                problems.add(line.number, "aliases", message);
+            }
+        }
         for (domain, place) in &places {
             let taken: BTreeSet<String> = sqlx::query_scalar!(
                 "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
@@ -395,12 +409,6 @@ impl Mailboxes {
             }
         }
         problems.check()?;
-        check_room(
-            &mut tx,
-            customer,
-            i64::try_from(lines.len()).unwrap_or(i64::MAX),
-        )
-        .await?;
         Ok((tx, places, None))
     }
 }
@@ -450,13 +458,13 @@ mod tests {
         let anna = &lines[0];
         assert_eq!(anna.spec.address.to_string(), "anna@example.com");
         assert_eq!(anna.spec.display_name.as_deref(), Some("Berg; \"Anna\""));
-        assert_eq!(anna.spec.quota_bytes, 2048 * MIB);
+        assert_eq!(anna.spec.quota_bytes, Some(2048 * MIB));
         assert_eq!(anna.spec.aliases, ["info", "sales"]);
         assert_eq!(anna.password.expose_secret(), "orbit lantern 42");
         assert!(!anna.generated);
         let ben = &lines[1];
         assert_eq!((ben.number, ben.generated), (3, true));
-        assert_eq!(ben.spec.quota_bytes, crate::DEFAULT_QUOTA);
+        assert_eq!(ben.spec.quota_bytes, None);
     }
 
     #[test]

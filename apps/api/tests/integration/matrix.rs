@@ -22,10 +22,16 @@ enum Kind {
     Mailbox,
     Forwarder,
     Import,
-    ApiKey,
+    TopUp,
+    PaymentRequest,
+    Payment,
     /// A reseller or a customer.
     Tenant,
     Document,
+    ApiKey,
+    Plan,
+    Price,
+    Subscription,
 }
 
 enum Access {
@@ -45,11 +51,11 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 
 /// Placeholders in paths and bodies: `{id}` is the ID under test, `{home}` the
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
-/// `{message}` a message in the mail queue.
+/// `{message}` a message in the mail queue, `{plan}` something the caller can buy.
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
-        ApiKey, Customer, Document, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, Tenant,
-        User,
+        ApiKey, Customer, Document, Domain, Forwarder, Import, MailNode, Mailbox, Payment,
+        PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -277,11 +283,53 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "DELETE /api/v1/forwarders/{id}",
             On(Forwarder, "mailboxes:manage", none.clone()),
         ),
-        ("GET /api/v1/api-keys", Permission),
-        ("POST /api/v1/api-keys", Permission),
         (
-            "DELETE /api/v1/api-keys/{id}",
-            On(ApiKey, "api-keys:manage", none.clone()),
+            "GET /api/v1/wallets/{id}",
+            On(Reseller, "billing:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/wallets/{id}/entries",
+            On(Reseller, "billing:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/wallets/{id}/adjustments",
+            On(
+                Reseller,
+                "wallets:manage",
+                json!({"kind": "payment", "direction": "credit", "amount_minor": 100, "reference": "{new}"}),
+            ),
+        ),
+        (
+            "PUT /api/v1/wallets/{id}/credit-limit",
+            On(
+                Reseller,
+                "wallets:manage",
+                json!({"credit_limit_minor": 100}),
+            ),
+        ),
+        (
+            "POST /api/v1/wallets/{id}/top-ups",
+            On(Reseller, "billing:manage", json!({"amount_minor": 100})),
+        ),
+        (
+            "GET /api/v1/wallets/top-ups/{id}",
+            On(TopUp, "billing:read", none.clone()),
+        ),
+        // Signed by Razorpay instead.
+        ("POST /api/v1/webhooks/razorpay", Public),
+        ("GET /api/v1/payments", Permission),
+        (
+            "GET /api/v1/payments/{id}",
+            On(Payment, "billing:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/payments/{id}/refund",
+            On(Payment, PLATFORM_WALLETS, json!({"amount_minor": 100})),
+        ),
+        ("GET /api/v1/payment-requests", Permission),
+        (
+            "GET /api/v1/payment-requests/{id}",
+            On(PaymentRequest, "billing:read", none.clone()),
         ),
         // Only for the platform.
         ("GET /api/v1/tax-settings", Permission),
@@ -303,9 +351,77 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/invoices", Permission),
         (
             "GET /api/v1/invoices/{id}",
-            On(Document, "billing:read", none),
+            On(Document, "billing:read", none.clone()),
+        ),
+        ("GET /api/v1/api-keys", Permission),
+        ("POST /api/v1/api-keys", Permission),
+        (
+            "DELETE /api/v1/api-keys/{id}",
+            On(ApiKey, "api-keys:manage", none.clone()),
+        ),
+        ("GET /api/v1/plans", Permission),
+        ("POST /api/v1/plans", Permission),
+        (
+            "GET /api/v1/plans/{id}",
+            On(Plan, "billing:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/plans/{id}",
+            On(Plan, CATALOGUE, json!({"description": "Changed"})),
+        ),
+        ("GET /api/v1/prices", Permission),
+        ("POST /api/v1/prices", Permission),
+        (
+            "DELETE /api/v1/prices/{id}",
+            On(Price, "plans:manage", none.clone()),
+        ),
+        ("GET /api/v1/subscriptions", Permission),
+        ("POST /api/v1/subscriptions", Permission),
+        ("POST /api/v1/subscriptions/preview", Permission),
+        (
+            "GET /api/v1/subscriptions/{id}",
+            On(Subscription, "billing:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/subscriptions/{id}/preview",
+            On(Subscription, "billing:manage", choice(json!({}))),
+        ),
+        (
+            "POST /api/v1/subscriptions/{id}/change",
+            On(
+                Subscription,
+                "billing:manage",
+                choice(json!({"amount_minor": 1})),
+            ),
+        ),
+        (
+            "POST /api/v1/subscriptions/{id}/cancel",
+            On(Subscription, "billing:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/subscriptions/{id}/resume",
+            On(Subscription, "billing:manage", none),
         ),
     ])
+}
+
+/// `plans:manage` at the platform: all others only set prices with it.
+const CATALOGUE: &str = "plans:manage at the platform";
+/// `billing:read` of those who sell something.
+const SELLER: &str = "billing:read of a seller";
+
+/// A plan with two further mailboxes.
+fn choice(more: Value) -> Value {
+    let mut body = json!({"plan": "{plan}", "interval": "month", "extra_mailboxes": 2});
+    let more = more.as_object().unwrap().clone();
+    body.as_object_mut().unwrap().extend(more);
+    body
+}
+
+fn price(more: Value) -> Value {
+    let mut body = choice(more);
+    body["base_minor"] = json!(5);
+    body
 }
 
 /// Requests that name a tenant in the body or in a filter.
@@ -393,12 +509,48 @@ fn mentions() -> Vec<(&'static str, Access)> {
             On(Customer, "mailboxes:read", Value::Null),
         ),
         (
+            "GET /api/v1/charges?reseller={id}",
+            On(Reseller, "billing:read", Value::Null),
+        ),
+        (
             "GET /api/v1/api-keys?user={id}",
             On(User, "api-keys:manage", Value::Null),
         ),
         (
-            "GET /api/v1/charges?reseller={id}",
-            On(Reseller, "billing:read", Value::Null),
+            "GET /api/v1/subscriptions?customer={id}",
+            On(Customer, "billing:read", Value::Null),
+        ),
+        (
+            "POST /api/v1/subscriptions/preview",
+            On(
+                Customer,
+                "billing:manage",
+                choice(json!({"customer": "{id}"})),
+            ),
+        ),
+        (
+            "POST /api/v1/subscriptions",
+            On(
+                Customer,
+                "billing:manage",
+                choice(json!({"customer": "{id}", "amount_minor": 1})),
+            ),
+        ),
+        (
+            "GET /api/v1/prices?customer={id}",
+            On(Customer, SELLER, Value::Null),
+        ),
+        (
+            "GET /api/v1/prices?reseller={id}",
+            On(Reseller, SELLER, Value::Null),
+        ),
+        (
+            "POST /api/v1/prices",
+            On(Customer, "plans:manage", price(json!({"customer": "{id}"}))),
+        ),
+        (
+            "POST /api/v1/prices",
+            On(Reseller, "plans:manage", price(json!({"reseller": "{id}"}))),
         ),
     ]
 }
@@ -425,6 +577,10 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
     if let Some(token) = token {
         call = call.token(token);
     }
+    // Mandatory where money moves.
+    if method != "GET" {
+        call = call.header("idempotency-key", &Uuid::now_v7().to_string());
+    }
     if !body.is_null() {
         call = call.json(serde_json::from_str(&fill(&body.to_string())).unwrap());
     }
@@ -436,13 +592,24 @@ fn any_body(route: &str) -> Value {
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
-    json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
+    let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
-           "csv": "", "expires_at": "2030-01-01T00:00:00Z", "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
+           "csv": "", "direction": "credit", "amount_minor": 100, "reference": "x",
+           "credit_limit_minor": 0, "plan": Uuid::nil(), "interval": "month", "base_minor": 1,
+           "mailboxes": 1, "storage_bytes": 10_485_760, "domains": 1, "forwarders": 1,
+           "api_access": false, "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
            "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
-           "item": 1, "net_minor": 1})
+           "item": 1, "net_minor": 1, "expires_at": "2030-01-01T00:00:00Z"});
+    if route.ends_with("/adjustments") {
+        body["kind"] = json!("payment");
+    }
+    // A number here, names elsewhere.
+    if route.contains("/plans") {
+        body["aliases"] = json!(1);
+    }
+    body
 }
 
 #[tokio::test]
@@ -508,6 +675,15 @@ async fn every_route_needs_a_complete_session_and_its_permission() {
 
 /// Everything an API key is for. A route that is missing here refuses keys.
 const FOR_API_KEYS: &[&str] = &[
+    "GET /api/v1/payments",
+    "GET /api/v1/payments/{id}",
+    "GET /api/v1/payment-requests",
+    "GET /api/v1/payment-requests/{id}",
+    "GET /api/v1/plans",
+    "GET /api/v1/plans/{id}",
+    "GET /api/v1/prices",
+    "GET /api/v1/subscriptions",
+    "GET /api/v1/subscriptions/{id}",
     "GET /api/v1/audit-logs",
     "GET /api/v1/customers",
     "POST /api/v1/customers",
@@ -549,6 +725,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/wallets/{id}",
+    "GET /api/v1/wallets/{id}/entries",
     "GET /api/v1/invoices",
     "GET /api/v1/invoices/{id}",
     "GET /api/v1/charges",
@@ -628,9 +806,19 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
+         UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
+         UNION ALL SELECT 'entry ' || t::text FROM reseller.wallet_ledger t
+         UNION ALL SELECT 'request ' || t::text FROM billing.payment_requests t
+         UNION ALL SELECT 'payment ' || t::text FROM billing.payments t
+         UNION ALL SELECT 'refund ' || t::text FROM billing.refunds t
          UNION ALL SELECT 'profile ' || t::text FROM billing.profiles t
          UNION ALL SELECT 'document ' || t::text FROM billing.documents t
          UNION ALL SELECT 'tax ' || t::text FROM billing.tax_settings t
+         UNION ALL SELECT 'plan ' || t::text FROM billing.plans t
+         UNION ALL SELECT 'price ' || t::text FROM billing.prices t
+         UNION ALL SELECT 'subscription ' || t::text FROM billing.subscriptions t
+         UNION ALL SELECT 'sold ' || t::text FROM billing.subscription_prices t
+         UNION ALL SELECT 'charge ' || t::text FROM billing.charges t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -656,10 +844,21 @@ struct Scene {
     domain_of: BTreeMap<Uuid, Uuid>,
     /// Its mailbox, forwarding address and import.
     mail_of: BTreeMap<Uuid, Mail>,
-    /// An API key of each user.
-    key_of: BTreeMap<Uuid, Uuid>,
+    /// A top-up of each reseller, although only masters can ask for one.
+    top_up_of: BTreeMap<Uuid, Uuid>,
+    /// What each customer was asked to pay.
+    order_of: BTreeMap<Uuid, Uuid>,
+    /// A payment of each reseller and customer.
+    payment_of: BTreeMap<Uuid, Uuid>,
     /// An invoice of each reseller and each customer.
     document_of: BTreeMap<Uuid, Uuid>,
+    /// An API key of each user.
+    key_of: BTreeMap<Uuid, Uuid>,
+    /// The plan of each tree, and the prices of each seller; `None` is the
+    /// platform.
+    plans: [Uuid; 2],
+    prices_of: BTreeMap<Option<Uuid>, Vec<Uuid>>,
+    subscription_of: BTreeMap<Uuid, Uuid>,
 }
 
 /// An API key that nobody knows the secret of.
@@ -693,6 +892,59 @@ async fn document_for(w: &World, tenant: Uuid) -> Uuid {
     )
     .bind(id)
     .bind(tenant)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
+}
+
+/// The platform sells the plan to the master alone, which sells it to everybody
+/// below. The first reseller does the same, its sibling sells nothing.
+async fn plan_of(w: &World, tree: &Tree, prices: &mut BTreeMap<Option<Uuid>, Vec<Uuid>>) -> Uuid {
+    let plan = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
+             aliases, api_access)
+         VALUES ($1, $1::text, 50, 10737418240, 50, 50, 50, true)",
+    )
+    .bind(plan)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    for (seller, buyer) in [
+        (None, Some(tree.master)),
+        (Some(tree.master), None),
+        (Some(tree.reseller), None),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.prices (id, plan_id, interval, seller_id, buyer_reseller_id,
+                 plan_name, base_minor, extra_mailbox_minor, created_by)
+             VALUES ($1, $2, 'month', $3, $4, 'P', 1000, 100, $5)",
+        )
+        .bind(id)
+        .bind(plan)
+        .bind(seller)
+        .bind(buyer)
+        .bind(tree.master_admin.id)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        prices.entry(seller).or_default().push(id);
+    }
+    plan
+}
+
+async fn subscription_in(w: &World, customer: Uuid, plan: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status,
+             period_start, period_end, anchor_day)
+         VALUES ($1, $2, $3, 'month', 'active', billing.today(), billing.today() + 30, 1)",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(plan)
     .execute(&w.root)
     .await
     .unwrap();
@@ -804,6 +1056,67 @@ async fn scene(w: &World) -> Scene {
         domain_of.insert(customer, domain);
         mail_of.insert(customer, mail_in(w, customer, domain).await);
     }
+    let mut top_up_of = BTreeMap::new();
+    for reseller in [
+        a.master, a.reseller, a.sibling, b.master, b.reseller, b.sibling,
+    ] {
+        crate::wallets::can_be_invoiced(w, reseller).await;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payment_requests (id, buyer_reseller_id, purpose, description,
+                 amount_minor, expires_at) VALUES ($1, $2, 'top_up', 'T', 100, now())",
+        )
+        .bind(id)
+        .bind(reseller)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        top_up_of.insert(reseller, id);
+    }
+    let mut prices_of = BTreeMap::new();
+    let plans = [
+        plan_of(w, &a, &mut prices_of).await,
+        plan_of(w, &b, &mut prices_of).await,
+    ];
+    let mut subscription_of = BTreeMap::new();
+    for customer in customer_of.values().copied().collect::<BTreeSet<_>>() {
+        let id = subscription_in(w, customer, plans[0]).await;
+        subscription_of.insert(customer, id);
+    }
+    let mut order_of = BTreeMap::new();
+    for (&customer, &subscription) in &subscription_of {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payment_requests (id, buyer_customer_id, purpose, subscription_id,
+                 subscription_version, plan_id, interval, extra_mailboxes, description,
+                 amount_minor, expires_at)
+             SELECT $1, $2, 'renewal', $3, version, plan_id, interval, 0, 'O', 100, now()
+             FROM billing.subscriptions WHERE id = $3",
+        )
+        .bind(id)
+        .bind(customer)
+        .bind(subscription)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        order_of.insert(customer, id);
+    }
+    let mut payment_of = BTreeMap::new();
+    for (&buyer, &request) in top_up_of.iter().chain(&order_of) {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payments (id, provider, provider_payment_id, request_id,
+                 buyer_reseller_id, buyer_customer_id, amount_minor, currency, outcome)
+             SELECT $1, 'razorpay', $1::text, id, buyer_reseller_id, buyer_customer_id, 100, 'INR',
+                 'applied' FROM billing.payment_requests WHERE id = $2",
+        )
+        .bind(id)
+        .bind(request)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        payment_of.insert(buyer, id);
+    }
     let mut document_of = BTreeMap::new();
     let resellers = [&a, &b]
         .into_iter()
@@ -819,6 +1132,12 @@ async fn scene(w: &World) -> Scene {
         customer_of,
         domain_of,
         mail_of,
+        top_up_of,
+        order_of,
+        payment_of,
+        plans,
+        prices_of,
+        subscription_of,
         a,
         b,
         direct,
@@ -845,10 +1164,16 @@ struct Caller<'a> {
     mailboxes: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
-    api_keys: BTreeSet<Uuid>,
+    top_ups: BTreeSet<Uuid>,
+    orders: BTreeSet<Uuid>,
+    payments: BTreeSet<Uuid>,
     /// Resellers and customers.
     tenants: BTreeSet<Uuid>,
     documents: BTreeSet<Uuid>,
+    api_keys: BTreeSet<Uuid>,
+    plans: BTreeSet<Uuid>,
+    prices: BTreeSet<Uuid>,
+    subscriptions: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -872,9 +1197,15 @@ impl Caller<'_> {
             Kind::Mailbox => &self.mailboxes,
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
-            Kind::ApiKey => &self.api_keys,
+            Kind::TopUp => &self.top_ups,
+            Kind::PaymentRequest => &self.orders,
+            Kind::Payment => &self.payments,
             Kind::Tenant => &self.tenants,
             Kind::Document => &self.documents,
+            Kind::ApiKey => &self.api_keys,
+            Kind::Plan => &self.plans,
+            Kind::Price => &self.prices,
+            Kind::Subscription => &self.subscriptions,
         }
     }
 
@@ -882,10 +1213,17 @@ impl Caller<'_> {
     fn fill(&self, text: &str) -> String {
         text.replace("{home}", &self.home.to_string())
             .replace("{own}", &self.own.to_string())
+            .replace(
+                "{plan}",
+                &self.plans.first().copied().unwrap_or_default().to_string(),
+            )
     }
 }
 
-/// Permissions by role, as the plans of Phases 2 to 5 have them.
+/// Not a permission: masters have `wallets:manage` as well, but only the
+/// platform can pay back.
+const PLATFORM_WALLETS: &str = "wallets:manage on the platform";
+/// Permissions by role, as the plans of Phases 2 to 6 have them.
 const SUPER: &[&str] = &[
     "users:read",
     "users:manage",
@@ -903,6 +1241,11 @@ const SUPER: &[&str] = &[
     "mailboxes:manage",
     "billing:read",
     "billing:manage",
+    "wallets:manage",
+    PLATFORM_WALLETS,
+    "plans:manage",
+    CATALOGUE,
+    SELLER,
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -919,6 +1262,27 @@ const MASTER: &[&str] = &[
     "mailboxes:manage",
     "billing:read",
     "billing:manage",
+    "wallets:manage",
+    "plans:manage",
+    SELLER,
+];
+/// Who was given everything that staff of a master can get.
+const MASTER_STAFF: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "resellers:manage",
+    "customers:read",
+    "customers:manage",
+    "domains:read",
+    "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
+    SELLER,
 ];
 const RESELLER: &[&str] = &[
     "users:read",
@@ -934,6 +1298,25 @@ const RESELLER: &[&str] = &[
     "mailboxes:manage",
     "billing:read",
     "billing:manage",
+    "plans:manage",
+    SELLER,
+];
+/// Who was given everything that staff of a reseller can get.
+const FULL_STAFF: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "customers:read",
+    "customers:manage",
+    "domains:read",
+    "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
+    SELLER,
 ];
 const SUPPORT: &[&str] = &[
     "users:read",
@@ -945,6 +1328,7 @@ const SUPPORT: &[&str] = &[
     "domains:read",
     "mailboxes:read",
     "billing:read",
+    SELLER,
 ];
 const STAFF: &[&str] = &[
     "users:read",
@@ -992,10 +1376,32 @@ impl Scene {
         all.into_iter().collect()
     }
 
+    /// All for the platform, else what the direct seller offers.
+    fn plans_for(&self, user: &User, resellers: &[Uuid]) -> BTreeSet<Uuid> {
+        if ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&user.role) {
+            return self.plans.into();
+        }
+        let mut plans = BTreeSet::new();
+        for (tree, plan) in [&self.a, &self.b].into_iter().zip(self.plans) {
+            let buyers = [
+                tree.customer_admin.id,
+                tree.customer_staff.id,
+                tree.master_customer_admin.id,
+            ];
+            let below = [tree.master, tree.reseller, tree.sibling];
+            if buyers.contains(&user.id) || resellers.iter().any(|id| below.contains(id)) {
+                plans.insert(plan);
+            }
+        }
+        plans
+    }
+
     fn callers(&self) -> Vec<Caller<'_>> {
         let (a, b) = (&self.a, &self.b);
         let caller =
             |user, holds, users: &[&User], resellers: &[Uuid], customers: &[Uuid]| Caller {
+                orders: BTreeSet::new(),
+                payments: BTreeSet::new(),
                 user,
                 holds,
                 users: users.iter().map(|user| user.id).collect(),
@@ -1017,6 +1423,7 @@ impl Scene {
                     .collect(),
                 api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
+                top_ups: resellers.iter().map(|id| self.top_up_of[id]).collect(),
                 tenants: resellers.iter().chain(customers).copied().collect(),
                 // What a customer bought from the platform is not shown to its
                 // reseller, which may be a later one.
@@ -1027,6 +1434,21 @@ impl Scene {
                             || ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&user.role)
                     }))
                     .map(|id| self.document_of[id])
+                    .collect(),
+                plans: self.plans_for(user, resellers),
+                prices: self
+                    .prices_of
+                    .get(&match user.role {
+                        "SUPER_ADMIN" | "SUPPORT_AGENT" => None,
+                        _ => Some(resellers.first().copied().unwrap_or_default()),
+                    })
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .collect(),
+                subscriptions: customers
+                    .iter()
+                    .map(|id| self.subscription_of[id])
                     .collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
@@ -1063,7 +1485,7 @@ impl Scene {
         let mut all_customers = vec![a.customer];
         all_customers.extend(self.customers());
         let (under, own) = ([a.reseller], [a.customer]);
-        vec![
+        let mut callers = vec![
             caller(
                 &self.super_admin,
                 SUPER,
@@ -1087,13 +1509,13 @@ impl Scene {
             ),
             caller(
                 &self.master_staff,
-                MASTER,
+                MASTER_STAFF,
                 &a_users,
                 &a_resellers,
                 &a_customers,
             ),
             caller(&a.reseller_admin, RESELLER, &team, &under, &own),
-            caller(&self.full_staff, RESELLER, &team, &under, &own),
+            caller(&self.full_staff, FULL_STAFF, &team, &under, &own),
             caller(&a.reseller_staff, STAFF, &team, &under, &own),
             caller(
                 &a.sibling_admin,
@@ -1138,7 +1560,20 @@ impl Scene {
                 &[b.reseller],
                 &[b.customer],
             ),
-        ]
+        ];
+        for caller in &mut callers {
+            let mut buyers = caller.resellers.clone();
+            // Between a customer and the platform. No reseller sees it.
+            if ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&caller.user.role) || buyers.is_empty() {
+                buyers.extend(&caller.customers);
+            }
+            for buyer in &buyers {
+                let asked = self.top_up_of.get(buyer).or(self.order_of.get(buyer));
+                caller.orders.extend(asked);
+                caller.payments.extend(self.payment_of.get(buyer));
+            }
+        }
+        callers
     }
 }
 
@@ -1180,8 +1615,15 @@ async fn foreign_ids_do_not_exist() {
     let mailboxes = mail(|mail| mail.mailbox);
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
-    let api_keys: Vec<Uuid> = scene.key_of.values().copied().collect();
+    let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
+    let mut orders = top_ups.clone();
+    orders.extend(scene.order_of.values());
+    let payments: Vec<Uuid> = scene.payment_of.values().copied().collect();
     let documents: Vec<Uuid> = scene.document_of.values().copied().collect();
+    let api_keys: Vec<Uuid> = scene.key_of.values().copied().collect();
+    let plans = scene.plans.to_vec();
+    let prices = scene.prices_of.values().flatten().copied().collect();
+    let subscriptions = scene.subscription_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -1216,8 +1658,14 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Mailbox => &mailboxes,
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
-                Kind::ApiKey => &api_keys,
+                Kind::TopUp => &top_ups,
+                Kind::PaymentRequest => &orders,
+                Kind::Payment => &payments,
                 Kind::Document => &documents,
+                Kind::ApiKey => &api_keys,
+                Kind::Plan => &plans,
+                Kind::Price => &prices,
+                Kind::Subscription => &subscriptions,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1308,6 +1756,21 @@ async fn lists_contain_exactly_the_scope() {
                 None,
             ),
             ("/api/v1/invoices", "billing:read", Kind::Document, None),
+            ("/api/v1/payments", "billing:read", Kind::Payment, None),
+            (
+                "/api/v1/payment-requests",
+                "billing:read",
+                Kind::PaymentRequest,
+                None,
+            ),
+            ("/api/v1/plans", "billing:read", Kind::Plan, None),
+            ("/api/v1/prices", SELLER, Kind::Price, None),
+            (
+                "/api/v1/subscriptions",
+                "billing:read",
+                Kind::Subscription,
+                None,
+            ),
         ] {
             if !caller.may(needs) {
                 w.get(path)
@@ -1340,6 +1803,9 @@ async fn the_same_requests_work_inside_the_scope() {
     let w = World::new().await;
     let scene = scene(&w).await;
     let a = &scene.a;
+    for reseller in [a.master, a.reseller] {
+        crate::subscriptions::fund(&w, reseller, 1_000_000).await;
+    }
     let mut callers = scene.callers();
     callers.retain(|caller| [a.reseller_admin.id, a.master_admin.id].contains(&caller.user.id));
     // The master last, because it moves the reseller's customer away.
@@ -1353,6 +1819,23 @@ async fn the_same_requests_work_inside_the_scope() {
             if !caller.may(needs) || (to_master && !master) {
                 continue;
             }
+            // Only a master pays the platform online.
+            let top_up = route.ends_with("/top-ups");
+            if top_up && !master {
+                continue;
+            }
+            // A price is for those directly below: a reseller has only customers,
+            // and the customer of the reseller is not the master's.
+            let price = route.contains("/prices");
+            if price && kind == Kind::Reseller && !master {
+                continue;
+            }
+            let own_customer = if master && price {
+                scene.customer_of[&a.master_customer_admin.id]
+            } else {
+                a.customer
+            };
+            let orders = route.contains("/subscriptions") && route.starts_with("POST");
             let in_path = route.contains("/{id}");
             let fresh_mail = async || {
                 let domain = active_domain(&w, a.customer, scene.mail_node).await;
@@ -1371,8 +1854,35 @@ async fn the_same_requests_work_inside_the_scope() {
                     w.user(home, "CUSTOMER_ADMIN").await.id
                 }
                 Kind::Customer if in_path => w.customer(Some(a.reseller)).await,
-                Kind::Customer | Kind::Tenant => a.customer,
+                Kind::Tenant => a.customer,
                 Kind::Document => scene.document_of[&a.reseller],
+                Kind::PaymentRequest => scene.top_up_of[&a.reseller],
+                Kind::Payment => scene.payment_of[&a.reseller],
+                Kind::Customer if orders => w.customer(Some(a.reseller)).await,
+                Kind::Customer => own_customer,
+                Kind::Plan => scene.plans[0],
+                Kind::Price => {
+                    // The others are still needed.
+                    let id = Uuid::now_v7();
+                    sqlx::query(
+                        "INSERT INTO billing.prices (id, plan_id, interval, seller_id, base_minor,
+                             created_by) VALUES ($1, $2, 'year', $3, 5, $4)",
+                    )
+                    .bind(id)
+                    .bind(scene.plans[0])
+                    .bind(caller.home)
+                    .bind(caller.user.id)
+                    .execute(&w.root)
+                    .await
+                    .unwrap();
+                    id
+                }
+                Kind::Subscription => {
+                    let customer = w.customer(Some(a.reseller)).await;
+                    subscription_in(&w, customer, scene.plans[0]).await
+                }
+                Kind::TopUp => scene.top_up_of[&a.reseller],
+                Kind::Reseller if top_up => a.master,
                 Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,
@@ -1411,6 +1921,9 @@ async fn the_same_requests_work_inside_the_scope() {
                     "UPDATE mail.domains SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",
                 ),
+                (Kind::Subscription, "resume") => Some(
+                    "UPDATE billing.subscriptions SET cancel_at_period_end = true WHERE id = $1",
+                ),
                 _ => None,
             };
             if let Some(sql) = prepare {
@@ -1428,6 +1941,14 @@ async fn the_same_requests_work_inside_the_scope() {
                     .await
                     .expect(200);
                 body["fingerprint"] = plan.data()["fingerprint"].clone();
+            }
+            if orders && !body["amount_minor"].is_null() {
+                let preview = match route.strip_suffix("/change") {
+                    Some(path) => format!("{path}/preview"),
+                    None => format!("{route}/preview"),
+                };
+                let quote = send(&w, &preview, id, Some(&token), &body).await;
+                body["amount_minor"] = quote.expect(200).data()["amount_minor"].clone();
             }
             let before = state_of(&w).await;
             let reply = send(&w, &route, id, Some(&token), &body).await;
@@ -1479,6 +2000,10 @@ async fn filters_return_only_the_named_tenant() {
         (
             format!("domains?customer={}", a.customer),
             vec![scene.domain_of[&a.customer]],
+        ),
+        (
+            format!("subscriptions?customer={}", a.customer),
+            vec![scene.subscription_of[&a.customer]],
         ),
     ];
     // The platform reads through a different query than everyone else.

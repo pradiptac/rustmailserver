@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n         SET sale_base_minor = NULL, sale_extra_mailbox_minor = NULL WHERE customer_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ecf97446a88a63872a7d47716467d3be305813131e85d8b61f224fb7d94f93b9"
+}

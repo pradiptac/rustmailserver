@@ -10,6 +10,9 @@ use crate::BillingError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryKind {
     TopUp,
+    /// Money that arrived outside of the platform, for example by bank transfer.
+    ManualPayment,
+    /// A correction. No money arrived.
     ManualCredit,
     ManualDebit,
     Charge,
@@ -23,9 +26,10 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    const fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::TopUp => "top_up",
+            Self::ManualPayment => "manual_payment",
             Self::ManualCredit => "manual_credit",
             Self::ManualDebit => "manual_debit",
             Self::Charge => "charge",
@@ -38,7 +42,11 @@ impl EntryKind {
     const fn is_credit(self) -> bool {
         matches!(
             self,
-            Self::TopUp | Self::ManualCredit | Self::RefundReturned | Self::DisputeReturned
+            Self::TopUp
+                | Self::ManualPayment
+                | Self::ManualCredit
+                | Self::RefundReturned
+                | Self::DisputeReturned
         )
     }
 }
@@ -69,6 +77,16 @@ pub async fn post(
     reseller: Uuid,
     entry: &Entry<'_>,
 ) -> Result<Posted, BillingError> {
+    post_with_key(conn, reseller, entry, None).await
+}
+
+/// The same for something a person enters. `key` names the request.
+pub async fn post_with_key(
+    conn: &mut PgConnection,
+    reseller: Uuid,
+    entry: &Entry<'_>,
+    key: Option<&str>,
+) -> Result<Posted, BillingError> {
     if entry.amount <= 0 {
         return Err(BillingError::Data("amount of a wallet entry"));
     }
@@ -78,14 +96,15 @@ pub async fn post(
         -entry.amount
     };
     let result = sqlx::query_scalar!(
-        r#"SELECT reseller.post_wallet_entry($1, $2, $3, $4, $5, $6, $7) AS "result!""#,
+        r#"SELECT reseller.post_wallet_entry($1, $2, $3, $4, $5, $6, $7, $8) AS "result!""#,
         Uuid::now_v7(),
         reseller,
         entry.kind.as_str(),
         amount,
         entry.reference,
         entry.description,
-        entry.actor.map(UserId::as_uuid)
+        entry.actor.map(UserId::as_uuid),
+        key
     )
     .fetch_one(conn)
     .await?;

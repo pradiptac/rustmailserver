@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers\n         SET billing_blocked_at = NULL, billing_exempt = false, billing_owed_days = 0\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7296a2e6aa56b7785dad5888b9758b846ab740a9372c4388d72edf3210745ba"
+}

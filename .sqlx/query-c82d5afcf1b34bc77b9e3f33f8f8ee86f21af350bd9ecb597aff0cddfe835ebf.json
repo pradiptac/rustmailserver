@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT buyer_customer_id AS \"customer!\" FROM billing.payment_requests\n           WHERE id = $1 AND purpose <> 'top_up'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "buyer_customer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c82d5afcf1b34bc77b9e3f33f8f8ee86f21af350bd9ecb597aff0cddfe835ebf"
+}

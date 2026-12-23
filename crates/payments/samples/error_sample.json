@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "BAD_REQUEST_ERROR",
+    "description": "Authentication failed due to incorrect otp",
+    "field": null,
+    "source": "customer",
+    "step": "payment_authentication",
+    "reason": "invalid_otp",
+    "metadata": {
+      "payment_id": "pay_EDNBKIP31Y4jl8",
+      "order_id": "order_DBJKIP31Y4jl8"
+    }
+  }
+}

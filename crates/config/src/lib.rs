@@ -31,11 +31,16 @@ pub struct Settings {
     pub mail: Option<MailSettings>,
     /// The API and the notification worker.
     pub auth: Option<AuthSettings>,
+    /// The billing worker.
+    pub emails: Option<EmailSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
     /// The provisioning worker looks records up, the API asks Cloudflare.
     #[serde(default)]
     pub dns: DnsSettings,
+    /// Absent: nothing can be paid online.
+    #[serde(default)]
+    pub razorpay: RazorpaySettings,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -132,6 +137,79 @@ impl DnsSettings {
     }
 }
 
+/// The key moves money, so only the billing worker gets it. The secret of the
+/// webhook only checks what Razorpay reports, and only the API gets it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct RazorpaySettings {
+    pub api_url: String,
+    pub key_id: Option<String>,
+    pub key_secret: Option<SecretString>,
+    pub webhook_secret: Option<SecretString>,
+    /// After a rotation: Razorpay repeats older notifications for a day.
+    pub previous_webhook_secret: Option<SecretString>,
+}
+
+impl Default for RazorpaySettings {
+    fn default() -> Self {
+        Self {
+            api_url: "https://api.razorpay.com/v1".into(),
+            key_id: None,
+            key_secret: None,
+            webhook_secret: None,
+            previous_webhook_secret: None,
+        }
+    }
+}
+
+impl RazorpaySettings {
+    /// Key ID and secret.
+    pub fn key(&self) -> Option<(&str, &SecretString)> {
+        self.key_id.as_deref().zip(self.key_secret.as_ref())
+    }
+
+    fn validate(&self, production: bool) -> Result<(), ConfigError> {
+        if self.key_id.is_some() != self.key_secret.is_some() {
+            return Err(ConfigError::Invalid(
+                "razorpay.key_id and razorpay.key_secret belong together",
+            ));
+        }
+        // Anybody could guess a short one and report payments.
+        let secrets = [&self.webhook_secret, &self.previous_webhook_secret];
+        if secrets
+            .into_iter()
+            .flatten()
+            .any(|secret| secret.expose_secret().len() < 16)
+        {
+            return Err(ConfigError::Invalid(
+                "razorpay.webhook_secret needs at least 16 characters",
+            ));
+        }
+        if self.previous_webhook_secret.is_some() && self.webhook_secret.is_none() {
+            return Err(ConfigError::Invalid(
+                "razorpay.previous_webhook_secret needs razorpay.webhook_secret",
+            ));
+        }
+        if production && !self.api_url.starts_with("https://") {
+            return Err(ConfigError::Invalid(
+                "razorpay.api_url must use https in production",
+            ));
+        }
+        // Everybody can pay with a test card.
+        if production
+            && self
+                .key_id
+                .as_ref()
+                .is_some_and(|id| id.starts_with("rzp_test_"))
+        {
+            return Err(ConfigError::Invalid(
+                "razorpay.key_id is a test key, which must not be used in production",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AuthSettings {
     /// Ed25519 private key for access tokens, PKCS#8 DER in base64.
@@ -143,6 +221,16 @@ pub struct AuthSettings {
     /// `id:base64` pairs, comma-separated. The first encrypts; all decrypt.
     pub encryption_keys: SecretString,
     /// Origin of the portal: used in links and to check the `Origin` header.
+    pub portal_url: String,
+}
+
+/// For a process that queues emails to users, but signs nobody in.
+#[derive(Clone, Debug, Deserialize)]
+pub struct EmailSettings {
+    /// The same as `auth.encryption_keys`: the notification worker has to read
+    /// what this process writes.
+    pub encryption_keys: SecretString,
+    /// Address of the portal, for the text.
     pub portal_url: String,
 }
 
@@ -234,6 +322,15 @@ impl Settings {
         {
             return Err(ConfigError::Invalid(
                 "auth.portal_url must use https in production",
+            ));
+        }
+        self.razorpay.validate(production)?;
+        if let Some(emails) = &self.emails
+            && production
+            && !emails.portal_url.starts_with("https://")
+        {
+            return Err(ConfigError::Invalid(
+                "emails.portal_url must use https in production",
             ));
         }
         if let Some(smtp) = &self.smtp
@@ -369,6 +466,57 @@ mod tests {
         assert!(dns("production", &local).is_err());
         let plain = [("RM__DNS__CLOUDFLARE_URL", "http://127.0.0.1")];
         assert!(dns("production", &plain).is_err());
+    }
+
+    #[test]
+    fn online_payment_is_off_or_complete() {
+        let razorpay = |environment, extra: &[(&'static str, &'static str)]| {
+            let mut vars = BASE.to_vec();
+            vars[0].1 = environment;
+            vars.extend(extra);
+            load(&vars).map(|settings| settings.razorpay)
+        };
+        let id = ("RM__RAZORPAY__KEY_ID", "rzp_live_a");
+        let secret = ("RM__RAZORPAY__KEY_SECRET", "hidden-key");
+        let hook = ("RM__RAZORPAY__WEBHOOK_SECRET", "hidden-hook-secret");
+        let old = ("RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET", "hidden-old-secret");
+        let url = ("RM__RAZORPAY__API_URL", "http://127.0.0.1/v1");
+        let test = ("RM__RAZORPAY__KEY_ID", "rzp_test_a");
+
+        assert!(razorpay("production", &[]).unwrap().key().is_none());
+        let all = razorpay("production", &[id, secret, hook, old]).unwrap();
+        assert_eq!(all.key().unwrap().0, "rzp_live_a");
+        assert!(!format!("{all:?}").contains("hidden"));
+        for wrong in [
+            vec![id],
+            vec![secret],
+            vec![old],
+            vec![("RM__RAZORPAY__WEBHOOK_SECRET", "too short")],
+        ] {
+            assert!(razorpay("development", &wrong).is_err(), "{wrong:?}");
+        }
+        for only_for_development in [vec![test, secret], vec![id, secret, url]] {
+            assert!(razorpay("development", &only_for_development).is_ok());
+            assert!(razorpay("production", &only_for_development).is_err());
+        }
+    }
+
+    #[test]
+    fn emails_need_no_signing_key() {
+        let load_in = |environment, portal| {
+            let mut vars = BASE.to_vec();
+            vars[0].1 = environment;
+            vars.extend([
+                ("RM__EMAILS__ENCRYPTION_KEYS", "k1:hunter3"),
+                ("RM__EMAILS__PORTAL_URL", portal),
+            ]);
+            load(&vars)
+        };
+        let settings = load_in("production", "https://portal.test").unwrap();
+        assert!(settings.auth.is_none() && settings.emails.is_some());
+        assert!(!format!("{settings:?}").contains("hunter3"));
+        assert!(load_in("production", "http://portal.test").is_err());
+        assert!(load_in("development", "http://portal.test").is_ok());
     }
 
     #[test]

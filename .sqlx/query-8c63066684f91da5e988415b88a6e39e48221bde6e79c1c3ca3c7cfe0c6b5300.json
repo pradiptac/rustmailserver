@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n             SET cancel_at_period_end = $2, version = version + 1, next_run_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c63066684f91da5e988415b88a6e39e48221bde6e79c1c3ca3c7cfe0c6b5300"
+}

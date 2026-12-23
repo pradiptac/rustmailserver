@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n                 SET next_run_at = least(now() + make_interval(secs => $2),\n                                         $3::date::timestamp AT TIME ZONE 'Asia/Kolkata'),\n                     leased_until = NULL, failures = 0, last_error = $4\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9704dfd4f54653ba8de7f919f53d79867b275226af731d2c3185e60b4ce78dd7"
+}

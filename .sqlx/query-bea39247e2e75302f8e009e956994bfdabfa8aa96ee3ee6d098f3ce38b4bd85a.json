@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions SET\n                 leased_until = NULL,\n                 next_run_at = CASE WHEN next_run_at = $2\n                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,\n                 failures = least(failures + 1, 1000), last_error = $4\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bea39247e2e75302f8e009e956994bfdabfa8aa96ee3ee6d098f3ce38b4bd85a"
+}

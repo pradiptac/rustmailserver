@@ -28,6 +28,7 @@ use resellermail_mail_engine::{
 use resellermail_mailboxes::Lane;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
+use resellermail_payments::WebhookSecrets;
 use resellermail_rbac::Db;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
@@ -38,7 +39,10 @@ use sqlx::{
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::internet::{FakeEngine, Internet};
+use crate::{
+    internet::{FakeEngine, Internet},
+    razorpay::{OLD_WEBHOOK_SECRET, Razorpay, WEBHOOK_SECRET},
+};
 
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
 pub const PORTAL: &str = "https://portal.test";
@@ -232,10 +236,13 @@ impl Call<'_> {
 
 pub struct World {
     pub router: Router,
+    /// The same API without the settings of Razorpay.
+    offline: Router,
     pub auth: Arc<Auth>,
     pub queue: Arc<FakeQueue>,
     pub engine: Arc<FakeEngine>,
     pub internet: Internet,
+    pub razorpay: Razorpay,
     /// Superuser connection: sees everything and can move time.
     pub root: PgPool,
     /// The role the application uses, without going through its code.
@@ -274,6 +281,10 @@ impl Tree {
             &self.master_customer_admin,
         ]
     }
+}
+
+fn encryption_keys() -> SecretString {
+    format!("t1:{}", STANDARD.encode([7; 32])).into()
 }
 
 pub fn random_ip() -> IpAddr {
@@ -326,7 +337,7 @@ impl World {
         let settings = AuthSettings {
             signing_key: STANDARD.encode(&signing_key).into(),
             previous_public_keys: String::new(),
-            encryption_keys: format!("t1:{}", STANDARD.encode([7; 32])).into(),
+            encryption_keys: encryption_keys(),
             portal_url: PORTAL.into(),
         };
         let auth = Auth::new(Db::new(app.clone()), &settings).unwrap();
@@ -353,13 +364,19 @@ impl World {
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let state = AppState::new(auth, domains, nodes, limits, proxies);
+        let offline = AppState::new(auth, domains, nodes, limits, proxies);
+        let state = offline.clone().with_online_payment(WebhookSecrets {
+            current: WEBHOOK_SECRET.into(),
+            previous: Some(OLD_WEBHOOK_SECRET.into()),
+        });
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state, Vec::new()),
+            offline: router(offline, Vec::new()),
             queue,
             engine: Arc::default(),
             internet,
+            razorpay: Razorpay::start().await,
             root,
             app,
             signing_key,
@@ -382,6 +399,8 @@ impl World {
             "check",
             "cloudflare",
             "queue",
+            "wallet",
+            "refund",
             "confirm",
         ] {
             let key = format!("limit:{limit}:{user}");
@@ -415,9 +434,48 @@ impl World {
             .unwrap()
     }
 
+    pub fn switch_online_payment_off(&mut self) {
+        self.router = self.offline.clone();
+    }
+
+    pub fn payment_worker(&self) -> resellermail_payments::Worker {
+        let provider = Arc::new(self.razorpay.client());
+        let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
+        resellermail_payments::Worker::new(self.auth.db().clone(), sealer, provider)
+    }
+
+    /// Lets the billing worker do everything about payments that is due now.
+    pub async fn work_on_payments(&self) {
+        let worker = self.payment_worker();
+        for lane in resellermail_payments::Lane::ALL {
+            while worker.run_once(lane).await.unwrap() {}
+        }
+    }
+
+    /// The same after every waiting time and every lease.
+    pub async fn work_on_payments_later(&self) {
+        for table in ["payment_requests", "refunds", "payment_webhooks"] {
+            let sql = format!(
+                "UPDATE billing.{table} SET next_run_at = now(),
+                     leased_until = leased_until - interval '1 hour'"
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&self.root)
+                .await
+                .unwrap();
+        }
+        self.work_on_payments().await;
+    }
+
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
         let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+    }
+
+    pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
+        let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
+        let emails = resellermail_billing::emails::Emails::new(sealer, PORTAL);
+        resellermail_billing::work::Worker::new(self.auth.db().clone(), emails)
     }
 
     pub fn worker(&self) -> Worker {

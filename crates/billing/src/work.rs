@@ -1,0 +1,154 @@
+//! Work of the billing worker on subscriptions and wallets.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use resellermail_rbac::Db;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{BillingError, documents, emails::Emails, period::today, renew};
+
+/// Another worker takes over after this time. Longer than any step.
+const LEASE_SECONDS: f64 = 120.0;
+const STEP_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Renews subscriptions and compares wallets with their ledgers. Every step is
+/// one transaction, so it can be interrupted at any point.
+#[derive(Clone)]
+pub struct Worker {
+    db: Db,
+    emails: Arc<Emails>,
+    /// Whether the last comparison found every balance right.
+    books_right: Arc<AtomicBool>,
+}
+
+struct Claimed {
+    id: Uuid,
+    customer_id: Uuid,
+    failures: i16,
+    /// To notice a request that arrives during the work.
+    next_run_at: OffsetDateTime,
+}
+
+/// 10 s, 20 s, 40 s, ... up to one hour.
+fn backoff(failures: i16) -> f64 {
+    f64::from(10 << i32::from(failures.clamp(0, 9))).min(3600.0)
+}
+
+impl Worker {
+    pub fn new(db: Db, emails: Emails) -> Self {
+        Self {
+            db,
+            emails: Arc::new(emails),
+            books_right: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
+    /// Looks after the subscription that is due first. `false` if there is none.
+    /// `Err` means that the result could not be stored; the work comes back.
+    pub async fn renew_once(&self) -> Result<bool, sqlx::Error> {
+        let Some(due) = self.claim().await? else {
+            return Ok(false);
+        };
+        let step = renew::step(&self.db, &self.emails, due.id, due.customer_id);
+        let kind = match tokio::time::timeout(STEP_TIMEOUT, step).await {
+            Ok(Ok(())) => return Ok(true),
+            Ok(Err(error)) => {
+                tracing::error!(subscription_id = %due.id, %error, failures = due.failures + 1,
+                    "a subscription could not be looked after");
+                error_kind(&error)
+            }
+            Err(_) => {
+                tracing::error!(subscription_id = %due.id, failures = due.failures + 1,
+                    "a subscription took too long");
+                "timeout"
+            }
+        };
+        let mut tx = self.db.begin_system().await?;
+        // A request that came in meanwhile keeps its time.
+        sqlx::query!(
+            "UPDATE billing.subscriptions SET
+                 leased_until = NULL,
+                 next_run_at = CASE WHEN next_run_at = $2
+                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,
+                 failures = least(failures + 1, 1000), last_error = $4
+             WHERE id = $1",
+            due.id,
+            due.next_run_at,
+            backoff(due.failures),
+            kind
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn claim(&self) -> Result<Option<Claimed>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let claimed = sqlx::query_as!(
+            Claimed,
+            "WITH due AS (
+                 SELECT id FROM billing.subscriptions
+                 WHERE status IN ('active', 'grace', 'blocked') AND next_run_at <= now()
+                   AND (leased_until IS NULL OR leased_until <= now())
+                 ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED
+             )
+             UPDATE billing.subscriptions s SET leased_until = now() + make_interval(secs => $1)
+             FROM due WHERE s.id = due.id
+             RETURNING s.id, s.customer_id, s.failures, s.next_run_at",
+            LEASE_SECONDS
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    /// Writes one missing invoice of an earlier month. `false` if there is none.
+    pub async fn invoice_once(&self) -> Result<bool, BillingError> {
+        let mut tx = self.db.begin_system().await?;
+        let day = today(tx.conn()).await?;
+        tx.commit().await?;
+        documents::monthly(&self.db, day).await
+    }
+
+    /// Compares every balance with the sum of its ledger.
+    pub async fn compare_books(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let wrong = sqlx::query!(
+            r#"SELECT w.reseller_id, w.balance_minor, coalesce(l.total, 0)::bigint AS "ledger!"
+               FROM reseller.reseller_wallets w
+               LEFT JOIN (SELECT reseller_id, sum(credit_minor - debit_minor) AS total
+                          FROM reseller.wallet_ledger GROUP BY reseller_id) l USING (reseller_id)
+               WHERE w.balance_minor <> coalesce(l.total, 0)"#
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        for wallet in &wrong {
+            tracing::error!(reseller_id = %wallet.reseller_id, balance = wallet.balance_minor,
+                ledger = wallet.ledger, "the balance of a wallet differs from its ledger");
+        }
+        self.books_right.store(wrong.is_empty(), Ordering::Relaxed);
+        Ok(wrong.is_empty())
+    }
+
+    /// The result of the last comparison, for the readiness check.
+    pub fn books_right(&self) -> bool {
+        self.books_right.load(Ordering::Relaxed)
+    }
+}
+
+const fn error_kind(error: &BillingError) -> &'static str {
+    match error {
+        BillingError::Database(_) => "database",
+        _ => "internal",
+    }
+}

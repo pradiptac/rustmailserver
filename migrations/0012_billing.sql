@@ -290,8 +290,8 @@ CREATE TABLE reseller.wallet_ledger (
     sequence bigint NOT NULL CHECK (sequence > 0),
     reseller_id uuid NOT NULL REFERENCES reseller.reseller_wallets,
     kind text NOT NULL CHECK (kind IN
-        ('top_up', 'manual_credit', 'manual_debit', 'charge', 'refund', 'refund_returned',
-         'dispute', 'dispute_returned')),
+        ('top_up', 'manual_payment', 'manual_credit', 'manual_debit', 'charge', 'refund',
+         'refund_returned', 'dispute', 'dispute_returned')),
     credit_minor bigint NOT NULL CHECK (credit_minor >= 0),
     debit_minor bigint NOT NULL CHECK (debit_minor >= 0),
     balance_before_minor bigint NOT NULL,
@@ -301,6 +301,9 @@ CREATE TABLE reseller.wallet_ledger (
     description text NOT NULL CHECK (length(description) BETWEEN 1 AND 500),
     created_by uuid REFERENCES identity.users, -- NULL: the system
     created_at timestamptz NOT NULL DEFAULT now(),
+    -- Of a person who enters something. The same request is booked only once.
+    request_key text CHECK (length(request_key) BETWEEN 1 AND 100),
+    UNIQUE (reseller_id, request_key),
     UNIQUE (reseller_id, kind, reference),
     UNIQUE (reseller_id, sequence),
     CHECK ((credit_minor = 0) <> (debit_minor = 0)),
@@ -326,7 +329,7 @@ CREATE TRIGGER open_wallet AFTER INSERT ON reseller.resellers
 --   insufficient: neither balance nor credit covers it
 CREATE FUNCTION reseller.post_wallet_entry(
     entry uuid, wallet uuid, entry_kind text, amount bigint, entry_reference text,
-    entry_description text, actor uuid
+    entry_description text, actor uuid, entry_key text DEFAULT NULL
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     account reseller.reseller_wallets;
@@ -337,7 +340,8 @@ BEGIN
         RAISE EXCEPTION 'wallet entries need the system scope' USING ERRCODE = '42501';
     END IF;
     IF amount = 0 OR (amount > 0) <> (entry_kind IN
-            ('top_up', 'manual_credit', 'refund_returned', 'dispute_returned')) THEN
+            ('top_up', 'manual_payment', 'manual_credit', 'refund_returned',
+             'dispute_returned')) THEN
         RAISE EXCEPTION 'wrong sign for %', entry_kind USING ERRCODE = '22023';
     END IF;
     SELECT * INTO STRICT account FROM reseller.reseller_wallets
@@ -356,12 +360,13 @@ BEGIN
         RETURN 'insufficient';
     END IF;
     INSERT INTO reseller.wallet_ledger (id, sequence, reseller_id, kind, credit_minor,
-        debit_minor, balance_before_minor, balance_after_minor, reference, description, created_by)
+        debit_minor, balance_before_minor, balance_after_minor, reference, description, created_by,
+        request_key)
     VALUES (entry,
         (SELECT coalesce(max(sequence), 0) + 1 FROM reseller.wallet_ledger
          WHERE reseller_id = wallet),
         wallet, entry_kind, greatest(amount, 0), greatest(-amount, 0), account.balance_minor,
-        account.balance_minor + amount, entry_reference, entry_description, actor);
+        account.balance_minor + amount, entry_reference, entry_description, actor, entry_key);
     UPDATE reseller.reseller_wallets
     SET balance_minor = balance_minor + amount, updated_at = now()
     WHERE reseller_id = wallet;

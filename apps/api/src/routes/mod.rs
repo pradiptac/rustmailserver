@@ -13,9 +13,15 @@ mod forwarders;
 mod invoices;
 mod mail_nodes;
 mod mailboxes;
+mod payments;
+mod plans;
+mod prices;
 mod resellers;
+mod subscriptions;
 mod tax_settings;
 mod users;
+mod wallets;
+mod webhooks;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -84,6 +90,23 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(payments::list))
+        .routes(routes!(payments::get))
+        .routes(routes!(payments::refund))
+        .routes(routes!(payments::requests))
+        .routes(routes!(payments::request))
+        .merge(webhooks::router())
+        .routes(routes!(plans::list, plans::create))
+        .routes(routes!(plans::get, plans::change))
+        .routes(routes!(prices::list, prices::set))
+        .routes(routes!(prices::end))
+        .routes(routes!(subscriptions::list, subscriptions::order))
+        .routes(routes!(subscriptions::preview_order))
+        .routes(routes!(subscriptions::get))
+        .routes(routes!(subscriptions::preview_change))
+        .routes(routes!(subscriptions::change))
+        .routes(routes!(subscriptions::cancel))
+        .routes(routes!(subscriptions::resume))
         .routes(routes!(audit::search))
         .routes(routes!(api_keys::list, api_keys::create))
         .routes(routes!(api_keys::revoke))
@@ -92,6 +115,12 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))
+        .routes(routes!(wallets::get))
+        .routes(routes!(wallets::entries))
+        .routes(routes!(wallets::adjust))
+        .routes(routes!(wallets::set_credit_limit))
+        .routes(routes!(wallets::top_up))
+        .routes(routes!(wallets::top_up_state))
         .routes(routes!(tax_settings::list, tax_settings::add))
         .routes(routes!(billing_profiles::get, billing_profiles::put))
         .routes(routes!(invoices::list))

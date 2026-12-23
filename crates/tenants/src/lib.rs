@@ -18,6 +18,7 @@ use resellermail_auth::{Auth, normalize_email};
 use resellermail_core::{Client, CustomerId, Page, ResellerId};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, TenantKind};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -301,14 +302,40 @@ async fn open_parent(tx: &mut ScopedTx, id: Uuid) -> Result<(), TenantError> {
     Ok(())
 }
 
+/// What the billing crate, which depends on this one, does with a tenant. Runs
+/// in the transaction of the change, in the system scope, with the tenant
+/// locked. An error undoes the change.
+#[async_trait::async_trait]
+pub trait Billing: Send + Sync {
+    /// Ends the subscription.
+    async fn customer_closed(
+        &self,
+        conn: &mut PgConnection,
+        customer: Uuid,
+    ) -> Result<(), TenantError>;
+    /// The customer already belongs to its new reseller.
+    async fn customer_moved(
+        &self,
+        conn: &mut PgConnection,
+        customer: Uuid,
+    ) -> Result<(), TenantError>;
+    /// Refuses a reseller that still has money or debts.
+    async fn reseller_closed(
+        &self,
+        conn: &mut PgConnection,
+        reseller: Uuid,
+    ) -> Result<(), TenantError>;
+}
+
 #[derive(Clone)]
 pub struct Tenants {
     auth: Arc<Auth>,
+    billing: Arc<dyn Billing>,
 }
 
 impl Tenants {
-    pub const fn new(auth: Arc<Auth>) -> Self {
-        Self { auth }
+    pub fn new(auth: Arc<Auth>, billing: Arc<dyn Billing>) -> Self {
+        Self { auth, billing }
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, TenantError> {

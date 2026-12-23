@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.subscription_id, c.reference\n         FROM billing.subscriptions s JOIN billing.charges c ON c.subscription_id = s.id\n         WHERE s.customer_id = $1 AND c.kind IN ('start', 'change')\n           AND split_part(c.reference, ':', 2) = md5($2) LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subscription_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reference",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "384f235684c2e5cbb31e91e88863c9649f487f024a71931b4b1cb8b0e6506f12"
+}

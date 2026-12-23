@@ -7,9 +7,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 resellermail-audit.workspace = true
 resellermail-auth.workspace = true
 resellermail-core.workspace = true
+resellermail-crypto.workspace = true
+resellermail-notifications.workspace = true
 resellermail-rbac.workspace = true
 resellermail-tenants.workspace = true
 serde.workspace = true
@@ -17,6 +20,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 uuid.workspace = true

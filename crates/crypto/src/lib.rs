@@ -2,7 +2,7 @@
 
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, Nonce, RandomizedNonceKey},
-    digest, rand,
+    digest, hmac, rand,
 };
 use base64::{Engine, engine::general_purpose::STANDARD, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
@@ -98,6 +98,31 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     hash
 }
 
+/// Whether `signature` is the HMAC-SHA256 of `message` in hexadecimal. Takes the
+/// same time wherever the first difference is.
+pub fn is_hmac_sha256(key: &SecretString, message: &[u8], signature: &str) -> bool {
+    let Some(tag) = from_hex(signature) else {
+        return false;
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key.expose_secret().as_bytes());
+    hmac::verify(&key, message, &tag).is_ok()
+}
+
+fn from_hex(text: &str) -> Option<[u8; 32]> {
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
+        return None;
+    };
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    let mut bytes = [0; 32];
+    if pairs.len() != bytes.len() {
+        return None;
+    }
+    for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+        *byte = u8::try_from(digit(*high)? * 16 + digit(*low)?).ok()?;
+    }
+    Some(bytes)
+}
+
 /// A random 256-bit token for links and cookies. Only the hash is stored; with
 /// that much entropy a plain SHA-256 is enough.
 pub struct OpaqueToken {
@@ -149,6 +174,28 @@ mod tests {
     fn refuses_invalid_keys() {
         for keys in ["", "a", "a:!!", "a:c2hvcnQ=", ":AAAA"] {
             assert!(Sealer::new(&SecretString::from(keys)).is_err(), "{keys}");
+        }
+    }
+
+    /// Test case 2 of RFC 4231.
+    #[test]
+    fn checks_message_authentication_codes() {
+        let key = SecretString::from("Jefe");
+        let message = b"what do ya want for nothing?";
+        let right = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+        assert!(is_hmac_sha256(&key, message, right));
+        assert!(!is_hmac_sha256(&"other".into(), message, right));
+        assert!(!is_hmac_sha256(&key, b"what do ya want for nothing", right));
+        for wrong in [
+            "",
+            "5bdc",
+            &right[..62],
+            &format!("{right}00"),
+            &right.replace('5', "6"),
+            &right.replace('5', "+"),
+            &"é".repeat(32),
+        ] {
+            assert!(!is_hmac_sha256(&key, message, wrong), "{wrong}");
         }
     }
 

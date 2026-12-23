@@ -1,0 +1,1283 @@
+//! Subscriptions as time passes: renewed, unpaid, blocked, paid late, and what
+//! closing and moving does to them. Time is moved by changing the period.
+
+use std::time::Duration;
+
+use resellermail_api_common::health::HealthCheck;
+use resellermail_billing::subscriptions;
+use resellermail_billing_worker::BooksCheck;
+use resellermail_notifications::Message;
+use resellermail_rbac::Db;
+use serde_json::{Value, json};
+use sqlx::Connection;
+use time::Date;
+use uuid::Uuid;
+
+use crate::{
+    charging::{balance, books_are_right, futures_join},
+    matrix::{active_domain, mail_in},
+    wallets::{can_be_invoiced, platform_can_sell},
+    world::{Home, Reply, Tree, User, World},
+};
+
+/// What the reseller pays the master for a month, and the master the platform,
+/// with 18 % tax.
+const RESELLER_PAYS: i64 = 30_000;
+const MASTER_PAYS: i64 = 23_600;
+
+/// A customer with a subscription, two levels below the platform.
+struct Shop {
+    w: World,
+    t: Tree,
+    plan: Uuid,
+    boss: User,
+}
+
+async fn plan(w: &World, mailboxes: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
+             aliases, api_access) VALUES ($1, $1::text, $2, 10737418240, 5, 5, 5, false)",
+    )
+    .bind(id)
+    .bind(mailboxes)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
+}
+
+async fn price(w: &World, plan: Uuid, seller: Option<Uuid>, interval: &str, base: i64) {
+    sqlx::query(
+        "INSERT INTO billing.prices (id, plan_id, interval, seller_id, base_minor,
+             extra_mailbox_minor, created_by)
+         SELECT gen_random_uuid(), $1, $2, $3, $4, 1000, id FROM identity.users LIMIT 1",
+    )
+    .bind(plan)
+    .bind(interval)
+    .bind(seller)
+    .bind(base)
+    .execute(&w.root)
+    .await
+    .unwrap();
+}
+
+/// A paid month that ends in `days` days.
+async fn subscribe(w: &World, customer: Uuid, plan: Uuid, days: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status,
+             period_start, period_end, anchor_day)
+         SELECT $1, $2, $3, 'month', 'active', d - 30, d, extract(day FROM d)::smallint
+         FROM (SELECT billing.today() + $4 AS d)",
+    )
+    .bind(id)
+    .bind(customer)
+    .bind(plan)
+    .bind(days)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE customer.customers SET billing_exempt = false WHERE id = $1")
+        .bind(customer)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    id
+}
+
+async fn shop() -> Shop {
+    let w = World::new().await;
+    let t = w.tree().await;
+    let boss = w.user(Home::Platform, "SUPER_ADMIN").await;
+    can_be_invoiced(&w, t.master).await;
+    let plan = plan(&w, 5).await;
+    price(&w, plan, None, "month", 20_000).await;
+    price(&w, plan, Some(t.master), "month", RESELLER_PAYS).await;
+    Shop { w, t, plan, boss }
+}
+
+/// Days until the end of the period; negative afterwards.
+async fn ends_in(w: &World, subscription: Uuid, days: i32) {
+    sqlx::query(
+        "UPDATE billing.subscriptions
+         SET period_start = billing.today() + $2 - 30, period_end = billing.today() + $2,
+             anchor_day = extract(day FROM billing.today() + $2),
+             next_run_at = now(), leased_until = NULL
+         WHERE id = $1",
+    )
+    .bind(subscription)
+    .bind(days)
+    .execute(&w.root)
+    .await
+    .unwrap();
+}
+
+/// Everything that is due now.
+async fn run(w: &World) {
+    let worker = w.billing_worker();
+    for _ in 0..200 {
+        if !worker.renew_once().await.unwrap() {
+            return;
+        }
+    }
+    panic!("the worker finds no end");
+}
+
+async fn fill(w: &World, reseller: Uuid, amount: i64) {
+    let mut tx = Db::new(w.app.clone()).begin_system().await.unwrap();
+    let entry = resellermail_billing::wallet::Entry {
+        kind: resellermail_billing::wallet::EntryKind::TopUp,
+        amount,
+        reference: &Uuid::now_v7().to_string(),
+        description: "Test",
+        actor: None,
+    };
+    resellermail_billing::wallet::post(tx.conn(), reseller, &entry)
+        .await
+        .unwrap();
+    resellermail_billing::renew::wake(tx.conn(), reseller)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct State {
+    status: String,
+    period_start: Date,
+    period_end: Date,
+    plan_id: Uuid,
+    blocked: bool,
+    owed: i16,
+    last_error: Option<String>,
+}
+
+async fn state(w: &World, subscription: Uuid) -> State {
+    sqlx::query_as(
+        "SELECT s.status, period_start, period_end, plan_id, last_error,
+                billing_blocked_at IS NOT NULL AS blocked, billing_owed_days AS owed
+         FROM billing.subscriptions s JOIN customer.customers c ON c.id = customer_id
+         WHERE s.id = $1",
+    )
+    .bind(subscription)
+    .fetch_one(&w.root)
+    .await
+    .unwrap()
+}
+
+async fn today(w: &World) -> Date {
+    sqlx::query_scalar("SELECT billing.today()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap()
+}
+
+/// `kind buyer net` of every charge, in order.
+async fn charges(w: &World, subscription: Uuid) -> Vec<(String, Option<Uuid>, i64)> {
+    sqlx::query_as(
+        "SELECT kind, buyer_reseller_id, net_minor FROM billing.charges
+         WHERE subscription_id = $1 ORDER BY id",
+    )
+    .bind(subscription)
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+fn subjects(messages: &[Message]) -> Vec<(&str, &str)> {
+    let mut list: Vec<_> = messages
+        .iter()
+        .map(|message| (message.to.as_str(), message.subject.as_str()))
+        .collect();
+    list.sort_unstable();
+    list
+}
+
+const SOON: &str = "A mail subscription is renewed soon";
+const FAILED: &str = "A mail subscription could not be renewed";
+const LAST_DAY: &str = "Mailboxes are blocked tomorrow";
+const BLOCKED: &str = "Mailboxes were blocked";
+const RENEWED: &str = "A mail subscription was renewed";
+const NO_CHANGE: &str = "A change of plan was not possible";
+
+async fn post(w: &World, token: &str, path: &str, body: Value) -> Reply {
+    w.post(&format!("/api/v1/{path}"), body)
+        .header("idempotency-key", &Uuid::now_v7().to_string())
+        .token(token)
+        .send()
+        .await
+}
+
+// Renewing ---------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_renewal_charges_every_level_once() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    let before = state(&w, id).await;
+    // Several workers at once, twice, and once more with a lease that ended.
+    for _ in 0..2 {
+        futures_join((0..4).map(|_| run(&w))).await;
+        w.sql("UPDATE billing.subscriptions SET next_run_at = now(), leased_until = NULL")
+            .await;
+    }
+    run(&w).await;
+    let after = state(&w, id).await;
+    assert_eq!(after.status, "active");
+    assert_eq!(after.period_start, before.period_end);
+    let days = (after.period_end - after.period_start).whole_days();
+    assert!((28..=31).contains(&days), "{after:?}");
+    assert_eq!(balance(&w, t.reseller).await, 100_000 - RESELLER_PAYS);
+    assert_eq!(balance(&w, t.master).await, 100_000 - MASTER_PAYS);
+    assert_eq!(
+        charges(&w, id).await,
+        [
+            ("renewal".into(), Some(t.reseller), RESELLER_PAYS),
+            ("renewal".into(), Some(t.master), 20_000),
+        ]
+    );
+    books_are_right(&w).await;
+    assert!(w.audited("subscription.renewed", id).await);
+    // The entry moves along with the customer.
+    let detail: String = sqlx::query_scalar(
+        "SELECT detail::text FROM audit.audit_logs WHERE action = 'subscription.renewed'",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert!(!detail.contains("minor") && !detail.contains(&t.reseller.to_string()));
+    // Nothing happened that needs a message.
+    assert!(w.deliver().await.is_empty());
+}
+
+/// The lease of a worker that hangs ends while it still works.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn two_steps_on_the_same_renewal_charge_once() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    let mut other = sqlx::PgConnection::connect_with(&w.root.connect_options())
+        .await
+        .unwrap();
+    let mut held = other.begin().await.unwrap();
+    sqlx::query("SELECT FROM customer.customers WHERE id = $1 FOR UPDATE")
+        .bind(t.customer)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let (first, second) = (w.billing_worker(), w.billing_worker());
+    let late = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        w.sql("UPDATE billing.subscriptions SET leased_until = NULL")
+            .await;
+        second.renew_once().await.unwrap()
+    };
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        held.commit().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(first.renew_once(), late, release);
+    assert!(first.unwrap() && second, "both had a claim");
+    run(&w).await;
+    assert_eq!(charges(&w, id).await.len(), 2);
+    assert_eq!(balance(&w, t.reseller).await, 100_000 - RESELLER_PAYS);
+}
+
+/// Killed while it waits at each table that a renewal touches: nothing is left
+/// behind, and the next worker does the work once.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_renewal_survives_a_killed_worker() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    // Fails first, so that the renewal also sends a message.
+    run(&w).await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let before = state(&w, id).await;
+    for table in [
+        "customer.customers",
+        "billing.subscriptions",
+        "reseller.resellers",
+        "reseller.reseller_wallets",
+        "billing.charges",
+        "reseller.wallet_ledger",
+        "billing.subscription_prices",
+        "audit.audit_logs",
+        "identity.outgoing_emails",
+    ] {
+        w.sql("UPDATE billing.subscriptions SET next_run_at = now(), leased_until = NULL")
+            .await;
+        // Lets the claim through, but none of the following.
+        let mut other = sqlx::PgConnection::connect_with(&w.root.connect_options())
+            .await
+            .unwrap();
+        let mut held = other.begin().await.unwrap();
+        let worker = w.billing_worker();
+        if table == "billing.subscriptions" {
+            // It cannot even claim.
+            let lock = "LOCK TABLE billing.subscriptions IN EXCLUSIVE MODE";
+            sqlx::query(lock).execute(&mut *held).await.unwrap();
+        } else if table == "customer.customers" {
+            // The claim reads this table as well, so only the row.
+            let lock = "SELECT FROM customer.customers WHERE id = $1 FOR UPDATE";
+            let query = sqlx::query(lock).bind(t.customer);
+            query.execute(&mut *held).await.unwrap();
+        } else {
+            let lock = format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
+            sqlx::query(sqlx::AssertSqlSafe(lock))
+                .execute(&mut *held)
+                .await
+                .unwrap();
+        }
+        let step = tokio::time::timeout(Duration::from_millis(400), worker.renew_once());
+        assert!(step.await.is_err(), "{table}: the worker finished");
+        held.rollback().await.unwrap();
+        // The connection rolls back on its own time.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(state(&w, id).await, before, "{table}");
+        assert_eq!(balance(&w, t.reseller).await, 100_000, "{table}");
+        if table != "billing.subscriptions" {
+            assert!(!w.billing_worker().renew_once().await.unwrap(), "{table}");
+        }
+    }
+    w.sql("UPDATE billing.subscriptions SET leased_until = now()")
+        .await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "active");
+    assert_eq!(charges(&w, id).await.len(), 2);
+    assert_eq!(balance(&w, t.reseller).await, 100_000 - RESELLER_PAYS);
+    books_are_right(&w).await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_was_ordered_for_the_next_period_applies_if_it_fits() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 1_000_000).await;
+    fill(&w, t.master, 1_000_000).await;
+    let small = crate::renewals::plan(&w, 1).await;
+    let order = async |id: Uuid, plan: Uuid, interval: &str, extra: i32| {
+        sqlx::query(
+            "UPDATE billing.subscriptions SET next_plan_id = $2, next_interval = $3,
+                 next_extra_mailboxes = $4 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(plan)
+        .bind(interval)
+        .bind(extra)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    };
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    let node = w.check_node().await;
+    let domain = active_domain(&w, t.customer, node).await;
+    mail_in(&w, t.customer, domain).await;
+    let domain = active_domain(&w, t.customer, node).await;
+    mail_in(&w, t.customer, domain).await;
+
+    // Not for sale, then too small, then with a mailbox more.
+    order(id, small, "month", 1).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.plan_id, plan);
+    assert_eq!(
+        subjects(&w.deliver().await),
+        [(t.reseller_admin.email.as_str(), NO_CHANGE)]
+    );
+    price(&w, small, None, "month", 1000).await;
+    price(&w, small, Some(t.master), "month", 2000).await;
+    ends_in(&w, id, 0).await;
+    order(id, small, "month", 0).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.plan_id, plan);
+    assert_eq!(w.deliver().await.len(), 1);
+    let before = balance(&w, t.reseller).await;
+    ends_in(&w, id, -1).await;
+    order(id, small, "month", 1).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.plan_id, small);
+    assert_eq!(balance(&w, t.reseller).await, before - 3000);
+    assert!(w.deliver().await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_cancelled_subscription_ends_with_its_period() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 1).await;
+    w.sql("UPDATE billing.subscriptions SET cancel_at_period_end = true")
+        .await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "active");
+    // The worker comes three days late. That is not the customer's debt.
+    ends_in(&w, id, -3).await;
+    run(&w).await;
+    let after = state(&w, id).await;
+    assert_eq!((after.status.as_str(), after.blocked), ("ended", true));
+    assert_eq!(after.owed, 0);
+    assert!(charges(&w, id).await.is_empty());
+    assert_eq!(balance(&w, t.reseller).await, 100_000);
+}
+
+// Unpaid -----------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn unpaid_goes_on_for_seven_days_and_is_then_blocked() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let admin = t.reseller_admin.email.clone();
+    let id = subscribe(&w, t.customer, plan, 9).await;
+    let node = w.check_node().await;
+    let domain = active_domain(&w, t.customer, node).await;
+    let mail = mail_in(&w, t.customer, domain).await;
+    let access = async || -> String {
+        sqlx::query_scalar("SELECT access FROM mail.mailbox_details WHERE id = $1")
+            .bind(mail.mailbox)
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    let open = access().await;
+    for left in (-9..=9).rev() {
+        ends_in(&w, id, left).await;
+        run(&w).await;
+        run(&w).await;
+        let now = state(&w, id).await;
+        let expected = match left {
+            1.. => "active",
+            -6..=0 => "grace",
+            _ => "blocked",
+        };
+        assert_eq!(now.status, expected, "{left}");
+        assert_eq!(now.blocked, left <= -7, "{left}");
+        assert_eq!(access().await == open, left > -7, "{left}");
+        let sent = w.deliver().await;
+        let subject = match left {
+            7 | 1 => Some(SOON),
+            0 => Some(FAILED),
+            -6 => Some(LAST_DAY),
+            -7 => Some(BLOCKED),
+            _ => None,
+        };
+        let expected: Vec<_> = subject
+            .into_iter()
+            .map(|subject| (admin.as_str(), subject))
+            .collect();
+        assert_eq!(subjects(&sent), expected, "{left}");
+    }
+    for action in ["subscription.unpaid", "subscription.blocked"] {
+        assert!(w.audited(action, id).await, "{action}");
+    }
+    assert!(charges(&w, id).await.is_empty());
+}
+
+/// The next visit is due when something happens, not before and not after.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_next_visit_is_due_at_midnight_in_india() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, 20).await;
+    let due_in = async || -> i32 {
+        sqlx::query_scalar(
+            "SELECT (next_run_at AT TIME ZONE 'Asia/Kolkata')::date - billing.today()
+             FROM billing.subscriptions
+             WHERE id = $1 AND (next_run_at AT TIME ZONE 'Asia/Kolkata')::time = '00:00'",
+        )
+        .bind(id)
+        .fetch_one(&w.root)
+        .await
+        .unwrap()
+    };
+    for (left, next) in [(20, 13), (8, 1), (7, 6), (2, 1), (1, 1)] {
+        ends_in(&w, id, left).await;
+        run(&w).await;
+        assert_eq!(due_in().await, next, "{left}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn paid_within_seven_days_the_period_follows_without_a_gap() {
+    let Shop { w, t, plan, .. } = shop().await;
+    for late in [0, 1, 6] {
+        let customer = w.customer(Some(t.reseller)).await;
+        let id = subscribe(&w, customer, plan, -late).await;
+        let start = balance(&w, t.reseller).await;
+        run(&w).await;
+        let unpaid = state(&w, id).await;
+        assert_eq!((unpaid.status.as_str(), unpaid.blocked), ("grace", false));
+        assert_eq!(unpaid.last_error.as_deref(), Some("balance"));
+        w.deliver().await;
+        // One of two wallets is not enough, and charges neither.
+        fill(&w, t.reseller, RESELLER_PAYS).await;
+        run(&w).await;
+        assert_eq!(state(&w, id).await.status, "grace");
+        assert_eq!(balance(&w, t.reseller).await, start + RESELLER_PAYS);
+        fill(&w, t.master, MASTER_PAYS).await;
+        run(&w).await;
+        let paid = state(&w, id).await;
+        assert_eq!(paid.status, "active", "{late}");
+        assert_eq!(paid.period_start, unpaid.period_end);
+        assert_eq!(charges(&w, id).await.len(), 2);
+        assert_eq!(balance(&w, t.reseller).await, start);
+        assert_eq!(
+            subjects(&w.deliver().await),
+            [(t.reseller_admin.email.as_str(), RENEWED)]
+        );
+    }
+    books_are_right(&w).await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn paid_after_the_block_the_seven_days_are_charged_as_well() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, -6).await;
+    run(&w).await;
+    ends_in(&w, id, -7).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "blocked");
+    // Blocked days cost nothing, however many there are.
+    ends_in(&w, id, -20).await;
+    let end = state(&w, id).await.period_end;
+    let unpaid_month = sqlx::query_scalar::<_, i32>("SELECT ($1 + interval '1 month')::date - $1")
+        .bind(end)
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    fill(&w, t.master, 100_000).await;
+    w.deliver().await;
+    fill(&w, t.reseller, 100_000).await;
+    run(&w).await;
+    let paid = state(&w, id).await;
+    assert_eq!((paid.status.as_str(), paid.blocked), ("active", false));
+    assert_eq!(paid.period_start, today(&w).await);
+    let week =
+        |month: i64| (month * 7 * 2 + i64::from(unpaid_month)) / (2 * i64::from(unpaid_month));
+    let mut booked = charges(&w, id).await;
+    booked.sort();
+    let mut expected = vec![
+        ("grace".to_owned(), Some(t.reseller), week(RESELLER_PAYS)),
+        ("grace".to_owned(), Some(t.master), week(20_000)),
+        ("start".to_owned(), Some(t.reseller), RESELLER_PAYS),
+        ("start".to_owned(), Some(t.master), 20_000),
+    ];
+    expected.sort();
+    assert_eq!(booked, expected);
+    assert_eq!(
+        balance(&w, t.reseller).await,
+        100_000 - RESELLER_PAYS - week(RESELLER_PAYS)
+    );
+    assert_eq!(w.deliver().await.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn payment_lifts_no_block_for_abuse() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, -6).await;
+    run(&w).await;
+    ends_in(&w, id, -7).await;
+    run(&w).await;
+    w.sql(
+        "UPDATE customer.customers SET status = 'suspended', suspension_reason = 'abuse',
+             status_rank = 100 WHERE billing_blocked_at IS NOT NULL",
+    )
+    .await;
+    fill(&w, t.master, 100_000).await;
+    fill(&w, t.reseller, 100_000).await;
+    run(&w).await;
+    assert!(!state(&w, id).await.blocked);
+    let kept: (String, Option<String>) =
+        sqlx::query_as("SELECT status, suspension_reason FROM customer.customers WHERE id = $1")
+            .bind(t.customer)
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
+    assert_eq!(kept, ("suspended".into(), Some("abuse".into())));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn each_level_only_learns_what_it_can_solve() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    run(&w).await;
+    let sent = w.deliver().await;
+    let mut expected = [
+        (t.master_admin.email.as_str(), FAILED),
+        (t.reseller_admin.email.as_str(), FAILED),
+    ];
+    expected.sort_unstable();
+    assert_eq!(subjects(&sent), expected);
+    let to = |user: &User| {
+        sent.iter()
+            .find(|m| m.to == user.email)
+            .unwrap()
+            .text
+            .clone()
+    };
+    assert!(to(&t.master_admin).contains("balance of your wallet"));
+    assert!(to(&t.reseller_admin).contains("ask your seller"));
+    assert!(!to(&t.reseller_admin).contains("balance"));
+
+    // The master has no price any more. A suspended reseller changes nothing.
+    fill(&w, t.master, 100_000).await;
+    w.sql(
+        "UPDATE billing.prices SET ended_at = now() WHERE seller_id IS NOT NULL;
+         UPDATE reseller.resellers SET status = 'suspended', suspension_reason = 'admin'
+         WHERE kind = 'reseller'",
+    )
+    .await;
+    run(&w).await;
+    let unpaid = state(&w, id).await;
+    assert_eq!(unpaid.status, "grace");
+    assert_eq!(unpaid.last_error.as_deref(), Some("price"));
+    price(&w, plan, Some(t.master), "month", 40_000).await;
+    w.sql("UPDATE billing.subscriptions SET next_run_at = now()")
+        .await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "active");
+    assert_eq!(balance(&w, t.reseller).await, 60_000);
+}
+
+// Downtime -----------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_months_without_a_worker_every_period_is_charged_once() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 1_000_000).await;
+    fill(&w, t.master, 1_000_000).await;
+    let id = subscribe(&w, t.customer, plan, -70).await;
+    let first = state(&w, id).await.period_end;
+    futures_join((0..3).map(|_| run(&w))).await;
+    let now = state(&w, id).await;
+    assert_eq!(now.status, "active");
+    assert!(now.period_start <= today(&w).await && today(&w).await < now.period_end);
+    let periods: Vec<(Date, Date)> = sqlx::query_as(
+        "SELECT period_start, period_end FROM billing.charges
+         WHERE buyer_reseller_id = $1 ORDER BY id",
+    )
+    .bind(t.reseller)
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(periods.len(), 3);
+    assert_eq!(periods[0].0, first);
+    assert!(periods.windows(2).all(|pair| pair[0].1 == pair[1].0));
+    assert_eq!(balance(&w, t.reseller).await, 1_000_000 - 3 * RESELLER_PAYS);
+    books_are_right(&w).await;
+}
+
+/// Nobody is blocked without a message the day before.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_a_downtime_the_block_waits_for_a_warning() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, -12).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "grace");
+    assert_eq!(
+        subjects(&w.deliver().await),
+        [(t.reseller_admin.email.as_str(), LAST_DAY)]
+    );
+    ends_in(&w, id, -13).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "blocked");
+    // More than the 7 days is never owed.
+    let mut tx = Db::new(w.app.clone()).begin_system().await.unwrap();
+    let day = today(&w).await;
+    subscriptions::end(tx.conn(), id, day).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(state(&w, id).await.owed, 7);
+}
+
+// Customers right below the platform ---------------------------------------------
+
+async fn direct() -> (Shop, Uuid, User, Uuid) {
+    let shop = shop().await;
+    let w = &shop.w;
+    let customer = w.customer(None).await;
+    let admin = w.user(Home::Customer(customer), "CUSTOMER_ADMIN").await;
+    sqlx::query(
+        "INSERT INTO billing.profiles (id, customer_id, legal_name, address, state_code)
+         VALUES (gen_random_uuid(), $1, 'C', 'Street 3', '29')",
+    )
+    .bind(customer)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    let id = subscribe(w, customer, shop.plan, 8).await;
+    (shop, customer, admin, id)
+}
+
+async fn requests(w: &World, subscription: Uuid) -> Vec<(Uuid, String, i64)> {
+    sqlx::query_as(
+        "SELECT id, status, amount_minor FROM billing.payment_requests
+         WHERE subscription_id = $1 ORDER BY id",
+    )
+    .bind(subscription)
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+async fn pay(w: &World, request: Uuid) -> bool {
+    let mut tx = Db::new(w.app.clone()).begin_system().await.unwrap();
+    let applied = subscriptions::paid(tx.conn(), request).await.unwrap();
+    tx.commit().await.unwrap();
+    applied
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_direct_customer_is_asked_seven_days_before() {
+    let (Shop { w, .. }, _, admin, id) = direct().await;
+    run(&w).await;
+    assert!(requests(&w, id).await.is_empty());
+    for left in [7, 6, 1, 0, -1] {
+        ends_in(&w, id, left).await;
+        run(&w).await;
+        let asked = requests(&w, id).await;
+        assert_eq!(asked.len(), 1, "{left}");
+        assert_eq!((asked[0].1.as_str(), asked[0].2), ("creating", 23_600));
+    }
+    let to = admin.email.as_str();
+    let mut expected = [(to, SOON), (to, SOON), (to, FAILED)];
+    expected.sort_unstable();
+    assert_eq!(subjects(&w.deliver().await), expected);
+    // One that ran out is replaced.
+    w.sql("UPDATE billing.payment_requests SET status = 'expired'")
+        .await;
+    w.sql("UPDATE billing.subscriptions SET next_run_at = now()")
+        .await;
+    run(&w).await;
+    let asked = requests(&w, id).await;
+    assert_eq!(asked.len(), 2);
+    let end = state(&w, id).await.period_end;
+    assert!(pay(&w, asked[1].0).await);
+    run(&w).await;
+    let paid = state(&w, id).await;
+    assert_eq!((paid.status.as_str(), paid.period_start), ("active", end));
+    assert_eq!(charges(&w, id).await, [("renewal".into(), None, 20_000)]);
+    assert_eq!(requests(&w, id).await.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_link_for_the_renewal_is_worth_nothing_after_the_block() {
+    let (Shop { w, .. }, _, _, id) = direct().await;
+    ends_in(&w, id, -6).await;
+    run(&w).await;
+    ends_in(&w, id, -7).await;
+    run(&w).await;
+    let now = state(&w, id).await;
+    assert_eq!((now.status.as_str(), now.blocked), ("blocked", true));
+    let asked = requests(&w, id).await;
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].1, "cancelling");
+    assert!(!pay(&w, asked[0].0).await);
+    assert_eq!(state(&w, id).await, now);
+    assert!(charges(&w, id).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_open_question_about_more_is_not_replaced_too_early() {
+    let (Shop { w, .. }, _, _, id) = direct().await;
+    ends_in(&w, id, 7).await;
+    run(&w).await;
+    w.sql("UPDATE billing.payment_requests SET purpose = 'change'")
+        .await;
+    ends_in(&w, id, 3).await;
+    run(&w).await;
+    assert_eq!(requests(&w, id).await.len(), 1);
+    ends_in(&w, id, 0).await;
+    run(&w).await;
+    let asked = requests(&w, id).await;
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].1, "cancelling");
+}
+
+/// What costs nothing cannot be paid, so it is just renewed.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_free_plan_is_renewed_without_a_payment() {
+    let (Shop { w, .. }, _, _, id) = direct().await;
+    w.sql("UPDATE billing.prices SET base_minor = 0").await;
+    ends_in(&w, id, 7).await;
+    run(&w).await;
+    ends_in(&w, id, 0).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "active");
+    assert!(requests(&w, id).await.is_empty());
+}
+
+// Closing, restoring and moving ----------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn closing_ends_the_subscription_and_restoring_does_not_pay_it() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let token = w.sign_in(&t.reseller_admin).await;
+    let id = subscribe(&w, t.customer, plan, -3).await;
+    run(&w).await;
+    let path = format!("customers/{}", t.customer);
+    post(&w, &token, &format!("{path}/close"), json!({}))
+        .await
+        .expect(200);
+    let closed = state(&w, id).await;
+    assert_eq!((closed.status.as_str(), closed.blocked), ("ended", true));
+    assert_eq!(closed.owed, 3);
+    assert!(w.audited("subscription.ended", id).await);
+    post(&w, &token, &format!("{path}/restore"), json!({}))
+        .await
+        .expect(200);
+    assert_eq!(state(&w, id).await, closed);
+    // Money that arrives later wakes nothing up.
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await, closed);
+
+    // In the middle of a paid period nothing is owed.
+    let other = w.customer(Some(t.reseller)).await;
+    let id = subscribe(&w, other, plan, 12).await;
+    post(&w, &token, &format!("customers/{other}/close"), json!({}))
+        .await
+        .expect(200);
+    let closed = state(&w, id).await;
+    assert_eq!((closed.blocked, closed.owed), (true, 0));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_reseller_with_money_or_debts_stays_open() {
+    let Shop { w, t, boss, .. } = shop().await;
+    let master = w.sign_in(&t.master_admin).await;
+    let empty = w.reseller(Some(t.master)).await;
+    let wallet = format!("wallets/{empty}/adjustments");
+    let close = format!("resellers/{empty}/close");
+    let enter = |direction: &str, amount: i64, reference: &str| json!({"kind": "correction", "direction": direction, "amount_minor": amount, "reference": reference});
+    post(&w, &master, &wallet, enter("credit", 500, "a"))
+        .await
+        .expect(201);
+    post(&w, &master, &close, json!({}))
+        .await
+        .expect_error(409, "CONFLICT");
+    w.sql("UPDATE reseller.reseller_wallets SET credit_limit_minor = 1000")
+        .await;
+    post(&w, &master, &wallet, enter("debit", 600, "b"))
+        .await
+        .expect(201);
+    post(&w, &master, &close, json!({}))
+        .await
+        .expect_error(409, "CONFLICT");
+    let status: String = sqlx::query_scalar("SELECT status FROM reseller.resellers WHERE id = $1")
+        .bind(empty)
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    assert_eq!(status, "active");
+    post(&w, &master, &wallet, enter("credit", 100, "c"))
+        .await
+        .expect(201);
+    post(&w, &master, &close, json!({})).await.expect(200);
+
+    // An open top-up is taken back.
+    let top = w.reseller(None).await;
+    can_be_invoiced(&w, top).await;
+    let platform = w.sign_in(&boss).await;
+    post(
+        &w,
+        &platform,
+        &format!("wallets/{top}/top-ups"),
+        json!({"amount_minor": 5000}),
+    )
+    .await
+    .expect(202);
+    post(&w, &platform, &format!("resellers/{top}/close"), json!({}))
+        .await
+        .expect(200);
+    let open = "SELECT count(*) FROM billing.payment_requests
+                WHERE buyer_reseller_id = $1 AND status = 'cancelling'";
+    assert_eq!(w.count(open, top).await, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_moved_customer_keeps_its_period_and_the_new_chain_pays_the_next() {
+    let Shop { w, t, plan, boss } = shop().await;
+    let platform = w.sign_in(&boss).await;
+    let id = subscribe(&w, t.customer, plan, 10).await;
+    let target = crate::renewals::plan(&w, 9).await;
+    price(&w, target, None, "month", 100).await;
+    price(&w, target, Some(t.master), "month", 100).await;
+    sqlx::query(
+        "UPDATE billing.subscriptions SET next_plan_id = $2, next_interval = 'month',
+             next_extra_mailboxes = 0, sale_base_minor = 77 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(target)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    let elsewhere = w.reseller(None).await;
+    let below = w.reseller(Some(elsewhere)).await;
+    can_be_invoiced(&w, elsewhere).await;
+    let before = state(&w, id).await;
+    let path = format!("customers/{}/move", t.customer);
+    let to = |id: Uuid| json!({"reseller": id});
+
+    // The new master has no price yet.
+    post(&w, &platform, &path, to(below))
+        .await
+        .expect_error(409, "CONFLICT");
+    assert_eq!(state(&w, id).await, before);
+    let owner = "SELECT count(*) FROM customer.customers WHERE reseller_id = $1";
+    assert_eq!(w.count(owner, below).await, 0);
+
+    price(&w, plan, Some(elsewhere), "month", 50_000).await;
+    post(&w, &platform, &path, to(below)).await.expect(200);
+    let after = state(&w, id).await;
+    assert_eq!(
+        (after.period_start, after.period_end, after.plan_id),
+        (before.period_start, before.period_end, before.plan_id)
+    );
+    // Neither the other seller's price nor a plan that is not sold here.
+    let left = "SELECT count(*) FROM billing.subscriptions WHERE id = $1
+                AND (next_plan_id IS NOT NULL OR sale_base_minor IS NOT NULL)";
+    assert_eq!(w.count(left, id).await, 0);
+    for reseller in [t.reseller, t.master, elsewhere, below] {
+        fill(&w, reseller, 100_000).await;
+    }
+    ends_in(&w, id, 0).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "active");
+    assert_eq!(balance(&w, t.reseller).await, 100_000);
+    assert_eq!(balance(&w, t.master).await, 100_000);
+    assert_eq!(balance(&w, below).await, 50_000);
+    assert_eq!(balance(&w, elsewhere).await, 100_000 - MASTER_PAYS);
+}
+
+/// The link of a direct customer dies when somebody else pays from now on.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_direct_customer_that_moves_takes_no_payment_along() {
+    let (Shop { w, t, boss, .. }, customer, _, id) = direct().await;
+    let platform = w.sign_in(&boss).await;
+    ends_in(&w, id, 5).await;
+    run(&w).await;
+    let request = requests(&w, id).await[0].0;
+    let path = format!("customers/{customer}/move");
+    post(&w, &platform, &path, json!({"reseller": t.reseller}))
+        .await
+        .expect(200);
+    assert_eq!(requests(&w, id).await[0].1, "cancelling");
+    assert!(!pay(&w, request).await);
+    run(&w).await;
+    assert_eq!(requests(&w, id).await.len(), 1);
+    // And back: the platform asks again.
+    post(&w, &platform, &path, json!({"reseller": null}))
+        .await
+        .expect(200);
+    run(&w).await;
+    assert_eq!(requests(&w, id).await.len(), 2);
+
+    // An order that was never paid goes.
+    let other = w.customer(None).await;
+    let pending = subscribe(&w, other, t_plan(&w, id).await, 5).await;
+    w.sql(
+        "UPDATE billing.subscriptions SET status = 'pending', period_start = NULL,
+             period_end = NULL, anchor_day = NULL
+         WHERE id = (SELECT id FROM billing.subscriptions ORDER BY id DESC LIMIT 1)",
+    )
+    .await;
+    let path = format!("customers/{other}/move");
+    post(&w, &platform, &path, json!({"reseller": t.reseller}))
+        .await
+        .expect(200);
+    let gone = "SELECT count(*) FROM billing.subscriptions s
+                JOIN customer.customers c ON c.id = s.customer_id
+                WHERE s.id = $1 AND s.status = 'ended' AND billing_blocked_at IS NULL";
+    assert_eq!(w.count(gone, pending).await, 1);
+}
+
+async fn t_plan(w: &World, subscription: Uuid) -> Uuid {
+    state(w, subscription).await.plan_id
+}
+
+/// Moving on every day must not put the block off.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn moving_gives_no_further_days() {
+    let Shop { w, t, plan, boss } = shop().await;
+    let platform = w.sign_in(&boss).await;
+    let id = subscribe(&w, t.customer, plan, -6).await;
+    run(&w).await;
+    let path = format!("customers/{}/move", t.customer);
+    post(&w, &platform, &path, json!({"reseller": t.sibling}))
+        .await
+        .expect(200);
+    w.deliver().await;
+    run(&w).await;
+    // The new payer hears of it as well.
+    assert_eq!(
+        subjects(&w.deliver().await),
+        [(t.sibling_admin.email.as_str(), FAILED)]
+    );
+    ends_in(&w, id, -7).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "blocked");
+}
+
+// At the same time -------------------------------------------------------------------
+
+/// Money that arrives while a renewal is failing is never overlooked.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_top_up_during_a_failing_renewal_wakes_it() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.master, 10_000_000).await;
+    for round in 0..25 {
+        let customer = w.customer(Some(t.reseller)).await;
+        let id = subscribe(&w, customer, plan, 0).await;
+        let money = async {
+            tokio::time::sleep(Duration::from_millis(round)).await;
+            fill(&w, t.reseller, RESELLER_PAYS).await;
+        };
+        tokio::join!(run(&w), money);
+        // Nobody moves the time forward.
+        run(&w).await;
+        assert_eq!(state(&w, id).await.status, "active", "{round}");
+    }
+    assert_eq!(balance(&w, t.reseller).await, 0);
+    books_are_right(&w).await;
+}
+
+/// Whoever enters money holds the wallet. Waiting for a renewal, which waits for
+/// the wallet, would be a deadlock.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn money_never_waits_for_a_subscription() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    run(&w).await;
+    let mut held = w.root.begin().await.unwrap();
+    sqlx::query("SELECT FROM billing.subscriptions WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), fill(&w, t.reseller, 100))
+        .await
+        .expect("the money waited");
+    held.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn money_renewals_closing_and_moving_never_block_each_other() {
+    let Shop { w, t, plan, boss } = shop().await;
+    let platform = w.sign_in(&boss).await;
+    let master = w.sign_in(&t.master_admin).await;
+    let mut customers = Vec::new();
+    for n in 0..24 {
+        let home = if n % 2 == 0 { t.reseller } else { t.sibling };
+        let customer = w.customer(Some(home)).await;
+        customers.push((customer, subscribe(&w, customer, plan, -(n % 5)).await));
+    }
+    fill(&w, t.master, 300_000).await;
+    fill(&w, t.reseller, 100_000).await;
+    let failures = std::sync::Mutex::new(Vec::new());
+    let expect = |reply: Reply| {
+        // A conflict is an answer; an internal error would be the deadlock.
+        if reply.status.is_server_error() {
+            failures.lock().unwrap().push(reply.body.to_string());
+        }
+    };
+    let workers = futures_join((0..3).map(|_| run(&w)));
+    let money = async {
+        for n in 0..12 {
+            let (token, id) = match n % 3 {
+                0 => (&platform, t.master),
+                1 => (&master, t.reseller),
+                _ => (&master, t.sibling),
+            };
+            let body = json!({"kind": "payment", "direction": "credit", "amount_minor": 60_000,
+                "reference": format!("r{n}")});
+            expect(post(&w, token, &format!("wallets/{id}/adjustments"), body).await);
+        }
+    };
+    let closing = async {
+        for (customer, _) in customers.iter().take(8) {
+            expect(
+                post(
+                    &w,
+                    &master,
+                    &format!("customers/{customer}/close"),
+                    json!({}),
+                )
+                .await,
+            );
+        }
+    };
+    let moving = async {
+        for (customer, _) in customers.iter().skip(8).take(8) {
+            for to in [t.master, t.sibling, t.reseller] {
+                let path = format!("customers/{customer}/move");
+                expect(post(&w, &master, &path, json!({"reseller": to})).await);
+            }
+        }
+    };
+    tokio::join!(workers, money, closing, moving);
+    assert_eq!(*failures.lock().unwrap(), Vec::<String>::new());
+    let faults: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM billing.subscriptions WHERE failures > 0
+             OR last_error IN ('database', 'timeout', 'internal')",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(faults, 0, "a worker met a deadlock");
+    let deadlocks: i64 = sqlx::query_scalar(
+        "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(deadlocks, 0);
+    run(&w).await;
+    books_are_right(&w).await;
+    // Nobody paid twice for the same period.
+    let twice: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM (SELECT FROM billing.charges
+             GROUP BY subscription_id, period_start, buyer_reseller_id HAVING count(*) > 1) t",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(twice, 0);
+}
+
+// The worker itself --------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_wrong_balance_shows_in_the_readiness_check() {
+    let Shop { w, t, .. } = shop().await;
+    fill(&w, t.reseller, 100).await;
+    let worker = w.billing_worker();
+    let check = BooksCheck(worker.clone());
+    assert!(worker.compare_books().await.unwrap());
+    assert!(check.check().await.is_ok());
+    w.sql("UPDATE reseller.reseller_wallets SET balance_minor = balance_minor + 1")
+        .await;
+    assert!(!worker.compare_books().await.unwrap());
+    assert!(check.check().await.is_err());
+    w.sql("UPDATE reseller.reseller_wallets SET balance_minor = balance_minor - 1")
+        .await;
+    assert!(worker.compare_books().await.unwrap());
+    assert!(check.check().await.is_ok());
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_job_loops_renew_what_becomes_due() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let idle = Duration::from_millis(50);
+    let running = tokio::spawn(resellermail_billing_worker::work(w.billing_worker(), idle));
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if charges(&w, id).await.len() == 2 {
+            break;
+        }
+    }
+    running.abort();
+    assert_eq!(charges(&w, id).await.len(), 2);
+}
+
+/// One charge that cannot be on an invoice holds up neither the other invoices
+/// nor the renewals.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_job_loops_write_the_invoices_of_last_month() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 1_000_000).await;
+    fill(&w, t.master, 1_000_000).await;
+    let good = subscribe(&w, t.customer, plan, 0).await;
+    let other = w.customer(Some(t.reseller)).await;
+    let bad = subscribe(&w, other, plan, 0).await;
+    run(&w).await;
+    w.sql("UPDATE billing.charges SET created_at = created_at - interval '40 days'")
+        .await;
+    sqlx::query("UPDATE billing.charges SET sac = NULL WHERE subscription_id = $1")
+        .bind(bad)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    let idle = Duration::from_millis(50);
+    let running = tokio::spawn(resellermail_billing_worker::work(w.billing_worker(), idle));
+    let invoiced = "SELECT count(*) FROM billing.document_items i
+                    JOIN billing.charges c ON c.id = i.charge_id WHERE c.subscription_id = $1";
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if w.count(invoiced, good).await == 1 {
+            break;
+        }
+    }
+    assert_eq!(w.count(invoiced, good).await, 1);
+    assert_eq!(w.count(invoiced, bad).await, 0);
+    let third = w.customer(Some(t.reseller)).await;
+    let third = subscribe(&w, third, plan, 0).await;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if charges(&w, third).await.len() == 2 {
+            break;
+        }
+    }
+    assert!(!running.is_finished());
+    running.abort();
+    assert_eq!(charges(&w, third).await.len(), 2);
+}
+
+/// A fault keeps the subscription as it is and is tried again later.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_fault_is_no_unpaid_bill() {
+    let Shop { w, t, plan, .. } = shop().await;
+    platform_can_sell(&w).await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    w.sql("ALTER TABLE billing.charges RENAME TO charges_gone")
+        .await;
+    run(&w).await;
+    let after = state(&w, id).await;
+    assert_eq!(after.status, "active");
+    assert_eq!(after.last_error.as_deref(), Some("database"));
+    let later = "SELECT count(*) FROM billing.subscriptions
+                 WHERE id = $1 AND failures = 1 AND leased_until IS NULL AND next_run_at > now()";
+    assert_eq!(w.count(later, id).await, 1);
+    w.sql(
+        "ALTER TABLE billing.charges_gone RENAME TO charges;
+           UPDATE billing.subscriptions SET next_run_at = now()",
+    )
+    .await;
+    run(&w).await;
+    assert_eq!(charges(&w, id).await.len(), 2);
+}
