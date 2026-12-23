@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state_code FROM billing.profiles\n         WHERE reseller_id = $1 OR customer_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.profiles",
+            "name": "state_code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "54f6bdc961e148f051f6cf98d60f61dd94441f1d52291aa5546ffe62bc12e501"
+}

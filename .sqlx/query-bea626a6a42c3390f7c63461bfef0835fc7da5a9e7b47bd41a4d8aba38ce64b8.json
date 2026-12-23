@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_requests SET status = 'cancelling', next_run_at = now()\n         WHERE subscription_id = $1 AND status IN ('creating', 'open')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bea626a6a42c3390f7c63461bfef0835fc7da5a9e7b47bd41a4d8aba38ce64b8"
+}

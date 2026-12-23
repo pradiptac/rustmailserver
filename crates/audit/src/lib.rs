@@ -81,6 +81,32 @@ actions! {
     ForwarderChanged = "forwarder.changed", "admin";
     ForwarderDeletionRequested = "forwarder.deletion_requested", "admin";
     ForwarderDeleted = "forwarder.deleted", "admin";
+    PlanCreated = "plan.created", "admin";
+    PlanChanged = "plan.changed", "admin";
+    PriceSet = "price.set", "admin";
+    PriceEnded = "price.ended", "admin";
+    TaxSettingsAdded = "tax_settings.added", "admin";
+    BillingProfileChanged = "billing_profile.changed", "admin";
+    // Of customers. They move along with one, so they never contain amounts.
+    SubscriptionOrdered = "subscription.ordered", "admin";
+    SubscriptionStarted = "subscription.started", "admin";
+    SubscriptionChanged = "subscription.changed", "admin";
+    SubscriptionCancelled = "subscription.cancelled", "admin";
+    SubscriptionRenewed = "subscription.renewed", "admin";
+    SubscriptionUnpaid = "subscription.unpaid", "admin";
+    SubscriptionBlocked = "subscription.blocked", "admin";
+    SubscriptionEnded = "subscription.ended", "admin";
+    WalletAdjusted = "wallet.adjusted", "admin";
+    WalletCreditLimitChanged = "wallet.credit_limit_changed", "admin";
+    WalletTopUpRequested = "wallet.top_up_requested", "admin";
+    PaymentReceived = "payment.received", "admin";
+    PaymentUnmatched = "payment.unmatched", "admin";
+    PaymentDisputed = "payment.disputed", "admin";
+    RefundRequested = "refund.requested", "admin";
+    RefundFinished = "refund.finished", "admin";
+    CreditNoteIssued = "credit_note.issued", "admin";
+    ApiKeyCreated = "api_key.created", "security";
+    ApiKeyRevoked = "api_key.revoked", "security";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

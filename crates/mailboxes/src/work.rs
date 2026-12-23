@@ -525,7 +525,7 @@ impl Worker {
                     r#"
                     SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS "address!",
                         d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
-                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, true)
+                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
                             = 'refused' AS "refused!",
                         d.engine_id AS "domain_engine_id!", f.engine_id, f.on_server, f.revision,
                         f.failures, f.next_run_at

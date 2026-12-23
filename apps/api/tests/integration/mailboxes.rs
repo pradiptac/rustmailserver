@@ -381,37 +381,44 @@ async fn limits_hold_under_parallel_requests() {
 async fn the_strictest_rule_decides() {
     let w = World::new().await;
     let reasons = [None, Some("billing"), Some("admin"), Some("abuse")];
+    let mut cases = Vec::new();
     for own in reasons {
         for deleted in [false, true] {
             for status in ["active", "suspended", "closed"] {
                 for customer in reasons {
-                    for sending in [false, true] {
-                        let access: String =
-                            sqlx::query_scalar("SELECT mail.mailbox_access($1, $2, $3, $4, $5)")
-                                .bind(own)
-                                .bind(deleted)
-                                .bind(status)
-                                .bind(customer)
-                                .bind(sending)
-                                .fetch_one(&w.root)
-                                .await
-                                .unwrap();
-                        let abuse = own == Some("abuse")
-                            || (status != "active" && customer == Some("abuse"));
-                        let expected = if deleted || abuse {
-                            "refused"
-                        } else if own.is_some() || status != "active" {
-                            "blocked"
-                        } else if sending {
-                            "full"
-                        } else {
-                            "no_sending"
-                        };
-                        assert_eq!(access, expected, "{own:?} {deleted} {status} {customer:?}");
+                    for unpaid in [false, true] {
+                        for sending in [false, true] {
+                            cases.push((own, deleted, status, customer, unpaid, sending));
+                        }
                     }
                 }
             }
         }
+    }
+    for case in cases {
+        let (own, deleted, status, customer, unpaid, sending) = case;
+        let access: String =
+            sqlx::query_scalar("SELECT mail.mailbox_access($1, $2, $3, $4, $5, $6)")
+                .bind(own)
+                .bind(deleted)
+                .bind(status)
+                .bind(customer)
+                .bind(unpaid)
+                .bind(sending)
+                .fetch_one(&w.root)
+                .await
+                .unwrap();
+        let abuse = own == Some("abuse") || (status != "active" && customer == Some("abuse"));
+        let expected = if deleted || abuse {
+            "refused"
+        } else if own.is_some() || status != "active" || unpaid {
+            "blocked"
+        } else if sending {
+            "full"
+        } else {
+            "no_sending"
+        };
+        assert_eq!(access, expected, "{case:?}");
     }
 }
 

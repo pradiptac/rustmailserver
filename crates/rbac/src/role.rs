@@ -46,6 +46,11 @@ text_enum!(Permission {
     MailboxesManage = "mailboxes:manage",
     MailNodesRead = "mail-nodes:read",
     MailQueueManage = "mail-queue:manage",
+    BillingRead = "billing:read",
+    BillingManage = "billing:manage",
+    PlansManage = "plans:manage",
+    WalletsManage = "wallets:manage",
+    ApiKeysManage = "api-keys:manage",
 });
 
 text_enum!(TenantKind {
@@ -69,6 +74,8 @@ impl Permission {
                     | Self::UsersManage
                     | Self::UsersSupport
                     | Self::AuditRead
+                    | Self::BillingRead
+                    | Self::BillingManage
             ),
             (Role::ResellerStaff, TenantKind::Reseller) => matches!(
                 self,
@@ -78,10 +85,13 @@ impl Permission {
                     | Self::UsersManage
                     | Self::UsersSupport
                     | Self::AuditRead
+                    | Self::BillingRead
+                    | Self::BillingManage
             ),
-            (Role::CustomerStaff, TenantKind::Customer) => {
-                matches!(self, Self::MailboxesRead | Self::MailboxesManage)
-            }
+            (Role::CustomerStaff, TenantKind::Customer) => matches!(
+                self,
+                Self::MailboxesRead | Self::MailboxesManage | Self::BillingRead
+            ),
             _ => false,
         }
     }

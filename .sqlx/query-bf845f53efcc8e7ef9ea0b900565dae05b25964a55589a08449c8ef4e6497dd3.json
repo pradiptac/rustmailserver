@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT rate_bp, sac, state_code FROM billing.tax_settings\n         WHERE valid_from <= $1 ORDER BY valid_from DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sac",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "sac"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "state_code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bf845f53efcc8e7ef9ea0b900565dae05b25964a55589a08449c8ef4e6497dd3"
+}

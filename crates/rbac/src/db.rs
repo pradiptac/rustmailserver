@@ -107,6 +107,15 @@ impl ScopedTx {
     pub async fn commit(self) -> Result<(), sqlx::Error> {
         self.tx.commit().await
     }
+    /// The same transaction without tenant limits, for the part of an action
+    /// that reaches above the user: buying charges the wallets of all resellers
+    /// above a customer. Check permission, scope and input before.
+    pub async fn into_system(mut self) -> Result<SystemTx, sqlx::Error> {
+        sqlx::query!("SELECT set_config('app.scope', 'system', true)")
+            .fetch_one(&mut *self.tx)
+            .await?;
+        Ok(SystemTx(self.tx))
+    }
 }
 
 pub struct SystemTx(Transaction<'static, Postgres>);

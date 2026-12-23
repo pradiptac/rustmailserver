@@ -475,12 +475,16 @@ impl World {
 
     pub async fn customer(&self, reseller: Option<Uuid>) -> Uuid {
         let id = Uuid::now_v7();
-        sqlx::query("INSERT INTO customer.customers (id, reseller_id, name) VALUES ($1, $2, 'C')")
-            .bind(id)
-            .bind(reseller)
-            .execute(&self.root)
-            .await
-            .unwrap();
+        sqlx::query(
+            // With the limits from before subscriptions. Tests of billing turn it off.
+            "INSERT INTO customer.customers (id, reseller_id, name, billing_exempt)
+             VALUES ($1, $2, 'C', true)",
+        )
+        .bind(id)
+        .bind(reseller)
+        .execute(&self.root)
+        .await
+        .unwrap();
         id
     }
 

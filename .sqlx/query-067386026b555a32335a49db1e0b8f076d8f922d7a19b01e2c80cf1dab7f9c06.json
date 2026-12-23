@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.ancestor_id FROM customer.customers c\n         JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n         WHERE c.id = $1 ORDER BY h.depth",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ancestor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_hierarchy",
+            "name": "ancestor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "067386026b555a32335a49db1e0b8f076d8f922d7a19b01e2c80cf1dab7f9c06"
+}

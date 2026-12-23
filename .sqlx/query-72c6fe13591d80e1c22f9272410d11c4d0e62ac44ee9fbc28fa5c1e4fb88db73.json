@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.charges (id, subscription_id, seller_id, buyer_reseller_id,\n             buyer_customer_id, kind, reference, description, period_start, period_end, net_minor,\n             tax_rate_bp, cgst_minor, sgst_minor, igst_minor, total_minor, sac, seller_state,\n             buyer_state)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,\n             $19)\n         ON CONFLICT (subscription_id, seller_id, reference) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Date",
+        "Int8",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72c6fe13591d80e1c22f9272410d11c4d0e62ac44ee9fbc28fa5c1e4fb88db73"
+}

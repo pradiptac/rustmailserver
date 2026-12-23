@@ -26,6 +26,7 @@ resellermail-tenants = { path = "crates/tenants" }
 resellermail-dns = { path = "crates/dns" }
 resellermail-domains = { path = "crates/domains" }
 resellermail-mailboxes = { path = "crates/mailboxes" }
+resellermail-billing = { path = "crates/billing" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
@@ -72,6 +73,10 @@ expect_used = "deny"
 panic = "deny"
 dbg_macro = "deny"
 print_stdout = "deny"
+
+# Line numbers in backtraces are enough and save most of the disk space.
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 strip = true
