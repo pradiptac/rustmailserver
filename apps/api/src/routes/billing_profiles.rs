@@ -5,19 +5,19 @@ use resellermail_billing::{gstin::Party, profiles};
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, SignedIn},
+    extract::{Body, Caller, ClientInfo, Id, SignedIn},
     limits,
 };
 
 /// Name, address and GSTIN for the invoices of a reseller or a customer. The ID
 /// is the one of the reseller or customer. `null` until someone has entered it.
 #[utoipa::path(get, path = "/api/v1/billing-profiles/{id}", tag = "billing",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Option<Party>>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Option<Party>>> {
     let data = profiles::get(state.auth.db(), &actor, id).await?;

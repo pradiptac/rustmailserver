@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Id, Params, SignedIn, page_request},
+    extract::{Caller, Id, Params, page_request},
     limits,
 };
 
@@ -26,11 +26,11 @@ pub struct ListParams {
 /// Invoices, credit notes and vouchers of the platform, newest first, without
 /// their items. A reseller sees its own and those below it, a customer its own.
 #[utoipa::path(get, path = "/api/v1/invoices", tag = "billing", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Document>), (status = 403, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Document>> {
     let who = actor.user_id.to_string();
@@ -48,12 +48,12 @@ pub async fn list(
 /// One invoice, credit note or voucher with its items. An invoice also names the
 /// receipt vouchers whose advance it uses up.
 #[utoipa::path(get, path = "/api/v1/invoices/{id}", tag = "billing",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<DocumentDetail>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<DocumentDetail>> {
     let data = documents::get(state.auth.db(), &actor, id).await?;
@@ -77,12 +77,12 @@ pub struct ChargeParams {
 /// For a master this is the statement for its resellers. What a reseller takes
 /// from its own customers is not part of it.
 #[utoipa::path(get, path = "/api/v1/charges", tag = "billing", params(ChargeParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Statement>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn charges(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ChargeParams>,
 ) -> Result<ListResponse<Statement>> {
     let who = actor.user_id.to_string();

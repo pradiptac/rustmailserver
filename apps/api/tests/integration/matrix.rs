@@ -606,6 +606,10 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/invoices",
+    "GET /api/v1/invoices/{id}",
+    "GET /api/v1/charges",
+    "GET /api/v1/billing-profiles/{id}",
 ];
 
 /// The key of a super administrator, with everything a key can have and even
@@ -726,6 +730,23 @@ struct Scene {
     key_of: BTreeMap<Uuid, Uuid>,
 }
 
+/// An API key that nobody knows the secret of.
+async fn key_row(w: &World, user: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO identity.api_keys
+             (id, user_id, name, prefix, secret_hash, permissions, expires_at)
+         VALUES ($1, $2, 'K', 'rm_live_abcdef', sha256($1::text::bytea), '{domains:read}',
+                 now() + interval '1 day')",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
+}
+
 /// An invoice of the platform for a reseller or a customer.
 async fn document_for(w: &World, tenant: Uuid) -> Uuid {
     let id = Uuid::now_v7();
@@ -740,23 +761,6 @@ async fn document_for(w: &World, tenant: Uuid) -> Uuid {
     )
     .bind(id)
     .bind(tenant)
-    .execute(&w.root)
-    .await
-    .unwrap();
-    id
-}
-
-/// An API key that nobody knows the secret of.
-async fn key_row(w: &World, user: Uuid) -> Uuid {
-    let id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO identity.api_keys
-             (id, user_id, name, prefix, secret_hash, permissions, expires_at)
-         VALUES ($1, $2, 'K', 'rm_live_abcdef', sha256($1::text::bytea), '{domains:read}',
-                 now() + interval '1 day')",
-    )
-    .bind(id)
-    .bind(user)
     .execute(&w.root)
     .await
     .unwrap();
