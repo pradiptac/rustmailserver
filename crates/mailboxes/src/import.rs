@@ -89,8 +89,9 @@ fn generate_password() -> Result<SecretString, MailboxError> {
     Ok(text.into())
 }
 
-/// Reads the whole file and checks everything that needs no database.
-fn parse(text: &str) -> Result<Vec<Line>, MailboxError> {
+/// Reads the whole file and checks everything that needs no database. Also
+/// returns the readable rows if others have errors.
+fn parse(text: &str) -> Result<(Vec<Line>, Problems), MailboxError> {
     let malformed = || invalid("csv", "This is not a valid CSV file in UTF-8.");
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Spreadsheets in some languages separate with semicolons.
@@ -173,11 +174,21 @@ fn parse(text: &str) -> Result<Vec<Line>, MailboxError> {
             generated: given.is_none(),
         });
     }
-    problems.check()?;
-    if lines.is_empty() {
+    if lines.is_empty() && problems.0.is_empty() {
         return Err(invalid("csv", "The file has no mailboxes."));
     }
-    Ok(lines)
+    Ok((lines, problems))
+}
+
+fn too_much(lines: &[Line], limits: &Limits, problems: &mut Problems) {
+    for line in lines {
+        if let Err(message) = limits.quota(line.spec.quota_bytes) {
+            problems.add(line.number, "quota_mb", message);
+        }
+        if let Err(message) = limits.aliases(line.spec.aliases.len()) {
+            problems.add(line.number, "aliases", message);
+        }
+    }
 }
 
 async fn find(tx: &mut resellermail_rbac::ScopedTx, id: Uuid) -> Result<Import, MailboxError> {
@@ -220,7 +231,17 @@ impl Mailboxes {
     ) -> Result<ImportResult, MailboxError> {
         actor.require(Permission::MailboxesManage)?;
         valid_key(key)?;
-        let lines = parse(csv.expose_secret())?;
+        let (lines, mut problems) = parse(csv.expose_secret())?;
+        if !problems.0.is_empty() {
+            // What the subscription does not allow belongs to the same answer.
+            let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+            let names = lines.iter().map(|l| l.spec.address.domain.as_str());
+            let customers = customers_of(&mut tx, &names.collect()).await?;
+            if let Ok(Some(customer)) = one_customer(&customers) {
+                too_much(&lines, &Limits::of(&mut tx, customer).await?, &mut problems);
+            }
+            problems.check()?;
+        }
         // Everything once before the expensive hashes, and again afterwards.
         if let Some(import) = self.admit_import(actor, &lines, key).await?.2 {
             return Ok(repeated(import));
@@ -382,14 +403,7 @@ impl Mailboxes {
         let more = i64::try_from(lines.len()).unwrap_or(i64::MAX);
         limits.mailboxes(&mut tx, customer, more).await?;
         let mut problems = Problems::default();
-        for line in lines {
-            if let Err(message) = limits.quota(line.spec.quota_bytes) {
-                problems.add(line.number, "quota_mb", message);
-            }
-            if let Err(message) = limits.aliases(line.spec.aliases.len()) {
-                problems.add(line.number, "aliases", message);
-            }
-        }
+        too_much(lines, &limits, &mut problems);
         for (domain, place) in &places {
             let taken: BTreeSet<String> = sqlx::query_scalar!(
                 "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
@@ -441,7 +455,7 @@ mod tests {
     use super::*;
 
     fn problems(text: &str) -> Vec<String> {
-        match parse(text) {
+        match parse(text).and_then(|(lines, problems)| problems.check().map(|()| lines)) {
             Err(MailboxError::Rows(rows)) => rows.into_keys().collect(),
             Err(MailboxError::Invalid { field, .. }) => vec![field.to_owned()],
             Err(error) => panic!("{error}"),
@@ -454,7 +468,7 @@ mod tests {
         let text = "\u{feff}Address;Name;Quota_MB;aliases;password\r\n\
                     Anna@example.com;\"Berg; \"\"Anna\"\"\";2048;info sales;orbit lantern 42\r\n\
                     ben@example.com;;;;\r\n";
-        let lines = parse(text).ok().unwrap();
+        let (lines, _) = parse(text).ok().unwrap();
         let anna = &lines[0];
         assert_eq!(anna.spec.address.to_string(), "anna@example.com");
         assert_eq!(anna.spec.display_name.as_deref(), Some("Berg; \"Anna\""));

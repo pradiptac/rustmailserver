@@ -679,7 +679,8 @@ async fn what_is_not_offered_cannot_be_ordered() {
     // Without the address of the master.
     run(
         &s.w,
-        "DELETE FROM billing.profiles WHERE reseller_id = $1",
+        "UPDATE billing.profiles SET reseller_id = NULL, customer_id =
+             (SELECT id FROM customer.customers LIMIT 1) WHERE reseller_id = $1",
         s.t.master,
     )
     .await;
