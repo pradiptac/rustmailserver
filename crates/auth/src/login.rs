@@ -444,9 +444,10 @@ async fn insert_login(
     outcome: &str,
     client: &Client,
 ) -> Result<(), sqlx::Error> {
+    // An invited user can be deleted in the meantime; the entry then has none.
     sqlx::query!(
         "INSERT INTO identity.login_history (id, user_id, outcome, ip, user_agent)
-         VALUES ($1, $2, $3, $4, $5)",
+         VALUES ($1, (SELECT id FROM identity.users WHERE id = $2 FOR KEY SHARE), $3, $4, $5)",
         Uuid::now_v7(),
         user,
         outcome,

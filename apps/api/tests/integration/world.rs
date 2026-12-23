@@ -404,6 +404,12 @@ impl World {
             return reply;
         }
         let secret = self.begin_mfa(&reply.token(), json!({})).await;
+        // The previous code is used, so that later ones stay usable. It must
+        // not expire on the way.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        if now.as_secs() % 30 >= 27 {
+            tokio::time::sleep(std::time::Duration::from_secs(30 - now.as_secs() % 30)).await;
+        }
         let done = self
             .post("/api/v1/me/mfa/confirm", json!({"code": code(&secret, -1)}))
             .token(&reply.token())

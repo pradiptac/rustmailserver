@@ -8,5 +8,6 @@ mod abuse;
 mod database;
 mod matrix;
 mod sign_in;
+mod staff;
 mod users;
 mod world;
