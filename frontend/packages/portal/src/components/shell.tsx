@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
-import { menuFor, type Portal } from "../lib/portal";
+import { menuFor, searchFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
 import { BrandMark } from "./brand";
@@ -180,6 +180,7 @@ export function Shell({
   }
 
   const entries = menuFor(portal, me, home);
+  const places = searchFor(portal, me);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
@@ -217,7 +218,7 @@ export function Shell({
             >
               <MenuIcon className="size-5" aria-hidden />
             </button>
-            {portal.search && <SearchBox places={portal.search} />}
+            {places && <SearchBox places={places} />}
             <AccountMenu me={me} leave={leave} />
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">

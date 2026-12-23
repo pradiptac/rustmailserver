@@ -50,6 +50,20 @@ export function menuFor(portal: Portal, me: Me, home: MyBrand): (MenuItem | Menu
   });
 }
 
+const SEARCHED = {
+  resellers: "resellers:read",
+  customers: "customers:read",
+  domains: "domains:read",
+  mailboxes: "mailboxes:read",
+} as const satisfies Record<keyof SearchPlaces, Permission>;
+
+/** What this person can search for, or undefined if there is nothing. */
+export function searchFor({ search = {} }: Portal, me: Me): SearchPlaces | undefined {
+  const kinds = Object.keys(SEARCHED) as (keyof SearchPlaces)[];
+  const found = kinds.filter((kind) => search[kind] && me.permissions.includes(SEARCHED[kind]));
+  return found.length > 0 ? Object.fromEntries(found.map((kind) => [kind, search[kind]])) : undefined;
+}
+
 /** The entry that a page belongs to: the longest address that contains it. */
 export function currentItem(menu: readonly (MenuItem | MenuSection)[], pathname: string) {
   const inside = (href: string) =>
