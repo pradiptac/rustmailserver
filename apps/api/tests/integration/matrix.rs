@@ -14,6 +14,7 @@ enum Kind {
     User,
     Reseller,
     Customer,
+    MailNode,
 }
 
 enum Access {
@@ -26,15 +27,16 @@ enum Access {
     /// The caller's own session in the path.
     OwnSession,
     Permission,
-    /// Needs this permission and names a user, reseller or customer in the path.
+    /// Needs this permission and names something of this kind in the path.
     On(Kind, &'static str, Value),
 }
 use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 
 /// Placeholders in paths and bodies: `{id}` is the ID under test, `{home}` the
-/// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique.
+/// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
+/// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, Reseller, User};
+    use Kind::{Customer, MailNode, Reseller, User};
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -147,11 +149,28 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "POST /api/v1/customers/{id}/close",
-            On(Customer, "customers:manage", none),
+            On(Customer, "customers:manage", none.clone()),
         ),
         (
             "POST /api/v1/customers/{id}/move",
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
+        ),
+        ("GET /api/v1/mail-nodes", Permission),
+        (
+            "GET /api/v1/mail-nodes/{id}",
+            On(MailNode, "mail-nodes:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/mail-nodes/{id}/queue",
+            On(MailNode, "mail-queue:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/mail-nodes/{id}/queue/{message}/retry",
+            On(MailNode, "mail-queue:manage", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/mail-nodes/{id}/queue/{message}",
+            On(MailNode, "mail-queue:manage", none),
         ),
     ])
 }
@@ -237,6 +256,7 @@ fn naming_requests() -> impl Iterator<Item = (&'static str, Kind, &'static str, 
 async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Value) -> Reply {
     let fill = |text: &str| {
         text.replace("{id}", &id.to_string())
+            .replace("{message}", "m1")
             .replace("{new}", &Uuid::now_v7().simple().to_string())
     };
     let (method, path) = route.split_once(' ').unwrap();
@@ -332,6 +352,7 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'permission ' || t::text FROM identity.user_permissions t
          UNION ALL SELECT 'mfa ' || t::text FROM identity.mfa_settings t
          UNION ALL SELECT format('session %s %s', id, revoked_at) FROM identity.user_sessions
+         UNION ALL SELECT 'node ' || t::text FROM infrastructure.mail_nodes t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -351,6 +372,7 @@ struct Scene {
     direct: User,
     master_staff: User,
     full_staff: User,
+    mail_node: Uuid,
     customer_of: BTreeMap<Uuid, Uuid>,
 }
 
@@ -381,6 +403,7 @@ async fn scene(w: &World) -> Scene {
     Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
+        mail_node: w.check_node().await,
         customer_of: customer_of.into_iter().collect(),
         a,
         b,
@@ -397,6 +420,7 @@ struct Caller<'a> {
     users: BTreeSet<Uuid>,
     resellers: BTreeSet<Uuid>,
     customers: BTreeSet<Uuid>,
+    mail_nodes: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -407,6 +431,7 @@ impl Caller<'_> {
             Kind::User => &self.users,
             Kind::Reseller => &self.resellers,
             Kind::Customer => &self.customers,
+            Kind::MailNode => &self.mail_nodes,
         }
     }
 
@@ -417,7 +442,19 @@ impl Caller<'_> {
     }
 }
 
-/// Permissions by role, as the plan of Phase 2 has them.
+/// Permissions by role, as the plans of Phases 2 and 3 have them.
+const SUPER: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "resellers:manage",
+    "customers:read",
+    "customers:manage",
+    "mail-nodes:read",
+    "mail-queue:manage",
+];
 const MASTER: &[&str] = &[
     "users:read",
     "users:manage",
@@ -443,6 +480,7 @@ const SUPPORT: &[&str] = &[
     "audit:read",
     "resellers:read",
     "customers:read",
+    "mail-nodes:read",
 ];
 const STAFF: &[&str] = &["users:read", "resellers:read", "customers:read"];
 const CUSTOMER: &[&str] = &["users:read", "users:manage", "users:support", "audit:read"];
@@ -482,6 +520,11 @@ impl Scene {
                 users: users.iter().map(|user| user.id).collect(),
                 resellers: resellers.iter().copied().collect(),
                 customers: customers.iter().copied().collect(),
+                // Mail servers belong to the platform.
+                mail_nodes: (user.role == "SUPER_ADMIN" || user.role == "SUPPORT_AGENT")
+                    .then_some(self.mail_node)
+                    .into_iter()
+                    .collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
             };
@@ -520,7 +563,7 @@ impl Scene {
         vec![
             caller(
                 &self.super_admin,
-                MASTER,
+                SUPER,
                 &all_users,
                 &all_resellers,
                 &all_customers,
@@ -628,6 +671,7 @@ async fn foreign_ids_do_not_exist() {
     let users: Vec<Uuid> = scene.users().iter().map(|user| user.id).collect();
     // The ID of a customer is no reseller's, and the reverse.
     let tenants = [scene.resellers(), scene.customers()].concat();
+    let nodes = vec![scene.mail_node];
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -653,7 +697,11 @@ async fn foreign_ids_do_not_exist() {
                 "{role} {route}: {}",
                 missing.body
             );
-            let everything = if kind == Kind::User { &users } else { &tenants };
+            let everything = match kind {
+                Kind::User => &users,
+                Kind::Reseller | Kind::Customer => &tenants,
+                Kind::MailNode => &nodes,
+            };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
                 if allowed && caller.sees(kind).contains(id) {
@@ -795,6 +843,7 @@ async fn the_same_requests_work_inside_the_scope() {
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,
                 Kind::Reseller => a.reseller,
+                Kind::MailNode => scene.mail_node,
             };
             // Bring the target into the state that the request changes.
             let prepare = match (kind, route.rsplit('/').next().unwrap()) {

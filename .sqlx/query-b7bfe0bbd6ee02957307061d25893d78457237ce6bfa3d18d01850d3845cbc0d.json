@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_nodes AS n (id, name, hostname) VALUES ($1, $2, $3)\n         ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname, updated_at = now()\n         WHERE n.hostname <> excluded.hostname",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7bfe0bbd6ee02957307061d25893d78457237ce6bfa3d18d01850d3845cbc0d"
+}

@@ -1,13 +1,17 @@
-use std::{io::Write, sync::Arc};
+use std::{io::Write, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_api_common::health::HealthCheck;
 use resellermail_auth::Auth;
-use resellermail_config::{MailSettings, Settings};
-use resellermail_mail_engine::{MailEngine, StalwartEngine};
+use resellermail_config::Settings;
+use resellermail_mail_engine::{MailEngine, StalwartEngine, StalwartQueue};
+use resellermail_nodes::Nodes;
 use resellermail_rbac::Db;
 use secrecy::ExposeSecret;
+
+/// Well below the time limit of a request, so that a failure is still recorded.
+const QUEUE_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct MailEngineCheck(Arc<dyn MailEngine>);
 
@@ -77,6 +81,13 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .mail
         .as_ref()
         .context("the API needs mail.base_url and mail.api_key")?;
+    let queue_key = mail
+        .queue_key
+        .clone()
+        .context("the API needs mail.queue_key")?;
+    let ca = resellermail_runtime::mail_ca(mail)?;
+    let engine = StalwartEngine::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
+    let queue = StalwartQueue::new(&mail.base_url, queue_key, ca.as_deref())?;
     let trusted_proxies = settings
         .http
         .trusted_proxies
@@ -96,22 +107,15 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .as_ref()
         .context("the API needs auth settings")?;
     let auth = Auth::new(Db::new(pool.clone()), auth_settings)?;
-    let state = AppState::new(auth, Limits::new(redis.clone())?, trusted_proxies);
+    let nodes = Nodes::new(
+        Db::new(pool.clone()),
+        Arc::new(queue),
+        &mail.node_name,
+        QUEUE_TIMEOUT,
+    );
+    let state = AppState::new(auth, nodes, Limits::new(redis.clone())?, trusted_proxies);
 
     let mut checks = resellermail_runtime::base_checks(pool, redis);
-    checks.push(Box::new(MailEngineCheck(mail_engine(mail)?)));
+    checks.push(Box::new(MailEngineCheck(Arc::new(engine))));
     resellermail_runtime::serve(&settings, router(state, checks)).await
-}
-
-fn mail_engine(settings: &MailSettings) -> anyhow::Result<Arc<dyn MailEngine>> {
-    let ca = settings
-        .ca_certificate_path
-        .as_ref()
-        .map(|path| std::fs::read(path).with_context(|| format!("cannot read {}", path.display())))
-        .transpose()?;
-    Ok(Arc::new(StalwartEngine::new(
-        &settings.base_url,
-        settings.api_key.clone(),
-        ca.as_deref(),
-    )?))
 }

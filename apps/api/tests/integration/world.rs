@@ -3,8 +3,8 @@
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     str::FromStr,
-    sync::{Arc, OnceLock},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use argon2::{Algorithm, Argon2, Params, Version, password_hash::PasswordHasher};
@@ -19,6 +19,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::AuthSettings;
+use resellermail_mail_engine::{MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId};
+use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_rbac::Db;
 use secrecy::SecretString;
@@ -33,6 +35,66 @@ use uuid::Uuid;
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
 pub const PORTAL: &str = "https://portal.test";
 const TEMPLATE: &str = "resellermail_platform";
+
+/// Name of the mail node that the API of the tests is connected to.
+pub const NODE: &str = "node01";
+
+/// A mail server that does what the test wants and remembers its calls.
+pub struct FakeQueue {
+    root: PgPool,
+    pub waiting: Mutex<Vec<QueuedMessage>>,
+    /// Answer to every call from now on.
+    pub fails: Mutex<Option<MailError>>,
+    pub hangs: Mutex<bool>,
+    /// Each call, with the number of audit entries about queues at that moment.
+    pub calls: Mutex<Vec<(String, i64)>>,
+}
+
+impl FakeQueue {
+    async fn called(&self, call: String) -> Result<(), MailError> {
+        let entries = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'mail_queue.%'",
+        )
+        .fetch_one(&self.root)
+        .await
+        .unwrap();
+        self.calls.lock().unwrap().push((call, entries));
+        self.answer().await
+    }
+
+    async fn answer(&self) -> Result<(), MailError> {
+        if *self.hangs.lock().unwrap() {
+            std::future::pending::<()>().await;
+        }
+        self.fails.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+}
+
+#[async_trait::async_trait]
+impl MailQueue for FakeQueue {
+    async fn queue_length(&self) -> Result<u64, MailError> {
+        self.answer().await?;
+        Ok(self.waiting.lock().unwrap().len() as u64)
+    }
+    async fn queued_messages(
+        &self,
+        address: Option<&str>,
+        limit: u32,
+    ) -> Result<QueuePage, MailError> {
+        self.called(format!("list {address:?} {limit}")).await?;
+        let messages = self.waiting.lock().unwrap().clone();
+        Ok(QueuePage {
+            total: messages.len() as u64,
+            messages,
+        })
+    }
+    async fn retry_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
+        self.called(format!("retry {}", id.as_str())).await
+    }
+    async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
+        self.called(format!("cancel {}", id.as_str())).await
+    }
+}
 
 fn env(name: &str) -> String {
     std::env::var(name)
@@ -162,6 +224,7 @@ impl Call<'_> {
 pub struct World {
     pub router: Router,
     pub auth: Arc<Auth>,
+    pub queue: Arc<FakeQueue>,
     /// Superuser connection: sees everything and can move time.
     pub root: PgPool,
     /// The role the application uses, without going through its code.
@@ -257,16 +320,53 @@ impl World {
         };
         let auth = Auth::new(Db::new(app.clone()), &settings).unwrap();
         let limits = Limits::new(redis).unwrap();
+        let root = pool(admin);
+        let queue = Arc::new(FakeQueue {
+            root: root.clone(),
+            waiting: Mutex::default(),
+            fails: Mutex::default(),
+            hangs: Mutex::default(),
+            calls: Mutex::default(),
+        });
+        let nodes = Nodes::new(
+            Db::new(app.clone()),
+            Arc::clone(&queue) as Arc<dyn MailQueue>,
+            NODE,
+            Duration::from_secs(1),
+        );
         // One proxy network, for the tests of forwarded addresses.
-        let state = AppState::new(auth, limits, vec!["192.0.2.0/24".parse().unwrap()]);
+        let state = AppState::new(auth, nodes, limits, vec!["192.0.2.0/24".parse().unwrap()]);
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state, Vec::new()),
-            root: pool(admin),
+            queue,
+            root,
             app,
             signing_key,
             ip: random_ip(),
         }
+    }
+
+    /// Checks the mail server once, as the worker does, and returns the ID of
+    /// its node.
+    pub async fn check_node(&self) -> Uuid {
+        let node = Node {
+            name: NODE.into(),
+            hostname: "mail.test".into(),
+        };
+        check(
+            self.auth.db(),
+            &*self.queue,
+            &node,
+            Duration::from_millis(200),
+        )
+        .await
+        .unwrap();
+        sqlx::query_scalar("SELECT id FROM infrastructure.mail_nodes WHERE name = $1")
+            .bind(NODE)
+            .fetch_one(&self.root)
+            .await
+            .unwrap()
     }
 
     pub async fn reseller(&self, parent: Option<Uuid>) -> Uuid {

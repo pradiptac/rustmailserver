@@ -67,6 +67,31 @@ pub struct MailSettings {
     pub queue_key: Option<SecretString>,
     /// PEM file with a private CA that signed the mail node's certificate.
     pub ca_certificate_path: Option<PathBuf>,
+    /// Name under which the monitoring worker registers the node. The API works
+    /// on the queue of the node with this name only.
+    #[serde(default = "default_node_name")]
+    pub node_name: String,
+    /// Shown to administrators. The host of `base_url` if absent.
+    pub node_hostname: Option<String>,
+}
+
+fn default_node_name() -> String {
+    "node01".into()
+}
+
+impl MailSettings {
+    pub fn hostname(&self) -> Result<String, ConfigError> {
+        let host = match &self.node_hostname {
+            Some(host) => Some(host.clone()),
+            None => url::Url::parse(&self.base_url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned)),
+        };
+        host.filter(|host| (1..=253).contains(&host.chars().count()))
+            .ok_or(ConfigError::Invalid(
+                "mail.base_url or mail.node_hostname has no valid host name",
+            ))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -137,6 +162,12 @@ impl Settings {
             if mail.api_key.expose_secret().is_empty() {
                 return Err(ConfigError::Invalid("mail.api_key must not be empty"));
             }
+            if !(1..=100).contains(&mail.node_name.chars().count()) {
+                return Err(ConfigError::Invalid(
+                    "mail.node_name must have 1 to 100 characters",
+                ));
+            }
+            mail.hostname()?;
             if self.environment == Environment::Production && !mail.base_url.starts_with("https://")
             {
                 return Err(ConfigError::Invalid(
@@ -231,6 +262,31 @@ mod tests {
         let settings = load(&vars).unwrap();
         assert_eq!(settings.database.max_connections, 7);
         assert_eq!(settings.mail.unwrap().api_key.expose_secret(), "1e5");
+    }
+
+    #[test]
+    fn mail_node_has_a_name_and_a_host() {
+        let mail = |extra: &[(&'static str, &'static str)]| {
+            let mut vars = BASE.to_vec();
+            vars.extend([
+                ("RM__MAIL__BASE_URL", "http://mail.internal:8080/x"),
+                ("RM__MAIL__API_KEY", "k"),
+            ]);
+            vars.extend(extra);
+            load(&vars).map(|settings| settings.mail.unwrap())
+        };
+        let default = mail(&[]).unwrap();
+        assert_eq!(default.node_name, "node01");
+        assert_eq!(default.hostname().unwrap(), "mail.internal");
+        let named = mail(&[
+            ("RM__MAIL__NODE_NAME", "node02"),
+            ("RM__MAIL__NODE_HOSTNAME", "mx.example.com"),
+        ])
+        .unwrap();
+        assert_eq!(named.node_name, "node02");
+        assert_eq!(named.hostname().unwrap(), "mx.example.com");
+        assert!(mail(&[("RM__MAIL__BASE_URL", "nonsense")]).is_err());
+        assert!(mail(&[("RM__MAIL__NODE_NAME", "")]).is_err());
     }
 
     #[test]

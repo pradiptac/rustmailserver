@@ -1,5 +1,7 @@
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
+use resellermail_mail_engine::MailError;
+use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
 use resellermail_tenants::TenantError;
 use resellermail_users::UserError;
@@ -85,6 +87,29 @@ impl From<UserError> for Failure {
 impl From<TenantError> for Failure {
     fn from(error: TenantError) -> Self {
         UserError::from(error).into()
+    }
+}
+
+impl From<NodeError> for Failure {
+    fn from(error: NodeError) -> Self {
+        Self(match error {
+            NodeError::NotFound | NodeError::Mail(MailError::NotFound) => not_found(),
+            NodeError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            NodeError::Invalid { field, message } => ApiError::invalid(field, message),
+            NodeError::Rbac(error) => return error.into(),
+            NodeError::Mail(MailError::Busy) => ApiError::new(
+                ErrorCode::Conflict,
+                "The mail server is delivering this message right now. Try again in a moment.",
+            ),
+            NodeError::Mail(error @ MailError::Unavailable(_)) => {
+                tracing::warn!(%error, "mail queue");
+                ApiError::new(
+                    ErrorCode::ServiceUnavailable,
+                    "The mail server does not answer. Try again in a few minutes.",
+                )
+            }
+            other => ApiError::internal(other),
+        })
     }
 }
 

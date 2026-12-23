@@ -137,6 +137,20 @@ impl FromRequestParts<AppState> for Id {
     }
 }
 
+/// A UUID and the mail server's ID of a message in the path.
+pub struct QueuedId(pub uuid::Uuid, pub String);
+
+impl FromRequestParts<AppState> for QueuedId {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        match Path::from_request_parts(parts, state).await {
+            Ok(Path((id, message))) => Ok(Self(id, message)),
+            Err(_) => Err(not_found().into()),
+        }
+    }
+}
+
 pub struct Params<T>(pub T);
 
 impl<T: DeserializeOwned> FromRequestParts<AppState> for Params<T> {

@@ -1,13 +1,13 @@
 # 04. Database schema
 
-Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them; each phase adds its tables. Sections of later phases are the target design.
+Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them, Phase 3 mail nodes and their checks; each phase adds its tables. Sections of later phases are the target design.
 
 ## Roles
 
 | Role | May |
 |---|---|
 | `platform_owner` | Own objects and run migrations. Used only by the one-shot `migrate` process. |
-| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers and customers. |
+| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers and mail nodes, no `UPDATE` on checks of mail nodes. |
 | `stalwart_node01` | Own `stalwart_mail_node01`. Cannot connect to the platform database. |
 
 ## Conventions
@@ -137,9 +137,10 @@ A charge locks the wallet row (`SELECT ... FOR UPDATE`), inserts the ledger row 
 
 ## Infrastructure, monitoring, audit
 
-- `infrastructure.mail_nodes` with the fields of blueprint section 11. `mail_node_credentials` stores a *reference* to a secret, never the secret.
+- `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
 - `infrastructure.provisioning_jobs`: see [09](09-provisioning-workflow.md).
-- `monitoring.*`: append-only metrics and events, partitioned by month.
+- `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.
+- Other tables in `monitoring`: append-only metrics and events, partitioned by month.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.
 
 ## Row-level security
@@ -153,6 +154,8 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 | `reseller:<id>` | The reseller, those below it, their customers and all their users |
 | `customer:<id>` | The customer and its users |
 | missing or unknown | Nothing |
+
+Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.
 
 Writing is stricter: outside the platform, a reseller or customer can only be written below a visible reseller, so nobody can create or move one elsewhere, or change their own owner. A user with a password cannot be deleted.
 

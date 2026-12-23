@@ -58,6 +58,11 @@ actions! {
     CustomerClosed = "customer.closed", "admin";
     CustomerMoved = "customer.moved", "admin";
     CustomerMovedAway = "customer.moved_away", "admin";
+    MailQueueViewed = "mail_queue.viewed", "admin";
+    // Written before the mail server is asked, so they say "requested".
+    MailQueueRetryRequested = "mail_queue.retry_requested", "admin";
+    MailQueueCancelRequested = "mail_queue.cancel_requested", "admin";
+    MailQueueRequestFailed = "mail_queue.request_failed", "admin";
 }
 
 pub struct Event<'a> {

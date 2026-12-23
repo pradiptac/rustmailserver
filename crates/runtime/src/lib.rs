@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use axum::Router;
 use resellermail_api_common::health::{self, HealthCheck};
-use resellermail_config::{Environment, Settings};
+use resellermail_config::{Environment, MailSettings, Settings};
 use resellermail_database::PgPool;
 use secrecy::ExposeSecret;
 use tokio::signal::unix::{SignalKind, signal};
@@ -65,6 +65,15 @@ pub fn database_pool(settings: &Settings) -> anyhow::Result<PgPool> {
 pub fn redis_client(settings: &Settings) -> anyhow::Result<redis::Client> {
     redis::Client::open(settings.redis.url.expose_secret())
         .map_err(|_| anyhow::anyhow!("redis.url is not a valid Redis URL"))
+}
+
+/// The private CA of the mail node, if one is configured.
+pub fn mail_ca(settings: &MailSettings) -> anyhow::Result<Option<Vec<u8>>> {
+    settings
+        .ca_certificate_path
+        .as_ref()
+        .map(|path| std::fs::read(path).with_context(|| format!("cannot read {}", path.display())))
+        .transpose()
 }
 
 /// PostgreSQL and Redis checks, which every process needs.

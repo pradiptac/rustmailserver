@@ -23,6 +23,8 @@ resellermail-notifications = { path = "crates/notifications" }
 resellermail-auth = { path = "crates/auth" }
 resellermail-users = { path = "crates/users" }
 resellermail-tenants = { path = "crates/tenants" }
+resellermail-nodes = { path = "crates/nodes" }
+resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 
 anyhow = "1"
 argon2 = "0.6"
