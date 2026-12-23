@@ -9,5 +9,6 @@ mod database;
 mod matrix;
 mod sign_in;
 mod staff;
+mod tenants;
 mod users;
 mod world;
