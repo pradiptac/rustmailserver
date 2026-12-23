@@ -115,10 +115,47 @@ impl Modify for Security {
     }
 }
 
-pub fn router(state: AppState, checks: Vec<Box<dyn HealthCheck>>) -> Router {
-    let (api, openapi) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+/// The routes, and the contract that describes them.
+fn described() -> (Router<AppState>, utoipa::openapi::OpenApi) {
+    let (api, mut contract) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(routes::router())
         .split_for_parts();
+    env!("CARGO_PKG_VERSION").clone_into(&mut contract.info.version);
+    for (path, item) in &mut contract.paths.paths {
+        for (method, operation) in [
+            ("get", &mut item.get),
+            ("post", &mut item.post),
+            ("put", &mut item.put),
+            ("patch", &mut item.patch),
+            ("delete", &mut item.delete),
+        ] {
+            if let Some(operation) = operation {
+                operation.operation_id = Some(operation_id(method, path));
+            }
+        }
+    }
+    (api, contract)
+}
+
+/// Unique, unlike the names of the handlers: many of them are called `list`.
+fn operation_id(method: &str, path: &str) -> String {
+    let words = path
+        .trim_start_matches("/api/v1")
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty());
+    std::iter::once(method)
+        .chain(words)
+        .collect::<Vec<_>>()
+        .join("_")
+}
+
+/// The contract as the portals' types are generated from it.
+pub fn contract() -> utoipa::openapi::OpenApi {
+    described().1
+}
+
+pub fn router(state: AppState, checks: Vec<Box<dyn HealthCheck>>) -> Router {
+    let (api, openapi) = described();
     Router::new()
         .route("/api/v1/openapi.json", get(|| async move { Json(openapi) }))
         .merge(api.with_state(state))
@@ -153,4 +190,34 @@ fn request_span<B>(request: &Request<B>) -> tracing::Span {
         path = request.uri().path(),
         request_id
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::contract;
+
+    #[test]
+    fn operations_have_names_of_their_own() {
+        let contract = serde_json::to_value(contract()).unwrap();
+        let operations: Vec<&str> = contract["paths"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|item| item.as_object().unwrap().values())
+            .filter_map(|operation| operation["operationId"].as_str())
+            .collect();
+        assert!(operations.len() > 100);
+        assert_eq!(
+            operations.iter().collect::<BTreeSet<_>>().len(),
+            operations.len()
+        );
+        assert!(operations.contains(&"post_customers_id_suspend"));
+    }
+
+    #[test]
+    fn the_contract_has_the_version_of_the_platform() {
+        assert_eq!(contract().info.version, env!("CARGO_PKG_VERSION"));
+    }
 }

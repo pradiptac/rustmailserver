@@ -16,7 +16,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 5 are approved. Phase 6 is implemented, waiting for acceptance.
+**Status:** Phases 0 to 6 are approved. Phase 7 is being built.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 

@@ -31,7 +31,7 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Plan>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let page = state.billing.plans(&actor, params.status, page).await?;
     Ok(ListResponse {

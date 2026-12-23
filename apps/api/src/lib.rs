@@ -6,5 +6,5 @@ mod extract;
 mod limits;
 mod routes;
 
-pub use app::{AppState, router};
+pub use app::{AppState, contract, router};
 pub use limits::Limits;

@@ -34,7 +34,7 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Document>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let page = documents::list(state.auth.db(), &actor, params.kind, page).await?;
     Ok(ListResponse {
@@ -86,7 +86,7 @@ pub async fn charges(
     Params(params): Params<ChargeParams>,
 ) -> Result<ListResponse<Statement>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = StatementFilter {
         month: params.month.as_deref().map(parse_month).transpose()?,

@@ -1,7 +1,7 @@
 use std::{io::Write, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
-use resellermail_api::{AppState, Limits, router};
+use resellermail_api::{AppState, Limits, contract, router};
 use resellermail_api_common::health::HealthCheck;
 use resellermail_auth::Auth;
 use resellermail_config::Settings;
@@ -31,6 +31,11 @@ impl HealthCheck for MailEngineCheck {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Needs no settings, so that it also runs where there is no platform.
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        let text = serde_json::to_string_pretty(&contract())?;
+        return Ok(writeln!(std::io::stdout(), "{text}")?);
+    }
     let settings = Settings::load()?;
     resellermail_runtime::init_logging(settings.environment);
 
@@ -65,8 +70,8 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some(other) => bail!(
-            "unknown command `{other}`; expected `serve`, `migrate`, `create-admin` or \
-             `reset-admin-mfa`"
+            "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
+             `create-admin` or `reset-admin-mfa`"
         ),
     }
 }

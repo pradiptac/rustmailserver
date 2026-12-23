@@ -37,7 +37,10 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Customer>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state
+        .limits
+        .check(limits::reading(params.search.as_deref()), &who)
+        .await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = CustomerFilter {
         status: params.status,

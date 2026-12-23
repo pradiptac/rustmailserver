@@ -1,6 +1,6 @@
 # 05. API specification
 
-The generated contract is served at `/api/v1/openapi.json`. This page fixes the conventions and lists the planned groups.
+The generated contract is served at `/api/v1/openapi.json`, and `resellermail-api openapi` prints it without needing any settings. Every operation has a unique `operationId` made of method and path, such as `post_customers_id_suspend`. This page fixes the conventions and lists the planned groups.
 
 ## Available now
 
@@ -99,7 +99,7 @@ Paths are below `/api/v1`.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
 - **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
-- **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists share the limit of audit searches.
+- **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
 - **Audit:** `mailbox.created`, `.changed`, `.password_reset`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
 
 ### Forwarding addresses
@@ -165,7 +165,7 @@ Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say s
 - **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
 - **Limit:** 60 requests to the queue a minute per user.
 
-Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists share the limit of audit searches, 60 a minute.
+Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists have the common limit of 300 a minute, 60 with a search text.
 
 ## Conventions
 

@@ -41,7 +41,7 @@ pub async fn entries(
     Params(params): Params<PageParams>,
 ) -> Result<ListResponse<WalletEntry>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = params.request()?;
     let id = ResellerId::from_uuid(id);
     let page = state.wallets.entries(&actor, id, page).await?;

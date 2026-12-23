@@ -21,7 +21,7 @@ pub async fn list(
     Caller(actor): Caller,
 ) -> Result<ListResponse<MailNode>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     Ok(ListResponse {
         data: state.nodes.list(&actor).await?,
         page: PageInfo { next_cursor: None },

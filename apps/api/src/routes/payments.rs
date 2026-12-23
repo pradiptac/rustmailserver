@@ -34,7 +34,7 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Payment>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = PaymentFilter {
         id: None,
@@ -121,7 +121,7 @@ pub async fn requests(
     Params(params): Params<RequestParams>,
 ) -> Result<ListResponse<PaymentRequest>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let page = state
         .payments

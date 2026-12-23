@@ -25,7 +25,7 @@ pub async fn list(
     SignedIn(actor): SignedIn,
 ) -> Result<ListResponse<TaxSettings>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::SEARCH, &who).await?;
+    state.limits.check(limits::LIST, &who).await?;
     Ok(ListResponse {
         data: settings::list(state.auth.db(), &actor).await?,
         page: PageInfo { next_cursor: None },

@@ -57,10 +57,24 @@ pub const BILLING: Limit = limit("billing", 300, 3600);
 pub const QUEUE: Limit = limit("queue", 60, 60);
 /// Entries, credit limits and top-ups of wallets, per user.
 pub const WALLET: Limit = limit("wallet", 120, 3600);
+/// Reading lists, per user. A page of a portal needs several.
+pub const LIST: Limit = Limit {
+    fail_open: true,
+    ..limit("list", 300, 60)
+};
+/// Searching by a part of a name, per user: reads whole tables.
 pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)
 };
+/// The limit for a list, which can also be searched.
+pub fn reading(search: Option<&str>) -> Limit {
+    if search.is_some_and(|text| !text.is_empty()) {
+        SEARCH
+    } else {
+        LIST
+    }
+}
 /// Notifications of the payment provider, per address. Each is signed, and
 /// refusing them for long would make the provider stop.
 pub const WEBHOOK: Limit = Limit {
