@@ -11,16 +11,21 @@ done
 compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
 secret() { openssl rand -hex 24; }
 
-if [[ ! -f .env ]]; then
-  echo "==> Creating .env with random secrets"
-  (
-    umask 077
-    for name in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD \
-      STALWART_DB_PASSWORD REDIS_PASSWORD; do
-      echo "$name=$(secret)"
-    done > .env
-  )
-fi
+# Adds what is missing and never changes a value that exists, so an older .env
+# keeps working after an update.
+touch .env
+chmod 600 .env
+add() { # name command...
+  grep -q "^$1=" .env || { echo "==> New secret $1"; echo "$1=$("${@:2}")" >> .env; }
+}
+signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
+encryption_key() { echo "dev1:$(openssl rand -base64 32)"; }
+for name in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD \
+  STALWART_DB_PASSWORD REDIS_PASSWORD; do
+  add "$name" secret
+done
+add AUTH_SIGNING_KEY signing_key
+add AUTH_ENCRYPTION_KEYS encryption_key
 
 echo "==> Images"
 exists() { docker image inspect "$1" >/dev/null 2>&1; }
@@ -59,7 +64,18 @@ compose up -d --wait --remove-orphans "${services[@]}"
 cat <<EOF
 
 Ready.
-  Admin portal  http://$(compose port admin-portal 3000)
+  Admin portal  http://localhost:$(compose port admin-portal 3000 | sed 's/.*://')
+  Emails        http://$(compose port mailpit 8025)
   API health    http://$(compose port api 8000)/health/ready
   OpenAPI       http://$(compose port api 8000)/api/v1/openapi.json
 EOF
+
+admins="$(compose exec -T postgres psql -U postgres -d resellermail_platform -tAc \
+  "SELECT count(*) FROM identity.user_roles WHERE role = 'SUPER_ADMIN'")"
+if [[ "$admins" == 0 ]]; then
+  cat <<'EOF'
+
+There is no administrator yet. Create one; it prints a link to set the password:
+  docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api create-admin you@example.com
+EOF
+fi

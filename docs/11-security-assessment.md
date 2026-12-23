@@ -4,28 +4,37 @@ Status: **done** is in the code and tested, **planned** has a phase.
 
 | Threat | Control | Status |
 |---|---|---|
-| Tenant reads another tenant's data | Scoped repositories, matrix test, row-level security | Planned, 1 and 2 |
+| Tenant reads another tenant's data | Scoped queries, matrix test over every route, row-level security | Done; each phase extends the matrix |
 | Domain hijack: adding a domain someone else hosts here | Unique domain name; ownership marker, refused by the engine | Marker done; ownership proof planned, 4 |
 | Control-plane key leaks | Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
 | Key holder manages every mailbox | Unavoidable for this role. Private network now; `allowedIps` on the key and rotation in production | Partly; 10 |
 | Recovery administrator left active | Removed by `dev-up.sh` and checked | Done |
-| Passwords in logs | Bodies are never logged; log scan in the environment test | Done |
+| Passwords, tokens or links in logs | Bodies and query strings are never logged; links carry tokens in the fragment; log scan in the environment test | Done |
 | Internal errors reveal details | Generic message, details only in the log | Done |
 | Database takeover through the API | Runtime role without DDL; separate databases | Done |
-| Audit tampering | Insert-only privileges | Privileges done; tables planned, 1 |
+| Audit tampering | Insert-only privileges | Done |
 | Double spending | Row lock, unique reference, balance constraints | Planned, 6 |
 | Forged or repeated payment webhook | Signature over the raw body, unique event ID | Planned, 6 |
 | Outbound spam from one customer hurts everyone | Limits per sender and domain (`x:MtaOutboundThrottle`, `x:MtaQueueQuota`), signals, `FullyBlocked` | Planned, 9; **needed before the first external customer** |
-| Credential stuffing | Delay per account and IP address, MFA | Planned, 1 |
-| XSS in portals | React escaping, no raw HTML, strict CSP | Basic headers done; CSP planned, 7 |
+| Credential stuffing | Delay per account, limit per address, MFA | Done |
+| Stolen refresh token | Single use; reuse ends the session | Done |
+| Second factor bypassed or replayed | A half-finished session can do nothing else; each code works once, also in parallel | Done |
+| Staff raise their own rights | Rank check on every change, no change to oneself | Done |
+| Stolen database backup | Passwords, tokens and recovery codes hashed; TOTP secrets and queued emails encrypted with a key outside the database | Done |
+| XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded | Planned, 7 |
-| Supply chain | Lock files, pinned Stalwart commit, `cargo audit` and `pnpm audit` in CI | Lock files done; audit planned, 1 |
+| Supply chain | Lock files, pinned Stalwart commit, `cargo audit` and `pnpm audit` in CI | Done |
 
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.
 - Development certificates are self-signed; the live test accepts them. The production client has no option to skip verification.
 - Base images are pinned by tag, not digest, until Phase 10.
+
+- Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
+- A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs.
+- Someone who has the password of an account that must have MFA, but has not set it up yet, can set it up first. The invitation link is the protection until then.
+- Reads by staff are not audited, only changes. Support access to customer data gets its own rule in Phase 9.
 
 ## Order matters
 

@@ -8,6 +8,9 @@ COPY Cargo.toml Cargo.lock clippy.toml ./
 COPY apps apps
 COPY crates crates
 COPY migrations migrations
+# Checked query metadata: the build needs no database.
+COPY .sqlx .sqlx
+ENV SQLX_OFFLINE=true
 RUN --mount=type=secret,id=ca \
     --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \

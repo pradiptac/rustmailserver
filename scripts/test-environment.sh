@@ -63,6 +63,11 @@ logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
 done < .env
+grep -qF -- "$(value AUTH_ENCRYPTION_KEYS | cut -d: -f2)" <<<"$logs" && fail "encryption key appears in the logs"
 grep -q 'live-test-' <<<"$logs" && fail "mailbox password appears in the logs"
-pass "no secret from .env and no test mailbox password in the logs"
+# Passwords, access tokens, links and cookies of scripts/test-portal.mjs.
+for pattern in orbit-lantern quartz-meadow 'eyJ[A-Za-z0-9_-]*\.' 'token=' 'rm_refresh=' 'otpauth:'; do
+  grep -q -- "$pattern" <<<"$logs" && fail "\`$pattern\` appears in the logs"
+done
+pass "no secret from .env, no password, token or link in the logs"
 echo "All environment checks passed."

@@ -1,4 +1,5 @@
 import "server-only";
+import { apiBaseUrl } from "./api-server";
 
 export type ComponentStatus = "up" | "down";
 
@@ -10,9 +11,8 @@ const isStatus = (value: unknown): value is ComponentStatus => value === "up" ||
 
 /** Reads the API's readiness report. 503 is a valid answer: something is down. */
 export async function getPlatformHealth(): Promise<PlatformHealth> {
-  const baseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
   try {
-    const response = await fetch(`${baseUrl}/health/ready`, {
+    const response = await fetch(`${apiBaseUrl()}/health/ready`, {
       cache: "no-store",
       signal: AbortSignal.timeout(6000),
     });

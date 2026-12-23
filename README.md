@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 0 complete, awaiting review.** The foundation runs, and the mail engine provisions real domains and mailboxes on our own AGPL-only Stalwart build. There is no sign-in, customer management or billing yet. Not ready for production.
+**Status: Phase 1 complete, awaiting review.** Sign-in with two-step verification, roles, tenant isolation and an audit trail work, on top of the mail engine from Phase 0. Resellers and customers cannot be managed yet, and there are no domains, mailboxes or billing in the API. Not ready for production.
 
 ## Start
 
@@ -12,7 +12,15 @@ Needs Docker with Compose, OpenSSL and Python 3.
 scripts/dev-up.sh
 ```
 
-The first run compiles Stalwart from source, which takes a while. Later runs reuse the image. The script prints the addresses of the admin portal and API when everything is healthy, and can be repeated safely.
+The first run compiles Stalwart from source, which takes a while. Later runs reuse the image. The script prints the addresses of the admin portal and API when everything is healthy, and can be repeated safely. After pulling a new version, use `scripts/dev-up.sh --build`.
+
+Create the first administrator. The command prints a link to set the password:
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api create-admin you@example.com
+```
+
+Emails of the platform go to a local mailbox at <http://127.0.0.1:8025>, never to real people.
 
 Create a domain and a mailbox (needs Rust):
 
@@ -34,6 +42,8 @@ docker compose --env-file .env -f infrastructure/compose/dev.yml down
 
 ```bash
 cargo test --workspace         # no services needed
+scripts/test-integration.sh    # API with throwaway PostgreSQL and Redis
+node scripts/test-portal.mjs   # sign-in in a real browser; needs Playwright
 scripts/test-live.sh           # against the running mail server
 scripts/test-environment.sh    # restarts services briefly
 ```

@@ -1,6 +1,6 @@
 # 04. Database schema
 
-Database `resellermail_platform`. Phase 0 creates the schemas and privileges (`migrations/0001_schemas.sql`); each phase adds its tables. This is the target design, not the current state.
+Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit; each phase adds its tables. Sections of later phases are the target design.
 
 ## Roles
 
@@ -14,55 +14,32 @@ Database `resellermail_platform`. Phase 0 creates the schemas and privileges (`m
 
 UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `currency char(3)`; `deleted_at` on recoverable resources; states as `text` with `CHECK`; an index on every foreign key and ownership column.
 
-## Hierarchy (Phase 2)
+## Hierarchy (Phase 1; managed from Phase 2)
 
-A single `reseller.resellers` table with a parent covers master resellers, resellers and direct customers of either.
+`migrations/0002_identity.sql`. Two levels: platform → master reseller → reseller → customer.
 
-```sql
-CREATE TABLE reseller.resellers (
-    id uuid PRIMARY KEY,
-    parent_id uuid REFERENCES reseller.resellers,
-    kind text NOT NULL CHECK (kind IN ('master', 'reseller')),
-    name text NOT NULL,
-    status text NOT NULL CHECK (status IN ('active', 'suspended', 'closed')),
-    created_at timestamptz NOT NULL DEFAULT now(),
-    deleted_at timestamptz,
-    CHECK (kind = 'reseller' OR parent_id IS NULL)
-);
-
--- Closure table: one row per (ancestor, descendant), self included.
--- "May X see Y" becomes one indexed lookup.
-CREATE TABLE reseller.reseller_hierarchy (
-    ancestor_id uuid NOT NULL REFERENCES reseller.resellers,
-    descendant_id uuid NOT NULL REFERENCES reseller.resellers,
-    depth smallint NOT NULL CHECK (depth >= 0),
-    PRIMARY KEY (ancestor_id, descendant_id)
-);
-CREATE INDEX ON reseller.reseller_hierarchy (descendant_id);
-
-CREATE TABLE customer.customers (
-    id uuid PRIMARY KEY,
-    reseller_id uuid REFERENCES reseller.resellers,  -- NULL: direct customer of the platform
-    name text NOT NULL,
-    status text NOT NULL CHECK (status IN ('active', 'suspended', 'closed')),
-    created_at timestamptz NOT NULL DEFAULT now(),
-    deleted_at timestamptz
-);
-CREATE INDEX ON customer.customers (reseller_id);
-```
+| Table | Key points |
+|---|---|
+| `reseller.resellers` | `kind` is `master` or `reseller`. A foreign key on `(parent_id, parent_kind)` allows only a master as parent. Moving a reseller is refused. |
+| `reseller.reseller_hierarchy` | Closure table, one row per (ancestor, descendant), self included. Maintained by a trigger; the application cannot write to it. |
+| `customer.customers` | `reseller_id` is a master or reseller, or `NULL` for a direct customer of the platform. |
 
 ## Identity (Phase 1)
 
 | Table | Key points |
 |---|---|
-| `users` | `email` unique on `lower(email)`; `password_hash` (Argon2id); lockout counter and time |
-| `roles`, `permissions`, `role_permissions` | Seeded by migration |
-| `user_roles` | `(user_id, role_id, scope_type, scope_id)`; scope is `platform`, `reseller` or `customer` |
-| `user_sessions` | Device, IP address, `revoked_at` |
-| `refresh_tokens` | SHA-256 of the token, `session_id`, `used_at`, `replaced_by` |
-| `mfa_settings` | TOTP secret encrypted with an application key; hashed recovery codes |
-| `password_reset_tokens`, `email_verification_tokens` | Hashed, single use, expiring |
-| `login_history`, `api_keys` | API keys: prefix plus hash, scopes, allowed networks |
+| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked` |
+| `roles`, `role_tenants`, `permissions`, `role_permissions` | Seeded by migration, read-only for the application. A test compares them with the Rust enums. |
+| `user_roles` | One role per user. Foreign keys refuse a role that does not fit the tenant. |
+| `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
+| `refresh_tokens` | SHA-256 of the token, `used_at` |
+| `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes |
+| `user_tokens` | Invitations and password resets: hashed, single use, expiring |
+| `attempt_delays` | Growing delay per hashed address or user |
+| `login_history` | Insert and read only |
+| `outgoing_emails` | Encrypted queue; the content is erased once handled |
+
+`api_keys` follows with Phase 5 (**proposal**).
 
 ## Mail (Phases 4 and 5)
 
@@ -143,8 +120,18 @@ A charge locks the wallet row (`SELECT ... FOR UPDATE`), inserts the ledger row 
 - `infrastructure.mail_nodes` with the fields of blueprint section 11. `mail_node_credentials` stores a *reference* to a secret, never the secret.
 - `infrastructure.provisioning_jobs`: see [09](09-provisioning-workflow.md).
 - `monitoring.*`: append-only metrics and events, partitioned by month.
-- `audit.audit_logs`: actor, action, resource, tenant, IP address, request ID, redacted change. Insert only.
+- `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.
 
 ## Row-level security
 
-A second line of defence behind the checks in [07](07-authorization.md). Each request transaction runs `SET LOCAL app.scope = ...` and policies compare ownership columns with it. `SET LOCAL` matters: a plain `SET` would leak to the next user of the pooled connection. Policies are written to deny when the setting is missing.
+A second line of defence behind the checks in [07](07-authorization.md). Every transaction of the application sets `app.scope`, and policies compare ownership columns with it:
+
+| `app.scope` | Sees |
+|---|---|
+| `system` | Everything. For sign-in, links, workers and server commands. |
+| `platform` | Everything except attempt counters |
+| `reseller:<id>` | The reseller, those below it, their customers and all their users |
+| `customer:<id>` | The customer and its users |
+| missing or unknown | Nothing |
+
+The setting ends with the transaction; a session-wide one would leak to the next user of the pooled connection. The pool is private to `rbac::Db`, so a query without a scope cannot be written elsewhere. A test fails if a new table with tenant data has no policy.

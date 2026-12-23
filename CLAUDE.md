@@ -6,6 +6,8 @@ Reseller platform for hosted email: Rust control plane, Stalwart Community as ma
 
 ```bash
 scripts/dev-up.sh            # start everything (--build rebuilds our images)
+scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
+node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
 scripts/test-live.sh         # mailbox lifecycle against the running Stalwart
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
@@ -25,7 +27,7 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 
 1. Typed errors in libraries, `anyhow` in binaries only. No `unwrap`, `expect` or `panic` outside tests.
 2. Validate external input. Structured logging with `tracing`.
-3. Every schema change is a migration. Never edit a migration that has been released.
+3. Every schema change is a migration. Never edit a migration that has been released. After changing SQL, refresh `.sqlx` (see `docs/03-rust-workspace.md`).
 4. Money is integer minor units, changed in transactions. Ledgers are append-only.
 5. Provisioning is idempotent and safe to retry.
 6. Write unit and integration tests. Dependencies are locked; justify new ones.
@@ -36,8 +38,9 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 2. Never expose or log mail-server or database credentials, or mailbox passwords. Use `SecretString`.
 3. Never store plaintext passwords.
 4. Enforce rate limits, subscription limits and abuse controls. No bypass for resellers.
-5. Audit sensitive actions.
-6. An expired subscription never deletes mail.
+5. Audit sensitive actions in the same transaction.
+6. Every new route goes into `apps/api/tests/integration/matrix.rs`, every new tenant table gets a row-level security policy, and queries filter by scope as well.
+7. An expired subscription never deletes mail.
 
 ## Working on a phase
 

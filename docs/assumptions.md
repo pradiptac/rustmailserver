@@ -1,6 +1,6 @@
 # Assumptions and open questions
 
-## Confirmed in this phase
+## Confirmed
 
 | Assumption | Result |
 |---|---|
@@ -8,6 +8,7 @@
 | Quota, aliases, password reset, suspension and usage work in Community | Yes, live test |
 | A restricted key is enough | Yes; it cannot create administrators |
 | Stored mail survives a suspension | Yes, live test |
+| Depth of the hierarchy | Decided: platform → master → reseller → customer |
 
 ## To be verified
 
@@ -28,6 +29,6 @@
 | Days a deleted mailbox is kept | 5 |
 | Move basic outbound limits to Phase 5? | 5 |
 | GST details: registration, place of supply, invoice series; does the platform bill end customers or only resellers? | 6 |
-| Depth of the hierarchy: is master → reseller → customer final? | 2 |
 | Domain and hosting provider for the first real mail server, port 25 open | 4 |
+| Service that sends the platform's own emails | before the first external user |
 | Legal review of AGPL obligations | before launch |

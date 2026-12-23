@@ -22,6 +22,12 @@ x-rust-env: &rust-env
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
   RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
 
+x-auth-env: &auth-env
+  RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
+  RM__AUTH__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+  # `localhost`, not 127.0.0.1: must equal the address in the browser.
+  RM__AUTH__PORTAL_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
+
 services:
   postgres:
     <<: *logging
@@ -94,7 +100,9 @@ services:
     <<: *rust
     command: ["resellermail-api"]
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *auth-env]
+      # The portal is the proxy here; Docker assigns its address.
+      RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       RM__MAIL__BASE_URL: http://stalwart:8080
       RM__MAIL__API_KEY: ${STALWART_API_KEY:-}
     networks: [data, mail-admin, edge]
@@ -122,7 +130,25 @@ services:
   notification-worker:
     <<: *rust
     command: ["resellermail-notification-worker"]
-    environment: *rust-env
+    environment:
+      <<: [*rust-env, *auth-env]
+      RM__SMTP__HOST: mailpit
+      RM__SMTP__PORT: 1025
+      RM__SMTP__TLS: none
+      RM__SMTP__FROM: ResellerMail <no-reply@platform.test>
+
+  # Catches every email of the platform; nothing leaves this machine.
+  mailpit:
+    <<: *logging
+    image: docker.io/axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    networks: [data, edge]
+    ports: ["127.0.0.1:${DEV_MAILPIT_PORT:-8025}:8025"]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   admin-portal:
     <<: *logging

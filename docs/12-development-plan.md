@@ -3,7 +3,7 @@
 | Phase | Content | Acceptance |
 |---|---|---|
 | 0 | Foundation, plus the provisioning proof from Phase 3 | Services healthy; live test passes |
-| 1 | Authentication, RBAC, audit | Route matrix: no cross-tenant access |
+| 1 | Authentication, RBAC, audit, account emails, sign-in screens | Route matrix: no cross-tenant access |
 | 2 | Resellers, customers, staff | Same matrix over the hierarchy |
 | 3 | Rest of the mail engine: queue and node health, forwarding decision | Live tests |
 | 4 | Domains, DNS, Cloudflare | A real domain verified |
@@ -26,4 +26,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | `MailEngine::verify_domain` | DNS crate in Phase 4 | Not a mail-server operation |
 | All crates at once | With their phase | No empty crates |
 | Official Stalwart image | Own AGPL-only build | Approved |
+| A user can hold several roles | One home tenant, one role | One answer to "who owns this user" |
+| Notifications in Phase 9 | Account emails in Phase 1 | Invitations and resets need them |
+| API keys in Phase 1 | Phase 5 (**proposal**) | Nothing to automate before mailboxes |
+| Changing one's email address | Phase 7 (**proposal**) | Accepting the invitation proves the address |
 | Abuse limits in Phase 9 | Basic limits in Phase 5 (**proposal**) | Protects the IP address before launch |

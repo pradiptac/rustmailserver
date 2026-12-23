@@ -33,7 +33,7 @@ flowchart LR
 
 ## Trust boundaries
 
-1. **Browser to API.** Nothing from the client is trusted, tenant IDs included.
+1. **Browser to API.** Nothing from the client is trusted, tenant IDs included. The portal forwards `/api/v1`, so the browser sees one origin; it adds no rights of its own.
 2. **API to mail node.** Only the control plane holds the node's key. Portals and customers never receive it.
 3. **Platform to Stalwart data.** Separate database roles that cannot connect to each other's database. The platform never reads or writes Stalwart tables.
 

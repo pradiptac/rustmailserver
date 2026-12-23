@@ -26,6 +26,35 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: integration-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: integration-${{ runner.os }}-
+      - name: Install tools
+        run: |
+          command -v cargo-sqlx || cargo install --locked sqlx-cli --version 0.9.1 --no-default-features --features rustls,postgres
+          command -v cargo-audit || cargo install --locked cargo-audit
+      - run: cargo audit
+      - name: Integration tests
+        run: scripts/test-integration.sh
+      - name: Committed query metadata is current
+        run: |
+          eval "$(scripts/test-db.sh)"
+          cargo sqlx migrate run
+          cargo sqlx prepare --workspace --check
+
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -41,6 +70,7 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@10.28.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build

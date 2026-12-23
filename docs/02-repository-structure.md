@@ -2,12 +2,12 @@
 
 ```text
 apps/
-  api/                     HTTP API; `migrate` subcommand applies migrations
+  api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`
   provisioning-worker/     mailbox and domain jobs
   billing-worker/          renewals, invoices, suspension schedule
   monitoring-worker/       node health and abuse signals
   usage-worker/            mailbox usage snapshots
-  notification-worker/     outgoing notifications
+  notification-worker/     account emails and password reset requests
 crates/                    see 03-rust-workspace.md
 frontend/                  pnpm workspace; admin-portal now, others in Phase 7
 infrastructure/
@@ -16,7 +16,8 @@ infrastructure/
   postgres/init.sh         databases and roles
   stalwart/Dockerfile      AGPL-only Stalwart build
 migrations/                SQLx migrations of the platform database
-scripts/                   dev-up, image builds, environment and live tests
+.sqlx/                     checked query metadata, so that builds need no database
+scripts/                   dev-up, image builds, tests that need services
 docs/                      design documents
 ```
 
