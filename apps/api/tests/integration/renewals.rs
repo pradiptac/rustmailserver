@@ -97,13 +97,18 @@ async fn shop() -> Shop {
     Shop { w, t, plan, boss }
 }
 
-/// Days until the end of the period; negative afterwards.
+/// Days until the end of the period; negative afterwards. The day of a message
+/// moves along, as if this much time had passed.
 async fn ends_in(w: &World, subscription: Uuid, days: i32) {
     sqlx::query(
         "UPDATE billing.subscriptions
          SET period_start = billing.today() + $2 - 30, period_end = billing.today() + $2,
              anchor_day = extract(day FROM billing.today() + $2),
-             next_run_at = now(), leased_until = NULL
+             next_run_at = now(), leased_until = NULL,
+             notices = ARRAY(
+                 SELECT CASE WHEN n LIKE 'last_day:%' THEN 'last_day:' ||
+                     (substr(n, 10)::date + (billing.today() + $2 - period_end)) ELSE n END
+                 FROM unnest(notices) n)
          WHERE id = $1",
     )
     .bind(subscription)
@@ -678,6 +683,33 @@ async fn after_months_without_a_worker_every_period_is_charged_once() {
     assert!(periods.windows(2).all(|pair| pair[0].1 == pair[1].0));
     assert_eq!(balance(&w, t.reseller).await, 1_000_000 - 3 * RESELLER_PAYS);
     books_are_right(&w).await;
+}
+
+/// The next visit is an hour after the message, still on the same day.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_a_downtime_nobody_is_blocked_on_the_day_of_the_warning() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, -20).await;
+    for _ in 0..3 {
+        run(&w).await;
+        let now = state(&w, id).await;
+        assert_eq!((now.status.as_str(), now.blocked), ("grace", false));
+        w.sql("UPDATE billing.subscriptions SET next_run_at = now()")
+            .await;
+    }
+    assert_eq!(
+        subjects(&w.deliver().await),
+        [(t.reseller_admin.email.as_str(), LAST_DAY)]
+    );
+    ends_in(&w, id, -21).await;
+    run(&w).await;
+    let now = state(&w, id).await;
+    assert_eq!((now.status.as_str(), now.blocked), ("blocked", true));
+    assert_eq!(
+        subjects(&w.deliver().await),
+        [(t.reseller_admin.email.as_str(), BLOCKED)]
+    );
 }
 
 /// Nobody is blocked without a message the day before.

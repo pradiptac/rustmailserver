@@ -8,7 +8,7 @@ use resellermail_core::CustomerId;
 use resellermail_rbac::{Db, Tenant};
 use serde_json::json;
 use sqlx::{Acquire, PgConnection};
-use time::{Date, Duration};
+use time::{Date, Duration, format_description::well_known::Iso8601};
 use uuid::Uuid;
 
 use crate::{
@@ -26,6 +26,8 @@ use crate::{
 const PAY_BEFORE_DAYS: i64 = 7;
 /// The provider does not accept less.
 const MIN_PAYMENT: i64 = 100;
+/// Notice of the message before the block, followed by its day.
+const LAST_DAY: &str = "last_day:";
 /// How often an unpaid renewal is tried again without a reason.
 const RETRY_SECONDS: f64 = 3600.0;
 
@@ -281,9 +283,10 @@ impl Visit<'_> {
         if self.open.status == Status::Blocked {
             return Ok(Some(next));
         }
-        // Nobody is blocked without a message the day before, not even if the
+        // Nobody is blocked without a message on an earlier day, not even if the
         // worker was down all the time.
-        if over >= GRACE_DAYS && self.told("last_day") {
+        let warned = self.warned_on()?;
+        if over >= GRACE_DAYS && warned.is_some_and(|day| day < self.today) {
             self.block(conn, problem).await?;
             return Ok(Some(next));
         }
@@ -297,7 +300,11 @@ impl Visit<'_> {
             self.audit(conn, Action::SubscriptionUnpaid, json!({}))
                 .await?;
         }
-        let last_day = over >= GRACE_DAYS - 1 && self.once(conn, "last_day").await?;
+        let last_day = over >= GRACE_DAYS - 1 && warned.is_none();
+        if last_day {
+            let notice = format!("{LAST_DAY}{}", self.today);
+            self.once(conn, &notice).await?;
+        }
         let failed = self.once(conn, "failed").await?;
         let blocked_on = self.block_day();
         if last_day {
@@ -573,6 +580,16 @@ impl Visit<'_> {
             Unpaid::Payment => Problem::Payment,
             Unpaid::Platform => Problem::Seller,
         }
+    }
+
+    /// Day of the message that the block follows.
+    fn warned_on(&self) -> Result<Option<Date>, BillingError> {
+        self.notices
+            .iter()
+            .find_map(|notice| notice.strip_prefix(LAST_DAY))
+            .map(|day| Date::parse(day, &Iso8601::DATE))
+            .transpose()
+            .map_err(|_| BillingError::Data("day of a message"))
     }
 
     fn told(&self, notice: &str) -> bool {

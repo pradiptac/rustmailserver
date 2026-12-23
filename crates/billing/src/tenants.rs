@@ -115,8 +115,7 @@ async fn moved(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingErr
     sqlx::query!(
         "UPDATE billing.subscriptions
          SET version = version + 1, next_run_at = now(),
-             notices = array_remove(ARRAY[CASE WHEN 'last_day' = ANY(notices)
-                                               THEN 'last_day' END], NULL),
+             notices = ARRAY(SELECT n FROM unnest(notices) n WHERE n LIKE 'last_day:%'),
              next_plan_id = CASE WHEN $2 THEN NULL ELSE next_plan_id END,
              next_interval = CASE WHEN $2 THEN NULL ELSE next_interval END,
              next_extra_mailboxes = CASE WHEN $2 THEN NULL ELSE next_extra_mailboxes END
