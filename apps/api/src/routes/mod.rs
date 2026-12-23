@@ -89,6 +89,7 @@ pub fn router() -> OpenApiRouter<AppState> {
             mailboxes::change,
             mailboxes::delete
         ))
+        .routes(routes!(mailboxes::connection))
         .routes(routes!(mailboxes::set_aliases))
         .routes(routes!(mailboxes::reset_password))
         .routes(routes!(

@@ -20,7 +20,7 @@ pub struct CustomerCounts {
     pub active: i64,
     pub suspended: i64,
     pub closed: i64,
-    /// Created in this month, as in India.
+    /// Created in this month, as in India, and not closed again.
     pub new_this_month: i64,
 }
 
@@ -156,7 +156,8 @@ async fn customers(tx: &mut ScopedTx) -> Result<CustomerCounts, sqlx::Error> {
         r#"SELECT count(*) FILTER (WHERE status = 'active') AS "active!",
                   count(*) FILTER (WHERE status = 'suspended') AS "suspended!",
                   count(*) FILTER (WHERE status = 'closed') AS "closed!",
-                  count(*) FILTER (WHERE created_at >= date_trunc('month', now(), 'Asia/Kolkata'))
+                  count(*) FILTER (WHERE status <> 'closed'
+                      AND created_at >= date_trunc('month', now(), 'Asia/Kolkata'))
                       AS "new_this_month!"
            FROM customer.customers
            WHERE $1 OR reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy

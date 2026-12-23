@@ -116,6 +116,8 @@ services:
       RM__MAIL__BASE_URL: http://stalwart:8080
       # Not the provisioning key: that one could reset the password of any
       # mailbox, and this process faces the internet.
+      # With the ports 10993 and 10465 instead of 993 and 465.
+      RM__MAIL__NODE_HOSTNAME: mail.localhost
       RM__MAIL__API_KEY: ${STALWART_QUEUE_KEY:-}
       # Checks what Razorpay reports. Without it, nothing can be paid online.
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
@@ -154,6 +156,7 @@ services:
     environment:
       <<: *rust-env
       RM__MAIL__BASE_URL: http://stalwart:8080
+      RM__MAIL__NODE_HOSTNAME: mail.localhost
       RM__MAIL__API_KEY: ${STALWART_MONITOR_KEY:-}
   usage-worker:
     <<: *rust

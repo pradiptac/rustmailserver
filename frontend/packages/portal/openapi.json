@@ -2364,6 +2364,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "problems",
+            "in": "query",
+            "description": "Only active domains with a DNS record that is wrong.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4657,6 +4666,63 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/connection": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "What the owner of a mailbox enters in a mail program, and their webmail.",
+        "operationId": "get_mailboxes_id_connection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Connection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9954,6 +10020,40 @@
           }
         }
       },
+      "ApiResponse_Connection": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "username",
+              "servers",
+              "webmail_url"
+            ],
+            "properties": {
+              "servers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailServer"
+                },
+                "description": "Whether each of them is allowed says `allowed` of the mailbox. Empty if\nthe platform has not published the name of its mail server."
+              },
+              "username": {
+                "type": "string",
+                "description": "The user name for all of them."
+              },
+              "webmail_url": {
+                "type": "string",
+                "description": "With the brand that the customer sees."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_CreatedApiKey": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -12979,6 +13079,31 @@
           }
         }
       },
+      "Connection": {
+        "type": "object",
+        "required": [
+          "username",
+          "servers",
+          "webmail_url"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailServer"
+            },
+            "description": "Whether each of them is allowed says `allowed` of the mailbox. Empty if\nthe platform has not published the name of its mail server."
+          },
+          "username": {
+            "type": "string",
+            "description": "The user name for all of them."
+          },
+          "webmail_url": {
+            "type": "string",
+            "description": "With the brand that the customer sees."
+          }
+        }
+      },
       "Contents": {
         "type": "object",
         "description": "What a plan includes. Never changes, so nobody loses what they paid for.",
@@ -13357,7 +13482,7 @@
           "new_this_month": {
             "type": "integer",
             "format": "int64",
-            "description": "Created in this month, as in India."
+            "description": "Created in this month, as in India, and not closed again."
           },
           "suspended": {
             "type": "integer",
@@ -16408,6 +16533,14 @@
           "unknown"
         ]
       },
+      "MailProtocol": {
+        "type": "string",
+        "enum": [
+          "imap",
+          "pop3",
+          "smtp"
+        ]
+      },
       "MailQueue": {
         "type": "object",
         "required": [
@@ -16431,6 +16564,28 @@
             "format": "int64",
             "description": "Number of all matching messages.",
             "minimum": 0
+          }
+        }
+      },
+      "MailServer": {
+        "type": "object",
+        "description": "One entry in the settings of a mail program. Always with TLS from the first\nbyte (\"SSL/TLS\", not \"STARTTLS\").",
+        "required": [
+          "protocol",
+          "host",
+          "port"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/MailProtocol"
           }
         }
       },

@@ -52,6 +52,8 @@ pub struct AppState {
     pub brands: Brands,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
+    /// Name of the mail server for mail programs, if one is set.
+    pub mail_host: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -79,7 +81,14 @@ impl AppState {
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),
+            mail_host: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_mail_host(mut self, host: Option<&str>) -> Self {
+        self.mail_host = host.map(Into::into);
+        self
     }
 
     /// Lets people pay online. The secrets check what Razorpay reports.

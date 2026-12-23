@@ -951,6 +951,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the owner of a mailbox enters in a mail program, and their webmail. */
+        get: operations["get_mailboxes_id_connection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes/{id}/password": {
         parameters: {
             query?: never;
@@ -2324,6 +2341,20 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Connection: {
+            data: {
+                /**
+                 * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
+                 *     the platform has not published the name of its mail server.
+                 */
+                servers: components["schemas"]["MailServer"][];
+                /** @description The user name for all of them. */
+                username: string;
+                /** @description With the brand that the customer sees. */
+                webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_CreatedApiKey: {
             data: components["schemas"]["ApiKey"] & {
                 /** @description Shown only now. Send it as `Authorization: Bearer rm_live_...`. */
@@ -3367,6 +3398,17 @@ export interface components {
             /** @description From the link in the email. */
             token: string;
         };
+        Connection: {
+            /**
+             * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
+             *     the platform has not published the name of its mail server.
+             */
+            servers: components["schemas"]["MailServer"][];
+            /** @description The user name for all of them. */
+            username: string;
+            /** @description With the brand that the customer sees. */
+            webmail_url: string;
+        };
         /** @description What a plan includes. Never changes, so nobody loses what they paid for. */
         Contents: {
             /**
@@ -3506,7 +3548,7 @@ export interface components {
             closed: number;
             /**
              * Format: int64
-             * @description Created in this month, as in India.
+             * @description Created in this month, as in India, and not closed again.
              */
             new_this_month: number;
             /** Format: int64 */
@@ -4718,6 +4760,8 @@ export interface components {
         MailNodeFailure: "unauthorized" | "forbidden" | "not_found" | "conflict" | "invalid_input" | "in_use" | "busy" | "unavailable" | "protocol";
         /** @enum {string} */
         MailNodeState: "up" | "down" | "unknown";
+        /** @enum {string} */
+        MailProtocol: "imap" | "pop3" | "smtp";
         MailQueue: {
             /**
              * @description False if the queue was too long to search as a whole. There may then be
@@ -4730,6 +4774,16 @@ export interface components {
              * @description Number of all matching messages.
              */
             total: number;
+        };
+        /**
+         * @description One entry in the settings of a mail program. Always with TLS from the first
+         *     byte ("SSL/TLS", not "STARTTLS").
+         */
+        MailServer: {
+            host: string;
+            /** Format: int32 */
+            port: number;
+            protocol: components["schemas"]["MailProtocol"];
         };
         Me: {
             /**
@@ -5655,6 +5709,7 @@ export type ApiResponseAppPasswords = components['schemas']['ApiResponse_AppPass
 export type ApiResponseAvailability = components['schemas']['ApiResponse_Availability'];
 export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandSettings'];
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
+export type ApiResponseConnection = components['schemas']['ApiResponse_Connection'];
 export type ApiResponseCreatedApiKey = components['schemas']['ApiResponse_CreatedApiKey'];
 export type ApiResponseCustomer = components['schemas']['ApiResponse_Customer'];
 export type ApiResponseDashboard = components['schemas']['ApiResponse_Dashboard'];
@@ -5728,6 +5783,7 @@ export type CloudflarePlan = components['schemas']['CloudflarePlan'];
 export type CloudflarePreview = components['schemas']['CloudflarePreview'];
 export type Code = components['schemas']['Code'];
 export type ConfirmEmail = components['schemas']['ConfirmEmail'];
+export type Connection = components['schemas']['Connection'];
 export type Contents = components['schemas']['Contents'];
 export type CreateApiKey = components['schemas']['CreateApiKey'];
 export type CreateCustomer = components['schemas']['CreateCustomer'];
@@ -5804,7 +5860,9 @@ export type MailNodeCheck = components['schemas']['MailNodeCheck'];
 export type MailNodeCounts = components['schemas']['MailNodeCounts'];
 export type MailNodeFailure = components['schemas']['MailNodeFailure'];
 export type MailNodeState = components['schemas']['MailNodeState'];
+export type MailProtocol = components['schemas']['MailProtocol'];
 export type MailQueue = components['schemas']['MailQueue'];
+export type MailServer = components['schemas']['MailServer'];
 export type Me = components['schemas']['Me'];
 export type MfaConfirmed = components['schemas']['MfaConfirmed'];
 export type MfaSetup = components['schemas']['MfaSetup'];
@@ -7446,6 +7504,8 @@ export interface operations {
                 cursor?: string;
                 customer?: string;
                 limit?: number;
+                /** @description Only active domains with a DNS record that is wrong. */
+                problems?: boolean;
                 /** @description Its customers and those of all resellers below it. */
                 reseller?: string;
                 /** @description Part of the name, in any case. */
@@ -8827,6 +8887,43 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mailboxes_id_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Connection"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

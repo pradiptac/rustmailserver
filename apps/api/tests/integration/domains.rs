@@ -113,9 +113,9 @@ async fn a_domain_goes_from_claim_to_correct_records() {
     assert_eq!(domain["records"].as_array().unwrap().len(), 1);
     assert_eq!(proof["purpose"], "ownership");
     assert_eq!(proof["type"], "TXT");
-    assert_eq!(proof["name"], "_resellermail.example.com");
+    assert_eq!(proof["name"], "_mail-verify.example.com");
     let value = proof["value"].as_str().unwrap();
-    assert!(value.starts_with("resellermail-verify=") && value.len() > 60);
+    assert!(value.starts_with("mail-verify=") && value.len() > 50);
     let since_added = |field: &str| {
         let parse = |name: &str| {
             let text = domain[name].as_str().unwrap();
@@ -539,7 +539,7 @@ async fn suspensions_do_not_wait_behind_slow_claims() {
     .unwrap();
     sqlx::query(
         "INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value)
-         SELECT id, customer_id, 'ownership', '_resellermail.' || name, 'x=y'
+         SELECT id, customer_id, 'ownership', '_mail-verify.' || name, 'x=y'
          FROM mail.domains WHERE status = 'pending'",
     )
     .execute(&w.root)

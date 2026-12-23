@@ -133,7 +133,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         ReservedNames::new(own_hosts().chain(portals.hosts()))?,
     );
     let limits = Limits::new(redis.clone())?;
-    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts());
+    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts())
+        .with_mail_host(mail.node_hostname.as_deref());
     if settings.razorpay.key_secret.is_some() {
         bail!(
             "razorpay.key_secret is only for the billing worker; this process faces the internet"

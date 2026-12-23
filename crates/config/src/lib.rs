@@ -87,7 +87,9 @@ pub struct MailSettings {
     /// on the queue of the node with this name only.
     #[serde(default = "default_node_name")]
     pub node_name: String,
-    /// Shown to administrators. The host of `base_url` if absent.
+    /// Public name of the mail server, which its certificate must have. The API
+    /// tells people to enter it in their mail programs, and tells them nothing if
+    /// it is absent. Administrators then see the host of `base_url`.
     pub node_hostname: Option<String>,
 }
 

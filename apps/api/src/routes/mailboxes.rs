@@ -1,12 +1,12 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_core::MailboxId;
+use resellermail_core::{CustomerId, MailboxId};
 use resellermail_mailboxes::{
     AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus,
     NewMailbox,
 };
 use secrecy::SecretString;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -275,6 +275,73 @@ pub async fn reset_password(
         .reset_password(&actor, id, &body.password, body.remove_two_step, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MailProtocol {
+    Imap,
+    Pop3,
+    Smtp,
+}
+
+/// One entry in the settings of a mail program. Always with TLS from the first
+/// byte ("SSL/TLS", not "STARTTLS").
+#[derive(Serialize, ToSchema)]
+pub struct MailServer {
+    protocol: MailProtocol,
+    host: String,
+    port: u16,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Connection {
+    /// The user name for all of them.
+    username: String,
+    /// Whether each of them is allowed says `allowed` of the mailbox. Empty if
+    /// the platform has not published the name of its mail server.
+    servers: Vec<MailServer>,
+    /// With the brand that the customer sees.
+    webmail_url: String,
+}
+
+/// What the owner of a mailbox enters in a mail program, and their webmail.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/connection", tag = "mailboxes",
+    operation_id = "mailbox_connection", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<Connection>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn connection(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<Connection>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let mailbox = state
+        .mailboxes
+        .get(&actor, MailboxId::from_uuid(id))
+        .await?;
+    let customer = CustomerId::from_uuid(mailbox.customer);
+    let all = [
+        (MailProtocol::Imap, 993),
+        (MailProtocol::Pop3, 995),
+        (MailProtocol::Smtp, 465),
+    ];
+    let servers = state.mail_host.iter().flat_map(|host| {
+        all.map(|(protocol, port)| MailServer {
+            protocol,
+            host: host.to_string(),
+            port,
+        })
+    });
+    Ok(ApiResponse {
+        data: Connection {
+            username: mailbox.address,
+            servers: servers.collect(),
+            webmail_url: state.brands.webmail_of(customer).await?,
+        },
+    })
 }
 
 /// App passwords and API keys of a mailbox, as the mail server last had them.

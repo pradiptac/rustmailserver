@@ -179,6 +179,10 @@ async fn the_summary_counts_the_scope_of_the_caller() {
     // Its only record was never right.
     assert_eq!(reseller["domains"]["active"], 1);
     assert_eq!(reseller["domains"]["problems"], 1);
+    // The figure leads to a list of exactly these domains.
+    let listed = async |token: &str| rows(w, token, "domains?problems=true").await.len();
+    assert_eq!(listed(&shop.reseller).await, 1);
+    assert_eq!(listed(&shop.boss).await, 1);
     assert_eq!(reseller["subscriptions"]["active"], 1);
     assert_eq!(reseller["subscriptions"]["renewals_in_7_days"], 0);
     let wallet = get(w, &shop.reseller, &format!("wallets/{}", t.reseller)).await;
@@ -192,6 +196,17 @@ async fn the_summary_counts_the_scope_of_the_caller() {
         .await;
     let later = summary(&shop.reseller).await;
     assert_eq!(later["domains"]["problems"], 0);
+    assert_eq!(listed(&shop.reseller).await, 0);
+    assert_eq!(listed(&shop.boss).await, 0);
+    assert_eq!(
+        rows(w, &shop.reseller, "domains?problems=false")
+            .await
+            .len(),
+        1
+    );
+    w.sql("UPDATE mail.domain_dns_records SET failing_since = now() - interval '25 hours'")
+        .await;
+    assert_eq!(listed(&shop.reseller).await, 1);
     assert_eq!(later["subscriptions"]["renewals_in_7_days"], 1);
     w.sql("UPDATE billing.subscriptions SET cancel_at_period_end = true")
         .await;
@@ -234,6 +249,11 @@ async fn the_summary_counts_the_scope_of_the_caller() {
     let staff = summary(&w.sign_in(&t.reseller_staff).await).await;
     assert!(staff["wallet"].is_null() && staff["subscriptions"].is_null());
     assert_eq!(staff["customers"]["active"], 1);
+    // Who has left already is not counted as new.
+    w.sql("UPDATE customer.customers SET status = 'closed'")
+        .await;
+    let boss = summary(&shop.boss).await;
+    assert_eq!(boss["customers"]["new_this_month"], 0);
 }
 
 #[tokio::test]
@@ -617,4 +637,39 @@ async fn screens_learn_what_the_caller_may_grant() {
     get(&w, &nobody, "roles")
         .await
         .expect_error(403, "FORBIDDEN");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_says_what_a_mail_program_needs() {
+    let shop = Shop::new().await;
+    let (w, t) = (&shop.w, &shop.t);
+    let (_, m) = mail(w, t.customer).await;
+    let path = format!("mailboxes/{}/connection", m.mailbox);
+    let seen = async |token: &str| get(w, token, &path).await.expect(200).data().clone();
+    let plain = seen(&shop.reseller).await;
+    let ports: Vec<_> = plain["servers"].as_array().unwrap().iter().collect();
+    assert_eq!(
+        ports,
+        [
+            &json!({"protocol": "imap", "host": "mx1.brands.test", "port": 993}),
+            &json!({"protocol": "pop3", "host": "mx1.brands.test", "port": 995}),
+            &json!({"protocol": "smtp", "host": "mx1.brands.test", "port": 465}),
+        ]
+    );
+    let mailbox = get(w, &shop.reseller, &format!("mailboxes/{}", m.mailbox)).await;
+    assert_eq!(plain["username"], mailbox.expect(200).data()["address"]);
+    // Everybody sees the webmail under the brand of the customer.
+    w.call("PUT", &format!("/api/v1/brands/{}", t.reseller))
+        .token(&shop.reseller)
+        .json(json!({"name": "Acme Hosting", "color": "#123456", "subdomain": "acme"}))
+        .send()
+        .await
+        .expect(200);
+    let own = w.sign_in(&t.customer_admin).await;
+    let brand = get(w, &own, "me/brand").await.expect(200).data().clone();
+    assert_ne!(brand["webmail_url"], plain["webmail_url"]);
+    for token in [&own, &shop.reseller, &shop.boss] {
+        assert_eq!(seen(token).await["webmail_url"], brand["webmail_url"]);
+    }
 }

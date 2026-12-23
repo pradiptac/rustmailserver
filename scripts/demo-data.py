@@ -131,8 +131,8 @@ if not any(known["rate_bp"] for known in call("GET", "/tax-settings")):
         "legal_name": "Demo Mail Private Limited",
         "address": "4 Park Street, Kolkata 700016", "state_code": "19", "sac": "998315",
         "gstin": "19AAACD1234E1Z6", "rate_bp": 1800, "receipt_vouchers": True}, 201)
-starter = plan("Starter Mail", 5, 25 * GIB, 1, 5, 5, False, 299_00, 2_990_00)
-business = plan("Business Mail", 25, 250 * GIB, 3, 20, 10, True, 1_499_00, 14_990_00)
+starter = plan("Starter Mail", 5, 5 * GIB, 1, 5, 5, False, 299_00, 2_990_00)
+business = plan("Business Mail", 25, 25 * GIB, 3, 20, 10, True, 1_499_00, 14_990_00)
 ok("platform: administrator, support, plans and prices")
 
 master = named("/resellers", "BlueWave Hosting", kind="master", contact_email="office@bluewave.test",

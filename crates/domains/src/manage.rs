@@ -31,6 +31,8 @@ pub struct DomainFilter {
     pub reseller: Option<Uuid>,
     /// Part of the name.
     pub search: Option<String>,
+    /// Only active domains with a record that is wrong, as the summary counts them.
+    pub problems: bool,
 }
 
 struct Row {
@@ -167,11 +169,17 @@ async fn select(
                WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)
                  AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
                  AND ($3::uuid IS NULL OR d.id < $3)
+                 AND (NOT $5 OR (d.state = 'active' AND EXISTS (
+                     SELECT 1 FROM mail.domain_dns_records r
+                     WHERE r.domain_id = d.id AND r.purpose <> 'ownership'
+                       AND (r.state IS DISTINCT FROM 'verified'
+                            OR r.failing_since <= now() - interval '24 hours'))))
                ORDER BY d.id DESC LIMIT $4"#,
             status,
             filter.search.as_deref(),
             page.before,
             page.limit + 1,
+            filter.problems,
         )
         .fetch_all(tx.conn())
         .await;
@@ -194,6 +202,11 @@ async fn select(
                   AND ($5::text IS NULL OR d.state = $5)
                   AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)
                   AND ($7::uuid IS NULL OR d.id < $7)
+                  AND (NOT $10 OR (d.state = 'active' AND EXISTS (
+                      SELECT 1 FROM mail.domain_dns_records r
+                      WHERE r.domain_id = d.id AND r.purpose <> 'ownership'
+                        AND (r.state IS DISTINCT FROM 'verified'
+                             OR r.failing_since <= now() - interval '24 hours'))))
                 ORDER BY d.id DESC LIMIT $8) d
             ORDER BY d.id DESC LIMIT $8
         )
@@ -219,6 +232,7 @@ async fn select(
         page.before,
         page.limit + 1,
         filter.reseller,
+        filter.problems,
     )
     .fetch_all(tx.conn())
     .await
@@ -397,8 +411,8 @@ impl Domains {
             id.as_uuid(),
             customer,
             RecordPurpose::Ownership.as_str(),
-            format!("_resellermail.{name}"),
-            format!("resellermail-verify={}", token.token.expose_secret())
+            format!("_mail-verify.{name}"),
+            format!("mail-verify={}", token.token.expose_secret())
         )
         .execute(tx.conn())
         .await?;

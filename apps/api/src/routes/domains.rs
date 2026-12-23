@@ -27,6 +27,8 @@ pub struct ListParams {
     reseller: Option<Uuid>,
     /// Part of the name, in any case.
     search: Option<String>,
+    /// Only active domains with a DNS record that is wrong.
+    problems: Option<bool>,
 }
 
 /// Domains in your scope, newest first.
@@ -50,6 +52,7 @@ pub async fn list(
         customer: params.customer,
         reseller: params.reseller,
         search: params.search.filter(|text| !text.is_empty()),
+        problems: params.problems.unwrap_or(false),
     };
     let page = state.domains.list(&actor, &filter, page).await?;
     Ok(ListResponse {

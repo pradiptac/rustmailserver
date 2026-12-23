@@ -396,7 +396,8 @@ impl World {
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"]);
+        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"])
+            .with_mail_host(Some("mx1.brands.test"));
         let state = offline.clone().with_online_payment(WebhookSecrets {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),

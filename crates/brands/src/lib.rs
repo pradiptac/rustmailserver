@@ -19,7 +19,7 @@ pub use support::{Contact, Seller};
 use resellermail_audit::{Action, Event, record};
 use resellermail_auth::Auth;
 use resellermail_config::{Place, Portals};
-use resellermail_core::Client;
+use resellermail_core::{Client, CustomerId};
 use resellermail_crypto::sha256;
 use resellermail_notifications::PRODUCT;
 use resellermail_rbac::{Db, Identity, Permission, RbacError, ScopedTx, Tenant};
@@ -452,6 +452,18 @@ impl Brands {
                 || self.portals().webmail(),
                 |subdomain| self.portals().brand_webmail(subdomain),
             ),
+        })
+    }
+
+    /// Where the people of a customer read their mail. The caller has checked
+    /// that the customer may be seen.
+    pub async fn webmail_of(&self, customer: CustomerId) -> Result<String, BrandError> {
+        let mut tx = self.db().begin_system().await?;
+        let row = applicable(tx.conn(), Tenant::Customer(customer)).await?;
+        tx.commit().await?;
+        Ok(match row.and_then(|row| row.subdomain) {
+            Some(subdomain) => self.portals().brand_webmail(&subdomain),
+            None => self.portals().webmail(),
         })
     }
 
