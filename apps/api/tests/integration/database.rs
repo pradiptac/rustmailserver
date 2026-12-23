@@ -6,7 +6,7 @@ use resellermail_rbac::{Permission, Role, TenantKind};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::world::World;
+use crate::world::{Home, User, World};
 
 async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
     let mut tx = w.app.begin().await.unwrap();
@@ -19,11 +19,12 @@ async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
 }
 
 /// Tables without tenant data.
-const SHARED: [&str; 5] = [
+const SHARED: [&str; 6] = [
     "identity.roles",
     "identity.role_tenants",
     "identity.permissions",
     "identity.role_permissions",
+    "identity.grantable_permissions",
     "reseller.reseller_hierarchy", // IDs only
 ];
 
@@ -159,6 +160,12 @@ async fn history_cannot_be_rewritten() {
         "UPDATE identity.login_history SET outcome = 'success'",
         "DELETE FROM identity.login_history",
         "INSERT INTO identity.role_permissions VALUES ('CUSTOMER_STAFF', 'users:manage')",
+        "INSERT INTO identity.grantable_permissions
+             VALUES ('CUSTOMER_STAFF', 'customer', 'users:manage')",
+        "UPDATE identity.grantable_permissions SET permission = 'resellers:manage'",
+        "DELETE FROM identity.grantable_permissions",
+        "DELETE FROM reseller.resellers",
+        "DELETE FROM customer.customers",
         "UPDATE identity.roles SET mfa_required = false",
         "INSERT INTO reseller.reseller_hierarchy
              SELECT a.id, b.id, 1 FROM reseller.resellers a, reseller.resellers b",
@@ -213,4 +220,347 @@ async fn rust_and_database_agree_on_roles() {
         .map(|p| p.as_str().to_owned())
         .collect();
     assert_eq!(permissions, known);
+
+    let grantable: BTreeSet<(String, String, String)> =
+        sqlx::query_as("SELECT role, tenant_kind, permission FROM identity.grantable_permissions")
+            .fetch_all(&w.root)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect();
+    let mut known = BTreeSet::new();
+    for role in Role::ALL {
+        for kind in TenantKind::ALL {
+            for permission in Permission::ALL {
+                if permission.grantable(*role, *kind) {
+                    let text = (role.as_str(), kind.as_str(), permission.as_str());
+                    known.insert((text.0.into(), text.1.into(), text.2.into()));
+                }
+            }
+        }
+    }
+    assert!(!known.is_empty());
+    assert_eq!(grantable, known);
+}
+
+/// Gives a staff member a permission, as superuser.
+async fn grant(w: &World, user: &User, permission: &str) {
+    sqlx::query(
+        "INSERT INTO identity.user_permissions (user_id, role, tenant_kind, permission, granted_by)
+         SELECT user_id, role, tenant_kind, $2, user_id FROM identity.user_roles
+         WHERE user_id = $1",
+    )
+    .bind(user.id)
+    .bind(permission)
+    .execute(&w.root)
+    .await
+    .unwrap();
+}
+
+#[track_caller]
+fn assert_refused_by_policy<T: std::fmt::Debug>(result: Result<T, sqlx::Error>, what: &str) {
+    let error = result.expect_err(what).to_string();
+    assert!(error.contains("row-level security"), "{what}: {error}");
+}
+
+#[track_caller]
+fn assert_foreign_key<T: std::fmt::Debug>(result: Result<T, sqlx::Error>, what: &str) {
+    let error = result.expect_err(what);
+    let code = error.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23503"), "{what}: {error}");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn policies_alone_protect_personal_permissions() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    let master_staff = w.user(Home::Master(a.master), "RESELLER_STAFF").await;
+    let sibling_staff = w.user(Home::Reseller(a.sibling), "RESELLER_STAFF").await;
+    let own = &a.reseller_staff;
+    for user in [own, &master_staff, &sibling_staff, &b.reseller_staff] {
+        grant(&w, user, "customers:manage").await;
+    }
+    for (scope, expected) in [
+        (format!("reseller:{}", a.reseller), vec![own.id]),
+        (
+            format!("reseller:{}", a.master),
+            vec![own.id, master_staff.id, sibling_staff.id],
+        ),
+        (format!("customer:{}", a.customer), vec![]),
+        (format!("customer:{}", a.reseller), vec![]),
+    ] {
+        let mut tx = scoped(&w, &scope).await;
+        let seen: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM identity.user_permissions")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(
+            seen.into_iter().collect::<BTreeSet<_>>(),
+            expected.iter().copied().collect(),
+            "{scope}"
+        );
+        for sql in [
+            "UPDATE identity.user_permissions SET granted_at = now()",
+            "DELETE FROM identity.user_permissions",
+        ] {
+            let changed = sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            assert_eq!(changed.rows_affected(), expected.len() as u64, "{scope}");
+        }
+    }
+
+    let scope = format!("reseller:{}", a.reseller);
+    for foreign in [&master_staff, &sibling_staff, &b.reseller_staff] {
+        let mut tx = scoped(&w, &scope).await;
+        let kind = if foreign.id == master_staff.id {
+            "master"
+        } else {
+            "reseller"
+        };
+        let given = sqlx::query(
+            "INSERT INTO identity.user_permissions
+                 (user_id, role, tenant_kind, permission, granted_by)
+             VALUES ($1, 'RESELLER_STAFF', $2, 'users:manage', $3)",
+        )
+        .bind(foreign.id)
+        .bind(kind)
+        .bind(own.id)
+        .execute(&mut *tx)
+        .await;
+        assert_refused_by_policy(given, "grant to a foreign user");
+        let mut tx = scoped(&w, &scope).await;
+        let moved = sqlx::query("UPDATE identity.user_permissions SET user_id = $1")
+            .bind(foreign.id)
+            .execute(&mut *tx)
+            .await;
+        assert_refused_by_policy(moved, "permission moved to a foreign user");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn policies_alone_protect_resellers_and_customers() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    w.customer(None).await;
+    for (scope, resellers, customers) in [
+        (format!("reseller:{}", a.reseller), vec![a.reseller], 1),
+        (
+            format!("reseller:{}", a.master),
+            vec![a.master, a.reseller, a.sibling],
+            3,
+        ),
+        (format!("customer:{}", a.customer), vec![], 1),
+    ] {
+        let mut tx = scoped(&w, &scope).await;
+        let seen: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM reseller.resellers")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(
+            seen.into_iter().collect::<BTreeSet<_>>(),
+            resellers.iter().copied().collect(),
+            "{scope}"
+        );
+        let seen: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM customer.customers")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(seen.len(), customers, "{scope}");
+        assert!(seen.contains(&a.customer), "{scope}");
+        // Everything below the caller can be written, and nothing else.
+        let own = resellers.first().copied();
+        let changed = sqlx::query(
+            "UPDATE reseller.resellers SET contact_phone = '12345' WHERE id IS DISTINCT FROM $1",
+        )
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let below = resellers.len().saturating_sub(1) as u64;
+        assert_eq!(changed.rows_affected(), below, "{scope}");
+        // Nobody suspends or restores their own reseller.
+        if let Some(own) = own {
+            let changed =
+                sqlx::query("UPDATE reseller.resellers SET status = 'active' WHERE id = $1")
+                    .bind(own)
+                    .execute(&mut *tx)
+                    .await;
+            assert_refused_by_policy(changed, "own reseller changed");
+        }
+    }
+
+    // A reseller cannot give a customer to anyone else, nor to the platform.
+    let scope = format!("reseller:{}", a.reseller);
+    for target in [Some(b.reseller), Some(a.sibling), Some(a.master), None] {
+        let mut tx = scoped(&w, &scope).await;
+        let moved = sqlx::query("UPDATE customer.customers SET reseller_id = $1")
+            .bind(target)
+            .execute(&mut *tx)
+            .await;
+        assert_refused_by_policy(moved, "customer moved away");
+        let mut tx = scoped(&w, &scope).await;
+        let created = sqlx::query(
+            "INSERT INTO customer.customers (id, reseller_id, name) VALUES ($1, $2, 'x')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(target)
+        .execute(&mut *tx)
+        .await;
+        assert_refused_by_policy(created, "customer created elsewhere");
+    }
+    // Nor take one: a foreign customer is not found.
+    let mut tx = scoped(&w, &scope).await;
+    let taken = sqlx::query("UPDATE customer.customers SET reseller_id = $1 WHERE id = $2")
+        .bind(a.reseller)
+        .bind(b.customer)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(taken.rows_affected(), 0);
+    // A master moves customers inside its tree.
+    let mut tx = scoped(&w, &format!("reseller:{}", a.master)).await;
+    let moved = sqlx::query("UPDATE customer.customers SET reseller_id = $1 WHERE id = $2")
+        .bind(a.sibling)
+        .bind(a.customer)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(moved.rows_affected(), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn policies_alone_keep_a_customer_from_changing_its_reseller() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    for target in [Some(b.reseller), Some(a.sibling), None] {
+        let mut tx = scoped(&w, &format!("customer:{}", a.customer)).await;
+        // Refused or without effect, but never moved.
+        let _ = sqlx::query("UPDATE customer.customers SET reseller_id = $1")
+            .bind(target)
+            .execute(&mut *tx)
+            .await
+            .map(|moved| assert_eq!(moved.rows_affected(), 0, "moved to {target:?}"));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn policies_alone_create_resellers_only_inside_the_scope() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    let create = async |scope: Uuid, kind: &str, parent: Option<Uuid>| {
+        let mut tx = scoped(&w, &format!("reseller:{scope}")).await;
+        sqlx::query(
+            "INSERT INTO reseller.resellers (id, kind, parent_id, name) VALUES ($1, $2, $3, 'x')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(kind)
+        .bind(parent)
+        .execute(&mut *tx)
+        .await
+    };
+    for (scope, kind, parent) in [
+        (a.master, "reseller", Some(b.master)),
+        (a.master, "reseller", None),
+        (a.master, "master", None),
+        (a.reseller, "reseller", Some(a.master)),
+    ] {
+        assert_refused_by_policy(create(scope, kind, parent).await, "reseller outside");
+    }
+    create(a.master, "reseller", Some(a.master))
+        .await
+        .expect("a master creates resellers below itself");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn only_users_without_a_password_can_be_deleted() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    let mut invited = Vec::new();
+    for customer in [a.customer, b.customer] {
+        let user = w.user(Home::Customer(customer), "CUSTOMER_STAFF").await;
+        sqlx::query(
+            "UPDATE identity.users SET status = 'invited', password_hash = NULL WHERE id = $1",
+        )
+        .bind(user.id)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        invited.push(user.id);
+    }
+    // Without any condition, so only the policies decide.
+    for (scope, expected) in [
+        (format!("reseller:{}", a.reseller), &invited[..1]),
+        (format!("customer:{}", b.customer), &invited[1..]),
+        ("platform".into(), &invited[..]),
+        ("system".into(), &invited[..]),
+    ] {
+        let mut tx = scoped(&w, &scope).await;
+        let deleted: Vec<Uuid> = sqlx::query_scalar("DELETE FROM identity.users RETURNING id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(
+            deleted.into_iter().collect::<BTreeSet<_>>(),
+            expected.iter().copied().collect(),
+            "{scope}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn foreign_keys_refuse_permissions_that_do_not_fit() {
+    let w = World::new().await;
+    let a = w.tree().await;
+    let (staff, admin) = (&a.reseller_staff, &a.reseller_admin);
+    for (user, role, kind, permission) in [
+        // Not grantable, or only in a master.
+        (staff, "RESELLER_STAFF", "reseller", "users:read"),
+        (staff, "RESELLER_STAFF", "reseller", "resellers:manage"),
+        // Administrators and customers get none.
+        (admin, "RESELLER_ADMIN", "reseller", "users:manage"),
+        (
+            &a.customer_staff,
+            "CUSTOMER_STAFF",
+            "customer",
+            "users:manage",
+        ),
+        // A role or kind of tenant that the user does not have.
+        (staff, "RESELLER_STAFF", "master", "resellers:manage"),
+        (admin, "RESELLER_STAFF", "reseller", "users:manage"),
+    ] {
+        let mut tx = scoped(&w, "system").await;
+        let given = sqlx::query(
+            "INSERT INTO identity.user_permissions
+                 (user_id, role, tenant_kind, permission, granted_by)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(user.id)
+        .bind(role)
+        .bind(kind)
+        .bind(permission)
+        .bind(admin.id)
+        .execute(&mut *tx)
+        .await;
+        assert_foreign_key(given, &format!("{} {role} {kind} {permission}", user.role));
+    }
+
+    // The role stays as long as there are permissions that belong to it.
+    grant(&w, staff, "users:manage").await;
+    let promote = "UPDATE identity.user_roles SET role = 'RESELLER_ADMIN' WHERE user_id = $1";
+    let mut tx = scoped(&w, "system").await;
+    let changed = sqlx::query(promote).bind(staff.id).execute(&mut *tx).await;
+    assert_foreign_key(changed, "role changed");
+    let mut tx = scoped(&w, "system").await;
+    sqlx::query("DELETE FROM identity.user_permissions WHERE user_id = $1")
+        .bind(staff.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let changed = sqlx::query(promote).bind(staff.id).execute(&mut *tx).await;
+    assert_eq!(changed.unwrap().rows_affected(), 1);
 }

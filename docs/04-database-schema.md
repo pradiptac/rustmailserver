@@ -16,7 +16,7 @@ UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `c
 
 ## Hierarchy (Phases 1 and 2)
 
-`migrations/0002_identity.sql` and `0005_tenant_management.sql`. Two levels: platform → master reseller → reseller → customer.
+`migrations/0002_identity.sql`, `0005_tenant_management.sql` and `0006_tenant_write_policies.sql`. Two levels: platform → master reseller → reseller → customer.
 
 | Table | Key points |
 |---|---|
@@ -153,6 +153,8 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 | `reseller:<id>` | The reseller, those below it, their customers and all their users |
 | `customer:<id>` | The customer and its users |
 | missing or unknown | Nothing |
+
+Writing is stricter: outside the platform, a reseller or customer can only be written below a visible reseller, so nobody can create or move one elsewhere, or change their own owner. A user with a password cannot be deleted.
 
 Policies find the visible tenants once per statement and compare IDs. Never call a function with a column of the row in a policy: that cost 0.1 ms per row and made one search take minutes on 600,000 entries.
 

@@ -6,7 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Home, PASSWORD, Tree, User, World};
+use crate::world::{Home, PASSWORD, Reply, Tree, User, World};
+
+/// What an ID names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    User,
+    Reseller,
+    Customer,
+}
 
 enum Access {
     /// Reachable without a session.
@@ -18,12 +26,18 @@ enum Access {
     /// The caller's own session in the path.
     OwnSession,
     Permission,
-    /// Needs a permission and names a user in the path.
-    OnUser(Value),
+    /// Needs this permission and names a user, reseller or customer in the path.
+    On(Kind, &'static str, Value),
 }
-use Access::{AnyStage, OnUser, Own, OwnSession, Permission, Public};
+use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 
+/// Placeholders in paths and bodies: `{id}` is the ID under test, `{home}` the
+/// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique.
 fn routes() -> BTreeMap<&'static str, Access> {
+    use Kind::{Customer, Reseller, User};
+    let none = Value::Null;
+    let name = json!({"name": "Changed"});
+    let reason = json!({"reason": "admin"});
     BTreeMap::from([
         ("GET /health/live", Public),
         ("GET /health/ready", Public),
@@ -44,40 +58,194 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("POST /api/v1/me/password", Own),
         ("POST /api/v1/me/mfa/disable", Own),
         ("POST /api/v1/me/mfa/recovery-codes", Own),
+        ("GET /api/v1/audit-logs", Permission),
         ("GET /api/v1/users", Permission),
         ("POST /api/v1/users", Permission),
-        ("GET /api/v1/audit-logs", Permission),
-        ("GET /api/v1/users/{id}", OnUser(Value::Null)),
+        ("GET /api/v1/resellers", Permission),
+        ("POST /api/v1/resellers", Permission),
+        ("GET /api/v1/customers", Permission),
+        ("POST /api/v1/customers", Permission),
+        (
+            "GET /api/v1/users/{id}",
+            On(User, "users:read", none.clone()),
+        ),
         (
             "PATCH /api/v1/users/{id}",
-            OnUser(json!({"display_name": "Changed"})),
+            On(User, "users:manage", json!({"display_name": "Changed"})),
+        ),
+        (
+            "DELETE /api/v1/users/{id}",
+            On(User, "users:manage", none.clone()),
         ),
         (
             "PUT /api/v1/users/{id}/role",
-            OnUser(json!({"role": "CUSTOMER_STAFF"})),
+            On(User, "users:manage", json!({"role": "CUSTOMER_STAFF"})),
         ),
-        ("POST /api/v1/users/{id}/block", OnUser(Value::Null)),
-        ("POST /api/v1/users/{id}/restore", OnUser(Value::Null)),
-        ("POST /api/v1/users/{id}/invitation", OnUser(Value::Null)),
-        ("POST /api/v1/users/{id}/mfa/reset", OnUser(Value::Null)),
-        ("DELETE /api/v1/users/{id}/sessions", OnUser(Value::Null)),
+        (
+            "PUT /api/v1/users/{id}/permissions",
+            On(
+                User,
+                "users:manage",
+                json!({"permissions": ["customers:manage"]}),
+            ),
+        ),
+        (
+            "POST /api/v1/users/{id}/block",
+            On(User, "users:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/users/{id}/restore",
+            On(User, "users:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/users/{id}/invitation",
+            On(User, "users:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/users/{id}/mfa/reset",
+            On(User, "users:support", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/users/{id}/sessions",
+            On(User, "users:support", none.clone()),
+        ),
+        (
+            "GET /api/v1/resellers/{id}",
+            On(Reseller, "resellers:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/resellers/{id}",
+            On(Reseller, "resellers:manage", name.clone()),
+        ),
+        (
+            "POST /api/v1/resellers/{id}/suspend",
+            On(Reseller, "resellers:manage", reason.clone()),
+        ),
+        (
+            "POST /api/v1/resellers/{id}/restore",
+            On(Reseller, "resellers:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/resellers/{id}/close",
+            On(Reseller, "resellers:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/customers/{id}",
+            On(Customer, "customers:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/customers/{id}",
+            On(Customer, "customers:manage", name),
+        ),
+        (
+            "POST /api/v1/customers/{id}/suspend",
+            On(Customer, "customers:manage", reason),
+        ),
+        (
+            "POST /api/v1/customers/{id}/restore",
+            On(Customer, "customers:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/customers/{id}/close",
+            On(Customer, "customers:manage", none),
+        ),
+        (
+            "POST /api/v1/customers/{id}/move",
+            On(Customer, "customers:manage", json!({"reseller": "{home}"})),
+        ),
     ])
 }
 
-async fn send(
-    w: &World,
-    route: &str,
-    id: Uuid,
-    token: Option<&str>,
-    body: &Value,
-) -> crate::world::Reply {
+/// Requests that name a tenant in the body or in a filter.
+fn mentions() -> Vec<(&'static str, Access)> {
+    use Kind::{Customer, Reseller};
+    let invite = |kind: &str, role: &str| {
+        json!({"email": "{new}@example.com", "display_name": "N", "role": role,
+               "tenant": {"kind": kind, "id": "{id}"}})
+    };
+    vec![
+        (
+            "POST /api/v1/resellers",
+            On(
+                Reseller,
+                "resellers:manage",
+                json!({"kind": "reseller", "name": "N", "parent": "{id}"}),
+            ),
+        ),
+        (
+            "POST /api/v1/customers",
+            On(
+                Reseller,
+                "customers:manage",
+                json!({"name": "N", "reseller": "{id}"}),
+            ),
+        ),
+        (
+            "POST /api/v1/customers/{own}/move",
+            On(Reseller, "customers:manage", json!({"reseller": "{id}"})),
+        ),
+        (
+            "POST /api/v1/users",
+            On(Reseller, "users:manage", invite("master", "RESELLER_STAFF")),
+        ),
+        (
+            "POST /api/v1/users",
+            On(
+                Reseller,
+                "users:manage",
+                invite("reseller", "RESELLER_STAFF"),
+            ),
+        ),
+        (
+            "POST /api/v1/users",
+            On(
+                Customer,
+                "users:manage",
+                invite("customer", "CUSTOMER_STAFF"),
+            ),
+        ),
+        (
+            "GET /api/v1/resellers?parent={id}",
+            On(Reseller, "resellers:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/customers?reseller={id}",
+            On(Reseller, "customers:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/users?reseller={id}",
+            On(Reseller, "users:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/users?customer={id}",
+            On(Customer, "users:read", Value::Null),
+        ),
+    ]
+}
+
+/// Every request that names something by ID.
+fn naming_requests() -> impl Iterator<Item = (&'static str, Kind, &'static str, Value)> {
+    routes()
+        .into_iter()
+        .chain(mentions())
+        .filter_map(|(route, access)| match access {
+            On(kind, needs, body) => Some((route, kind, needs, body)),
+            _ => None,
+        })
+}
+
+async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Value) -> Reply {
+    let fill = |text: &str| {
+        text.replace("{id}", &id.to_string())
+            .replace("{new}", &Uuid::now_v7().simple().to_string())
+    };
     let (method, path) = route.split_once(' ').unwrap();
-    let mut call = w.call(method, &path.replace("{id}", &id.to_string()));
+    let mut call = w.call(method, &fill(path));
     if let Some(token) = token {
         call = call.token(token);
     }
     if !body.is_null() {
-        call = call.json(body.clone());
+        call = call.json(serde_json::from_str(&fill(&body.to_string())).unwrap());
     }
     call.send().await
 }
@@ -88,7 +256,8 @@ fn any_body(route: &str) -> Value {
         return Value::Null;
     }
     json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
-           "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF"})
+           "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
+           "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null})
 }
 
 #[tokio::test]
@@ -144,7 +313,7 @@ async fn every_route_needs_a_complete_session_and_its_permission() {
                 .await
                 .expect_error(403, "MFA_REQUIRED");
         }
-        if matches!(access, Permission | OnUser(_)) {
+        if matches!(access, Permission | On(..)) {
             send(&w, route, target, Some(&nobody), &body)
                 .await
                 .expect_error(403, "FORBIDDEN");
@@ -152,71 +321,288 @@ async fn every_route_needs_a_complete_session_and_its_permission() {
     }
 }
 
-/// Everything that a foreign tenant must not be able to change.
-async fn state_of(w: &World, users: &[Uuid]) -> Vec<String> {
+/// Everything that a refused request must not change: all tenants, users and
+/// permissions, and the number of emails and audit entries.
+async fn state_of(w: &World) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT concat_ws('|', u::text, r::text,
-             (SELECT string_agg(s::text, ',' ORDER BY s.id)
-              FROM (SELECT id, revoked_at FROM identity.user_sessions
-                    WHERE user_id = u.id) s),
-             (SELECT string_agg(m::text, ',') FROM identity.mfa_settings m WHERE m.user_id = u.id),
-             (SELECT count(*) FROM identity.outgoing_emails e WHERE e.user_id = u.id))
-         FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
-         WHERE u.id = ANY($1) ORDER BY u.id",
+        "SELECT 'reseller ' || t::text FROM reseller.resellers t
+         UNION ALL SELECT 'customer ' || t::text FROM customer.customers t
+         UNION ALL SELECT 'user ' || t::text FROM identity.users t
+         UNION ALL SELECT 'role ' || t::text FROM identity.user_roles t
+         UNION ALL SELECT 'permission ' || t::text FROM identity.user_permissions t
+         UNION ALL SELECT 'mfa ' || t::text FROM identity.mfa_settings t
+         UNION ALL SELECT format('session %s %s', id, revoked_at) FROM identity.user_sessions
+         UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
+         UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
+         ORDER BY 1",
     )
-    .bind(users)
     .fetch_all(&w.root)
     .await
     .unwrap()
 }
 
-fn ids(users: &[&User]) -> Vec<Uuid> {
-    users.iter().map(|user| user.id).collect()
+/// Two trees, a direct customer of the platform, platform users, and staff who
+/// were given everything that staff can get.
+struct Scene {
+    a: Tree,
+    b: Tree,
+    super_admin: User,
+    support: User,
+    direct: User,
+    master_staff: User,
+    full_staff: User,
+    customer_of: BTreeMap<Uuid, Uuid>,
 }
 
-/// Callers with every permission of their level, and whom they may see.
-fn callers<'a>(a: &'a Tree, direct: &'a User) -> Vec<(&'a User, Vec<&'a User>)> {
-    vec![
-        (&a.master_admin, a.users()),
-        (
-            &a.reseller_admin,
-            vec![
-                &a.reseller_admin,
-                &a.reseller_staff,
-                &a.customer_admin,
-                &a.customer_staff,
-            ],
-        ),
-        (
-            &a.sibling_admin,
-            vec![&a.sibling_admin, &a.sibling_customer_admin],
-        ),
-        (
-            &a.customer_admin,
-            vec![&a.customer_admin, &a.customer_staff],
-        ),
-        (&a.master_customer_admin, vec![&a.master_customer_admin]),
-        (direct, vec![direct]),
-    ]
-}
-
-#[tokio::test]
-#[ignore = "needs services"]
-async fn foreign_users_do_not_exist() {
-    let w = World::new().await;
+async fn scene(w: &World) -> Scene {
     let (a, b) = (w.tree().await, w.tree().await);
-    let platform = w.user(Home::Platform, "SUPPORT_AGENT").await;
     let direct_customer = w.customer(None).await;
     let direct = w
         .user(Home::Customer(direct_customer), "CUSTOMER_ADMIN")
         .await;
+    let master_staff = w.user(Home::Master(a.master), "RESELLER_STAFF").await;
+    let full_staff = w.user(Home::Reseller(a.reseller), "RESELLER_STAFF").await;
+    sqlx::query(
+        "INSERT INTO identity.user_permissions (user_id, role, tenant_kind, permission, granted_by)
+         SELECT r.user_id, r.role, r.tenant_kind, g.permission, r.user_id
+         FROM identity.user_roles r
+         JOIN identity.grantable_permissions g USING (role, tenant_kind)
+         WHERE r.user_id = ANY($1)",
+    )
+    .bind([master_staff.id, full_staff.id])
+    .execute(&w.root)
+    .await
+    .unwrap();
+    let customer_of: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT id, customer_id FROM identity.users WHERE customer_id IS NOT NULL")
+            .fetch_all(&w.root)
+            .await
+            .unwrap();
+    Scene {
+        super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
+        support: w.user(Home::Platform, "SUPPORT_AGENT").await,
+        customer_of: customer_of.into_iter().collect(),
+        a,
+        b,
+        direct,
+        master_staff,
+        full_staff,
+    }
+}
+
+/// Someone who sends requests, and exactly what the plan lets them see.
+struct Caller<'a> {
+    user: &'a User,
+    holds: &'static [&'static str],
+    users: BTreeSet<Uuid>,
+    resellers: BTreeSet<Uuid>,
+    customers: BTreeSet<Uuid>,
+    home: Uuid,
+    own: Uuid,
+}
+
+impl Caller<'_> {
+    fn sees(&self, kind: Kind) -> &BTreeSet<Uuid> {
+        match kind {
+            Kind::User => &self.users,
+            Kind::Reseller => &self.resellers,
+            Kind::Customer => &self.customers,
+        }
+    }
+
+    /// Fills in the caller's own tenants.
+    fn fill(&self, text: &str) -> String {
+        text.replace("{home}", &self.home.to_string())
+            .replace("{own}", &self.own.to_string())
+    }
+}
+
+/// Permissions by role, as the plan of Phase 2 has them.
+const MASTER: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "resellers:manage",
+    "customers:read",
+    "customers:manage",
+];
+const RESELLER: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "customers:read",
+    "customers:manage",
+];
+const SUPPORT: &[&str] = &[
+    "users:read",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "customers:read",
+];
+const STAFF: &[&str] = &["users:read", "resellers:read", "customers:read"];
+const CUSTOMER: &[&str] = &["users:read", "users:manage", "users:support", "audit:read"];
+
+impl Scene {
+    fn users(&self) -> Vec<&User> {
+        let mut users = self.a.users();
+        users.extend(self.b.users());
+        users.extend([
+            &self.super_admin,
+            &self.support,
+            &self.direct,
+            &self.master_staff,
+            &self.full_staff,
+        ]);
+        users
+    }
+
+    fn resellers(&self) -> Vec<Uuid> {
+        let (a, b) = (&self.a, &self.b);
+        vec![
+            a.master, a.reseller, a.sibling, b.master, b.reseller, b.sibling,
+        ]
+    }
+
+    fn customers(&self) -> Vec<Uuid> {
+        let all: BTreeSet<Uuid> = self.customer_of.values().copied().collect();
+        all.into_iter().collect()
+    }
+
+    fn callers(&self) -> Vec<Caller<'_>> {
+        let (a, b) = (&self.a, &self.b);
+        let caller =
+            |user, holds, users: &[&User], resellers: &[Uuid], customers: &[Uuid]| Caller {
+                user,
+                holds,
+                users: users.iter().map(|user| user.id).collect(),
+                resellers: resellers.iter().copied().collect(),
+                customers: customers.iter().copied().collect(),
+                home: resellers.first().copied().unwrap_or_default(),
+                own: customers.first().copied().unwrap_or_default(),
+            };
+        let tree = |t: &Tree| {
+            (
+                [t.master, t.reseller, t.sibling],
+                [
+                    t.customer,
+                    self.customer_of[&t.sibling_customer_admin.id],
+                    self.customer_of[&t.master_customer_admin.id],
+                ],
+            )
+        };
+        let mut a_users = a.users();
+        a_users.extend([&self.master_staff, &self.full_staff]);
+        let (a_resellers, a_customers) = tree(a);
+        let (b_resellers, b_customers) = tree(b);
+        let team = [
+            &a.reseller_admin,
+            &a.reseller_staff,
+            &self.full_staff,
+            &a.customer_admin,
+            &a.customer_staff,
+        ];
+        let b_team = [
+            &b.reseller_admin,
+            &b.reseller_staff,
+            &b.customer_admin,
+            &b.customer_staff,
+        ];
+        let (all_users, all_resellers) = (self.users(), self.resellers());
+        // The customer to move comes first.
+        let mut all_customers = vec![a.customer];
+        all_customers.extend(self.customers());
+        let (under, own) = ([a.reseller], [a.customer]);
+        vec![
+            caller(
+                &self.super_admin,
+                MASTER,
+                &all_users,
+                &all_resellers,
+                &all_customers,
+            ),
+            caller(
+                &self.support,
+                SUPPORT,
+                &all_users,
+                &all_resellers,
+                &all_customers,
+            ),
+            caller(
+                &a.master_admin,
+                MASTER,
+                &a_users,
+                &a_resellers,
+                &a_customers,
+            ),
+            caller(
+                &self.master_staff,
+                MASTER,
+                &a_users,
+                &a_resellers,
+                &a_customers,
+            ),
+            caller(&a.reseller_admin, RESELLER, &team, &under, &own),
+            caller(&self.full_staff, RESELLER, &team, &under, &own),
+            caller(&a.reseller_staff, STAFF, &team, &under, &own),
+            caller(
+                &a.sibling_admin,
+                RESELLER,
+                &[&a.sibling_admin, &a.sibling_customer_admin],
+                &[a.sibling],
+                &a_customers[1..2],
+            ),
+            caller(
+                &a.customer_admin,
+                CUSTOMER,
+                &[&a.customer_admin, &a.customer_staff],
+                &[],
+                &own,
+            ),
+            caller(&a.customer_staff, &[], &[], &[], &own),
+            caller(
+                &a.master_customer_admin,
+                CUSTOMER,
+                &[&a.master_customer_admin],
+                &[],
+                &a_customers[2..],
+            ),
+            caller(
+                &self.direct,
+                CUSTOMER,
+                &[&self.direct],
+                &[],
+                &[self.customer_of[&self.direct.id]],
+            ),
+            caller(
+                &b.master_admin,
+                MASTER,
+                &b.users(),
+                &b_resellers,
+                &b_customers,
+            ),
+            caller(
+                &b.reseller_admin,
+                RESELLER,
+                &b_team,
+                &[b.reseller],
+                &[b.customer],
+            ),
+        ]
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn foreign_ids_do_not_exist() {
+    let w = World::new().await;
+    let scene = scene(&w).await;
     // Something to lose for every possible victim.
-    for user in a
-        .users()
-        .into_iter()
-        .chain(b.users())
-        .chain([&platform, &direct])
-    {
+    for user in scene.users() {
         sqlx::query(
             "INSERT INTO identity.user_sessions (id, user_id, stage, ip, user_agent, expires_at)
              VALUES ($1, $2, 'active', '10.0.0.1', 'x', now() + interval '1 day')",
@@ -227,91 +613,149 @@ async fn foreign_users_do_not_exist() {
         .await
         .unwrap();
     }
-    let everyone: Vec<&User> = a
-        .users()
-        .into_iter()
-        .chain(b.users())
-        .chain([&platform, &direct])
-        .collect();
+    // The status of a foreign tenant must not show either.
+    for sql in [
+        "UPDATE reseller.resellers SET status = 'closed', status_rank = 100 WHERE id = $1",
+        "UPDATE customer.customers SET status = 'suspended', status_rank = 100
+         WHERE reseller_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(scene.b.sibling)
+            .execute(&w.root)
+            .await
+            .unwrap();
+    }
+    let users: Vec<Uuid> = scene.users().iter().map(|user| user.id).collect();
+    // The ID of a customer is no reseller's, and the reverse.
+    let tenants = [scene.resellers(), scene.customers()].concat();
 
-    let mut checked = 0;
-    for (caller, visible) in callers(&a, &direct) {
-        let token = w.sign_in(caller).await;
-        let visible = ids(&visible);
-        let foreign: Vec<Uuid> = ids(&everyone)
-            .into_iter()
-            .filter(|id| !visible.contains(id))
-            .collect();
-        let before = state_of(&w, &foreign).await;
-        for (route, access) in routes() {
-            let OnUser(body) = access else { continue };
-            let missing = send(&w, route, Uuid::now_v7(), Some(&token), &body).await;
-            assert_eq!(missing.status, 404, "{route}");
-            for id in &foreign {
-                let reply = send(&w, route, *id, Some(&token), &body).await;
-                assert_eq!(reply.status, 404, "{} {route}: {}", caller.role, reply.body);
+    let (mut hidden, mut refused) = (0, 0);
+    for caller in scene.callers() {
+        let role = caller.user.role;
+        let token = w.sign_in(caller.user).await;
+        let before = state_of(&w).await;
+        for (route, kind, needs, body) in naming_requests() {
+            let allowed = caller.holds.contains(&needs);
+            let route = caller.fill(route);
+            let body = match body {
+                Value::Null => Value::Null,
+                body => serde_json::from_str(&caller.fill(&body.to_string())).unwrap(),
+            };
+            let missing = send(&w, &route, Uuid::now_v7(), Some(&token), &body).await;
+            let (status, code) = if allowed {
+                (404, "NOT_FOUND")
+            } else {
+                (403, "FORBIDDEN")
+            };
+            assert_eq!(
+                (missing.status.as_u16(), missing.code()),
+                (status, code),
+                "{role} {route}: {}",
+                missing.body
+            );
+            let everything = if kind == Kind::User { &users } else { &tenants };
+            for id in everything {
+                // Without the permission even the caller's own IDs say nothing.
+                if allowed && caller.sees(kind).contains(id) {
+                    continue;
+                }
+                let reply = send(&w, &route, *id, Some(&token), &body).await;
                 assert_eq!(
-                    reply.body, missing.body,
-                    "{route} reveals that the user exists"
+                    (reply.status, &reply.body),
+                    (missing.status, &missing.body),
+                    "{role} {route} reveals that {id} exists"
                 );
-                checked += 1;
+                *(if allowed { &mut hidden } else { &mut refused }) += 1;
             }
         }
-        assert_eq!(
-            state_of(&w, &foreign).await,
-            before,
-            "{} changed something",
-            caller.role
-        );
-
-        // Lists contain exactly the visible users and nothing about others.
-        let list = w
-            .get("/api/v1/users?limit=200")
-            .token(&token)
-            .send()
-            .await
-            .expect(200);
-        let listed: BTreeSet<Uuid> = list
-            .data()
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|user| user["id"].as_str().unwrap().parse().unwrap())
-            .collect();
-        assert_eq!(listed, visible.iter().copied().collect(), "{}", caller.role);
-
-        // Naming a foreign tenant in an invitation does not work either.
-        let tenants = [
-            ("master", b.master),
-            ("reseller", b.reseller),
-            ("customer", b.customer),
-        ];
-        for (kind, id) in tenants {
-            let role = match kind {
-                "customer" => "CUSTOMER_STAFF",
-                _ => "RESELLER_STAFF",
-            };
+        // The platform is a foreign tenant as well.
+        if caller.holds.contains(&"users:manage") && role != "SUPER_ADMIN" {
             w.post(
                 "/api/v1/users",
                 json!({"email": "new@example.com", "display_name": "N",
-                    "role": role, "tenant": {"kind": kind, "id": id}}),
+                    "role": "SUPPORT_AGENT", "tenant": {"kind": "platform", "id": null}}),
             )
             .token(&token)
             .send()
             .await
             .expect_error(404, "NOT_FOUND");
         }
-        w.post(
-            "/api/v1/users",
-            json!({"email": "new@example.com", "display_name": "N",
-                "role": "SUPPORT_AGENT", "tenant": {"kind": "platform", "id": null}}),
-        )
-        .token(&token)
-        .send()
-        .await
-        .expect_error(404, "NOT_FOUND");
+        assert_eq!(state_of(&w).await, before, "{role} changed something");
     }
-    assert!(checked > 400, "only {checked} combinations");
+    assert!(hidden > 2000, "only {hidden} foreign IDs");
+    assert!(refused > 1000, "only {refused} refusals");
+}
+
+/// All pages of a list. Also checks the order and that nothing comes twice.
+async fn list(w: &World, token: &str, path: &str) -> Vec<Value> {
+    let mut items: Vec<Value> = Vec::new();
+    let mut cursor = String::new();
+    loop {
+        let page = w
+            .get(&format!("{path}?limit=2{cursor}"))
+            .token(token)
+            .send()
+            .await
+            .expect(200);
+        items.extend(page.data().as_array().unwrap().iter().cloned());
+        match page.body["page"]["next_cursor"].as_str() {
+            Some(next) => cursor = format!("&cursor={next}"),
+            None => break,
+        }
+    }
+    let order: Vec<Uuid> = items.iter().map(|item| id_in(&item["id"])).collect();
+    assert!(order.is_sorted_by(|a, b| a > b), "{path}: {order:?}");
+    items
+}
+
+fn id_in(value: &Value) -> Uuid {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn lists_contain_exactly_the_scope() {
+    let w = World::new().await;
+    let scene = scene(&w).await;
+    for caller in scene.callers() {
+        let role = caller.user.role;
+        let token = w.sign_in(caller.user).await;
+        for (path, needs, kind, above) in [
+            ("/api/v1/users", "users:read", Kind::User, None),
+            (
+                "/api/v1/resellers",
+                "resellers:read",
+                Kind::Reseller,
+                Some("parent"),
+            ),
+            (
+                "/api/v1/customers",
+                "customers:read",
+                Kind::Customer,
+                Some("reseller"),
+            ),
+        ] {
+            if !caller.holds.contains(&needs) {
+                w.get(path)
+                    .token(&token)
+                    .send()
+                    .await
+                    .expect_error(403, "FORBIDDEN");
+                continue;
+            }
+            let items = list(&w, &token, path).await;
+            let listed: BTreeSet<Uuid> = items.iter().map(|item| id_in(&item["id"])).collect();
+            assert_eq!(&listed, caller.sees(kind), "{role} {path}");
+            // Whoever is above the scope is not named.
+            for item in &items {
+                let above = above.map_or(&Value::Null, |field| &item[field]);
+                assert!(
+                    above.is_null() || caller.resellers.contains(&id_in(above)),
+                    "{role}: {item}"
+                );
+            }
+        }
+    }
 }
 
 /// Proves that the 404 answers above come from the tenant check: the same
@@ -320,20 +764,130 @@ async fn foreign_users_do_not_exist() {
 #[ignore = "needs services"]
 async fn the_same_requests_work_inside_the_scope() {
     let w = World::new().await;
-    let a = w.tree().await;
-    let token = w.sign_in(&a.reseller_admin).await;
-    for (route, access) in routes() {
-        let OnUser(body) = access else { continue };
-        let target = w.user(Home::Customer(a.customer), "CUSTOMER_ADMIN").await;
-        if route.ends_with("/invitation") {
-            sqlx::query("UPDATE identity.users SET status = 'invited' WHERE id = $1")
-                .bind(target.id)
-                .execute(&w.root)
-                .await
-                .unwrap();
+    let scene = scene(&w).await;
+    let a = &scene.a;
+    let mut callers = scene.callers();
+    callers.retain(|caller| [a.reseller_admin.id, a.master_admin.id].contains(&caller.user.id));
+    // The master last, because it moves the reseller's customer away.
+    callers.reverse();
+    let mut failures = Vec::new();
+    for caller in callers {
+        let master = caller.user.id == a.master_admin.id;
+        let token = w.sign_in(caller.user).await;
+        for (route, kind, needs, body) in naming_requests() {
+            let to_master = body["tenant"]["kind"] == "master";
+            if !caller.holds.contains(&needs) || (to_master && !master) {
+                continue;
+            }
+            let in_path = route.contains("/{id}");
+            let id = match kind {
+                Kind::User if route.ends_with("/permissions") => {
+                    let home = Home::Reseller(a.reseller);
+                    w.user(home, "RESELLER_STAFF").await.id
+                }
+                Kind::User => {
+                    let home = Home::Customer(a.customer);
+                    w.user(home, "CUSTOMER_ADMIN").await.id
+                }
+                Kind::Customer if in_path => w.customer(Some(a.reseller)).await,
+                Kind::Customer => a.customer,
+                Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
+                Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
+                Kind::Reseller if master && route.ends_with("/move") => a.sibling,
+                Kind::Reseller => a.reseller,
+            };
+            // Bring the target into the state that the request changes.
+            let prepare = match (kind, route.rsplit('/').next().unwrap()) {
+                (Kind::User, "invitation") => Some(
+                    "UPDATE identity.users SET status = 'invited', password_hash = NULL
+                     WHERE id = $1",
+                ),
+                (Kind::User, "{id}") if route.starts_with("DELETE") => Some(
+                    "UPDATE identity.users SET status = 'invited', password_hash = NULL
+                     WHERE id = $1",
+                ),
+                (Kind::User, "restore") => {
+                    Some("UPDATE identity.users SET status = 'blocked' WHERE id = $1")
+                }
+                (Kind::Reseller, "restore") => {
+                    Some("UPDATE reseller.resellers SET status = 'suspended' WHERE id = $1")
+                }
+                (Kind::Customer, "restore") => {
+                    Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
+                }
+                _ => None,
+            };
+            if let Some(sql) = prepare {
+                sqlx::query(sql).bind(id).execute(&w.root).await.unwrap();
+            }
+            let route = caller.fill(route);
+            let body = match body {
+                Value::Null => Value::Null,
+                body => serde_json::from_str(&caller.fill(&body.to_string())).unwrap(),
+            };
+            let before = state_of(&w).await;
+            let reply = send(&w, &route, id, Some(&token), &body).await;
+            if !reply.status.is_success() {
+                failures.push(format!("{} {route}: {}", caller.user.role, reply.body));
+                continue;
+            }
+            // The comparison in the test above would notice this change. A
+            // reseller has only itself to move a customer to.
+            if !route.starts_with("GET") && !(route.ends_with("/move") && !master) {
+                assert_ne!(state_of(&w).await, before, "{route} did nothing");
+            }
         }
-        let reply = send(&w, route, target.id, Some(&token), &body).await;
-        assert!(reply.status.is_success(), "{route}: {}", reply.body);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn filters_return_only_the_named_tenant() {
+    let w = World::new().await;
+    let scene = scene(&w).await;
+    let a = &scene.a;
+    let staff = [
+        a.reseller_admin.id,
+        a.reseller_staff.id,
+        scene.full_staff.id,
+    ];
+    let cases = [
+        (
+            format!("resellers?parent={}", a.master),
+            vec![a.reseller, a.sibling],
+        ),
+        (format!("resellers?parent={}", a.reseller), vec![]),
+        (
+            format!("customers?reseller={}", a.reseller),
+            vec![a.customer],
+        ),
+        (
+            format!("customers?reseller={}", a.master),
+            vec![scene.customer_of[&a.master_customer_admin.id]],
+        ),
+        (format!("users?reseller={}", a.reseller), staff.to_vec()),
+        (
+            format!("users?customer={}", a.customer),
+            vec![a.customer_admin.id, a.customer_staff.id],
+        ),
+    ];
+    // The platform reads through a different query than everyone else.
+    for user in [&a.master_admin, &scene.super_admin] {
+        let token = w.sign_in(user).await;
+        for (path, expected) in &cases {
+            let path = format!("/api/v1/{path}");
+            let reply = w.get(&path).token(&token).send().await.expect(200);
+            let listed: BTreeSet<Uuid> = reply
+                .data()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| id_in(&item["id"]))
+                .collect();
+            let expected = expected.iter().copied().collect();
+            assert_eq!(listed, expected, "{} {path}", user.role);
+        }
     }
 }
 
@@ -341,13 +895,14 @@ async fn the_same_requests_work_inside_the_scope() {
 #[ignore = "needs services"]
 async fn audit_log_and_own_data_stay_inside_the_tenant() {
     let w = World::new().await;
-    let (a, b) = (w.tree().await, w.tree().await);
+    let scene = scene(&w).await;
+    let (a, b) = (&scene.a, &scene.b);
     // Sign-ins and one administrative action per tenant create entries.
     let mut tokens = BTreeMap::new();
-    for user in a.users().into_iter().chain(b.users()) {
+    for user in scene.users() {
         tokens.insert(user.id, w.sign_in(user).await);
     }
-    for tree in [&a, &b] {
+    for tree in [a, b] {
         w.post(
             &format!("/api/v1/users/{}/block", tree.customer_staff.id),
             json!({}),
@@ -357,15 +912,20 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
         .await
         .expect(200);
     }
-    let direct_customer = w.customer(None).await;
-    let direct = w
-        .user(Home::Customer(direct_customer), "CUSTOMER_ADMIN")
-        .await;
-    tokens.insert(direct.id, w.sign_in(&direct).await);
-
-    for (caller, visible) in callers(&a, &direct) {
-        let token = &tokens[&caller.id];
-        let visible = ids(&visible);
+    for caller in scene.callers() {
+        if caller.user.id == a.customer_staff.id {
+            continue; // blocked above
+        }
+        let token = &tokens[&caller.user.id];
+        if !caller.holds.contains(&"audit:read") {
+            w.get("/api/v1/audit-logs")
+                .token(token)
+                .send()
+                .await
+                .expect_error(403, "FORBIDDEN");
+            continue;
+        }
+        let visible = &caller.users;
         let reply = w
             .get("/api/v1/audit-logs?limit=200")
             .token(token)
@@ -377,9 +937,9 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
             .iter()
             .map(|entry| entry["resource_id"].as_str().unwrap().parse().unwrap())
             .collect();
-        assert_eq!(seen, visible.iter().copied().collect(), "{}", caller.role);
+        assert_eq!(&seen, visible, "{}", caller.user.role);
         // The actor above the scope is not named.
-        if caller.id == a.reseller_admin.id {
+        if caller.user.id == a.reseller_admin.id {
             let block = entries
                 .iter()
                 .find(|e| e["action"] == "user.blocked")
@@ -394,9 +954,15 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
             assert!(own["ip"].is_string());
         }
         // A filter for a foreign user finds nothing.
-        let path = format!("/api/v1/audit-logs?resource={}", b.customer_staff.id);
-        let reply = w.get(&path).token(token).send().await.expect(200);
-        assert_eq!(reply.data(), &json!([]));
+        if let Some(foreign) = scene
+            .users()
+            .iter()
+            .find(|user| !visible.contains(&user.id))
+        {
+            let path = format!("/api/v1/audit-logs?resource={}", foreign.id);
+            let reply = w.get(&path).token(token).send().await.expect(200);
+            assert_eq!(reply.data(), &json!([]));
+        }
 
         let sessions = w
             .get("/api/v1/me/sessions")

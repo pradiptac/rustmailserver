@@ -24,6 +24,7 @@ Each phase starts with a plan and ends with a report of changes, test results an
 |---|---|
 | 5, 6 | Define what a suspension does to mail. Today it stops sign-in to the platform only; its reason is stored |
 | 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
+| 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |
 
 ## Differences from the blueprint
 

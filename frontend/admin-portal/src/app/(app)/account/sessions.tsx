@@ -56,11 +56,13 @@ export function Sessions() {
       const result = await call<{ sign_in?: SignIn } | undefined>("DELETE", path);
       // Ending all others also gives this tab new tokens.
       if (result?.sign_in) signedIn(result.sign_in);
+      // The list first, so that the message never stands above an old one.
+      await load();
       setDone(message);
     } catch (failure) {
+      await load();
       setError(errorText(failure));
     }
-    await load();
   }
 
   const others = sessions?.some((session) => !session.current);
