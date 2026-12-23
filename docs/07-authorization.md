@@ -5,15 +5,39 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 1. **Role:** may this user perform this *kind* of action?
 2. **Ownership:** does this *particular* resource lie inside the user's scope?
 
-| Role | Scope | Reaches |
-|---|---|---|
-| `SUPER_ADMIN` | platform | Everything |
-| `SUPPORT_AGENT` | platform | Read users and audit; reset MFA and end sessions of lower roles; no billing changes |
-| `MASTER_RESELLER` | reseller subtree | Own resellers and all their customers |
-| `RESELLER_ADMIN` | reseller | Own customers |
-| `RESELLER_STAFF` | reseller | Reads users for now; permissions per person in Phase 2 |
-| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | customer | Own users (admin); domains and mailboxes later |
-| `MAILBOX_USER` | mailbox | Own mailbox settings |
+| Role | Rank | Scope | Reaches |
+|---|---|---|---|
+| `SUPER_ADMIN` | 100 | platform | Everything |
+| `SUPPORT_AGENT` | 90 | platform | Reads everything; resets MFA and ends sessions of lower roles; no other changes |
+| `MASTER_RESELLER` | 80 | reseller subtree | Own resellers and all their customers |
+| `RESELLER_ADMIN` | 70 | reseller | Own customers |
+| `RESELLER_STAFF` | 60 | as the reseller or master they work for | All its customers, limited by their permissions; no assignment to single customers |
+| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | 50, 40 | customer | Own users (admin); domains and mailboxes later |
+| `MAILBOX_USER` | | mailbox | Own mailbox settings; not a platform login |
+
+## Permissions
+
+"yes" comes with the role, "+" can be added for one person.
+
+| Permission | `SUPER_ADMIN` | `SUPPORT_AGENT` | `MASTER_RESELLER` | `RESELLER_ADMIN` | `RESELLER_STAFF` | `CUSTOMER_ADMIN` | `CUSTOMER_STAFF` |
+|---|---|---|---|---|---|---|---|
+| `users:read` | yes | yes | yes | yes | yes | yes | |
+| `users:manage` | yes | | yes | yes | + | yes | |
+| `users:support` | yes | yes | yes | yes | + | yes | |
+| `audit:read` | yes | yes | yes | yes | + | yes | |
+| `resellers:read` | yes | yes | yes | yes | yes | | |
+| `resellers:manage` | yes | | yes | | + in a master | | |
+| `customers:read` | yes | yes | yes | yes | yes | | |
+| `customers:manage` | yes | | yes | yes | + | | |
+
+A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller.
+
+**Permissions of single staff members**
+
+- Given by an administrator of the reseller or someone above, who can add only permissions they hold themselves.
+- They work from the next request on, and a change of role clears them.
+- Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
+- Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 
 ## Making the check hard to forget
 
@@ -34,12 +58,47 @@ WHERE c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy WH
 ## Rules
 
 - IDs in paths, bodies and headers name a resource; they never grant access to it.
-- Nobody grants a role above their own, acts on someone above them, or changes their own role or status.
-- A block can be lifted only by someone of at least the rank of whoever set it.
+- Nobody grants a role above their own, acts on someone above them, or changes their own role, permissions or status.
+- Administrators of equal rank may act on each other. Support agents and staff may not.
+- A block can be lifted only by someone of at least the authority of whoever set it (see below).
 - One active super administrator always remains, also when two block each other at the same moment.
-- A suspended reseller blocks its whole subtree.
-- Abuse suspensions can be lifted only by platform staff.
-- Support access to a customer is explicit, time-limited and audited.
+- Phase 9 makes support access to a customer explicit, time-limited and audited. Until then support agents read all customers.
+
+## Status of a tenant
+
+| Change | Allowed when |
+|---|---|
+| Suspend | Not closed. Needs a reason: `billing`, `abuse` or `admin`. Suspending again replaces reason and authority |
+| Close | A reseller has no open customers or resellers |
+| Restore, from suspended or closed | The reseller above is not closed |
+
+- While a tenant is suspended or closed, nobody in it or below it can sign in, and open sessions stop working. No data is deleted.
+- Nobody edits their own reseller or changes its status. A master manages the resellers below it, not itself.
+- No customer or reseller can be created under, and no customer moved to, a reseller that is suspended or closed, or whose master is.
+
+**Who can lift it.** The tenant keeps the authority of whoever suspended or closed it (`Identity::authority`). Only someone with at least the same can change that status in any way:
+
+`SUPER_ADMIN` 100 > `MASTER_RESELLER` 80 > staff of a master 75 > `RESELLER_ADMIN` 70 > staff of a reseller 60
+
+Authority is the rank of the role, except for staff of a master. They act for the master, so a reseller administrator cannot undo what they did, although the role `RESELLER_STAFF` ranks lower. This applies to suspensions, closures and blocks, not to who may act on whom.
+
+The reason does not decide who can lift a suspension. One for `abuse` set by the platform can be lifted only by a super administrator; one set by a reseller can be lifted by that reseller.
+
+## Moving a customer
+
+Needs `customers:manage`, and both the customer and the new reseller in the caller's scope. A super administrator can move to anywhere, a master within its tree. Only the platform can take a customer directly under itself.
+
+| Who | Sees afterwards |
+|---|---|
+| Previous reseller and its staff | Nothing of the customer, from the next request on. One audit entry `customer.moved_away` with its name, not where it went |
+| New reseller | The customer, its users and its whole history. Email and IP address of actors outside its scope are hidden |
+| A master above both | Everything, as before |
+
+The customer keeps its own status. A suspension of the previous reseller no longer reaches it. Taking it out of a suspended or closed reseller therefore needs the authority to lift that suspension.
+
+## Cancelling an invitation
+
+`users:manage` can delete a user of a lower or equal role, by the rules above, as long as they never set a password. This frees the address; the links stop working and the audit entries stay. If the invited user was blocked, the authority rule applies. Accepting and cancelling lock the user first, so only one of them succeeds.
 
 ## Tests
 

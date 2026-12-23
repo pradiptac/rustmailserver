@@ -4,7 +4,7 @@
 |---|---|---|
 | 0 | Foundation, plus the provisioning proof from Phase 3 | Services healthy; live test passes |
 | 1 | Authentication, RBAC, audit, account emails, sign-in screens | Route matrix: no cross-tenant access |
-| 2 | Resellers, customers, staff, cancelling invitations | Same matrix over the hierarchy |
+| 2 | Resellers, customers, moving customers, staff permissions, cancelling invitations. API only | Same matrix over the hierarchy |
 | 3 | Rest of the mail engine: queue and node health, forwarding decision | Live tests |
 | 4 | Domains, DNS, Cloudflare | A real domain verified |
 | 5 | Mailboxes, jobs, reconciliation, basic outbound limits | Lifecycle through the API; worker killed mid-job |
@@ -16,6 +16,15 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
+**Status:** Phase 2 is implemented, awaiting review.
+
+## Notes for later phases
+
+| Phase | Note |
+|---|---|
+| 5, 6 | Define what a suspension does to mail. Today it stops sign-in to the platform only; its reason is stored |
+| 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
+
 ## Differences from the blueprint
 
 | Blueprint | Here | Why |
@@ -25,9 +34,11 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | One `stalwart_mail` database | One per node | Independent nodes cannot share one |
 | `MailEngine::verify_domain` | DNS crate in Phase 4 | Not a mail-server operation |
 | All crates at once | With their phase | No empty crates |
+| Prices, credit limits and GST data with resellers | Phase 6 | They need the wallet |
 | Official Stalwart image | Own AGPL-only build | Approved |
 | A user can hold several roles | One home tenant, one role | One answer to "who owns this user" |
 | Notifications in Phase 9 | Account emails in Phase 1 | Invitations and resets need them |
 | API keys in Phase 1 | Phase 5 (**proposal**) | Nothing to automate before mailboxes |
+| Management screens with resellers and customers | Phase 7 | Phase 2 is API only |
 | Changing one's email address | Phase 7 (**proposal**) | Accepting the invitation proves the address |
 | Abuse limits in Phase 9 | Basic limits in Phase 5 (**proposal**) | Protects the IP address before launch |

@@ -10,8 +10,10 @@ The generated contract is served at `/api/v1/openapi.json`. This page fixes the 
 | `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names those that do not (without PostgreSQL that includes the mail engine when both share a server, as in development) |
 | `GET /api/v1/openapi.json` | Contract |
 | `/api/v1/auth/...` | Login, second factor, refresh, logout, forgotten password, invitation |
-| `/api/v1/me/...` | Own user, sessions, login history, password, two-step verification |
-| `/api/v1/users/...` | List, invite, rename, role, block, restore, reset MFA, end sessions |
+| `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, two-step verification |
+| `/api/v1/users/...` | List, invite, rename, role, permissions, block, restore, reset MFA, end sessions, cancel an invitation |
+| `/api/v1/resellers/...` | List, create, read, edit, suspend, restore, close |
+| `/api/v1/customers/...` | The same, and move |
 | `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
 
 Handlers are registered through their OpenAPI description, so an endpoint missing from the contract cannot exist.
@@ -19,6 +21,34 @@ Handlers are registered through their OpenAPI description, so an endpoint missin
 A sign-in returns `stage`: `active`, `mfa_pending` (send a code to `/auth/mfa/verify`) or `mfa_setup` (use `/me/mfa/setup` and `/me/mfa/confirm`). Until it is `active`, other endpoints answer `MFA_REQUIRED`.
 
 Changing the password, setting up MFA and ending all other sessions replace the current session as well. The response carries the new tokens (`sign_in`, or the whole answer for the password).
+
+### Resellers and customers
+
+Paths are below `/api/v1`.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /resellers` | Filters `status`, `parent`, `search` (part of the name) |
+| `POST /resellers` | `kind` is `master` (platform only) or `reseller`. `parent` is a master; its own users may leave it out |
+| `GET`, `PATCH /resellers/{id}` | `PATCH` changes name and contact; an absent field stays, empty text removes a contact. A reseller does not see the ID of its parent |
+| `POST /resellers/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin` |
+| `POST /resellers/{id}/restore` | Also reopens a closed one |
+| `POST /resellers/{id}/close` | `409` while it has open customers or resellers |
+| `GET /customers` | Filters `status`, `reseller` (directly under it), `search` |
+| `POST /customers` | `reseller` is the caller's own tenant if absent |
+| `GET`, `PATCH /customers/{id}`, `POST .../suspend`, `/restore`, `/close` | As for resellers |
+| `POST /customers/{id}/move` | `{"reseller": "<id>"}`, or `null` for the platform. The field must be present, so that a forgotten one moves nothing |
+
+### Users of a tenant
+
+| Endpoint | Notes |
+|---|---|
+| `GET /users?reseller=<id>` or `?customer=<id>` | Users of exactly this tenant, not of those below it. Both together are refused |
+| `POST /users` | Also invites the first administrator of a new tenant |
+| `PUT /users/{id}/permissions` | Replaces the whole list; an empty one removes all |
+| `DELETE /users/{id}` | Cancels an invitation and frees the address. `409` once the user has accepted; block them instead |
+
+Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists share the limit of audit searches, 60 a minute.
 
 ## Conventions
 
@@ -31,11 +61,10 @@ Changing the password, setting up MFA and ending all other sessions replace the 
 - **Asynchronous work:** `202` with `{"data": {"job_id": "..."}}`; follow it at `/provisioning/jobs/{id}`.
 - **Someone else's resource is `404`,** not `403`, so that IDs cannot be probed.
 
-## Groups
+## Planned groups
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/resellers`, `/customers` | 2 | CRUD, staff, suspend, restore |
 | `/domains`, `/dns` | 4 | add, verify, records, check, suspend, delete |
 | `/mailboxes`, `/aliases`, `/forwarders`, `/provisioning` | 5 | lifecycle, password, quota, CSV import, jobs |
 | `/plans`, `/subscriptions`, `/invoices`, `/payments`, `/wallet` | 6 | catalogue, renewals, webhooks, ledger |

@@ -366,9 +366,10 @@ impl Tenants {
             return Ok(before);
         }
         // Written first, while the customer still belongs to the previous owner.
-        // It does not say where the customer went, and the entry the new owner
-        // sees does not say where it came from.
+        // Neither entry names a reseller: the history moves along, so a later
+        // owner would read it. The platform can follow the first kind.
         if let Some(previous) = before.reseller {
+            may_leave(&mut tx, actor, previous).await?;
             let away = Entry {
                 tenant: resolve_reseller(&mut tx, previous).await?,
                 ..entry(actor, id, client)
@@ -385,12 +386,28 @@ impl Tenants {
         .execute(tx.conn())
         .await?;
         entry(actor, id, client)
-            .record(&mut tx, Action::CustomerMoved, json!({"to": to}))
+            .record(&mut tx, Action::CustomerMoved, json!({}))
             .await?;
         let customer = find(&mut tx, id.as_uuid()).await?;
         tx.commit().await?;
         Ok(customer)
     }
+}
+
+/// Taking a customer out of a suspended reseller lets its users sign in again,
+/// so it needs the same authority as lifting the suspension.
+async fn may_leave(tx: &mut ScopedTx, actor: &Identity, reseller: Uuid) -> Result<(), TenantError> {
+    let row = sqlx::query!(
+        "SELECT status, status_rank FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        reseller
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    let current = Current {
+        status: TenantStatus::parse(&row.status)?,
+        rank: row.status_rank,
+    };
+    current.may_change(actor)
 }
 
 /// Stores the status with its audit entry and commits.

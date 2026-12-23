@@ -15,8 +15,8 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `audit` | 1 | Append-only trail, search |
 | `notifications` | 1/9 | Email queue in PostgreSQL, SMTP delivery; more channels in Phase 9 |
 | `auth` | 1 | Sign-in, sessions, second factor, links from emails |
-| `users` | 1 | User management, server commands for administrators |
-| `resellers`, `customers`, `tenants` | 2 | Hierarchy and ownership |
+| `users` | 1 | User management, permissions of single staff members, server commands for administrators |
+| `tenants` | 2 | Resellers and customers: list, create, edit, suspend, restore, close, move. One crate, because both share status, scope and locking rules |
 | `domains`, `dns` | 4 | Ownership checks, records, Cloudflare |
 | `mailboxes`, `aliases`, `provisioning` | 5 | Lifecycle, jobs, reconciliation |
 | `plans`, `subscriptions`, `billing`, `payments`, `wallet` | 6 | Money |
@@ -25,7 +25,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round.
 
 ## Rules
 

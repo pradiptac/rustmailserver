@@ -1,6 +1,6 @@
 # 11. Security assessment
 
-Status: **done** is in the code and tested, **planned** has a phase.
+Status: **done** is in the code and tested, **in review** is in the code and part of the phase under review, **planned** has a phase.
 
 | Threat | Control | Status |
 |---|---|---|
@@ -20,6 +20,11 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Stolen refresh token | Single use; reuse ends the session | Done |
 | Second factor bypassed or replayed | A half-finished session can do nothing else; each code works once, also in parallel | Done |
 | Staff raise their own rights | Rank check on every change, no change to oneself | Done |
+| Personal permissions give too much | Short fixed list, only for reseller staff, enforced by foreign keys; granted only by administrators who hold them; staff never act on colleagues | In review, 2 |
+| Suspension or block lifted from below | Authority of whoever set it is stored and compared; nobody changes their own tenant | In review, 2 |
+| Customer slips under a reseller that is being closed | Lock on the reseller's row, see [04](04-database-schema.md#locks) | In review, 2 |
+| Previous reseller keeps access to a moved customer | Scope is read from the database on every request | In review, 2 |
+| Cancelling an invitation deletes a real user | Refused by the code and by a database policy once a password is set | In review, 2 |
 | Stolen database backup | Passwords, tokens and recovery codes hashed; TOTP secrets and queued emails encrypted with a key outside the database | Done |
 | XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded | Planned, 7 |
@@ -29,7 +34,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 
 An independent review of the finished code found no way around sign-in, MFA or the tenant boundary, and eleven smaller defects. Ten are fixed: a password change could overwrite a reset that happened meanwhile; audit searches could occupy all database connections; the portal buffered requests of any size; customers saw the IP address of platform staff; a block from above could be lifted from below; a copied refresh token survived a password change; strangers could use up someone's reset links; a key rotation could lose queued emails; signing out and blocking could deadlock; a forwarded address was believed without a proxy.
 
-Open: an invitation that was never accepted occupies its address for good. Phase 2 adds cancelling it (**proposal**).
+The eleventh, an invitation that was never accepted and occupies its address, can now be cancelled.
 
 ## Accepted for now
 

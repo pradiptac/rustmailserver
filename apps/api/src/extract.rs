@@ -143,9 +143,11 @@ impl<T: DeserializeOwned> FromRequestParts<AppState> for Params<T> {
     type Rejection = Failure;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        // PostgreSQL cannot store a NUL character and answers with an error.
+        let nul = parts.uri.query().is_some_and(|text| text.contains("%00"));
         match Query::from_request_parts(parts, state).await {
-            Ok(Query(value)) => Ok(Self(value)),
-            Err(_) => Err(ApiError::new(
+            Ok(Query(value)) if !nul => Ok(Self(value)),
+            _ => Err(ApiError::new(
                 ErrorCode::ValidationFailed,
                 "A query parameter is not valid.",
             )

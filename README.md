@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 1 complete, awaiting review.** Sign-in with two-step verification, roles, tenant isolation and an audit trail work, on top of the mail engine from Phase 0. Resellers and customers cannot be managed yet, and there are no domains, mailboxes or billing in the API. Not ready for production.
+**Status: Phase 2 implemented, awaiting review.** The API manages resellers, customers and staff permissions, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. The portal has no screens for this yet, and there are no domains, mailboxes or billing in the API. Not ready for production.
 
 ## Start
 

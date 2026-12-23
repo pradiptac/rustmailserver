@@ -1,22 +1,22 @@
 # 04. Database schema
 
-Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit; each phase adds its tables. Sections of later phases are the target design.
+Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them; each phase adds its tables. Sections of later phases are the target design.
 
 ## Roles
 
 | Role | May |
 |---|---|
 | `platform_owner` | Own objects and run migrations. Used only by the one-shot `migrate` process. |
-| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables. |
+| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers and customers. |
 | `stalwart_node01` | Own `stalwart_mail_node01`. Cannot connect to the platform database. |
 
 ## Conventions
 
-UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `currency char(3)`; `deleted_at` on recoverable resources; states as `text` with `CHECK`; an index on every foreign key and ownership column.
+UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `currency char(3)`; `deleted_at` on recoverable resources, except resellers and customers, which are `closed` instead; states as `text` with `CHECK`; an index on every foreign key and ownership column.
 
-## Hierarchy (Phase 1; managed from Phase 2)
+## Hierarchy (Phases 1 and 2)
 
-`migrations/0002_identity.sql`. Two levels: platform → master reseller → reseller → customer.
+`migrations/0002_identity.sql` and `0005_tenant_management.sql`. Two levels: platform → master reseller → reseller → customer.
 
 | Table | Key points |
 |---|---|
@@ -24,19 +24,39 @@ UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `c
 | `reseller.reseller_hierarchy` | Closure table, one row per (ancestor, descendant), self included. Maintained by a trigger; the application cannot write to it. |
 | `customer.customers` | `reseller_id` is a master or reseller, or `NULL` for a direct customer of the platform. |
 
+Both `resellers` and `customers` have:
+
+| Column | Key points |
+|---|---|
+| `status` | `active`, `suspended` or `closed`. Rules in [07](07-authorization.md#status-of-a-tenant). |
+| `suspension_reason` | `billing`, `abuse` or `admin`; only while suspended |
+| `status_rank` | Authority of whoever suspended or closed the tenant; empty while active |
+| `contact_email`, `contact_phone` | Optional |
+| `updated_at` | Last change |
+
+### Locks
+
+A change locks the tenant itself first (`FOR UPDATE`), then the reseller above it (`FOR SHARE`). A new tenant has no row yet, so only the reseller is locked.
+
+- **One order everywhere,** so that two changes cannot block each other.
+- **Closing a reseller** takes `FOR UPDATE` on its row before it looks for open customers and resellers. Creating, moving or restoring something below it needs the shared lock on the same row, so one waits for the other and then sees the result.
+- **Shared,** so that several customers can be created under one reseller at the same time.
+
 ## Identity (Phase 1)
 
 | Table | Key points |
 |---|---|
-| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked`; `blocked_rank` is the rank of whoever blocked them |
+| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked`; `blocked_rank` is the authority of whoever blocked them. Only a user without a password, who never accepted the invitation, can be deleted; a policy enforces it. |
 | `roles`, `role_tenants`, `permissions`, `role_permissions` | Seeded by migration, read-only for the application. A test compares them with the Rust enums. |
+| `grantable_permissions` | Which permission may be added to which role in which kind of tenant. Seeded by migration, read-only for the application. |
 | `user_roles` | One role per user. Foreign keys refuse a role that does not fit the tenant. |
+| `user_permissions` | Permissions of one person on top of the role, with who granted them. Foreign keys refuse anything not grantable, and a new role while any are left. |
 | `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
 | `refresh_tokens` | SHA-256 of the token, `used_at` |
 | `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes |
 | `user_tokens` | Invitations and password resets: hashed, single use, expiring |
 | `attempt_delays` | Growing delay per hashed address or user |
-| `login_history` | Insert and read only |
+| `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
 | `outgoing_emails` | Encrypted queue; the content is erased once handled |
 
 `api_keys` follows with Phase 5 (**proposal**).
