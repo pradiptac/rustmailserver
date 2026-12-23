@@ -1,4 +1,4 @@
-use resellermail_notifications::Message;
+use resellermail_notifications::{Envelope, Message};
 
 /// Emails about an account. Plain text, so they look the same everywhere.
 pub enum Notice<'a> {
@@ -21,19 +21,25 @@ pub(crate) fn link(portal: &str, page: &str, token: &str) -> String {
 }
 
 impl Notice<'_> {
-    pub(crate) fn message(&self, to: &str, portal: &str) -> Message {
+    pub(crate) fn message(&self, to: &str, envelope: &Envelope) -> Message {
+        let Envelope {
+            portal, product, ..
+        } = envelope;
+        let account = format!("Your {product} account");
+        let reset = format!("Reset your {product} password");
+        let changed = format!("Your {product} password was changed");
         let (subject, text) = match self {
             Self::Invitation { token, days } => (
-                "Your ResellerMail account",
+                account.as_str(),
                 format!(
-                    "You have been invited to ResellerMail.\n\nSet your password here:\n{}\n\n\
+                    "You have been invited to {product}.\n\nSet your password here:\n{}\n\n\
                      The link works once and for {days} days. If you did not expect this \
                      email, ignore it.",
                     link(portal, "accept-invitation", token)
                 ),
             ),
             Self::PasswordReset { token, minutes } => (
-                "Reset your ResellerMail password",
+                reset.as_str(),
                 format!(
                     "Someone asked to reset the password of this account.\n\nChoose a new \
                      password here:\n{}\n\nThe link works once and for {minutes} minutes. If you \
@@ -42,7 +48,7 @@ impl Notice<'_> {
                 ),
             ),
             Self::PasswordChanged => (
-                "Your ResellerMail password was changed",
+                changed.as_str(),
                 format!(
                     "Your password was changed. Your other sessions were ended and your API keys \
                      were revoked.\n\n{NOT_YOU}"
@@ -78,10 +84,6 @@ impl Notice<'_> {
                 ),
             ),
         };
-        Message {
-            to: to.to_owned(),
-            subject: subject.to_owned(),
-            text: format!("{text}\n"),
-        }
+        envelope.message(to, subject, format!("{text}\n"))
     }
 }

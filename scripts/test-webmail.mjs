@@ -144,7 +144,7 @@ async function subjects(user) {
 
 const browser = await chromium.launch({ args: ["--no-proxy-server"] });
 const hosts = new Set();
-async function open(address) {
+async function open(address, origin = WEBMAIL) {
   const context = await browser.newContext({
     viewport: { width: 1400, height: 1000 },
     locale: "en-US",
@@ -152,7 +152,7 @@ async function open(address) {
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.on("request", (sent) => hosts.add(new URL(sent.url()).host));
-  await page.goto(`${WEBMAIL}/en/login?login_hint=${address}`);
+  await page.goto(`${origin}/en/login?login_hint=${address}`);
   await page.locator("input[type=password]").fill(PASSWORD);
   await page.keyboard.press("Enter");
   await page.waitForURL(/mail\/folder/);
@@ -306,6 +306,61 @@ async function bans() {
   step("guessing passwords bans the address of the guesser and nobody else");
 }
 
+/** A brand gets a webmail at its own address, and loses it when switched off. */
+async function brands() {
+  const letters = [...RUN].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+  const [old, name] = [`q${letters}`, `z${letters}`];
+  const body = { kind: "reseller", name: `Webmail ${RUN}` };
+  const { id } = await call("POST", "/resellers", body, 201);
+  const look = { name: `Zeta ${letters}`, color: "#b91c1c" };
+  await call("PUT", `/brands/${id}`, { ...look, subdomain: old });
+  await call("PUT", `/brands/${id}`, { ...look, subdomain: name });
+  // One pixel.
+  const logo = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const sent = await fetch(`${API}/brands/${id}/logo`, {
+    method: "PUT",
+    headers: { "content-type": "image/png", authorization: `Bearer ${token}` },
+    body: logo,
+  });
+  assert(sent.ok, await sent.text());
+
+  const host = `${name}-mail.localhost:${PROXY}`;
+  const settings = (at) => raw("/api/config", { headers: { host: at } });
+  const seen = [];
+  const config = await until("the webmail of the brand", async () => {
+    const { status, text } = await settings(host);
+    seen.push(status === 200 && JSON.parse(text).jmapServers.length);
+    return status === 200 && JSON.parse(text);
+  });
+  // Never the list of all brands, also not at the first moment.
+  assert.equal(seen.at(-1), 1);
+  assert.equal(config.appName, look.name);
+  assert.equal(config.jmapServers[0].url, `http://${host}`);
+  const image = await raw(config.loginLogoLightUrl, { headers: { host } });
+  assert.equal(image.headers["content-type"], "image/png");
+  const main = (await settings(HOST)).text;
+  assert(!main.includes(name) && !main.includes(look.name), "the platform's page names a brand");
+  const moved = await raw("/en/login?a=b", { headers: { host: `${old}-mail.localhost:${PROXY}` } });
+  assert.equal(moved.headers.location, `http://${host}/en/login?a=b`);
+  const page = await open(BEN, `http://${host}`);
+  assert.match(await page.title(), new RegExp(look.name));
+  await shot(page, "brand");
+  await page.close();
+  step("a brand has a webmail with its name, colour and logo; an old address leads there");
+
+  await call("POST", `/brands/${id}/block`, { reason: "Test of the webmail" }, 204);
+  await until("the end of the address", async () => {
+    const { status, text } = await settings(host);
+    assert(status === 404 || JSON.parse(text).jmapServers.length === 1, "it shows all brands");
+    return status === 404;
+  });
+  await call("POST", `/resellers/${id}/close`);
+  step("a brand that is switched off has none");
+}
+
 let customer;
 const ids = {};
 await signIn();
@@ -316,6 +371,7 @@ try {
   await people();
   await borders();
   await bans();
+  await brands();
 } finally {
   await browser.close();
   for (const id of Object.values(ids)) {

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.name, b.color, b.logo_hash, c.name AS \"subdomain?\"\n                   FROM reseller.subdomains s\n                   JOIN reseller.brands b ON b.reseller_id = s.reseller_id\n                   LEFT JOIN reseller.subdomains c ON c.reseller_id = s.reseller_id AND c.current\n                   WHERE s.name = $1 AND NOT EXISTS (\n                       SELECT 1 FROM reseller.brand_blocks x WHERE x.reseller_id = s.reseller_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "color",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "logo_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subdomain?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.subdomains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "fe03b2778c1a62ee123b2785728a8cd6465219c1c5fff328869a030671427db1"
+}

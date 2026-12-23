@@ -15,10 +15,10 @@ mod sessions;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_audit::{Action, Event};
-use resellermail_config::AuthSettings;
+use resellermail_config::{AuthSettings, Portals};
 use resellermail_core::{Client, UserId};
 use resellermail_crypto::{CryptoError, Sealer};
-use resellermail_notifications::{Job, QueueError};
+use resellermail_notifications::{Envelope, Job, QueueError};
 use resellermail_rbac::{Db, RbacError, Role, Tenant};
 use secrecy::ExposeSecret;
 use sqlx::PgConnection;
@@ -82,7 +82,7 @@ pub struct Auth {
     sealer: Sealer,
     jwt: jwt::Jwt,
     hasher: password::Hasher,
-    portal_url: String,
+    portals: Portals,
 }
 
 /// What the operations need to know about a user.
@@ -94,21 +94,16 @@ struct UserRow {
 }
 
 impl Auth {
-    pub fn new(db: Db, settings: &AuthSettings) -> Result<Self, AuthError> {
+    pub fn new(db: Db, settings: &AuthSettings, portals: Portals) -> Result<Self, AuthError> {
         let signing_key = STANDARD
             .decode(settings.signing_key.expose_secret().trim())
             .map_err(|_| AuthError::Settings("auth.signing_key is not base64"))?;
-        let url = url::Url::parse(&settings.portal_url)
-            .map_err(|_| AuthError::Settings("auth.portal_url is not a URL"))?;
-        if !url.origin().is_tuple() {
-            return Err(AuthError::Settings("auth.portal_url has no origin"));
-        }
         Ok(Self {
             db,
             sealer: Sealer::new(&settings.encryption_keys)?,
             jwt: jwt::Jwt::new(&signing_key, &settings.previous_public_keys)?,
             hasher: password::Hasher::new()?,
-            portal_url: url.origin().ascii_serialization(),
+            portals,
         })
     }
 
@@ -120,9 +115,8 @@ impl Auth {
         &self.sealer
     }
 
-    /// The origin the browser must report on requests that use the cookie.
-    pub fn portal_origin(&self) -> &str {
-        &self.portal_url
+    pub const fn portals(&self) -> &Portals {
+        &self.portals
     }
 
     /// Checks a new password by the rules for users. `context` holds words that
@@ -151,7 +145,8 @@ impl Auth {
         email: &str,
         notice: Notice<'_>,
     ) -> Result<(), AuthError> {
-        let message = notice.message(email, &self.portal_url);
+        let envelope = Envelope::of(conn, &self.portals, user).await?;
+        let message = notice.message(email, &envelope);
         resellermail_notifications::enqueue(conn, &self.sealer, Some(user), &Job::Message(message))
             .await?;
         Ok(())

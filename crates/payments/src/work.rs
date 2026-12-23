@@ -314,6 +314,7 @@ impl Worker {
                 to: person.email,
                 subject: subject.to_owned(),
                 text: format!("{text}\n"),
+                from_name: None,
             };
             enqueue(conn, &self.sealer, None, &Job::Message(message)).await?;
         }

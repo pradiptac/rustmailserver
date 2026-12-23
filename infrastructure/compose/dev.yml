@@ -25,8 +25,16 @@ x-rust-env: &rust-env
 x-auth-env: &auth-env
   RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
   RM__AUTH__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-  # `localhost`, not 127.0.0.1: must equal the address in the browser.
-  RM__AUTH__PORTAL_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
+
+# For links in emails and the check of `Origin`. `localhost`, not 127.0.0.1: must
+# equal the address in the browser, which finds everything below it by itself.
+x-portals-env: &portals-env
+  RM__PORTALS__ADMIN_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
+  RM__PORTALS__RESELLER_URL: http://localhost:${DEV_RESELLER_PORT:-3001}
+  RM__PORTALS__CUSTOMER_URL: http://localhost:${DEV_CUSTOMER_PORT:-3002}
+  RM__PORTALS__BRAND_URL: "http://{brand}.localhost:${DEV_CUSTOMER_PORT:-3002}"
+  RM__PORTALS__WEBMAIL_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
+  RM__PORTALS__BRAND_WEBMAIL_URL: "http://{brand}-mail.localhost:${DEV_WEBMAIL_PORT:-8090}"
 
 services:
   postgres:
@@ -102,7 +110,7 @@ services:
     <<: *rust
     command: ["resellermail-api"]
     environment:
-      <<: [*rust-env, *auth-env]
+      <<: [*rust-env, *auth-env, *portals-env]
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       RM__MAIL__BASE_URL: http://stalwart:8080
@@ -133,13 +141,12 @@ services:
     # `edge` for the API of Razorpay.
     networks: [data, edge]
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *portals-env]
       # Moves money, so no other process gets it.
       RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       # Not the key that signs sessions: this process signs nobody in.
       RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-      RM__EMAILS__PORTAL_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
@@ -152,8 +159,7 @@ services:
     <<: *rust
     command: ["resellermail-usage-worker"]
     environment:
-      <<: *rust-env
-      RM__WEBMAIL__ORIGIN: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
+      <<: [*rust-env, *portals-env]
       RM__WEBMAIL__SERVER_URL: http://webmail:3000
       RM__WEBMAIL__MAIL_URL: http://stalwart:8080
       RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
@@ -165,7 +171,7 @@ services:
     <<: *rust
     command: ["resellermail-notification-worker"]
     environment:
-      <<: [*rust-env, *auth-env]
+      <<: [*rust-env, *auth-env, *portals-env]
       RM__SMTP__HOST: mailpit
       RM__SMTP__PORT: 1025
       RM__SMTP__TLS: none

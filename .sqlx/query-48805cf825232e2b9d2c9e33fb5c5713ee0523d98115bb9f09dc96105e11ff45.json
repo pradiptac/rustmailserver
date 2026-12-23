@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reseller.brand_blocks WHERE reseller_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "48805cf825232e2b9d2c9e33fb5c5713ee0523d98115bb9f09dc96105e11ff45"
+}

@@ -38,6 +38,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `plans:manage` | yes | | yes | yes | | | |
 | `wallets:manage` | yes | | yes | | | | |
 | `api-keys:manage` | yes | | yes | yes | | yes | |
+| `branding:manage` | yes | | yes | yes | + | | |
 | `mail-nodes:read` | yes | yes | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
 
@@ -103,7 +104,7 @@ The reason does not decide who can lift a suspension. One for `abuse` set by the
 
 - **Ownership first.** A name is only a claim until a random value, different for each claim, is found in its DNS. Only then does it reach the mail server. Otherwise anyone could add a large mail provider's domain and receive what our other customers send there.
 - **A claim blocks nobody.** The first proof wins; a later one is shown as `name_taken` and changes nothing.
-- **Names of the platform** (portal, mail node and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
+- **Names of the platform** (portals, webmail, the domain of the brands, mail node and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
 - **Suspension** follows the authority rule above. It also covers deletion: whoever cannot lift a suspension cannot delete the domain either, because adding it again would lift it. A customer can neither suspend nor restore.
 - **A suspended or closed customer** gets no new domain, and its claims rest. Its active domains stay on the mail server; what happens to the mail is decided per mailbox, see [above](#status-of-a-tenant).
 
@@ -123,6 +124,19 @@ The reason does not decide who can lift a suspension. One for `abuse` set by the
 - **After the check in the caller's scope,** an order goes on in the scope `system` in the same transaction, because it charges levels the caller must not see. What comes back is filtered again: own amounts only.
 - **Audit entries of a customer have no amounts,** because they move with it to another reseller.
 - **The billing block** is lifted by payment only, and payment lifts nothing else, see [13](13-billing.md#subscriptions).
+
+## Brands
+
+- **Which one applies:** for a customer that of its reseller, else of the master, else of the platform. Staff of the platform and resellers see the look of the platform in their portals.
+- **Who changes it:** each reseller its own, with `branding:manage`. A master reads those below it but does not change them. The platform can change every brand and switch one off.
+- **Switched off:** the address no longer works as a portal, the logo is gone, and customers get the brand above. Name and help link are not shown in the support contact either. A new name does not switch it on again.
+- **An address is never given to anybody else,** also after the reseller has changed it or was closed, because old emails and bookmarks lead there. Old addresses go on showing the brand. Five per reseller at most.
+- **Names and addresses cannot imitate** the platform or another brand. They are compared with accents, digits for letters and `rn` for `m` made equal. Only Latin and Indian letters are possible. `<subdomain>-mail` is the webmail of a brand, so no subdomain ends like that. Imitations of companies outside the platform are not recognised: the platform must look at brands and switch them off.
+- **Emails to customers** have the name of the brand as sender, subject and text. The address of the sender stays that of the platform.
+- **A suspended or closed reseller** keeps its brand and addresses, so that its customers find their mail as before. Signing in to the portal follows the [status](#status-of-a-tenant).
+- **Logos** are PNG, JPEG or WebP. They are checked by their structure and written anew without metadata, animation or anything behind the end, but not decoded. EXIF rotation is lost with the metadata.
+
+**Support contact.** Everybody sees the contact of whoever sells to them: a customer its reseller, a reseller its master or the platform. If nothing was entered, that is what is shown, and never the contact of a level above.
 
 ## Moving a customer
 

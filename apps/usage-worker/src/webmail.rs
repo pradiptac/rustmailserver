@@ -3,9 +3,10 @@
 //! Bulwark shows a visitor of a host it does not know the list of all others. So
 //! the proxy learns of a new host after Bulwark, and forgets one before it.
 
-use std::{collections::BTreeSet, future::Future, io, path::Path, time::Duration};
+use std::{collections::BTreeSet, io, path::Path, time::Duration};
 
-use resellermail_config::WebmailSettings;
+use resellermail_brands::{Colors, LiveBrand, LiveLogo, Tone};
+use resellermail_config::{Portals, WebmailSettings};
 use serde_json::{Map, Value, json};
 use url::{Host, Url};
 
@@ -29,28 +30,43 @@ pub enum WebmailError {
     Write(#[from] io::Error),
 }
 
-/// Colours as `#rrggbb`, and the text on top of them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tone {
-    pub color: String,
-    pub text: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tones {
-    pub light: Tone,
-    pub dark: Tone,
-}
-
 /// One address of the webmail.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Site {
     origin: String,
     host: String,
-    pub name: Option<String>,
-    pub tones: Option<Tones>,
-    /// Name of a file in the directory for logos.
-    pub logo: Option<String>,
+    /// Addresses from before, which lead here.
+    former: Vec<String>,
+    /// Without one, Bulwark shows its own name and colours.
+    look: Option<Look>,
+}
+
+#[derive(Clone, Debug)]
+struct Look {
+    name: String,
+    colors: Colors,
+    logo: Option<LiveLogo>,
+}
+
+impl Look {
+    fn of(brand: LiveBrand) -> Self {
+        Self {
+            name: brand.name,
+            colors: brand.colors,
+            logo: brand.logo,
+        }
+    }
+}
+
+/// Nobody can guess it, and other bytes get another name.
+fn file_name(logo: &LiveLogo) -> Option<String> {
+    let end = match logo.kind.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        _ => return None,
+    };
+    Some(format!("{}.{end}", logo.hash))
 }
 
 impl Site {
@@ -72,16 +88,31 @@ impl Site {
         Ok(Self {
             host: host.to_owned(),
             origin: clean,
-            name: None,
-            tones: None,
-            logo: None,
+            former: Vec::new(),
+            look: None,
         })
     }
+}
 
-    /// The webmail that belongs to no reseller.
-    pub fn platform(origin: &str) -> Result<Self, WebmailError> {
-        Self::new(origin)
+/// The webmail of the platform, and one for each brand with an address.
+pub fn sites(brands: Vec<LiveBrand>, portals: &Portals) -> Result<Vec<Site>, WebmailError> {
+    let mut platform = Site::new(&portals.webmail())?;
+    let mut sites = Vec::new();
+    for brand in brands {
+        if brand.reseller_id.is_none() {
+            platform.look = Some(Look::of(brand));
+        } else if let Some(name) = &brand.subdomain {
+            let mut site = Site::new(&portals.brand_webmail(name))?;
+            for old in &brand.old_subdomains {
+                site.former
+                    .push(Site::new(&portals.brand_webmail(old))?.host);
+            }
+            site.look = Some(Look::of(brand));
+            sites.push(site);
+        }
     }
+    sites.insert(0, platform);
+    Ok(sites)
 }
 
 /// `config.json` of Bulwark. Each host is bound to a server entry of its own, or
@@ -93,19 +124,18 @@ fn bulwark(sites: &[Site], mail_url: &str) -> Value {
             let mut entry = Map::new();
             entry.insert("host".into(), json!(site.host));
             entry.insert("loginServerId".into(), json!(server_id(site)));
-            if let Some(name) = &site.name {
+            if let Some(look) = &site.look {
                 for key in ["appName", "appShortName", "loginCompanyName"] {
-                    entry.insert(key.into(), json!(name));
+                    entry.insert(key.into(), json!(look.name));
                 }
-            }
-            if let Some(tones) = &site.tones {
                 let palette =
                     |tone: &Tone| json!({"primary": tone.color, "primary-foreground": tone.text});
-                let both = json!({"light": palette(&tones.light), "dark": palette(&tones.dark)});
-                entry.insert("palette".into(), both);
-                entry.insert("pwaThemeColor".into(), json!(tones.light.color));
+                let (light, dark) = (palette(&look.colors.light), palette(&look.colors.dark));
+                entry.insert("palette".into(), json!({"light": light, "dark": dark}));
+                entry.insert("pwaThemeColor".into(), json!(look.colors.light.color));
             }
-            if let Some(logo) = &site.logo {
+            let logo = site.look.as_ref().and_then(|look| look.logo.as_ref());
+            if let Some(logo) = logo.and_then(file_name) {
                 let url = format!("/api/admin/{LOGOS}/{logo}");
                 for key in [
                     "loginLogoLightUrl",
@@ -142,11 +172,12 @@ fn in_rule(host: &str) -> String {
 }
 
 /// Rules for Traefik. Whatever they do not name is not found.
-fn traefik(hosts: &BTreeSet<&str>, https: bool, settings: &WebmailSettings) -> Value {
-    if hosts.is_empty() {
+fn traefik(sites: &[&Site], settings: &WebmailSettings) -> Value {
+    if sites.is_empty() {
         return json!({});
     }
-    let known: Vec<String> = hosts.iter().copied().map(in_rule).collect();
+    let https = sites.iter().any(|site| site.origin.starts_with("https:"));
+    let known: Vec<String> = sites.iter().map(|site| in_rule(&site.host)).collect();
     let known = format!("({})", known.join(" || "));
     let router = |rule: String, service: &str, middleware: &str| {
         let mut router = json!({"rule": rule, "service": service, "middlewares": [middleware],
@@ -168,7 +199,7 @@ fn traefik(hosts: &BTreeSet<&str>, https: bool, settings: &WebmailSettings) -> V
     mail["Referrer-Policy"] = json!("no-referrer");
     // Without it, browsers do not open a sign-in window of their own.
     mail["WWW-Authenticate"] = json!("");
-    json!({"http": {
+    let mut rules = json!({"http": {
         "routers": {
             "mail": router(format!("{known} && {MAIL}"), "mail", "mail"),
             "webmail": router(
@@ -182,7 +213,53 @@ fn traefik(hosts: &BTreeSet<&str>, https: bool, settings: &WebmailSettings) -> V
             "mail": service(&settings.mail_url),
             "webmail": service(&settings.server_url),
         },
-    }})
+    }});
+    for site in sites.iter().filter(|site| !site.former.is_empty()) {
+        let name = format!("former-{}", server_id(site));
+        let hosts: Vec<String> = site.former.iter().map(|host| in_rule(host)).collect();
+        rules["http"]["routers"][&name] = router(hosts.join(" || "), "webmail", &name);
+        // Not for ever: the brand can take an old name again.
+        rules["http"]["middlewares"][&name] = json!({"redirectRegex": {
+            "regex": "^https?://[^/]+(.*)$", "replacement": format!("{}${{1}}", site.origin)}});
+    }
+    rules
+}
+
+/// New logos before anything mentions them.
+fn write_logos(dir: &Path, sites: &[Site]) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for logo in logos(sites) {
+        if let Some(name) = file_name(logo) {
+            let path = dir.join(name);
+            if !path.exists() {
+                let new = path.with_extension("new");
+                std::fs::write(&new, &logo.bytes)?;
+                std::fs::rename(new, path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Those that no brand uses any more.
+fn remove_logos(dir: &Path, sites: &[Site]) -> io::Result<()> {
+    let used: BTreeSet<String> = logos(sites).filter_map(file_name).collect();
+    for file in std::fs::read_dir(dir)? {
+        let file = file?;
+        if !file
+            .file_name()
+            .to_str()
+            .is_some_and(|name| used.contains(name))
+        {
+            std::fs::remove_file(file.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn logos(sites: &[Site]) -> impl Iterator<Item = &LiveLogo> {
+    let looks = sites.iter().filter_map(|site| site.look.as_ref());
+    looks.filter_map(|look| look.logo.as_ref())
 }
 
 /// Readers see the old file or the new one, never a part.
@@ -201,24 +278,24 @@ async fn write(
     let config = settings.config_dir.join("config.json");
     let proxy = settings.proxy_dir.join("webmail.yml");
     let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
-    let https = sites.iter().any(|site| site.origin.starts_with("https:"));
-    let rules = |hosts: &BTreeSet<&str>| traefik(hosts, https, settings).to_string();
+    let rules = |sites: &[&Site]| traefik(sites, settings).to_string();
 
-    let wanted: BTreeSet<&str> = sites.iter().map(|site| site.host.as_str()).collect();
-    let (new_config, new_proxy) = (
-        bulwark(sites, &settings.mail_url).to_string(),
-        rules(&wanted),
-    );
+    let new_config = bulwark(sites, &settings.mail_url).to_string();
+    let new_proxy = rules(&sites.iter().collect::<Vec<_>>());
     let old_proxy = read(&proxy);
+    let logos = settings.config_dir.join(LOGOS);
+    write_logos(&logos, sites)?;
     if read(&config) == new_config {
         if old_proxy == new_proxy {
             return Ok(false);
         }
     } else {
-        let open: BTreeSet<&str> = wanted
+        let old: Value = serde_json::from_str(&old_proxy).unwrap_or_default();
+        let old = old["http"]["routers"]["webmail"]["rule"].as_str();
+        let old = old.unwrap_or_default();
+        let open: Vec<&Site> = sites
             .iter()
-            .copied()
-            .filter(|host| old_proxy.contains(&in_rule(host)))
+            .filter(|site| old.contains(&in_rule(&site.host)))
             .collect();
         let without_gone = rules(&open);
         if !old_proxy.is_empty() && old_proxy != without_gone {
@@ -226,20 +303,20 @@ async fn write(
             tokio::time::sleep(noticed).await;
         }
         replace(&config, &new_config)?;
-        if open != wanted {
+        if open.len() != sites.len() {
             tokio::time::sleep(noticed).await;
         }
     }
     replace(&proxy, &new_proxy)?;
+    remove_logos(&logos, sites)?;
     Ok(true)
 }
 
 /// Keeps both files as `sites` says. Never ends.
-pub async fn keep_written<F, R>(settings: &WebmailSettings, sites: F) -> anyhow::Result<()>
-where
-    F: Fn() -> R,
-    R: Future<Output = anyhow::Result<Vec<Site>>>,
-{
+pub async fn keep_written(
+    settings: &WebmailSettings,
+    sites: impl AsyncFn() -> anyhow::Result<Vec<Site>>,
+) -> anyhow::Result<()> {
     loop {
         let step = async {
             let sites = sites().await?;
@@ -267,7 +344,6 @@ mod tests {
             path
         };
         WebmailSettings {
-            origin: "https://webmail.example.com".into(),
             server_url: "http://webmail:3000".into(),
             mail_url: "http://stalwart:8080".into(),
             config_dir: made("webmail"),
@@ -275,20 +351,78 @@ mod tests {
         }
     }
 
-    fn acme() -> Site {
+    fn platform() -> Vec<Site> {
+        vec![Site::new("https://webmail.example.com").unwrap()]
+    }
+
+    fn brand(subdomain: Option<&str>) -> LiveBrand {
         let tone = |color: &str, text: &str| Tone {
             color: color.into(),
             text: text.into(),
         };
-        Site {
-            name: Some("Acme \"Mail\"".into()),
-            tones: Some(Tones {
+        LiveBrand {
+            reseller_id: Some(uuid::Uuid::nil()),
+            name: "Acme & Söhne".into(),
+            colors: Colors {
+                color: "#b91c1c".into(),
+                text_color: "#ffffff".into(),
                 light: tone("#b91c1c", "#ffffff"),
-                dark: tone("#f87171", "#000000"),
+                dark: tone("#f87171", "#0a0a0a"),
+            },
+            logo: Some(LiveLogo {
+                kind: "image/png".into(),
+                hash: "0a1b".into(),
+                bytes: b"image".to_vec(),
             }),
-            logo: Some("0a1b.png".into()),
-            ..Site::new("https://acme-mail.example.com").unwrap()
+            subdomain: subdomain.map(str::to_owned),
+            old_subdomains: Vec::new(),
         }
+    }
+
+    fn portals() -> Portals {
+        let portals = resellermail_config::PortalSettings {
+            admin_url: "https://admin.example.com".into(),
+            reseller_url: "https://reseller.example.com".into(),
+            customer_url: "https://my.example.com".into(),
+            brand_url: "https://{brand}.example.com".into(),
+            webmail_url: "https://webmail.example.com".into(),
+            brand_webmail_url: "https://{brand}-mail.example.com".into(),
+        };
+        portals.check(true).unwrap()
+    }
+
+    /// The platform without a look, and Acme.
+    fn both() -> Vec<Site> {
+        sites(vec![brand(Some("acme"))], &portals()).unwrap()
+    }
+
+    #[test]
+    fn brands_become_sites() {
+        // One without an address uses that of the platform.
+        assert_eq!(sites(vec![brand(None)], &portals()).unwrap().len(), 1);
+        let own = LiveBrand {
+            reseller_id: None,
+            ..brand(None)
+        };
+        let moved = LiveBrand {
+            old_subdomains: vec!["old".into()],
+            ..brand(Some("acme"))
+        };
+        let sites = sites(vec![own, moved], &portals()).unwrap();
+        assert_eq!(sites[0].origin, "https://webmail.example.com");
+        assert_eq!(sites[0].look.as_ref().unwrap().name, "Acme & Söhne");
+        assert_eq!(sites[1].former, ["old-mail.example.com"]);
+
+        let settings = settings(&std::env::temp_dir().join("p7-former"));
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
+        let name = "former-acme-mail_example_com";
+        let (router, to) = (
+            &rules["http"]["routers"][name],
+            &rules["http"]["middlewares"][name],
+        );
+        assert_eq!(router["rule"], "Host(`old-mail.example.com`)");
+        let target = &to["redirectRegex"]["replacement"];
+        assert_eq!(target, "https://acme-mail.example.com${1}");
     }
 
     #[test]
@@ -317,13 +451,12 @@ mod tests {
 
     #[test]
     fn every_host_has_its_own_server_and_brand() {
-        let main = Site::new("https://webmail.example.com").unwrap();
-        let config = bulwark(&[main, acme()], "http://stalwart:8080");
+        let config = bulwark(&both(), "http://stalwart:8080");
         let acme = &config["domainBranding"][1];
         assert_eq!(acme["host"], "acme-mail.example.com");
-        assert_eq!(acme["appName"], "Acme \"Mail\"");
+        assert_eq!(acme["appName"], "Acme & Söhne");
         assert_eq!(acme["loginLogoDarkUrl"], "/api/admin/branding/0a1b.png");
-        assert_eq!(acme["palette"]["dark"]["primary-foreground"], "#000000");
+        assert_eq!(acme["palette"]["dark"]["primary-foreground"], "#0a0a0a");
         for (index, origin) in [
             "https://webmail.example.com",
             "https://acme-mail.example.com",
@@ -346,8 +479,9 @@ mod tests {
     #[test]
     fn the_proxy_names_hosts_and_paths() {
         let settings = settings(&std::env::temp_dir().join("p7-rules"));
-        let hosts = BTreeSet::from(["a.example.com", "b.example.com"]);
-        let rules = traefik(&hosts, true, &settings);
+        let sites = ["https://a.example.com", "https://b.example.com"];
+        let sites = sites.map(|origin| Site::new(origin).unwrap());
+        let rules = traefik(&sites.iter().collect::<Vec<_>>(), &settings);
         let rule = |name: &str| rules["http"]["routers"][name]["rule"].as_str().unwrap();
         let both = "(Host(`a.example.com`) || Host(`b.example.com`)) && ";
         assert!(rule("mail").starts_with(both) && rule("webmail").starts_with(both));
@@ -355,7 +489,7 @@ mod tests {
             rules["http"]["routers"]["mail"]["entryPoints"][0],
             "websecure"
         );
-        assert_eq!(traefik(&BTreeSet::new(), true, &settings), json!({}));
+        assert_eq!(traefik(&[], &settings), json!({}));
     }
 
     /// A new host is open last, one that is gone is closed first.
@@ -364,12 +498,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("p7-write-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let settings = settings(&dir);
-        let main = Site::new("https://webmail.example.com").unwrap();
         let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap_or_default();
         let has = |path: &str| read(path).contains("acme-mail.example.com");
         let state = || (has("webmail/config.json"), has("proxy/webmail.yml"));
-        let main_only = [main.clone()];
-        let both = [main, acme()];
+        let (main_only, both) = (platform(), both());
+        let logo = || dir.join("webmail/branding/0a1b.png").exists();
         let long = Duration::from_secs(60);
         let soon = Duration::from_millis(300);
 
@@ -381,10 +514,12 @@ mod tests {
         assert!(read("proxy/webmail.yml").contains("webmail.example.com"));
         write(&settings, &both, Duration::ZERO).await.unwrap();
         assert_eq!(state(), (true, true));
+        assert!(logo());
         let _ = tokio::time::timeout(soon, write(&settings, &main_only, long)).await;
         assert_eq!(state(), (true, false));
         write(&settings, &main_only, Duration::ZERO).await.unwrap();
         assert_eq!(state(), (false, false));
+        assert!(!logo());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

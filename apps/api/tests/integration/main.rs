@@ -6,6 +6,7 @@
 
 mod abuse;
 mod api_keys;
+mod brands;
 mod charging;
 mod database;
 mod documents;

@@ -6,6 +6,7 @@ mod api_keys;
 mod audit;
 mod auth;
 mod billing_profiles;
+mod brands;
 mod credit_notes;
 mod customers;
 mod domains;
@@ -100,6 +101,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(payments::requests))
         .routes(routes!(payments::request))
         .merge(webhooks::router())
+        .merge(brands::router())
         .routes(routes!(plans::list, plans::create))
         .routes(routes!(plans::get, plans::change))
         .routes(routes!(prices::list, prices::set))

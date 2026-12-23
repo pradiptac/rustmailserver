@@ -18,7 +18,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
-use resellermail_config::AuthSettings;
+use resellermail_config::{AuthSettings, PortalSettings, Portals};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Pace, ReservedNames, Worker};
@@ -45,7 +45,13 @@ use crate::{
 };
 
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
+/// For customers without a brand.
 pub const PORTAL: &str = "https://portal.test";
+pub const ADMIN_PORTAL: &str = "https://admin.test";
+pub const RESELLER_PORTAL: &str = "https://reseller.test";
+pub const WEBMAIL: &str = "https://webmail.brands.test";
+/// Of a brand: `https://<subdomain>.brands.test`.
+pub const BRANDS: &str = "brands.test";
 const TEMPLATE: &str = "resellermail_platform";
 
 /// Name of the mail node that the API of the tests is connected to.
@@ -145,6 +151,7 @@ pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: Value,
+    pub bytes: Vec<u8>,
 }
 
 impl Reply {
@@ -185,7 +192,7 @@ pub struct Call<'a> {
     method: String,
     path: String,
     headers: HeaderMap,
-    body: Option<String>,
+    body: Option<Vec<u8>>,
     peer: IpAddr,
 }
 
@@ -202,8 +209,12 @@ impl Call<'_> {
     }
     /// JSON exactly as it is written.
     pub fn text(mut self, body: String) -> Self {
-        self.body = Some(body);
+        self.body = Some(body.into_bytes());
         self
+    }
+    pub fn file(mut self, content_type: &str, bytes: &[u8]) -> Self {
+        self.body = Some(bytes.to_vec());
+        self.header("content-type", content_type)
     }
     pub fn from(mut self, ip: IpAddr) -> Self {
         self.peer = ip;
@@ -218,7 +229,9 @@ impl Call<'_> {
         }
         let body = match self.body {
             Some(body) => {
-                request = request.header("content-type", "application/json");
+                if !self.headers.contains_key("content-type") {
+                    request = request.header("content-type", "application/json");
+                }
                 Body::from(body)
             }
             None => Body::empty(),
@@ -234,6 +247,7 @@ impl Call<'_> {
             status: parts.status,
             headers: parts.headers,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            bytes: bytes.to_vec(),
         }
     }
 }
@@ -285,6 +299,19 @@ impl Tree {
             &self.master_customer_admin,
         ]
     }
+}
+
+pub fn portals() -> Portals {
+    PortalSettings {
+        admin_url: ADMIN_PORTAL.into(),
+        reseller_url: RESELLER_PORTAL.into(),
+        customer_url: PORTAL.into(),
+        brand_url: format!("https://{{brand}}.{BRANDS}"),
+        webmail_url: WEBMAIL.into(),
+        brand_webmail_url: format!("https://{{brand}}-mail.{BRANDS}"),
+    }
+    .check(true)
+    .unwrap()
 }
 
 fn encryption_keys() -> SecretString {
@@ -342,9 +369,9 @@ impl World {
             signing_key: STANDARD.encode(&signing_key).into(),
             previous_public_keys: String::new(),
             encryption_keys: encryption_keys(),
-            portal_url: PORTAL.into(),
+            portal_url: None,
         };
-        let auth = Auth::new(Db::new(app.clone()), &settings).unwrap();
+        let auth = Auth::new(Db::new(app.clone()), &settings, portals()).unwrap();
         let limits = Limits::new(redis).unwrap();
         let root = pool(admin);
         let queue = Arc::new(FakeQueue {
@@ -364,11 +391,11 @@ impl World {
         let domains = Domains::new(
             Db::new(app.clone()),
             Cloudflare::without_proxy(&format!("{}/cloudflare", internet.url)).unwrap(),
-            ReservedNames::new(["platform.test"]).unwrap(),
+            ReservedNames::new(["platform.test"].into_iter().chain(portals().hosts())).unwrap(),
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let offline = AppState::new(auth, domains, nodes, limits, proxies);
+        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"]);
         let state = offline.clone().with_online_payment(WebhookSecrets {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),
@@ -406,6 +433,8 @@ impl World {
             "wallet",
             "refund",
             "confirm",
+            "branding",
+            "subdomain",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -478,7 +507,7 @@ impl World {
 
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
         let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
-        let emails = resellermail_billing::emails::Emails::new(sealer, PORTAL);
+        let emails = resellermail_billing::emails::Emails::new(sealer, portals());
         resellermail_billing::work::Worker::new(self.auth.db().clone(), emails)
     }
 
@@ -680,6 +709,7 @@ impl World {
             status: done.status,
             body: json!({"data": done.data()["sign_in"]}),
             headers: done.headers,
+            bytes: Vec::new(),
         }
     }
 
@@ -771,7 +801,11 @@ impl World {
 
 /// The token of the link in an email.
 pub fn link_token(message: &Message, page: &str) -> String {
-    let start = format!("{PORTAL}/{page}#token=");
-    let rest = message.text.split_once(&start).expect("no link").1;
+    let (before, rest) = message
+        .text
+        .split_once(&format!("/{page}#token="))
+        .expect("no link");
+    let origin = before.split_whitespace().last().unwrap();
+    assert!(portals().by_origin(origin).is_some(), "{origin}");
     rest.split_whitespace().next().unwrap().to_owned()
 }

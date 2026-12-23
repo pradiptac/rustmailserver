@@ -30,7 +30,6 @@ time.workspace = true
 tokio.workspace = true
 totp-rs.workspace = true
 tracing.workspace = true
-url.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 zxcvbn.workspace = true

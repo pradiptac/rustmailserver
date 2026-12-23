@@ -108,6 +108,13 @@ actions! {
     CreditNoteIssued = "credit_note.issued", "admin";
     ApiKeyCreated = "api_key.created", "security";
     ApiKeyRevoked = "api_key.revoked", "security";
+    // The resource is the reseller, or the nil ID for the platform.
+    BrandChanged = "brand.changed", "admin";
+    BrandLogoChanged = "brand.logo_changed", "admin";
+    BrandLogoRemoved = "brand.logo_removed", "admin";
+    BrandBlocked = "brand.blocked", "admin";
+    BrandUnblocked = "brand.unblocked", "admin";
+    SupportContactChanged = "support_contact.changed", "admin";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

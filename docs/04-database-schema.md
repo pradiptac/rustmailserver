@@ -126,6 +126,21 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 - **Customer:** `billing_blocked_at`, `billing_exempt` and `billing_owed_days`. The trigger that passes a status on to the mail also watches the first.
 - **Lock order:** see [13](13-billing.md#wallet).
 
+## Brands (Phase 7)
+
+`migrations/0014_brands.sql`. The rules are in [07](07-authorization.md#brands). In these tables `reseller_id` `NULL` is the platform.
+
+| Table | Key points |
+|---|---|
+| `reseller.brands` | At most one per reseller. `name_key` is the name with everything that looks alike made equal, and unique. The logo is in the table: 200 KB at most, few rows, and a backup covers it |
+| `reseller.subdomains` | Every address a reseller ever had; `current` marks the one in use. The application can only add rows and change `current` |
+| `reseller.brand_blocks` | Brands the platform switched off. Written in the scopes `platform` and `system` only |
+| `reseller.support_contacts` | Whom customers ask |
+
+- **Reading** covers one's own and those below, **writing** one's own; separate policies as in Billing.
+- **`reseller.applicable_brand`** and **`reseller.seller_of_scope`** run with the rights of the owner, because a customer cannot see its reseller. They answer only for tenants inside the scope.
+- **Nothing is copied to the customer,** so a move changes brand, links and contact at once.
+
 ## Infrastructure, monitoring, audit
 
 - `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.

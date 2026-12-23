@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reseller.support_contacts (reseller_id, email, phone, help_url,\n                 opening_hours)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (reseller_id) DO UPDATE\n             SET email = $2, phone = $3, help_url = $4, opening_hours = $5, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a8aaee03428d596dca227eeae10f72820752bdfc8e5f3e0e9e716967ca4d278"
+}
