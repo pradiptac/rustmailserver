@@ -7,29 +7,32 @@
 | 2 | Resellers, customers, moving customers, staff permissions, cancelling invitations. API only | Same matrix over the hierarchy |
 | 3 | Rest of the mail engine: queue and node health, forwarding decision | Live tests |
 | 4 | Domains, DNS, Cloudflare | A real domain verified |
-| 5 | Mailboxes, jobs, reconciliation, basic outbound limits | Lifecycle through the API; worker killed mid-job |
-| 6 | Billing, wallet, Razorpay | Concurrency and repeated webhooks |
-| 7 | Portals with daisyUI | Every screen uses a real endpoint |
+| 5 | Mailboxes, aliases, forwarding addresses, CSV import, comparison with the mail server, sending limits. API only | Lifecycle through the API; worker killed mid-job |
+| 6 | Billing, wallet, Razorpay, limits by plan, API keys | Concurrency and repeated webhooks |
+| 7 | Portals with daisyUI, screens for all phases so far; autoresponder, filters and protocols of a mailbox | Every screen uses a real endpoint |
 | 8 | Several nodes, migration | Domains on different nodes; migration without loss |
 | 9 | Monitoring, backup, abuse | Documented recovery test |
 | 10 | Hardening | No open critical issue |
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 3 are approved. Phase 4 is implemented, awaiting review. **Its acceptance test is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
+**Status:** Phases 0 to 3 are approved. Phase 4 is implemented, awaiting review. Phase 5 is implemented, waiting for acceptance.
+
+**The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
+
+**Phase 5:** `python3 scripts/test-mailboxes.py` runs the lifecycle through the API with real SMTP and IMAP, also while the worker is killed. It writes the proof of ownership and the DNS results to the database, because its domains do not exist. **Still unproven:** delivery from and to the internet, which needs a server with port 25.
 
 ## Notes for later phases
 
 | Phase | Note |
 |---|---|
-| 5 | **Open from Phase 4**, at the latest with the first real mail server: add a real domain, prove it, publish its records at Cloudflare, and see all of them `verified` |
-| 5 | Forwarding addresses need limits on destinations before customers get them, see [08](08-stalwart-integration.md#forwarding) |
-| 5 | First real mail server: prove that mail from other customers to a suspended domain comes back with 550, and receive mail through the published records |
-| 5 | Block sending until the DNS records of a domain are right |
-| 5 | Refuse to delete a domain that still has mailboxes; today only the mail server refuses, and the domain stays in `deleting` |
-| 5 | Deleting a mailbox must also cancel mail that waits for it |
+| 4 | **Open**, at the latest with the first real mail server: add a real domain, prove it, publish its records at Cloudflare, and see all of them `verified` |
+| 4, 5 | First real mail server: prove that mail from other customers to a suspended domain comes back with 550, and send and receive mail through the published records |
+| 5 | **Open:** deleting a mailbox does not cancel mail that waits for it in the queue, see [08](08-stalwart-integration.md#queue) |
+| 6 | Limits come from the plan: today 200 mailboxes per customer, 20 forwarding addresses per domain and the sending limits are the same for everyone |
 | 7 | Webmail sends from one IP address and hits the server's limit of five messages per second |
-| 5, 6 | Define what a suspension does to mail. Today suspending a customer or reseller stops sign-in to the platform only; its reason is stored. A single domain can be suspended with effect on mail |
+| 6 | An unpaid subscription suspends the customer for `billing`; the mail follows by itself, see [09](09-provisioning-workflow.md#access). Payment must lift only that, never a suspension for abuse |
+| 9 | Limit forwarded mail, which the sending limits do not cover, and decide whether to rewrite its sender |
 | 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
 | 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |
 
@@ -46,7 +49,16 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | Official Stalwart image | Own AGPL-only build | Approved |
 | A user can hold several roles | One home tenant, one role | One answer to "who owns this user" |
 | Notifications in Phase 9 | Account emails in Phase 1 | Invitations and resets need them |
-| API keys in Phase 1 | Phase 5 (**proposal**) | Nothing to automate before mailboxes |
+| API keys in Phase 1 | Phase 6 | Nothing to automate before mailboxes |
 | Management screens with resellers and customers | Phase 7 | Phase 2 is API only |
 | Changing one's email address | Phase 7 (**proposal**) | Accepting the invitation proves the address |
-| Abuse limits in Phase 9 | Basic limits in Phase 5 (**proposal**) | Protects the IP address before launch |
+| Abuse limits in Phase 9 | Basic limits in Phase 5 | Protects the IP address before launch |
+| Table of provisioning jobs | `revision` and `applied_revision` on each row | Only the latest state counts; nothing can run in the wrong order |
+
+## Differences from the approved plan of Phase 5
+
+| Plan | Here | Why |
+|---|---|---|
+| Table `mail.mail_aliases` | Aliases are rows in `mail.addresses` | That table has every address already and makes it unique |
+| Import of up to 500 rows | 200 | A customer can have at most 200 mailboxes until Phase 6 |
+| Comparison finds unknown forwarding addresses | Only unknown mailboxes | `x:MailingList/query` cannot filter by domain |

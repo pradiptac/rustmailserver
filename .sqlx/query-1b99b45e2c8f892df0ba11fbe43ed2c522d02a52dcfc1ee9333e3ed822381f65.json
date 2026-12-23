@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (d.name) d.customer_id\n         FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id\n         WHERE d.name = ANY($4) AND d.status <> 'deleted' AND ($1 OR c.id = $3\n             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                  WHERE ancestor_id = $2))\n         ORDER BY d.name, d.status <> 'active', d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "customer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1b99b45e2c8f892df0ba11fbe43ed2c522d02a52dcfc1ee9333e3ed822381f65"
+}

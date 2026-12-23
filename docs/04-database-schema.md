@@ -1,13 +1,13 @@
 # 04. Database schema
 
-Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them, Phase 3 mail nodes and their checks, Phase 4 domains; each phase adds its tables. Sections of later phases are the target design.
+Database `resellermail_platform`. Phase 0 created the schemas and privileges, Phase 1 tenants, identity and audit, Phase 2 what is needed to manage them, Phase 3 mail nodes and their checks, Phase 4 domains, Phase 5 mailboxes; each phase adds its tables. Sections of later phases are the target design.
 
 ## Roles
 
 | Role | May |
 |---|---|
 | `platform_owner` | Own objects and run migrations. Used only by the one-shot `migrate` process. |
-| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers, mail nodes and domains, no `UPDATE` on checks of mail nodes. |
+| `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers, mail nodes, domains, mailboxes, forwarding addresses and imports, no `UPDATE` on checks of mail nodes. |
 | `stalwart_node01` | Own `stalwart_mail_node01`. Cannot connect to the platform database. |
 
 ## Conventions
@@ -59,48 +59,41 @@ A change locks the tenant itself first (`FOR UPDATE`), then the reseller above i
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
 | `outgoing_emails` | Encrypted queue; the content is erased once handled |
 
-`api_keys` follows with Phase 5 (**proposal**).
+`api_keys` follows with Phase 6.
 
 ## Domains (Phase 4)
 
-`migrations/0008_domains.sql`, `0009_domain_work.sql`
+`migrations/0008_domains.sql`, `0009_domain_work.sql`; `0010_mailboxes.sql` adds the last three columns named below.
 
 | Table | Key points |
 |---|---|
-| `mail.domains` | `id` is also the owner marker on the mail server. `status` is `pending`, `verified`, `active`, `deleting` or `deleted`; a suspension is stored beside it, and the generated column `state` shows both together. `next_run_at`, `leased_until`, `failures` and `last_error` are the worker's: no separate job table is needed. `engine_enabled` is empty while a call to the mail server is not confirmed; the generated `server_work` puts changes there first. Rows are never deleted. |
+| `mail.domains` | `id` is also the owner marker on the mail server. `status` is `pending`, `verified`, `active`, `deleting` or `deleted`; a suspension is stored beside it, and the generated column `state` shows both together. `next_run_at`, `leased_until`, `failures` and `last_error` are the worker's: no separate job table is needed. `engine_enabled` is empty while a call to the mail server is not confirmed; the generated `server_work` puts changes there first. `sending_since` is set once, when SPF and all DKIM keys were right; `unknown_mailboxes` and `mailboxes_compared_at` are the result of the daily comparison. Rows are never deleted. |
 | `mail.domain_dns_records` | One row per record to publish: value, `state`, what was found, last check, since when lookups fail. Before the proof its only row is the `ownership` record, which holds the token. |
 
 - **Unique names:** one *proven* domain per name (`verified`, `active` or `deleting`) on the platform, and one claim per name and customer. Claims of different customers may overlap.
 - **Records belong to the customer of their domain,** enforced by a foreign key on `(domain_id, customer_id)`.
 - **Lock:** adding a domain locks the customer, so that parallel requests cannot pass the limit of 50 open claims.
 
-## Mail (Phase 5)
+## Mailboxes (Phase 5)
 
-```sql
-CREATE TABLE mail.mailboxes (
-    id uuid PRIMARY KEY,
-    customer_id uuid NOT NULL,
-    domain_id uuid NOT NULL,
-    local_part text NOT NULL CHECK (local_part = lower(local_part)),
-    status text NOT NULL CHECK (status IN ('pending', 'provisioning', 'active', 'suspended',
-        'restoration_pending', 'deletion_pending', 'deleted')),
-    suspension_level text CHECK (suspension_level IN ('access_blocked', 'fully_blocked')),
-    suspension_reason text CHECK (suspension_reason IN ('billing', 'abuse', 'admin')),
-    quota_bytes bigint NOT NULL CHECK (quota_bytes > 0),
-    engine_account_id text,
-    purge_after timestamptz,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    -- The mailbox and its domain must belong to the same customer.
-    FOREIGN KEY (domain_id, customer_id) REFERENCES mail.domains (id, customer_id),
-    CHECK ((status = 'suspended') <= (suspension_level IS NOT NULL AND suspension_reason IS NOT NULL))
-);
-CREATE UNIQUE INDEX ON mail.mailboxes (domain_id, local_part) WHERE status <> 'deleted';
-CREATE INDEX ON mail.mailboxes (customer_id);
-```
+`migrations/0010_mailboxes.sql`
 
-An address in use as a mailbox, alias, forwarder or group must be unique across all four. Phase 5 adds `mail.addresses` with one unique index that each of them references.
+| Table | Key points |
+|---|---|
+| `mail.mailboxes` | `status` is `provisioning`, `active`, `purging` or `deleted`. A suspension (`suspension_reason`, `suspension_rank`) and a deletion that can still be taken back (`purge_at`) are stored beside it, so restoring a mailbox brings its suspension back. The generated column `state` shows all together. `password_hash` is filled only until the mail server has it. `missing_since`: the mail server lost the mailbox. Rows are never deleted. |
+| `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
+| `mail.mail_forwarders` | One to five `destinations`. `on_server` is empty while a call to the mail server is not confirmed. Rows are never deleted. |
+| `mail.mailbox_imports` | One row per CSV import, with the number of mailboxes. No passwords and no file. |
+| `mail.mailbox_usage_snapshots` | Used bytes and quota per mailbox and day, for 90 days. Removed with the mailbox. |
 
-Other tables: `mail_aliases`, `mail_forwarders`, `mail_groups`, `mailbox_settings`, `mail_node_assignments`, `mailbox_usage_snapshots` (partitioned by month).
+- **`revision` and `applied_revision`** instead of a job table. Each change raises the first; the worker stores in the second what the mail server has. A new password shows as a filled `password_hash` instead. Only the latest state counts, so ten changes need one call, nothing can run in the wrong order, and a change during the work stays visible as a difference. `next_run_at`, `leased_until`, `failures` and `last_error` work as for domains; `urgent` puts blocking, deleting and new passwords first.
+- **One function decides access:** `mail.mailbox_access` turns suspension, deletion, status of the customer and `sending_since` into `full`, `no_sending`, `blocked` or `refused`. The worker and the view `mail.mailbox_details`, which the API reads, both use it, so what is shown is what is applied. The rules are in [09](09-provisioning-workflow.md#access).
+- **Triggers pass changes on:** a new status or suspension reason of a customer raises the revision of its mailboxes and forwarding addresses, and `sending_since` that of the mailboxes of the domain. Whoever changes a customer, by whatever way, cannot forget its mail.
+- **Mailbox, address and domain belong to the same customer,** enforced by foreign keys that include `customer_id`.
+- **Locks:** from the customer down to the domain (`FOR SHARE`) and the mailbox. The lock on the customer keeps parallel requests within its 200 mailboxes and a domain's 20 forwarding addresses; the one on the domain keeps it from being deleted while an address is added.
+- **`request_key`** is the `Idempotency-Key` of the client, unique per customer.
+
+Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 ## Billing (Phase 6)
 
@@ -138,7 +131,6 @@ A charge locks the wallet row (`SELECT ... FOR UPDATE`), inserts the ledger row 
 ## Infrastructure, monitoring, audit
 
 - `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
-- `infrastructure.provisioning_jobs`: see [09](09-provisioning-workflow.md).
 - `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.
 - Other tables in `monitoring`: append-only metrics and events, partitioned by month.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.
@@ -151,8 +143,8 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 |---|---|
 | `system` | Everything. For sign-in, links, workers and server commands. |
 | `platform` | Everything except attempt counters |
-| `reseller:<id>` | The reseller, those below it, their customers, and all their users and domains |
-| `customer:<id>` | The customer, its users and its domains |
+| `reseller:<id>` | The reseller, those below it, their customers, and all their users, domains and mailboxes |
+| `customer:<id>` | The customer, its users, domains and mailboxes |
 | missing or unknown | Nothing |
 
 Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.

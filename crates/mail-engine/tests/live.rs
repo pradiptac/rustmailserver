@@ -42,6 +42,27 @@ fn argon2id(password: &str) -> String {
         .to_string()
 }
 
+/// Creates a password for an app, as the owner of the mailbox can.
+async fn app_password(user: &str, password: &str) -> String {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let create = json!({"create": {"a": {"description": "phone"}}});
+    let reply: Value = client
+        .post(format!("{}/jmap/", env("LIVE_MAIL_URL")))
+        .basic_auth(user, Some(password))
+        .json(&json!({
+            "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [["x:AppPassword/set", create, "0"]],
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let secret = &reply["methodResponses"][0][1]["created"]["a"]["secret"];
+    secret.as_str().unwrap_or_else(|| panic!("{reply}")).into()
+}
+
 /// Messages in INBOX, or the server's refusal.
 fn inbox(user: &str, password: &str) -> Result<usize, String> {
     let tls = native_tls::TlsConnector::builder()
@@ -344,11 +365,31 @@ async fn domain_and_mailbox_lifecycle() {
     assert_eq!(recipient.status, DeliveryStatus::Delayed);
     queue.cancel_message(&waiting.messages[0].id).await.unwrap();
 
-    // Password reset, with a hash as the platform does it.
+    // Two mailboxes swap their aliases: the first attempts free the old ones.
+    let with = |name: &str| AccountSettings {
+        aliases: vec![name.into()],
+        ..settings.clone()
+    };
+    let (x, y) = (with("x"), with("y"));
+    engine.configure_account(&alice_account, &x).await.unwrap();
+    engine.configure_account(&bob_account, &y).await.unwrap();
+    let conflict = engine.configure_account(&alice_account, &y).await;
+    assert!(
+        matches!(conflict, Err(MailError::Conflict(_))),
+        "{conflict:?}"
+    );
+    engine.configure_account(&bob_account, &x).await.unwrap();
+    engine.configure_account(&alice_account, &y).await.unwrap();
+
+    // Password reset, with a hash as the platform does it. It also ends
+    // passwords that somebody who knew the old one gave to apps.
+    let app = app_password(&bob, PASSWORD).await;
+    assert!(inbox(&bob, &app).is_ok());
     let hash = SecretString::from(argon2id(NEW_PASSWORD));
     engine.set_password(&bob_account, &hash).await.unwrap();
     assert!(inbox(&bob, PASSWORD).is_err());
     assert_eq!(inbox(&bob, NEW_PASSWORD), Ok(4));
+    assert!(inbox(&bob, &app).is_err());
 
     // Deletion, blocked while mailboxes remain.
     assert_eq!(

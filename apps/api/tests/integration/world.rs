@@ -376,6 +376,7 @@ impl World {
         for limit in [
             "search",
             "mailbox",
+            "mailbox-change",
             "create",
             "check",
             "cloudflare",

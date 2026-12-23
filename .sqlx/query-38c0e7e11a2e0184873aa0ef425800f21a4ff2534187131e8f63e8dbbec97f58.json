@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers\n         SET status = $2, status_rank = $4, updated_at = now(),\n             suspension_reason = CASE WHEN $2 = 'closed' THEN suspension_reason ELSE $3 END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38c0e7e11a2e0184873aa0ef425800f21a4ff2534187131e8f63e8dbbec97f58"
+}

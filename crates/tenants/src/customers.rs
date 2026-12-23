@@ -45,9 +45,11 @@ impl TryFrom<Row> for Customer {
             contact_email: row.contact_email,
             contact_phone: row.contact_phone,
             status: TenantStatus::parse(&row.status)?,
+            // A closed one only keeps it for its mail.
             suspension_reason: row
                 .suspension_reason
                 .as_deref()
+                .filter(|_| row.status == "suspended")
                 .map(SuspensionReason::parse)
                 .transpose()?,
             created_at: row.created_at,
@@ -155,10 +157,12 @@ async fn select(
 /// Finds and locks a customer.
 async fn target(tx: &mut ScopedTx, id: CustomerId) -> Result<(Customer, Current), TenantError> {
     let id = id.as_uuid();
-    // Lock first: what is read afterwards is then current. Row-level security
+    // Lock first: what is read afterwards is then current. Not FOR UPDATE, for
+    // which everybody would wait who adds something to the customer: they may
+    // hold a mailbox that a change of the status needs. Row-level security
     // already limits this statement to the scope.
     let row = sqlx::query!(
-        "SELECT status, status_rank FROM customer.customers WHERE id = $1 FOR UPDATE",
+        "SELECT status, status_rank FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
         id
     )
     .fetch_optional(tx.conn())
@@ -410,7 +414,8 @@ async fn may_leave(tx: &mut ScopedTx, actor: &Identity, reseller: Uuid) -> Resul
     current.may_change(actor)
 }
 
-/// Stores the status with its audit entry and commits.
+/// Stores the status with its audit entry and commits. Closing keeps the reason
+/// of a suspension: mail of a customer blocked for abuse stays refused.
 async fn set_status(
     mut tx: ScopedTx,
     entry: &Entry<'_>,
@@ -422,7 +427,8 @@ async fn set_status(
     let rank = (status != TenantStatus::Active).then(|| entry.actor.authority());
     sqlx::query!(
         "UPDATE customer.customers
-         SET status = $2, suspension_reason = $3, status_rank = $4, updated_at = now()
+         SET status = $2, status_rank = $4, updated_at = now(),
+             suspension_reason = CASE WHEN $2 = 'closed' THEN suspension_reason ELSE $3 END
          WHERE id = $1",
         id,
         status.as_str(),

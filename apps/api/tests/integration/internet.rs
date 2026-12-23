@@ -507,6 +507,22 @@ impl MailEngine for FakeEngine {
     ) -> Result<EngineForwarderId, MailError> {
         let address = self.address(&request.domain_id, &request.local_part)?;
         self.called(format!("provide {address}"))?;
+        let refused = |to: &String| to.ends_with(".refused");
+        if request.destinations.iter().any(refused) {
+            return Err(MailError::InvalidInput {
+                message: "Invalid email address".into(),
+                properties: vec!["recipients".into()],
+            });
+        }
+        let owner = self
+            .forwarders
+            .lock()
+            .unwrap()
+            .get(&address)
+            .map(|(owner, _)| *owner);
+        if owner.is_some_and(|owner| owner != request.owner_ref) {
+            return Err(MailError::Conflict("belongs to another owner".into()));
+        }
         self.forwarders
             .lock()
             .unwrap()

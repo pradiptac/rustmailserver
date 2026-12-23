@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                 SELECT m.id FROM mail.mailboxes m\n                 JOIN mail.domains d ON d.id = m.domain_id\n                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE n.name = $1 AND m.status <> 'deleted' AND m.next_run_at <= now()\n                   AND (m.leased_until IS NULL OR m.leased_until <= now())\n                   AND (m.urgent OR NOT $3)\n                 ORDER BY m.server_work DESC, m.next_run_at\n                 LIMIT 1 FOR UPDATE OF m SKIP LOCKED\n             )\n             UPDATE mail.mailboxes m SET leased_until = now() + make_interval(secs => $2)\n             FROM due WHERE m.id = due.id RETURNING m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e7e508716f47c2ee383e44e6fe360f16019e46777650a636bda0cbbcfc91f0d"
+}

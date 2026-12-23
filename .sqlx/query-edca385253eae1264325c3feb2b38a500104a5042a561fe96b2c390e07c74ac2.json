@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                    SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id!\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    WHERE f.id = $1\n                    ",
+  "query": "\n                    SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id!\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    WHERE f.id = $1\n                    ",
   "describe": {
     "columns": [
       {
@@ -33,6 +33,17 @@
       },
       {
         "ordinal": 3,
+        "name": "domain",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "local_part",
         "type_info": "Text",
         "origin": {
@@ -43,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "destinations",
         "type_info": "TextArray",
         "origin": {
@@ -54,19 +65,19 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "deleting!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "refused!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "domain_engine_id!",
         "type_info": "Text",
         "origin": {
@@ -77,7 +88,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "engine_id",
         "type_info": "Text",
         "origin": {
@@ -88,7 +99,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "on_server",
         "type_info": "Bool",
         "origin": {
@@ -99,7 +110,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "revision",
         "type_info": "Int8",
         "origin": {
@@ -110,7 +121,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "failures",
         "type_info": "Int2",
         "origin": {
@@ -121,7 +132,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -143,6 +154,7 @@
       null,
       false,
       false,
+      false,
       null,
       null,
       true,
@@ -153,5 +165,5 @@
       false
     ]
   },
-  "hash": "5bebc8c2650e6595d87685c5db71fb9f232b929a5c025e9c82de8dd7df46f853"
+  "hash": "edca385253eae1264325c3feb2b38a500104a5042a561fe96b2c390e07c74ac2"
 }

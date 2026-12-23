@@ -20,18 +20,19 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `nodes` | 3 | Mail nodes: registration, checks, state, mail queue with audit entries |
 | `dns` | 4 | Looks records up at two resolvers, compares them by meaning, sets them at Cloudflare. Knows no tenants |
 | `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
-| `mailboxes`, `aliases`, `provisioning` | 5 | Lifecycle, jobs, reconciliation |
+| `mailboxes` | 5 | Mailboxes, aliases, forwarding addresses and CSV import for users; the steps of the provisioning worker, comparison included. One crate, because all share the addresses and the locks |
 | `plans`, `subscriptions`, `billing`, `payments`, `wallet` | 6 | Money |
 | `mail-nodes` | 8 | Placement, migration; extends `nodes` |
 | `usage`, `monitoring`, `abuse` | 9 | Operations |
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `dns` depends only on `crypto`. The loops of `monitoring-worker` and `provisioning-worker` are libraries, so that the integration tests can use them.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. The loops of `monitoring-worker` and `provisioning-worker` are libraries, so that the integration tests can use them.
 
 ## Rules
 
 - `unsafe` is forbidden; `unwrap`, `expect`, `panic` and `print` are compile errors outside tests.
 - Libraries return typed errors (`thiserror`). `anyhow` is for binaries only.
+- A new dependency needs a reason. `csv` (Phase 5): spreadsheets write quoted cells with commas and line breaks inside, which splitting at commas gets wrong.
 - Secrets are `SecretString`, which prints as `[REDACTED]`.
 - SQL uses `sqlx::query!` with committed metadata in `.sqlx`. After changing a query: `eval "$(scripts/test-db.sh)"; cargo sqlx migrate run; cargo sqlx prepare --workspace` (needs `sqlx-cli` 0.9). CI checks that it is current.

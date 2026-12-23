@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n               coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS \"onward!\",\n               coalesce(bool_or(EXISTS (\n                   SELECT FROM unnest(f.destinations) destination\n                   WHERE regexp_replace(destination, '\\+[^@]*@', '@') = $2)), false) AS \"from_other!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.customer_id = $1 AND f.status = 'active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "onward!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "from_other!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a94afe3538fb4ed89eaf56db67b40bd8b1c12dc6356d06d6a607186c85f4ea47"
+}

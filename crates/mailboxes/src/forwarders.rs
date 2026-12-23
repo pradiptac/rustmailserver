@@ -84,7 +84,9 @@ impl Row {
             },
             pending: self.server_work,
             created_at: self.created_at,
-            last_error: self.last_error.filter(|_| platform),
+            last_error: self
+                .last_error
+                .filter(|error| platform || error == "invalid_input"),
         })
     }
 }
@@ -136,14 +138,19 @@ fn parse_destinations(
     for destination in destinations {
         let valid = normalize_email(destination).and_then(|text| {
             let (local_part, domain) = text.rsplit_once('@')?;
-            let local_part = local_part.is_ascii().then_some(local_part)?;
+            // As the mail server wants it. Only that one knows all top-level
+            // domains; what it refuses is shown as the last error.
+            let dots = local_part.starts_with('.')
+                || local_part.ends_with('.')
+                || local_part.contains("..");
+            let local_part = (local_part.is_ascii() && !dots).then_some(local_part)?;
             Some(format!("{local_part}@{}", normalize_name(domain).ok()?))
         });
         let valid = valid.ok_or(invalid(
             "destinations",
             "Enter complete addresses, like name@example.com.",
         ))?;
-        if valid == address.to_string() {
+        if without_extension(&valid) == address.to_string() {
             return Err(invalid(
                 "destinations",
                 "An address cannot forward to itself.",
@@ -160,6 +167,15 @@ fn parse_destinations(
     Ok(parsed.into_iter().collect())
 }
 
+/// The mail server delivers name+anything@ like name@.
+fn without_extension(address: &str) -> String {
+    let Some((local_part, domain)) = address.rsplit_once('@') else {
+        return address.to_owned();
+    };
+    let name = local_part.split('+').next().unwrap_or_default();
+    format!("{name}@{domain}")
+}
+
 /// Mail goes through one forwarding address at most. The mail server stops
 /// loops here, but not those over other servers. Needs the lock on the customer.
 async fn check_chain(
@@ -168,15 +184,21 @@ async fn check_chain(
     address: &str,
     destinations: &[String],
 ) -> Result<(), MailboxError> {
+    let destinations: Vec<String> = destinations
+        .iter()
+        .map(|address| without_extension(address))
+        .collect();
     let chain = sqlx::query!(
         r#"SELECT
                coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS "onward!",
-               coalesce(bool_or($2 = ANY(f.destinations)), false) AS "from_other!"
+               coalesce(bool_or(EXISTS (
+                   SELECT FROM unnest(f.destinations) destination
+                   WHERE regexp_replace(destination, '\+[^@]*@', '@') = $2)), false) AS "from_other!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
            WHERE f.customer_id = $1 AND f.status = 'active'"#,
         customer,
         address,
-        destinations
+        &destinations
     )
     .fetch_one(tx.conn())
     .await?;

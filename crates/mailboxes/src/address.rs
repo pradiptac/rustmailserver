@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use resellermail_domains::normalize_name;
 use resellermail_rbac::ScopedTx;
 use uuid::Uuid;
@@ -153,6 +155,31 @@ pub(crate) async fn place(tx: &mut ScopedTx, domain: &str) -> Result<Place, Mail
         "suspended" => Err(MailboxError::Conflict("This domain is suspended.")),
         _ => Err(MailboxError::Conflict("This domain is being deleted.")),
     }
+}
+
+/// Whose these domains are, as [`place`] sees it but without locks. Unknown ones
+/// are left out.
+pub(crate) async fn customers_of(
+    tx: &mut ScopedTx,
+    domains: &BTreeSet<&str>,
+) -> Result<BTreeSet<Uuid>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    let names: Vec<String> = domains.iter().map(|&name| name.to_owned()).collect();
+    let customers = sqlx::query_scalar!(
+        "SELECT DISTINCT ON (d.name) d.customer_id
+         FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id
+         WHERE d.name = ANY($4) AND d.status <> 'deleted' AND ($1 OR c.id = $3
+             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                  WHERE ancestor_id = $2))
+         ORDER BY d.name, d.status <> 'active', d.id",
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        &names
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(customers.into_iter().collect())
 }
 
 /// Who uses an address.

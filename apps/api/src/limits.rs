@@ -36,6 +36,12 @@ pub const CREATE: Limit = limit("create", 200, 3600);
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
 /// New mailboxes and forwarding addresses per user.
 pub const MAILBOX: Limit = limit("mailbox", 300, 3600);
+/// Changes of mailboxes and forwarding addresses per user. Each is work for the
+/// mail server. Blocking must also be possible without Redis.
+pub const MAILBOX_CHANGE: Limit = Limit {
+    fail_open: true,
+    ..limit("mailbox-change", 600, 3600)
+};
 /// New passwords of mailboxes per user. Each is hashed.
 pub const MAILBOX_PASSWORD: Limit = limit("mailbox-password", 60, 3600);
 /// Each hashes up to 200 passwords.

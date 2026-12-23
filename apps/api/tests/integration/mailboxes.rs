@@ -463,6 +463,16 @@ async fn the_status_of_the_customer_reaches_its_mail() {
         status(&of_customer("restore"), Value::Null).await,
         (Full, true)
     );
+    // Closing does not soften a block for abuse.
+    status(&of_customer("suspend"), because("abuse")).await;
+    assert_eq!(
+        status(&of_customer("close"), Value::Null).await,
+        (Refused, false)
+    );
+    assert_eq!(
+        status(&of_customer("restore"), Value::Null).await,
+        (Full, true)
+    );
     // Mail of the customers of a suspended reseller keeps working.
     let path = format!("/resellers/{reseller}/suspend");
     assert_eq!(status(&path, because("abuse")).await, (Full, true));
@@ -1169,6 +1179,10 @@ async fn an_import_creates_all_or_nothing() {
     import(&right, "k2").await.expect(422);
     import("address\nx@example.com\n", "k1").await.expect(409);
 
+    // As many rows, but others.
+    let others = right.replace("eva@", "ida@");
+    import(&others, "k1").await.expect(409);
+
     w.provision_later().await;
     let id = first.data()["id"].as_str().unwrap();
     let path = format!("/mailboxes/imports/{id}");
@@ -1213,4 +1227,255 @@ async fn an_import_stays_with_one_customer_and_its_limit() {
     act(&w, &boss, "00000000-0000-0000-0000-000000000000", "check")
         .await
         .expect(404);
+}
+
+// Found in the security review ----------------------------------------------------------
+
+/// The worker holds a mailbox and then writes something that belongs to the
+/// customer, while the customer is suspended.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn suspending_a_customer_does_not_deadlock_with_its_mailboxes() {
+    let (w, customer, _, id) = with_anna().await;
+    let boss = platform(&w).await;
+    let id: Uuid = id.parse().unwrap();
+    w.sql("DELETE FROM mail.mailbox_usage_snapshots").await;
+    let mut tx = w.root.begin().await.unwrap();
+    sqlx::query("SELECT id FROM mail.mailboxes WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let path = format!("/customers/{customer}/suspend");
+    let suspend = call(&w, &boss, "POST", &path, because("abuse"));
+    let worker = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        sqlx::query("INSERT INTO mail.mailbox_usage_snapshots VALUES ($1, $2, current_date, 1, 1)")
+            .bind(id)
+            .bind(customer)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(suspend, worker);
+    reply.expect(200);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn repeated_requests_do_not_push_others_back() {
+    let (w, _, token, id) = with_anna().await;
+    for _ in 0..3 {
+        mailbox(&w, &token, &id, "suspend", because("admin"))
+            .await
+            .expect(200);
+        w.provision().await;
+        assert_eq!(
+            column(&w, &id, "revision = applied_revision")
+                .await
+                .unwrap(),
+            "true"
+        );
+    }
+    let count = "SELECT count(*) FROM audit.audit_logs
+                 WHERE resource_id = $1 AND action = 'mailbox.suspended'";
+    assert_eq!(w.count(count, id.parse().unwrap()).await, 1);
+    assert_eq!(column(&w, &id, "revision").await.as_deref(), Some("2"));
+
+    // Outside its own lane, urgent work waits its turn.
+    let ben = id_of(
+        create(&w, &token, "ben@example.com")
+            .await
+            .expect(202)
+            .data(),
+    );
+    mailbox(&w, &token, &id, "suspend", because("abuse"))
+        .await
+        .expect(200);
+    assert!(w.mailbox_worker().run_once(Lane::Mailboxes).await.unwrap());
+    assert_eq!(show(&w, &token, &ben).await["pending"], false);
+    assert_eq!(show(&w, &token, &id).await["pending"], true);
+}
+
+async fn soon_due(w: &World, table: &str) -> i64 {
+    let sql = format!(
+        "SELECT count(*) FROM {table}
+         WHERE next_run_at - now() BETWEEN interval '30 s' AND interval '1 min'"
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(&w.root)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn blocking_follows_soon_after_an_outage() {
+    let (w, customer, token, id) = with_anna().await;
+    let boss = platform(&w).await;
+    let domain = show(&w, &token, &id).await["domain"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    forward(&w, &token, "team@example.com", &["x@example.org"])
+        .await
+        .expect(202);
+    w.provision().await;
+    *w.engine.fails.lock().unwrap() = Some(MailError::Unavailable("down".into()));
+    let path = format!("/customers/{customer}/suspend");
+    call(&w, &boss, "POST", &path, because("abuse"))
+        .await
+        .expect(200);
+    let path = format!("/domains/{domain}/suspend");
+    call(&w, &boss, "POST", &path, because("abuse"))
+        .await
+        .expect(200);
+    w.sql("UPDATE mail.domains SET failures = 9; UPDATE mail.mailboxes SET failures = 9; UPDATE mail.mail_forwarders SET failures = 9")
+        .await;
+    w.provision().await;
+    let soon = "next_run_at - now() BETWEEN interval '30 s' AND interval '1 min'";
+    assert_eq!(column(&w, &id, soon).await.as_deref(), Some("true"));
+    assert_eq!(soon_due(&w, "mail.mail_forwarders").await, 1);
+    assert_eq!(soon_due(&w, "mail.domains").await, 1);
+    // What only the server can clear up needs no attempt every minute.
+    *w.engine.fails.lock().unwrap() = Some(MailError::Forbidden("no".into()));
+    w.sql("UPDATE mail.mailboxes SET next_run_at = now()").await;
+    w.provision().await;
+    assert_eq!(column(&w, &id, soon).await.as_deref(), Some("false"));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nothing_disappears_from_a_suspended_domain_or_mailbox() {
+    let (w, _, token, id) = with_anna().await;
+    let boss = platform(&w).await;
+    let path = format!("/mailboxes/{id}/aliases");
+    let aliases = |names: Value| call(&w, &token, "PUT", &path, json!({"aliases": names}));
+    aliases(json!(["info"])).await.expect(200);
+    mailbox(&w, &boss, &id, "suspend", because("abuse"))
+        .await
+        .expect(200);
+    // A new mailbox with this name would work again.
+    aliases(json!([])).await.expect(403);
+    aliases(json!(["info", "sales"])).await.expect(200);
+    mailbox(&w, &boss, &id, "restore", Value::Null)
+        .await
+        .expect(200);
+
+    let domain = show(&w, &token, &id).await["domain"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/domains/{domain}/suspend");
+    call(&w, &boss, "POST", &path, because("abuse"))
+        .await
+        .expect(200);
+    remove(&w, &token, &id, "?permanent=true").await.expect(403);
+    aliases(json!([])).await.expect(403);
+    remove(&w, &boss, &id, "?permanent=true").await.expect(202);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn extensions_do_not_hide_a_chain() {
+    let (w, _, token, _) = ready().await;
+    forward(&w, &token, "a@example.com", &["a+x@example.com"])
+        .await
+        .expect(422);
+    forward(&w, &token, "a@example.com", &["b+x@example.com"])
+        .await
+        .expect(202);
+    forward(&w, &token, "b@example.com", &["x@example.org"])
+        .await
+        .expect(422);
+    forward(&w, &token, "c@example.com", &["a+y+z@example.com"])
+        .await
+        .expect(422);
+    forward(&w, &token, "c@example.com", &["x+y@example.org"])
+        .await
+        .expect(202);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_refused_forwarding_address_can_be_corrected_and_deleted() {
+    let (w, _, token, _) = ready().await;
+    for wrong in ["a..b@example.org", ".a@example.org", "a.@example.org"] {
+        forward(&w, &token, "team@example.com", &[wrong])
+            .await
+            .expect(422);
+    }
+    let made = async |address: &str| {
+        let made = forward(&w, &token, address, &["a@example.refused"])
+            .await
+            .expect(202);
+        format!("/forwarders/{}", id_of(made.data()))
+    };
+    let (team, all) = (
+        made("team@example.com").await,
+        made("all@example.com").await,
+    );
+    w.provision().await;
+    // Whoever entered it can see that it is wrong.
+    let shown = call(&w, &token, "GET", &team, Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(shown.data()["last_error"], "invalid_input");
+    call(&w, &token, "DELETE", &team, Value::Null)
+        .await
+        .expect(204);
+    let body = json!({"destinations": ["a@example.org"]});
+    call(&w, &token, "PATCH", &all, body).await.expect(200);
+    w.provision().await;
+    call(&w, &token, "GET", &team, Value::Null)
+        .await
+        .expect(404);
+    assert_eq!(w.engine.forwards("team@example.com"), None);
+    assert_eq!(
+        w.engine.forwards("all@example.com").unwrap(),
+        ["a@example.org"]
+    );
+
+    // The server has the address from elsewhere: ours goes, the other stays.
+    let other = (Uuid::now_v7(), vec!["x@example.org".to_owned()]);
+    w.engine
+        .forwarders
+        .lock()
+        .unwrap()
+        .insert("new@example.com".into(), other);
+    let new = forward(&w, &token, "new@example.com", &["y@example.org"])
+        .await
+        .expect(202);
+    let new = format!("/forwarders/{}", id_of(new.data()));
+    w.provision().await;
+    call(&w, &token, "DELETE", &new, Value::Null)
+        .await
+        .expect(204);
+    w.provision().await;
+    call(&w, &token, "GET", &new, Value::Null).await.expect(404);
+    assert_eq!(
+        w.engine.forwards("new@example.com").unwrap(),
+        ["x@example.org"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_import_for_two_customers_locks_neither() {
+    let (w, _, _, _) = ready().await;
+    let customer = w.customer(None).await;
+    let other = admin_of(&w, customer).await;
+    active(&w, &other, "example.org").await;
+    let boss = platform(&w).await;
+    let mut tx = w.root.begin().await.unwrap();
+    sqlx::query("SELECT id FROM customer.customers FOR UPDATE")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let csv = json!({"csv": "address\na@example.com\nb@example.org\n"});
+    let import = call(&w, &boss, "POST", "/mailboxes/import", csv);
+    let reply = tokio::time::timeout(Duration::from_secs(3), import).await;
+    let reply = reply.expect("waits for a lock").expect(422);
+    assert!(reply.body["error"]["fields"]["csv"].is_string());
 }

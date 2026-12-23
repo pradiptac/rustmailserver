@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     Entry, MAX_MAILBOXES, MIB, MailboxError, Mailboxes,
-    address::{Place, place},
+    address::{Place, customers_of, place},
     invalid,
     manage::{KEY_USED, Source, Spec, check_room, insert, valid_key},
 };
@@ -314,6 +314,13 @@ impl Mailboxes {
         MailboxError,
     > {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        // Before anything is locked: two imports that mix customers would
+        // otherwise wait for each other.
+        let names: BTreeSet<&str> = lines
+            .iter()
+            .map(|line| line.spec.address.domain.as_str())
+            .collect();
+        one_customer(&customers_of(&mut tx, &names).await?)?;
         let mut places = BTreeMap::new();
         let mut problems = Problems::default();
         let mut refused: BTreeMap<&str, &'static str> = BTreeMap::new();
@@ -329,8 +336,6 @@ impl Mailboxes {
             match place(&mut tx, domain).await {
                 Ok(place) => {
                     places.insert(domain.to_owned(), place);
-                    // Before another customer is locked: two imports would
-                    // otherwise wait for each other.
                     common_customer(&places)?;
                 }
                 Err(MailboxError::Invalid { message, .. } | MailboxError::Conflict(message)) => {
@@ -343,14 +348,28 @@ impl Mailboxes {
         problems.check()?;
         let customer = common_customer(&places)?;
         let known = sqlx::query!(
-            "SELECT id, total FROM mail.mailbox_imports WHERE customer_id = $1 AND request_key = $2",
+            "SELECT id FROM mail.mailbox_imports WHERE customer_id = $1 AND request_key = $2",
             customer,
             key
         )
         .fetch_optional(tx.conn())
         .await?;
         if let Some(known) = known {
-            if usize::try_from(known.total).ok() != Some(lines.len()) {
+            let mut before = sqlx::query_scalar!(
+                r#"SELECT m.local_part || '@' || d.name AS "address!"
+                   FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+                   WHERE m.import_id = $1"#,
+                known.id
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            let mut now: Vec<String> = lines
+                .iter()
+                .map(|line| line.spec.address.to_string())
+                .collect();
+            before.sort();
+            now.sort();
+            if before != now {
                 return Err(KEY_USED);
             }
             let import = find(&mut tx, known.id).await?;
@@ -393,15 +412,20 @@ const fn repeated(import: Import) -> ImportResult {
     }
 }
 
-fn common_customer(places: &BTreeMap<String, Place>) -> Result<Uuid, MailboxError> {
-    let customers: BTreeSet<Uuid> = places.values().map(|place| place.customer).collect();
-    match customers.first() {
-        Some(customer) if customers.len() == 1 => Ok(*customer),
-        _ => Err(invalid(
+/// `None` if no domain is known.
+fn one_customer(customers: &BTreeSet<Uuid>) -> Result<Option<Uuid>, MailboxError> {
+    if customers.len() > 1 {
+        return Err(invalid(
             "csv",
             "All addresses must belong to the same customer.",
-        )),
+        ));
     }
+    Ok(customers.first().copied())
+}
+
+fn common_customer(places: &BTreeMap<String, Place>) -> Result<Uuid, MailboxError> {
+    let customers = places.values().map(|place| place.customer).collect();
+    one_customer(&customers)?.ok_or(MailboxError::Data("customer of an import"))
 }
 
 #[cfg(test)]

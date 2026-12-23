@@ -485,6 +485,8 @@ impl Domains {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let (DomainDetail { domain, .. }, rank) = target(&mut tx, id).await?;
         if domain.status == DomainStatus::Deleting {
+            // Releases the lock now, not some time after the answer.
+            tx.commit().await?;
             return Ok(());
         }
         may_lift(actor, rank)?;

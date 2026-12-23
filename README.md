@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 4 implemented, awaiting review; the test with a real domain is still open.** The API manages resellers, customers, staff permissions and domains, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. Customers prove that they own a domain, get its DNS records checked, and can set them at Cloudflare. The API also watches the mail server and its queue of waiting messages. The portal has no screens for this yet, and there are no mailboxes or billing in the API. Not ready for production.
+**Status: Phase 5 implemented, waiting for acceptance; the test of Phase 4 with a real domain is still open.** The API manages resellers, customers, staff permissions, domains and mailboxes, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. Customers prove that they own a domain, get its DNS records checked, and can set them at Cloudflare. In their domains they create mailboxes, aliases and forwarding addresses, one by one or from a CSV file; the mail server limits how much each may send. The API also watches the mail server and its queue of waiting messages. The portal has no screens for this yet, and there is no billing. Mail from and to the internet has not been tested yet. Not ready for production.
 
 ## Start
 
@@ -22,7 +22,7 @@ docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resell
 
 Emails of the platform go to a local mailbox at <http://127.0.0.1:8025>, never to real people.
 
-Create a domain and a mailbox (needs Rust):
+Create a domain and a mailbox directly on the mail server, without the platform (needs Rust):
 
 ```bash
 export RM__MAIL__BASE_URL=http://127.0.0.1:18080
@@ -45,6 +45,7 @@ cargo test --workspace         # no services needed
 scripts/test-integration.sh    # API with throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs   # sign-in in a real browser; needs Playwright
 scripts/test-live.sh           # against the running mail server
+python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 scripts/test-environment.sh    # restarts services briefly
 ```
 

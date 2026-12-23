@@ -527,25 +527,35 @@ impl MailEngine for StalwartEngine {
             .values()
             .map(|alias| alias.name.clone())
             .collect();
-        if existing != wanted || !current.aliases.values().all(same_domain) {
-            let aliases: BTreeMap<String, RawAlias> = wanted
+        let list = |names: Vec<&String>| {
+            let aliases: BTreeMap<String, RawAlias> = names
                 .into_iter()
                 .enumerate()
                 .map(|(index, name)| {
                     let alias = RawAlias {
-                        name,
+                        name: name.clone(),
                         domain_id: current.domain_id.clone(),
                         enable: true,
                     };
                     (index.to_string(), alias)
                 })
                 .collect();
-            patch.insert("aliases".into(), json!(aliases));
+            json!(aliases)
+        };
+        if existing != wanted || !current.aliases.values().all(same_domain) {
+            patch.insert("aliases".into(), list(wanted.iter().collect()));
         }
         if !patch.is_empty() {
-            self.client
-                .update("Account", &account.id, Value::Object(patch))
-                .await?;
+            let patch = Value::Object(patch);
+            let result = self.client.update("Account", &account.id, patch).await;
+            if matches!(result, Err(MailError::Conflict(_))) && !existing.is_subset(&wanted) {
+                // Another account still has a new alias, and perhaps waits for
+                // one of the old ones here.
+                let kept = existing.intersection(&wanted).collect();
+                let patch = json!({"aliases": list(kept)});
+                self.client.update("Account", &account.id, patch).await?;
+            }
+            result?;
             state.changed = true;
         }
         Ok(state)
@@ -556,7 +566,9 @@ impl MailEngine for StalwartEngine {
         account: &AccountRef,
         password: &SecretString,
     ) -> Result<(), MailError> {
-        // App passwords share this list, so find the slot of the real password.
+        // App passwords and API keys are in the same list. The owner of the
+        // mailbox can create them, and so can whoever knew the old password:
+        // they go with it.
         let current = self.own_account(account).await?;
         let slot = current
             .credentials
@@ -564,7 +576,12 @@ impl MailEngine for StalwartEngine {
             .find(|(_, credential)| credential.kind == "Password")
             .map(|(slot, _)| slot)
             .ok_or_else(|| MailError::Conflict("account has no password credential".into()))?;
-        let mut patch = serde_json::Map::new();
+        let mut patch: serde_json::Map<String, Value> = current
+            .credentials
+            .keys()
+            .filter(|other| *other != slot)
+            .map(|other| (format!("credentials/{other}"), Value::Null))
+            .collect();
         patch.insert(
             format!("credentials/{slot}/secret"),
             password.expose_secret().into(),

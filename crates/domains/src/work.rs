@@ -160,7 +160,15 @@ impl Worker {
             Err(error) => {
                 // 10 s, 20 s, 40 s, ... up to one hour.
                 let exponent = u32::try_from(domain.failures.clamp(0, 9)).unwrap_or(0);
-                let next = Duration::from_secs(10 << exponent).min(HOUR);
+                // A domain that has to be blocked must not stay open for an hour
+                // after an outage.
+                let blocking = domain.suspended && domain.engine_enabled != Some(false);
+                let outage = match &error {
+                    StepError::Mail(error) => error.is_retryable(),
+                    error => matches!(error, StepError::Timeout),
+                };
+                let longest = if blocking && outage { MINUTE } else { HOUR };
+                let next = Duration::from_secs(10 << exponent).min(longest);
                 tracing::warn!(domain_id = %domain.id, status = domain.status, %error,
                     failures = domain.failures + 1, "domain step failed");
                 self.release(&domain, next, Some(error.kind())).await?;

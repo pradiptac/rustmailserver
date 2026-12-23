@@ -17,6 +17,7 @@ use crate::{MailboxAccess, MailboxError};
 
 const DAY: f64 = 24.0 * 3600.0;
 const HOUR: f64 = 3600.0;
+const MINUTE: f64 = 60.0;
 /// Another worker takes over after this time. Longer than any step.
 const LEASE_SECONDS: f64 = 120.0;
 const STEP_TIMEOUT: Duration = Duration::from_secs(90);
@@ -72,9 +73,16 @@ impl StepError {
     }
 }
 
-/// 10 s, 20 s, 40 s, ... up to one hour.
-fn backoff(failures: i16) -> f64 {
-    f64::from(10 << i32::from(failures.clamp(0, 9))).min(HOUR)
+/// 10 s, 20 s, 40 s, ... up to one hour. After an outage, whoever has to be
+/// blocked must not be able to send for that long.
+fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
+    let outage = match error {
+        StepError::Mail(error) => error.is_retryable(),
+        StepError::Timeout => true,
+        StepError::Missing | StepError::Mailbox(_) => false,
+    };
+    let longest = if urgent && outage { MINUTE } else { HOUR };
+    f64::from(10 << i32::from(failures.clamp(0, 9))).min(longest)
 }
 
 struct Claimed {
@@ -92,6 +100,7 @@ struct Claimed {
     password_hash: Option<String>,
     revision: i64,
     server_work: bool,
+    urgent: bool,
     purging: bool,
     /// Until a deleted mailbox is destroyed.
     seconds_left: Option<f64>,
@@ -119,6 +128,7 @@ struct ClaimedForwarder {
     id: Uuid,
     customer_id: Uuid,
     address: String,
+    domain: String,
     local_part: String,
     destinations: Vec<String>,
     deleting: bool,
@@ -131,6 +141,13 @@ struct ClaimedForwarder {
     revision: i64,
     failures: i16,
     next_run_at: OffsetDateTime,
+}
+
+impl ClaimedForwarder {
+    /// Whether the mail server should have it.
+    const fn wanted(&self) -> bool {
+        !self.deleting && !self.refused
+    }
 }
 
 impl Worker {
@@ -166,7 +183,8 @@ impl Worker {
             Err(error) => {
                 tracing::warn!(mailbox_id = %mailbox.id, %error,
                     failures = mailbox.failures + 1, "mailbox step failed");
-                (backoff(mailbox.failures), Some(error.kind()))
+                let next = backoff(mailbox.failures, &error, mailbox.urgent);
+                (next, Some(error.kind()))
             }
         };
         let mut tx = self.db.begin_system().await?;
@@ -200,7 +218,7 @@ impl Worker {
                  WHERE n.name = $1 AND m.status <> 'deleted' AND m.next_run_at <= now()
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3)
-                 ORDER BY m.urgent DESC, m.server_work DESC, m.next_run_at
+                 ORDER BY m.server_work DESC, m.next_run_at
                  LIMIT 1 FOR UPDATE OF m SKIP LOCKED
              )
              UPDATE mail.mailboxes m SET leased_until = now() + make_interval(secs => $2)
@@ -223,7 +241,8 @@ impl Worker {
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
                         v.access AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
-                        m.password_hash, m.revision, m.server_work, m.failures, m.next_run_at,
+                        m.password_hash, m.revision, m.server_work, m.urgent, m.failures,
+                        m.next_run_at,
                         m.status = 'purging' AS "purging!",
                         extract(epoch FROM m.purge_at - now())::float8 AS seconds_left
                     FROM mail.mailboxes m
@@ -456,7 +475,8 @@ impl Worker {
             Err(error) => {
                 tracing::warn!(forwarder_id = %forwarder.id, %error,
                     failures = forwarder.failures + 1, "forwarding address step failed");
-                (backoff(forwarder.failures), Some(error.kind()))
+                let next = backoff(forwarder.failures, &error, !forwarder.wanted());
+                (next, Some(error.kind()))
             }
         };
         let mut tx = self.db.begin_system().await?;
@@ -504,7 +524,7 @@ impl Worker {
                     ClaimedForwarder,
                     r#"
                     SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS "address!",
-                        f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
+                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
                         mail.mailbox_access(NULL, false, c.status, c.suspension_reason, true)
                             = 'refused' AS "refused!",
                         d.engine_id AS "domain_engine_id!", f.engine_id, f.on_server, f.revision,
@@ -526,25 +546,36 @@ impl Worker {
     }
 
     async fn step_forwarder(&self, forwarder: &ClaimedForwarder) -> Result<(), StepError> {
-        let wanted = !forwarder.deleting && !forwarder.refused;
+        let wanted = forwarder.wanted();
         if wanted || (forwarder.on_server != Some(false) && forwarder.engine_id.is_none()) {
             // From here on the state is unknown until the server confirms it. If
             // the answer to an earlier call was lost, repeating it is the way to
-            // learn the ID, also of an address that has to go.
+            // learn the ID, also of an address that has to go. That one gets a
+            // destination that the server cannot refuse.
             self.store_forwarder(forwarder, None).await?;
             let request = ForwarderRequest {
                 domain_id: EngineDomainId(forwarder.domain_engine_id.clone()),
                 local_part: forwarder.local_part.clone(),
                 owner_ref: forwarder.id,
-                destinations: forwarder.destinations.clone(),
+                destinations: if wanted {
+                    forwarder.destinations.clone()
+                } else {
+                    vec![format!("postmaster@{}", forwarder.domain)]
+                },
             };
-            let id = self.engine.provide_forwarder(request).await?;
-            self.store_forwarder(forwarder, Some(&id)).await?;
-            if wanted {
-                self.forwarder_applied(forwarder, true).await?;
-                return Ok(());
+            match self.engine.provide_forwarder(request).await {
+                Ok(id) => {
+                    self.store_forwarder(forwarder, Some(&id)).await?;
+                    if wanted {
+                        self.forwarder_applied(forwarder, true).await?;
+                        return Ok(());
+                    }
+                    self.engine.delete_forwarder(&id, forwarder.id).await?;
+                }
+                // Somebody else has the address, so ours is not there.
+                Err(MailError::Conflict(_)) if !wanted => {}
+                Err(error) => return Err(error.into()),
             }
-            self.engine.delete_forwarder(&id, forwarder.id).await?;
         } else if let Some(id) = &forwarder.engine_id {
             let id = EngineForwarderId(id.clone());
             self.engine.delete_forwarder(&id, forwarder.id).await?;
@@ -728,7 +759,13 @@ mod tests {
 
     #[test]
     fn waits_longer_after_each_failure_up_to_an_hour() {
-        let waits: Vec<f64> = [0, 1, 2, 8, 9, 1000].map(backoff).into();
-        assert_eq!(waits, [10.0, 20.0, 40.0, 2560.0, 3600.0, 3600.0]);
+        let down = StepError::Mail(MailError::Unavailable(String::new()));
+        let waits = |error: &StepError, urgent| {
+            [0, 1, 2, 8, 9, 1000].map(|failures| backoff(failures, error, urgent))
+        };
+        let long = [10.0, 20.0, 40.0, 2560.0, 3600.0, 3600.0];
+        assert_eq!(waits(&down, false), long);
+        assert_eq!(waits(&down, true), [10.0, 20.0, 40.0, 60.0, 60.0, 60.0]);
+        assert_eq!(waits(&StepError::Missing, true), long);
     }
 }

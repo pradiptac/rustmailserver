@@ -141,6 +141,8 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeMailbox>,
 ) -> Result<ApiResponse<Mailbox>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
     let changes = Changes {
         display_name: body.display_name,
@@ -173,6 +175,8 @@ pub async fn delete(
     Id(id): Id,
     Params(params): Params<DeleteParams>,
 ) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
@@ -201,6 +205,8 @@ pub async fn set_aliases(
     Id(id): Id,
     Body(body): Body<SetAliases>,
 ) -> Result<ApiResponse<Mailbox>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
@@ -256,6 +262,8 @@ pub async fn suspend(
     Id(id): Id,
     Body(body): Body<Suspend>,
 ) -> Result<ApiResponse<Mailbox>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
@@ -278,6 +286,8 @@ pub async fn restore(
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Mailbox>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let id = MailboxId::from_uuid(id);
     let data = state.mailboxes.restore(&actor, id, &client).await?;
     Ok(ApiResponse { data })

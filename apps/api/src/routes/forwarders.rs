@@ -118,6 +118,8 @@ pub async fn change(
     Id(id): Id,
     Body(body): Body<ChangeForwarder>,
 ) -> Result<ApiResponse<Forwarder>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     let data = state
         .mailboxes
         .set_destinations(&actor, id, &body.destinations, &client)
@@ -137,6 +139,8 @@ pub async fn delete(
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<StatusCode> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
     state
         .mailboxes
         .delete_forwarder(&actor, id, &client)

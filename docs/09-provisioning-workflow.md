@@ -26,8 +26,6 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 
 ## Mailboxes (Phase 5)
 
-The engine calls exist and are tested. Jobs, workers and reconciliation are the design below.
-
 ```mermaid
 sequenceDiagram
   participant C as Customer
@@ -36,46 +34,73 @@ sequenceDiagram
   participant W as Worker
   participant S as Stalwart
   C->>A: POST /mailboxes (Idempotency-Key)
-  A->>A: session, scope, subscription, plan limit
-  A->>P: one transaction: mailbox pending + job
-  A-->>C: 202 job_id
-  W->>P: claim job (FOR UPDATE SKIP LOCKED)
-  W->>S: create_account (idempotent)
-  W->>S: get_account: confirm
-  W->>P: active, engine_account_id, audit event
+  A->>A: permission, scope, limit, password rules, hash
+  A->>P: one transaction: mailbox, addresses, audit
+  A-->>C: 202, provisioning
+  W->>P: claim (FOR UPDATE SKIP LOCKED)
+  W->>S: create_account: closed
+  W->>P: ID on the mail server
+  W->>S: configure_account: name, quota, aliases, access
+  W->>P: active, applied_revision, hash removed
 ```
 
-## Jobs
+```mermaid
+stateDiagram-v2
+  [*] --> provisioning: created
+  provisioning --> active: on the mail server
+  active --> deleting: deleted
+  provisioning --> deleting: deleted
+  deleting --> active: restored within 30 days
+  deleting --> purging: 30 days passed, or permanent
+  purging --> deleted: destroyed on the mail server
+```
 
-PostgreSQL is the queue of record. Redis only wakes workers early; without it they poll every few seconds.
+A suspension is stored beside the status and survives a deletion that is taken back.
 
-`infrastructure.provisioning_jobs`: `id`, `kind`, `resource_id`, `idempotency_key` (unique), `status` (`queued`, `running`, `succeeded`, `failed`, `dead`), `attempts`, `run_after`, `lease_until`, `last_error`, `secret_ciphertext`, `created_at`, `completed_at`.
+- **No job table.** Each change raises `revision`; the worker brings the mail server to the latest state and stores it as `applied_revision`. A job per change would need an order, and old jobs could undo newer decisions. PostgreSQL is the only record; the worker asks it for due rows.
+- **Lease, repetition and failures** are as for domains. After a failed call the worker waits 10 seconds, then ever longer, at most an hour, and never gives up.
+- **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn.
+- **A lost answer to a creation:** the account carries our marker until its first settings, so the next attempt finds it. If the mailbox was deleted meanwhile, the worker looks for such an account too and removes it.
+- **Passwords** are checked and hashed (Argon2id) by the API at once and never stored. The hash is removed from the platform database once the mail server has it. A mailbox opens only after a waiting new password is set; blocking does not wait for one.
 
-- A worker that dies loses its lease and another one continues. That is safe because every `MailEngine` method can be repeated.
-- `MailError::is_retryable()` decides. Retry with exponential backoff and jitter, up to 8 attempts, then `dead` with an alert. Other errors fail at once.
-- Jobs for one mailbox run in order; jobs for one node are limited in number.
-- The plan limit is checked in the same transaction that inserts the mailbox, with the subscription row locked. Otherwise two parallel requests could both take the last mailbox.
+## Access
 
-## Suspension
+The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing else does.
 
-| Reason | Stage 1 | Stage 2 |
-|---|---|---|
-| Unpaid | `AccessBlocked`: no sign-in, no sending, mail is still stored | `FullyBlocked` after `billing.full_block_after_days` |
-| Abuse | `FullyBlocked` at once | none |
+| `access` | When | Sign-in | Sending | Incoming mail |
+|---|---|---|---|---|
+| `refused` | Mailbox deleted; mailbox or customer suspended for `abuse` | no | no | refused |
+| `blocked` | Mailbox or customer suspended for `billing` or `admin`; customer closed | no | no | stored |
+| `no_sending` | SPF and all DKIM keys of the domain were never right | yes | no | stored |
+| `full` | Otherwise | yes | yes | stored |
 
-The grace period is a setting; **its default is a business decision still open**. The customer is notified before each stage. Payment lifts billing suspensions only, never an abuse suspension.
+- **Billing keeps mail coming in,** so that a late payment costs nobody mail. There is no second stage that refuses mail later.
+- **Abuse stops everything at once,** in both directions. For a customer it also removes the forwarding addresses from the mail server; restoring the customer brings them back.
+- **A suspended reseller** changes nothing for the mail of its customers.
+- **Sending opens once and stays open.** Without SPF and DKIM mail would arrive as spam and harm the server's reputation. Later faults in DNS are shown but stop nobody, because a short DNS problem must not stop a company's mail.
+- **A suspended domain** is switched off as a whole, whatever its mailboxes may do.
+- **Changes close open connections,** so nobody keeps reading with an old sign-in.
 
 ## Deletion
 
-`deletion_pending` first means `FullyBlocked` plus `purge_after`. Only when that time has passed does a job call `delete_account`. An expired subscription never leads to deletion by itself.
+Deleting is always a person's request. The mailbox gets `refused` at once and `purge_at` 30 days later; until then it can be restored with all mail, and its addresses stay taken. Then the worker sets `purging`, from where there is no way back, destroys the account and frees the addresses. `?permanent=true` skips the 30 days. A subscription that ends, a suspension or a closed customer never deletes mail.
 
-## Reconciliation
+Not done: mail that waits in the queue for a deleted mailbox is not cancelled, see [08](08-stalwart-integration.md#queue).
 
-A periodic job compares both sides for each node:
+## Forwarding addresses
+
+They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail.
+
+## Comparison
+
+The worker visits every mailbox and forwarding address at least once a day, and compares the mailboxes of every active domain once a day.
 
 | Finding | Action |
 |---|---|
-| Active here, missing on the server | Alert. Do not recreate automatically: an empty mailbox would hide data loss. |
-| On the server with our marker, unknown here | Alert |
-| Different quota or suspension | Apply the platform's value again |
-| Domain without our marker | Report only |
+| Mailbox known here, missing on the server | Reported: `missing_since`, and an error in the log. **Never created anew,** because an empty mailbox would hide that mail was lost |
+| Mailbox on the server, unknown here | Counted in `unknown_mailboxes` of the domain, and an error in the log. Not touched |
+| Other name, quota, aliases or access | The platform's value is applied again, with a warning in the log |
+| Forwarding address missing or with other destinations | Created or corrected; it holds no mail that could be lost |
+| Forwarding address on the server, unknown here | Not found: the server cannot list them by domain |
+
+Reports appear in the API for the platform and in the log. Alerts follow in Phase 9.

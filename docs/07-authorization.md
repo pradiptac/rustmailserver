@@ -12,7 +12,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `MASTER_RESELLER` | 80 | reseller subtree | Own resellers and all their customers |
 | `RESELLER_ADMIN` | 70 | reseller | Own customers |
 | `RESELLER_STAFF` | 60 | as the reseller or master they work for | All its customers, limited by their permissions; no assignment to single customers |
-| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | 50, 40 | customer | Own users and domains (admin); mailboxes later |
+| `CUSTOMER_ADMIN`, `CUSTOMER_STAFF` | 50, 40 | customer | Own users, domains and mailboxes (admin); mailboxes if permitted (staff) |
 | `MAILBOX_USER` | | mailbox | Own mailbox settings; not a platform login |
 
 ## Permissions
@@ -31,17 +31,20 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `customers:manage` | yes | | yes | yes | + | | |
 | `domains:read` | yes | yes | yes | yes | yes | yes | |
 | `domains:manage` | yes | | yes | yes | + | yes | |
+| `mailboxes:read` | yes | yes | yes | yes | yes | yes | + |
+| `mailboxes:manage` | yes | | yes | yes | + | yes | + |
 | `mail-nodes:read` | yes | yes | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
 
-A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom.
+A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom. The permissions for mailboxes cover aliases and forwarding addresses.
 
 **Permissions of single staff members**
 
-- Given by an administrator of the reseller or someone above, who can add only permissions they hold themselves.
+- For staff of resellers and of customers. Given by an administrator of the same tenant or someone above, who can add only permissions they hold themselves.
 - They work from the next request on, and a change of role clears them.
 - Whoever has at least one needs two-step verification. Without it, open sessions can only set it up, and nobody can turn it off while they have a permission. See [06](06-authentication.md).
 - Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
+- Staff of a customer can get only the two permissions for mailboxes. They do not see the domains.
 - Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 
 ## Making the check hard to forget
@@ -78,6 +81,8 @@ WHERE c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy WH
 | Restore, from suspended or closed | The reseller above is not closed |
 
 - While a tenant is suspended or closed, nobody in it or below it can sign in, and open sessions stop working. No data is deleted.
+- **Mail of a customer** follows its status at once: suspended for `billing` or `admin`, or closed, nobody can sign in to a mailbox or send, and incoming mail is stored. For `abuse` it is refused too, and forwarding addresses are removed from the mail server until the customer is restored. Closing replaces the reason, so mail to a customer that was suspended for abuse is stored again after closing.
+- **Mail of a suspended reseller's customers** keeps working, because the suspension is not about them. Nobody can create mailboxes for them meanwhile.
 - Nobody edits their own reseller or changes its status. A master manages the resellers below it, not itself.
 - No customer or reseller can be created under, and no customer moved to, a reseller that is suspended or closed, or whose master is.
 
@@ -95,7 +100,15 @@ The reason does not decide who can lift a suspension. One for `abuse` set by the
 - **A claim blocks nobody.** The first proof wins; a later one is shown as `name_taken` and changes nothing.
 - **Names of the platform** (portal, mail node and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
 - **Suspension** follows the authority rule above. It also covers deletion: whoever cannot lift a suspension cannot delete the domain either, because adding it again would lift it. A customer can neither suspend nor restore.
-- **A suspended or closed customer** gets no new domain, and its claims rest. Its active domains keep working, see [12](12-development-plan.md#notes-for-later-phases).
+- **A suspended or closed customer** gets no new domain, and its claims rest. Its active domains stay on the mail server; what happens to the mail is decided per mailbox, see [above](#status-of-a-tenant).
+
+## Mailboxes
+
+- **Suspension** follows the authority rule above. Unlike domains, a customer can suspend and restore its own mailboxes, but not lift what someone above set.
+- **Deletion** needs the authority to lift the suspension of the mailbox and of its customer. Otherwise a new mailbox under the same address would lift it, and evidence of abuse would be gone.
+- **Only a person deletes a mailbox.** It can be restored for 30 days, so that a mistake can be undone. Whoever may manage mailboxes can also destroy it at once. No status of a customer or reseller ever leads to deletion.
+- **A new password** can be set by everyone with `mailboxes:manage`, also by the reseller, who could then read the mail. The audit log shows it to the customer.
+- **Limits:** 200 mailboxes per customer, including deleted ones that can still be restored. From Phase 6 the plan decides.
 
 ## Moving a customer
 
@@ -104,7 +117,7 @@ Needs `customers:manage`, and both the customer and the new reseller in the call
 | Who | Sees afterwards |
 |---|---|
 | Previous reseller and its staff | Nothing of the customer, from the next request on. One audit entry `customer.moved_away` with its name, not where it went |
-| New reseller | The customer, its users, domains and whole history. Email and IP address of actors outside its scope are hidden |
+| New reseller | The customer, its users, domains, mailboxes and whole history. Email and IP address of actors outside its scope are hidden |
 | A master above both | Everything, as before |
 
 The customer keeps its own status. A suspension of the previous reseller no longer reaches it. Taking it out of a suspended or closed reseller therefore needs the authority to lift that suspension.

@@ -147,7 +147,8 @@ pub trait MailEngine: Send + Sync {
         account: &AccountRef,
         settings: &AccountSettings,
     ) -> Result<AccountState, MailError>;
-    /// Takes the password or its Argon2id hash. Closes all connections.
+    /// Takes the password or its Argon2id hash. Closes all connections and
+    /// removes app passwords and API keys.
     async fn set_password(
         &self,
         account: &AccountRef,

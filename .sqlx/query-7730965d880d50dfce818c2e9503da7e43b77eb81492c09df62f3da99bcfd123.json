@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT greatest(c.status_rank, d.suspension_rank)\n         FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id WHERE d.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "greatest",
+        "type_info": "Int2",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7730965d880d50dfce818c2e9503da7e43b77eb81492c09df62f3da99bcfd123"
+}

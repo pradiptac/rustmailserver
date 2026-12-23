@@ -371,6 +371,30 @@ async fn touch(tx: &mut ScopedTx, id: MailboxId, urgent: bool) -> Result<(), sql
     Ok(())
 }
 
+/// What removes an address or mail needs the authority to lift every suspension
+/// that applies to it: of the mailbox, its domain and its customer.
+async fn may_remove(
+    tx: &mut ScopedTx,
+    actor: &Identity,
+    mailbox: &Mailbox,
+    rank: Option<i16>,
+) -> Result<(), MailboxError> {
+    may_lift(actor, rank)?;
+    let above = sqlx::query_scalar!(
+        "SELECT greatest(c.status_rank, d.suspension_rank)
+         FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id WHERE d.id = $1",
+        mailbox.domain
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if above.is_some_and(|rank| rank > actor.authority()) {
+        return Err(MailboxError::Forbidden(
+            "This customer or domain was suspended by someone above you. Ask them to do it.",
+        ));
+    }
+    Ok(())
+}
+
 impl Mailboxes {
     pub async fn list(
         &self,
@@ -550,7 +574,7 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
         lock_customer(&mut tx, mailbox.customer).await?;
-        let (before, _) = target(&mut tx, id).await?;
+        let (before, rank) = target(&mut tx, id).await?;
         not_deleted(&before)?;
         let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
         let place = Place {
@@ -569,6 +593,14 @@ impl Mailboxes {
         let after = find(&mut tx, id.as_uuid()).await?;
         if after.aliases == before.aliases {
             return Ok(before);
+        }
+        if before
+            .aliases
+            .iter()
+            .any(|old| !after.aliases.contains(old))
+        {
+            // A new mailbox could take the name, without the suspension.
+            may_remove(&mut tx, actor, &before, rank).await?;
         }
         touch(&mut tx, id, false).await?;
         let detail = json!({
@@ -627,6 +659,9 @@ impl Mailboxes {
         let (before, rank) = target(&mut tx, id).await?;
         not_deleted(&before)?;
         may_lift(actor, rank)?;
+        if before.suspension_reason == Some(reason) && rank == Some(actor.authority()) {
+            return Ok(before);
+        }
         sqlx::query!(
             "UPDATE mail.mailboxes SET suspension_reason = $2, suspension_rank = $3 WHERE id = $1",
             id.as_uuid(),
@@ -700,18 +735,7 @@ impl Mailboxes {
         if again || before.status == MailboxStatus::Purging {
             return Ok(before);
         }
-        may_lift(actor, rank)?;
-        let customer = sqlx::query_scalar!(
-            "SELECT status_rank FROM customer.customers WHERE id = $1",
-            before.customer
-        )
-        .fetch_one(tx.conn())
-        .await?;
-        if customer.is_some_and(|rank| rank > actor.authority()) {
-            return Err(MailboxError::Forbidden(
-                "This customer was suspended by someone above you. Ask them to delete the mailbox.",
-            ));
-        }
+        may_remove(&mut tx, actor, &before, rank).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2) WHERE id = $1",
             id.as_uuid(),
