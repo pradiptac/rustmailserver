@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_requests SET provider_ref = $2, url = $3,\n                 status = CASE WHEN status = 'creating' AND $4 THEN 'open' ELSE status END\n             WHERE id = $1 AND provider_ref IS NULL AND status IN ('creating', 'cancelling')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e89b822258db4b6ced2767087ad05319757acbdec94436bbac6a1645080fba82"
+}

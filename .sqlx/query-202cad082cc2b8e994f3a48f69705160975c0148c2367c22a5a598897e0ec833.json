@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.refunds (id, payment_id, amount_minor, reason, status,\n                 provider_refund_id)\n             VALUES ($1, $2, $3, 'external', 'pending', $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "202cad082cc2b8e994f3a48f69705160975c0148c2367c22a5a598897e0ec833"
+}

@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT coalesce(sum(amount_minor), 0)::bigint FROM billing.refunds\n                       WHERE payment_id = $1 AND status <> 'refused') AS \"refunded!\",\n                      (SELECT coalesce(sum(amount_minor), 0)::bigint FROM billing.disputes\n                       WHERE payment_id = $1 AND status = 'lost') AS \"lost!\",\n                      EXISTS (SELECT 1 FROM billing.disputes\n                              WHERE payment_id = $1 AND status = 'open') AS \"disputed!\",\n                      (SELECT balance_minor FROM reseller.reseller_wallets\n                       WHERE reseller_id = $2) AS \"balance!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "refunded!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "lost!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "disputed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "balance!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "270e549d3886e8dbdd4c6af84c2163fc29bca55d9db792b68489ebadac42ccfb"
+}

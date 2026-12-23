@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.payments (id, provider, provider_payment_id, request_id,\n             buyer_reseller_id, buyer_customer_id, amount_minor, currency, outcome)\n         VALUES ($1, 'razorpay', $2, $3, $4, $5, $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49d4aebceb820760f0c670e3065840e80f33a7ac1a0620052fd391a9f4bdda09"
+}

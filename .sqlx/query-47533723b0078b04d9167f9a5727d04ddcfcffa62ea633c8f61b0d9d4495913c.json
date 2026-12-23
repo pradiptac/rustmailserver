@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_requests SET status = $2\n             WHERE id = $1 AND status IN ('creating', 'open', 'cancelling')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47533723b0078b04d9167f9a5727d04ddcfcffa62ea633c8f61b0d9d4495913c"
+}

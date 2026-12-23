@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, purpose, buyer_reseller_id AS reseller, buyer_customer_id AS customer,\n                 subscription_id AS subscription, amount_minor AS amount, provider_ref\n             FROM billing.payment_requests WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reseller",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "buyer_customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subscription",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "provider_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "provider_ref"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "af38c3007566a3570881b9a7a3b93f8db54c2e64d70f98834a3eca51ef93d108"
+}

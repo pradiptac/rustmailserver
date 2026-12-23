@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.email FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id\n             WHERE r.role = 'SUPER_ADMIN' AND u.status = 'active' ORDER BY u.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8ba3ef0114ddbcc24c8c84853aa4653bb6923ef9ad5fc88cb02cf715971bcf04"
+}

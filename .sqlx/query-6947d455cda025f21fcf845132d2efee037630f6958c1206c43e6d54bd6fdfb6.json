@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id FROM billing.payments p\n                     WHERE p.outcome = 'applied' AND p.buyer_customer_id IS NOT NULL AND p.id > $1\n                       AND NOT EXISTS (SELECT 1 FROM billing.documents d\n                                       WHERE d.payment_id = p.id AND d.kind = 'invoice')\n                     ORDER BY p.id LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6947d455cda025f21fcf845132d2efee037630f6958c1206c43e6d54bd6fdfb6"
+}

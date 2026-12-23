@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(debit_minor - credit_minor), 0)::bigint AS \"taken!\"\n           FROM reseller.wallet_ledger\n           WHERE reseller_id = $1\n             AND kind IN ('refund', 'refund_returned', 'dispute', 'dispute_returned')\n             AND reference IN (SELECT id::text FROM billing.refunds\n                               WHERE payment_id = $2 AND status <> 'requested'\n                               UNION ALL\n                               SELECT id::text FROM billing.disputes WHERE payment_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taken!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "61d74815c26d91b701bd16a1c7b3c2c48223729c43a94c0b69e4027e9e55bc61"
+}

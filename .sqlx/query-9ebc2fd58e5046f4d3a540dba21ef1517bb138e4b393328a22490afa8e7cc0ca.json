@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_requests\n         SET status = 'paid', paid_at = now(), provider_ref = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ebc2fd58e5046f4d3a540dba21ef1517bb138e4b393328a22490afa8e7cc0ca"
+}

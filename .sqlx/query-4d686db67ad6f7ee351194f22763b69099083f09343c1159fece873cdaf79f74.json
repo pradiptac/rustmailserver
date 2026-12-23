@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id FROM billing.refunds r\n                     JOIN billing.documents v ON v.payment_id = r.payment_id\n                         AND v.kind = 'receipt_voucher'\n                     WHERE r.status = 'done' AND r.id > $1\n                       AND NOT EXISTS (SELECT 1 FROM billing.documents d WHERE d.refund_id = r.id)\n                     ORDER BY r.id LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4d686db67ad6f7ee351194f22763b69099083f09343c1159fece873cdaf79f74"
+}

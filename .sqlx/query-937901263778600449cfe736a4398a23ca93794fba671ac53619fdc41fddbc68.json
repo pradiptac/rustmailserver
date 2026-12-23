@@ -1,0 +1,154 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.buyer_reseller_id AS reseller, p.buyer_customer_id AS customer,\n                   p.request_id AS request, r.purpose AS \"purpose?\", r.description AS \"description?\",\n                   p.amount_minor, p.currency, p.outcome, p.provider_payment_id, p.created_at\n               FROM billing.payments p LEFT JOIN billing.payment_requests r ON r.id = p.request_id\n               WHERE ($1 OR p.buyer_customer_id = $3 OR p.buyer_reseller_id IN (\n                         SELECT descendant_id FROM reseller.reseller_hierarchy\n                         WHERE ancestor_id = $2))\n                 AND ($4::uuid IS NULL OR p.id = $4)\n                 AND ($5::text IS NULL OR p.outcome = $5)\n                 AND ($6::uuid IS NULL OR p.id < $6)\n               ORDER BY p.id DESC LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reseller",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "buyer_customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "request",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "purpose?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "description?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "provider_payment_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "provider_payment_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "937901263778600449cfe736a4398a23ca93794fba671ac53619fdc41fddbc68"
+}

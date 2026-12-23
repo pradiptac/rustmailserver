@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.refunds SET\n                 leased_until = NULL,\n                 next_run_at = CASE WHEN next_run_at = $2\n                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,\n                 failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,\n                 last_error = $4\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28d06c82e3bc2b134cbb2d6af9dd96ff196502fef2e592b4eb79a090029af6c0"
+}

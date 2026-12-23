@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.refunds SET status = $2, provider_refund_id = $3,\n                 finished_at = CASE WHEN $2 IN ('done', 'refused') THEN now() END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "576a0943eacec5d3c475fab1da7ed0a5e86a98006a85d585a446c6d832366148"
+}

@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                 SELECT id, leased_until IS NOT NULL OR failures > 0 AS attempted\n                 FROM billing.refunds\n                 WHERE status IN ('requested', 'pending') AND next_run_at <= now()\n                   AND (leased_until IS NULL OR leased_until <= now())\n                 ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE billing.refunds r SET leased_until = now() + make_interval(secs => $1)\n             FROM due, billing.payments p WHERE r.id = due.id AND p.id = r.payment_id\n             RETURNING r.id, r.amount_minor AS amount, r.reason, r.status,\n                 p.provider_payment_id AS payment, r.failures, r.next_run_at,\n                 due.attempted AS \"attempted!\",\n                 extract(epoch FROM now() - r.created_at)::float8 AS \"age!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "payment",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payments",
+            "name": "provider_payment_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "next_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.refunds",
+            "name": "next_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "attempted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "age!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b2c9ce48739a4f54134e60ce3cc0487ad9cb64c2217de771c7f81b00fa59f88d"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_webhooks\n             SET body = NULL, processed_at = coalesce(processed_at, now())\n             WHERE body IS NOT NULL AND received_at < now() - make_interval(days => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c76f73207e77bb87c63fab5b554db0b5d4c4a01112d69c4b89247dadddc5ef9"
+}

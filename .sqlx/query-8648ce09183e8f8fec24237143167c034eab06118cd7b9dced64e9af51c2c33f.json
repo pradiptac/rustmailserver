@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_webhooks SET\n                 leased_until = NULL, last_error = $3,\n                 processed_at = CASE WHEN $2 THEN now() END,\n                 failures = CASE WHEN $3::text IS NULL THEN failures ELSE failures + 1 END,\n                 next_run_at = now() + make_interval(secs => $4)\n             WHERE id = $1 AND processed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8648ce09183e8f8fec24237143167c034eab06118cd7b9dced64e9af51c2c33f"
+}

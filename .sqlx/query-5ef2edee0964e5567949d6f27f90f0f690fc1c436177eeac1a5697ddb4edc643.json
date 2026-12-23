@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(debit_minor - credit_minor), 0)::bigint AS \"taken!\"\n           FROM reseller.wallet_ledger WHERE reseller_id = $1 AND reference = $2\n             AND kind IN ('refund', 'refund_returned', 'dispute', 'dispute_returned')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taken!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5ef2edee0964e5567949d6f27f90f0f690fc1c436177eeac1a5697ddb4edc643"
+}
