@@ -91,7 +91,8 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
         <>
           <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={!manage} />
           <Aliases box={box} changed={changed} readOnly={!manage} />
-          {manage && <AppPasswords box={box} changed={changed} />}
+          {/* Read again once a new password or a revocation has reached the mail server. */}
+          {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
           <OwnerSets />
         </>
       )}
