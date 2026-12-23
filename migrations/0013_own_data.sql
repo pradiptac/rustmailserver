@@ -47,6 +47,9 @@ CREATE UNIQUE INDEX addresses_aliases ON mail.addresses (id) WHERE alias;
 
 -- New filters and figures.
 CREATE INDEX ON billing.payments (created_at);
+-- Only the few records that are not all right.
+CREATE INDEX domain_dns_records_problems ON mail.domain_dns_records (domain_id)
+    WHERE purpose <> 'ownership' AND (state IS DISTINCT FROM 'verified' OR failing_since IS NOT NULL);
 CREATE INDEX ON billing.payment_requests (buyer_reseller_id, id DESC);
 CREATE INDEX ON billing.payment_requests (buyer_customer_id, id DESC);
 CREATE INDEX ON audit.audit_logs (action, id DESC);

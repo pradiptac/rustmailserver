@@ -9,13 +9,14 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `GET /health/live` | Process runs |
 | `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names those that do not (without PostgreSQL that includes the mail engine when both share a server, as in development) |
 | `GET /api/v1/openapi.json` | Contract |
-| `/api/v1/auth/...` | Login, second factor, refresh, logout, forgotten password, invitation |
-| `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, two-step verification |
+| `/api/v1/auth/...` | Login, second factor, refresh, logout, forgotten password, invitation, new email address |
+| `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, email address, two-step verification; contact of the own tenant |
+| `GET /api/v1/summary`, `/search` | Figures for the first page, and the search at the top |
 | `/api/v1/users/...` | List, invite, rename, role, permissions, block, restore, reset MFA, end sessions, cancel an invitation |
 | `/api/v1/resellers/...` | List, create, read, edit, suspend, restore, close |
 | `/api/v1/customers/...` | The same, and move |
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
-| `/api/v1/mailboxes/...` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
+| `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
@@ -24,13 +25,37 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/invoices`, `/charges`, `/credit-notes`, `/billing-profiles`, `/tax-settings` | Tax documents and addresses |
 | `/api/v1/api-keys` | Access for programs |
 | `POST /api/v1/webhooks/razorpay` | Notifications of the payment provider |
-| `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
+| `GET /api/v1/audit-logs` | Search by category, action, actor, resource, tenant and time |
 
 Handlers are registered through their OpenAPI description, so an endpoint missing from the contract cannot exist.
 
 A sign-in returns `stage`: `active`, `mfa_pending` (send a code to `/auth/mfa/verify`) or `mfa_setup` (use `/me/mfa/setup` and `/me/mfa/confirm`). Until it is `active`, other endpoints answer `MFA_REQUIRED`.
 
 Changing the password, setting up MFA and ending all other sessions replace the current session as well. The response carries the new tokens (`sign_in`, or the whole answer for the password).
+
+### First page and search
+
+Both need a complete session; API keys are refused.
+
+- **`GET /summary`** returns `kind` and one block for each subject: `resellers`, `customers`, `domains`, `mailboxes`, `subscriptions`, `payments_this_month`, `wallet`, `mail_nodes`, and for customers `usage` and `subscription`. A block is `null` if it does not apply to the caller or the permission for its data is missing.
+- **`domains.problems`** counts active domains with `dns_ok: false`. Suspended and pending ones have their own figures.
+- **`subscriptions.renewals_in_7_days`** is a number without an amount: prices, tax and ordered changes of each one would have to be worked out.
+- **Months** begin at midnight in India. `payments_this_month` has what was used for its purpose, before refunds.
+- **`GET /search?q=`** (2 to 200 characters) returns up to 5 `resellers`, `customers`, `domains` and `mailboxes`: first those that begin with the text, then the newest. A list is empty as well without the permission.
+- **Limits per user:** 60 a minute each. The search shares its limit with lists that have a search text.
+
+### Own data
+
+Not for API keys.
+
+| Endpoint | Notes |
+|---|---|
+| `PATCH /me` | `display_name` |
+| `POST /me/email` | `202`. `email` and `current_password`. Sends a link to the new address and a notice to the old one, see [06](06-authentication.md) |
+| `POST /auth/email/confirm` | `204`. `token` from the link `confirm-email#token=...` |
+| `GET`, `PATCH /me/tenant` | For administrators of a reseller or customer, others get `403`. `PATCH` changes `contact_email` and `contact_phone`. Also `kind`, `name`, `direct` (buys from the platform), and for customers `billing_state` (`paid`, `unpaid`, `none`, `exempt`) and `billing_blocked` |
+
+`GET /me` has `direct` too; it is `null` for the platform.
 
 ### Resellers and customers
 
@@ -53,7 +78,9 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /users?reseller=<id>` or `?customer=<id>` | Users of exactly this tenant, not of those below it. Both together are refused |
+| `GET /users` | Filters `status`, `role`, `search` (name or address), and `reseller` or `customer`: users of exactly this tenant, not of those below it. Both together are refused |
+| `GET /roles` | The roles you can give in your tenant, or in that of `reseller` or `customer`, each with the `permissions` you can add |
+| `GET /users/{id}/permissions` | `granted`, and `grantable`: what `PUT` accepts from you. Empty if you cannot change this user |
 | `POST /users` | Also invites the first administrator of a new tenant |
 | `PUT /users/{id}/permissions` | Replaces the whole list; an empty one removes all |
 | `DELETE /users/{id}` | Cancels an invitation and frees the address. `409` once the user has accepted; block them instead |
@@ -62,7 +89,7 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /domains` | Filters `status`, `customer`, `search` (part of the name) |
+| `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `GET /domains/{id}` | With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
@@ -82,11 +109,12 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `status`, `customer`, `domain`, `import`, `search` (part of the address) |
+| `GET /mailboxes` | Filters `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows) and `aliases`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name` and `quota_bytes`, not below what the mailbox holds |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
+| `GET /aliases` | Across all mailboxes. Filters `customer`, `reseller`, `domain`, `search`. The `id` is only for paging: it changes with each `PUT` |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
@@ -106,7 +134,7 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /forwarders` | Filters `customer`, `domain`, `search` |
+| `GET /forwarders` | Filters `customer`, `reseller`, `domain`, `search` |
 | `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. How many per domain, the plan says |
 | `GET`, `PATCH /forwarders/{id}` | `PATCH` replaces all destinations |
 | `DELETE /forwarders/{id}` | `204`. `deleting` until the mail server has removed it. Cannot be restored |
@@ -119,20 +147,21 @@ What happens and why is in [13](13-billing.md).
 
 | Endpoint | Notes |
 |---|---|
-| `GET /plans`, `/plans/{id}` | What is offered to you, at your price and under your seller's name. The platform sees all |
+| `GET /plans`, `/plans/{id}` | What is offered to you, at your price and under your seller's name. The platform sees all. Filters `status`, `search` (in the name that you see) |
 | `POST /plans`, `PATCH /plans/{id}` | Platform only. `PATCH` changes name, description and `status` (`active`, `retired`) |
-| `GET /prices`, `POST /prices`, `DELETE /prices/{id}` | Your own prices. `POST` replaces the current one for the same buyer. Without `reseller` or `customer` it is for everybody directly below you |
+| `GET /prices`, `POST /prices`, `DELETE /prices/{id}` | Your own prices. `POST` replaces the current one for the same buyer. Without `reseller` or `customer` it is for everybody directly below you. `plan_display_name` is your own name for the plan, or the one you know it by |
 | `POST /subscriptions/preview`, `/subscriptions/{id}/preview` | What an order or a change costs you, `effect` (`now`, `payment`, `renewal`), and in `too_much` why it does not fit |
 | `POST /subscriptions`, `/subscriptions/{id}/change` | `amount_minor` repeats the preview; `409` if it has changed |
 | `POST /subscriptions/{id}/cancel`, `/resume` | At the end of the period, or at once if it is over. `resume` takes it back |
-| `GET /subscriptions`, `/subscriptions/{id}` | Filters `customer`, `status`. `payment.url` is where a direct customer pays |
+| `GET /subscriptions`, `/subscriptions/{id}` | Filters `customer`, `reseller`, `status`. `payment.url` is where a direct customer pays |
+| `GET /wallets` | Your own and those below you. Filters `below_minor` (0 finds those in debt), `search` |
 | `GET /wallets/{reseller}`, `/entries` | Balance, credit limit, ledger |
 | `POST /wallets/{reseller}/top-ups` | Online, for wallets kept by the platform. `GET /wallets/top-ups/{id}` returns the address to pay at |
 | `POST /wallets/{reseller}/adjustments` | `kind` is `payment` (money arrived outside) or `correction`. By whoever is right above |
 | `PUT /wallets/{reseller}/credit-limit` | The same |
-| `GET /payments`, `/payment-requests` | `outcome`: `applied`, `unapplied` (paid back), `unmatched` (the platform looks into it) |
+| `GET /payments`, `/payment-requests` | `outcome`: `applied`, `unapplied` (paid back), `unmatched` (the platform looks into it). Payments also filter by payer (`reseller`, `customer`) and time (`from`, `to`), requests by `status` |
 | `POST /payments/{id}/refund` | Platform only; what is left of a top-up |
-| `GET /invoices`, `/invoices/{id}`, `/charges` | Documents of the platform. `/charges` is also the statement for resellers of a master |
+| `GET /invoices`, `/invoices/{id}`, `/charges` | Documents of the platform. `/invoices` filters by `kind`, buyer (`reseller`, `customer`) and day of issue (`from`, `to`, both included). `/charges` is also the statement for resellers of a master |
 | `POST /credit-notes` | Platform only |
 | `GET`, `PUT /billing-profiles/{tenant}` | Address, state, GSTIN |
 | `GET`, `POST /tax-settings` | Platform only; valid from a day |
@@ -173,7 +202,8 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 - **Error:** `{"error": {"code": "NOT_FOUND", "message": "..."}}`. `code` is stable, `message` is for people. Validation errors add `fields`. `RATE_LIMITED` comes with `Retry-After`.
 - **Request ID:** `x-request-id` on every response and log line.
 - **Pagination:** `?limit=50&cursor=...`, at most 200. Cursors, because offsets skip rows while data changes.
-- **Filter and sort:** `?status=active&sort=-created_at`, from a fixed list per endpoint.
+- **Filter:** `?status=active`, from a fixed list per endpoint. Lists are always sorted by age. `reseller` as a filter of domains, mailboxes, aliases, forwarding addresses and subscriptions means this reseller and all below it; for customers, users, payments, invoices and the audit log it means exactly this one.
+- **Names:** rows carry the names of what they refer to, such as `customer_name`, `reseller_name` or `payer_name`, so that no request per row is needed. A name outside your scope is `null`, see [07](07-authorization.md#names-in-lists).
 - **Idempotency:** `Idempotency-Key` (1 to 100 characters) is optional when creating mailboxes, imports and forwarding addresses. The same key returns what the first request created, an import without the passwords. `409` if it was used for something else: another address of a mailbox, another address or other destinations of a forwarding address, another number of rows of an import. Other differences are not noticed. **Where money moves it is required:** orders, changes, top-ups, wallet entries, refunds and credit notes.
 - **Asynchronous work:** the answer is the resource itself; read it again until `pending` is `false`. There are no job IDs.
 - **Someone else's resource is `404`,** not `403`, so that IDs cannot be probed.

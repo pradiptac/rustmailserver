@@ -13,6 +13,7 @@
 | Rate limits | Per client address in Redis (IPv6: per /64). Without Redis nobody can sign in, and existing sessions continue. Password checks, searches (audit log, resellers, customers) and creating tenants (200 an hour) are limited per user. `X-Forwarded-For` counts only behind `RM__HTTP__TRUSTED_PROXIES`. |
 | Enumeration | Login gives the same answer and takes the same time for unknown addresses. The API only queues a reset request; the worker looks the address up. |
 | Revocation | Session, role and tenant status are read from PostgreSQL on every request, so blocking someone works at once. |
+| New email address | Needs the password. The link goes to the new address (24 hours, once); the old one gets a notice. The address counts only after the link was used. Then all sessions end except the one that asked, all other links of the user stop working, and both addresses are told. A newer request, a new password or a block makes the link invalid. If the address belongs to someone else, the answer is the same and only that person gets a message |
 | Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. A cancelled invitation deletes the user and frees the address. The token is in the URL fragment, which never reaches a server log. |
 | API keys | `rm_live_` and 256 random bits, shown once, stored as SHA-256. See [below](#api-keys). |
 

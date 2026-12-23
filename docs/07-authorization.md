@@ -99,6 +99,22 @@ Authority is the rank of the role, except for staff of a master. They act for th
 
 The reason does not decide who can lift a suspension. One for `abuse` set by the platform can be lifted only by a super administrator; one set by a reseller can be lifted by that reseller.
 
+## Names in lists
+
+A name says as much as an ID, so it follows the same scope, at the time of the request:
+
+- **Upwards nobody sees anything:** a reseller finds no `parent_name`, and a customer nothing about its seller's level or above.
+- **A plan** has the name that the direct seller gives it (`billing.plan_name`), also in the search for plans. A search in the names of higher levels would reveal them by its hits.
+- **`balance_minor`** of a reseller is there for itself, for the one right above and for the platform, with `billing:read`.
+- **`plan_name` and `subscription_state`** of a customer need `billing:read`.
+- **`actor_name`** in the audit log is hidden together with the email address if the person is outside the scope. After a move, the new reseller reads the history without the names of the old one.
+
+## The own tenant
+
+The row policies let nobody write their own tenant: a reseller could otherwise change its parent or status if a check in the code were missing. The contact is the one exception. `identity.change_own_contact` (`SECURITY DEFINER`) writes only `contact_email` and `contact_phone`, and takes the tenant from the scope, not from its caller. A further policy would have been wrong: policies choose rows, not columns, so it would have opened the whole row.
+
+Only administrators may call it, in a session of their own. Every change is audited with the old and the new contact. The name stays with whoever is above.
+
 ## Domains
 
 - **Ownership first.** A name is only a claim until a random value, different for each claim, is found in its DNS. Only then does it reach the mail server. Otherwise anyone could add a large mail provider's domain and receive what our other customers send there.
