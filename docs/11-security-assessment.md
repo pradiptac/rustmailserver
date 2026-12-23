@@ -9,7 +9,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Unproven claims block the real owner | Claims may overlap and end after 30 days; 50 per customer | Done |
 | Domain expires and gets a new owner | The old customer keeps it here until the platform decides. Nobody is told automatically | Accepted: manual |
 | Customer's Cloudflare token leaks | Used for one request, `SecretString`, removed from messages of Cloudflare; not stored, logged or audited (tested) | Done |
-| Cloudflare changes break the customer's DNS | Preview first; replaced only with consent; nothing happens if DNS changed since; one transaction | Done; with a real zone: see [12](12-development-plan.md) |
+| Cloudflare changes break the customer's DNS | Preview first; replaced only with consent; nothing happens if DNS changed since; one transaction | Done against a simulated server; open with a real zone, see [12](12-development-plan.md) |
 | DNS answers as an attack | Fixed resolvers over HTTPS, no redirects, limits on time and size, control characters removed | Done |
 | Provisioning key leaks | Held by the provisioning worker only, not by the API. Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
 | Queue key leaks | Would open the messages that are waiting at that moment, because Stalwart has no narrower permission. Only the API holds it; monitoring has a key that cannot | Accepted by decision |

@@ -16,12 +16,13 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 3 are approved. Phase 4 is implemented, awaiting review.
+**Status:** Phases 0 to 3 are approved. Phase 4 is implemented, awaiting review. **Its acceptance test is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
 ## Notes for later phases
 
 | Phase | Note |
 |---|---|
+| 5 | **Open from Phase 4**, at the latest with the first real mail server: add a real domain, prove it, publish its records at Cloudflare, and see all of them `verified` |
 | 5 | Forwarding addresses need limits on destinations before customers get them, see [08](08-stalwart-integration.md#forwarding) |
 | 5 | First real mail server: prove that mail from other customers to a suspended domain comes back with 550, and receive mail through the published records |
 | 5 | Block sending until the DNS records of a domain are right |
