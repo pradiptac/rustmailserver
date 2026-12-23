@@ -1066,6 +1066,26 @@ async fn a_top_up_during_a_failing_renewal_wakes_it() {
     books_are_right(&w).await;
 }
 
+/// Whoever enters money holds the wallet. Waiting for a renewal, which waits for
+/// the wallet, would be a deadlock.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn money_never_waits_for_a_subscription() {
+    let Shop { w, t, plan, .. } = shop().await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    run(&w).await;
+    let mut held = w.root.begin().await.unwrap();
+    sqlx::query("SELECT FROM billing.subscriptions WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), fill(&w, t.reseller, 100))
+        .await
+        .expect("the money waited");
+    held.rollback().await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn money_renewals_closing_and_moving_never_block_each_other() {
