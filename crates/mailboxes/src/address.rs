@@ -87,7 +87,10 @@ pub(crate) fn parse_aliases(
     names.sort();
     names.dedup();
     if names.len() > crate::MAX_ALIASES {
-        return Err(invalid("aliases", "A mailbox can have at most 20 aliases."));
+        return Err(invalid(
+            "aliases",
+            "A mailbox can have at most 100 aliases.",
+        ));
     }
     Ok(names)
 }

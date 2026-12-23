@@ -11,6 +11,7 @@
 
 pub mod charge;
 pub mod documents;
+pub mod emails;
 pub mod money;
 pub mod orders;
 pub mod period;
@@ -21,8 +22,10 @@ pub mod renew;
 pub mod requests;
 pub mod subscriptions;
 pub mod tax;
+pub mod tenants;
 pub mod wallet;
 pub mod wallets;
+pub mod work;
 
 use std::sync::Arc;
 
@@ -60,6 +63,8 @@ pub enum BillingError {
     Rbac(#[from] RbacError),
     #[error(transparent)]
     Auth(#[from] AuthError),
+    #[error(transparent)]
+    Email(#[from] resellermail_notifications::QueueError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("unexpected value in the database: {0}")]

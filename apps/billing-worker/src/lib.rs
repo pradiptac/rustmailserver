@@ -1,0 +1,54 @@
+//! The job loops. A library, so that the integration tests can run them.
+
+use std::time::Duration;
+
+use anyhow::Context;
+use resellermail_api_common::health::HealthCheck;
+use resellermail_billing::work::Worker;
+use resellermail_runtime::repeat;
+use tokio::task::JoinSet;
+
+/// A renewal may wait for a wallet that others use, so several run at once.
+const RENEWALS: usize = 2;
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+/// Down once the balance of a wallet differs from its ledger.
+pub struct BooksCheck(pub Worker);
+
+#[async_trait::async_trait]
+impl HealthCheck for BooksCheck {
+    fn name(&self) -> &'static str {
+        "wallet_ledger"
+    }
+    async fn check(&self) -> Result<(), String> {
+        if self.0.books_right() {
+            Ok(())
+        } else {
+            Err("a balance differs from its ledger".into())
+        }
+    }
+}
+
+/// Runs until it is dropped, which is safe at any point: whatever was being
+/// worked on becomes due again.
+pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
+    let mut loops: JoinSet<anyhow::Result<()>> = JoinSet::new();
+    for _ in 0..RENEWALS {
+        let worker = worker.clone();
+        loops.spawn(repeat(idle, move || {
+            let worker = worker.clone();
+            async move { worker.renew_once().await }
+        }));
+    }
+    loops.spawn(repeat(DAY, move || {
+        let worker = worker.clone();
+        // Nothing more to do today, whatever the result.
+        async move { worker.compare_books().await.map(|_| false) }
+    }));
+    // They never end, except by a panic. The process then starts anew.
+    loops
+        .join_next()
+        .await
+        .context("no job loop")?
+        .context("a job loop failed")?
+}

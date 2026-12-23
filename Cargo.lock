@@ -1881,6 +1881,7 @@ dependencies = [
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-billing",
+ "resellermail-billing-worker",
  "resellermail-config",
  "resellermail-core",
  "resellermail-crypto",
@@ -1977,9 +1978,12 @@ dependencies = [
 name = "resellermail-billing"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-notifications",
  "resellermail-rbac",
  "resellermail-tenants",
  "serde",
@@ -1987,6 +1991,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "time",
+ "tokio",
  "tracing",
  "utoipa",
  "uuid",
@@ -1997,6 +2002,11 @@ name = "resellermail-billing-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "resellermail-api-common",
+ "resellermail-billing",
+ "resellermail-crypto",
+ "resellermail-rbac",
  "resellermail-runtime",
  "tokio",
 ]
@@ -2266,6 +2276,7 @@ dependencies = [
 name = "resellermail-tenants"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-core",

@@ -135,6 +135,9 @@ services:
       # Moves money, so no other process gets it.
       RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # Not the key that signs sessions: this process signs nobody in.
+      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+      RM__EMAILS__PORTAL_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]

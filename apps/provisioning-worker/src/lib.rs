@@ -1,9 +1,10 @@
 //! The job loops. A library, so that the integration tests can run them.
 
-use std::{fmt::Display, time::Duration};
+use std::time::Duration;
 
 use anyhow::Context;
 use resellermail_mailboxes::Lane;
+use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
 
 /// Domains worked on at the same time. A step mostly waits for DNS, and a slow
@@ -11,7 +12,6 @@ use tokio::task::JoinSet;
 const DOMAINS: usize = 4;
 /// Of these, reserved for domains with proof.
 const PROVEN_ONLY: usize = 2;
-const AFTER_ERROR: Duration = Duration::from_secs(10);
 
 /// One loop per entry. The urgent lane never waits behind an import.
 const MAILBOXES: [Lane; 4] = [Lane::Urgent, Lane::Mailboxes, Lane::Mailboxes, Lane::Rest];
@@ -31,14 +31,14 @@ pub async fn work(
         } else {
             worker
         };
-        loops.spawn(run(idle, move || {
+        loops.spawn(repeat(idle, move || {
             let worker = worker.clone();
             async move { worker.run_once().await }
         }));
     }
     for lane in MAILBOXES {
         let worker = mailboxes.clone();
-        loops.spawn(run(idle, move || {
+        loops.spawn(repeat(idle, move || {
             let worker = worker.clone();
             async move { worker.run_once(lane).await }
         }));
@@ -49,24 +49,4 @@ pub async fn work(
         .await
         .context("no job loop")?
         .context("a job loop failed")
-}
-
-/// Repeats `step` while it finds something to do.
-async fn run<F, R, E>(idle: Duration, step: F)
-where
-    F: Fn() -> R,
-    R: Future<Output = Result<bool, E>>,
-    E: Display,
-{
-    loop {
-        let pause = match step().await {
-            Ok(true) => continue,
-            Ok(false) => idle,
-            Err(error) => {
-                tracing::error!(%error, "cannot read or update the work");
-                AFTER_ERROR
-            }
-        };
-        tokio::time::sleep(pause).await;
-    }
 }

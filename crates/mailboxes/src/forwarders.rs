@@ -12,9 +12,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    Entry, MAX_DESTINATIONS, MAX_FORWARDERS, MailboxError, Mailboxes,
+    Entry, MAX_DESTINATIONS, MailboxError, Mailboxes,
     address::{Address, Owner, lock_customer, place, reserve},
     invalid,
+    limits::Limits,
     manage::{KEY_USED, valid_key},
 };
 
@@ -313,18 +314,10 @@ impl Mailboxes {
                 Err(KEY_USED)
             };
         }
-        let count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "count!" FROM mail.mail_forwarders
-               WHERE domain_id = $1 AND status <> 'deleted'"#,
-            place.domain
-        )
-        .fetch_one(tx.conn())
-        .await?;
-        if count >= MAX_FORWARDERS {
-            return Err(MailboxError::Conflict(
-                "A domain can have at most 20 forwarding addresses.",
-            ));
-        }
+        Limits::of(&mut tx, place.customer)
+            .await?
+            .forwarder(&mut tx, place.domain)
+            .await?;
         check_chain(&mut tx, place.customer, &address.to_string(), &destinations).await?;
         let id = Uuid::now_v7();
         sqlx::query!(

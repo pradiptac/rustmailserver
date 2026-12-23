@@ -31,6 +31,8 @@ pub struct Settings {
     pub mail: Option<MailSettings>,
     /// The API and the notification worker.
     pub auth: Option<AuthSettings>,
+    /// The billing worker.
+    pub emails: Option<EmailSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
     /// The provisioning worker looks records up, the API asks Cloudflare.
@@ -222,6 +224,16 @@ pub struct AuthSettings {
     pub portal_url: String,
 }
 
+/// For a process that queues emails to users, but signs nobody in.
+#[derive(Clone, Debug, Deserialize)]
+pub struct EmailSettings {
+    /// The same as `auth.encryption_keys`: the notification worker has to read
+    /// what this process writes.
+    pub encryption_keys: SecretString,
+    /// Address of the portal, for the text.
+    pub portal_url: String,
+}
+
 impl AuthSettings {
     pub fn portal_host(&self) -> Option<String> {
         let url = url::Url::parse(&self.portal_url).ok()?;
@@ -313,6 +325,14 @@ impl Settings {
             ));
         }
         self.razorpay.validate(production)?;
+        if let Some(emails) = &self.emails
+            && production
+            && !emails.portal_url.starts_with("https://")
+        {
+            return Err(ConfigError::Invalid(
+                "emails.portal_url must use https in production",
+            ));
+        }
         if let Some(smtp) = &self.smtp
             && production
             && smtp.tls == SmtpTls::None
@@ -479,6 +499,24 @@ mod tests {
             assert!(razorpay("development", &only_for_development).is_ok());
             assert!(razorpay("production", &only_for_development).is_err());
         }
+    }
+
+    #[test]
+    fn emails_need_no_signing_key() {
+        let load_in = |environment, portal| {
+            let mut vars = BASE.to_vec();
+            vars[0].1 = environment;
+            vars.extend([
+                ("RM__EMAILS__ENCRYPTION_KEYS", "k1:hunter3"),
+                ("RM__EMAILS__PORTAL_URL", portal),
+            ]);
+            load(&vars)
+        };
+        let settings = load_in("production", "https://portal.test").unwrap();
+        assert!(settings.auth.is_none() && settings.emails.is_some());
+        assert!(!format!("{settings:?}").contains("hunter3"));
+        assert!(load_in("production", "http://portal.test").is_err());
+        assert!(load_in("development", "http://portal.test").is_ok());
     }
 
     #[test]
