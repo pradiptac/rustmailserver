@@ -47,6 +47,17 @@ async function freshCode(name) {
   return totp(accounts()[name].secret);
 }
 
+/** First sign-in of a demo account whose role needs a second factor: its key is kept with the accounts. */
+async function setUp(page, name) {
+  const secret = (await page.locator("details code").textContent()).replaceAll(" ", "");
+  writeFileSync(FILE, JSON.stringify({ ...accounts(), [name]: { ...accounts()[name], secret } }, null, 2));
+  await page.getByLabel("Code from the app").fill(await freshCode(name));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByRole("heading", { name: "Save your recovery codes" }).waitFor();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+}
+
 /** Text of the newest email to an address. */
 export async function latestEmail(to, subject) {
   for (let i = 0; i < 40; i++) {
@@ -98,13 +109,22 @@ export async function open(portal) {
     const outside = page.getByRole("heading", { name: "Sign in" });
     await inside.or(outside).first().waitFor({ timeout: 60_000 });
     if (await outside.isVisible()) {
-      const account = accounts()[name];
-      await page.getByLabel("Email").fill(account.email);
-      await page.getByLabel("Password").fill(account.password);
+      const { email, password } = accounts()[name];
+      await page.getByLabel("Email").fill(email);
+      await page.getByLabel("Password").fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      if (account.secret) {
-        await page.getByLabel(/code/i).fill(await freshCode(name));
-        await page.getByRole("button", { name: "Continue", exact: true }).click();
+      const code = page.getByLabel(/^Code/);
+      await inside.or(code).first().waitFor({ timeout: 60_000 });
+      if (await page.getByText("Cannot scan it?").isVisible()) await setUp(page, name);
+      else if (await code.isVisible()) {
+        const wrong = page.locator(".alert-error");
+        for (let attempt = 0; ; attempt++) {
+          await code.fill(await freshCode(name));
+          await page.getByRole("button", { name: "Continue", exact: true }).click();
+          await inside.or(wrong).first().waitFor();
+          // Somebody else may have used the code of this half minute.
+          if ((await inside.isVisible()) || attempt === 3) break;
+        }
       }
       await inside.waitFor({ timeout: 60_000 });
     }
