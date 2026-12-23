@@ -418,3 +418,10 @@ fn the_same_document_becomes_the_same_bytes() {
     assert_ne!(render(&other).unwrap(), first);
     assert!(first.starts_with(b"%PDF-"));
 }
+
+#[test]
+fn a_document_that_needs_too_much_memory_is_refused() {
+    let items = vec![line(1, "Plan", 100, true); MAX_ITEMS + 1];
+    let detail = document(DocumentKind::Invoice, neighbour(), items);
+    assert!(matches!(render(&detail), Err(PdfError::TooLong(5_001))));
+}

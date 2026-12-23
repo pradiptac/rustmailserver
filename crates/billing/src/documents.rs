@@ -22,8 +22,9 @@ use crate::{
     tax,
 };
 
-/// Of one invoice. What is left goes on another one for the same month.
-const MAX_ITEMS: i64 = 30_000;
+/// Of one invoice. What is left goes on another one for the same month. A PDF file
+/// with so many needs 460 MB of memory and three seconds.
+const MAX_ITEMS: i64 = 3_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]

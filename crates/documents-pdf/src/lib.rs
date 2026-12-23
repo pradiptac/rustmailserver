@@ -29,10 +29,15 @@ use typst::{
 use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, Timestamp};
 
+/// Memory and time grow with the items: about 800 MB and five seconds for these.
+/// `billing` issues no longer invoices.
+const MAX_ITEMS: usize = 5_000;
 const TEMPLATE: &str = include_str!("template.typ");
 
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {
+    #[error("the document has {0} items, which is too many")]
+    TooLong(usize),
     #[error("the template cannot be read")]
     Template,
     #[error("a document cannot be written as JSON")]
@@ -310,6 +315,9 @@ fn has_gaps(frame: &Frame) -> bool {
 /// Takes a moment and, for a document with thousands of items, a lot of memory:
 /// run it on a thread that may block, and one at a time.
 pub fn render(detail: &DocumentDetail) -> Result<Vec<u8>, PdfError> {
+    if detail.items.len() > MAX_ITEMS {
+        return Err(PdfError::TooLong(detail.items.len()));
+    }
     let result = write(detail);
     // Typst remembers results. They are of no use for another document and hold
     // names and addresses.

@@ -114,6 +114,7 @@ sequenceDiagram
 - **A bank transfer that is taken back:** enter a correction that is a debit and names the payment in `reverses`, once per payment. A refund voucher is written for the part of the receipt voucher that no invoice has used; what invoices have used needs a credit note. The correction itself needs a balance or a credit limit that covers it. A correction without `reverses` changes no document.
 - Money counts whether or not its document can be written. A missing one is written later, within the hour.
 - **PDF files:** the billing worker writes one for each document, also for those from before Phase 7, usually within seconds, and stores it for good. If that fails, it tries again after 2 minutes, then each time twice as long, up to a day; nothing else waits. `billing.document_file_work` shows what is open. Names and addresses can be in Latin letters and the nine Indian scripts for which there are fonts; other characters are shown as a box, with a warning in the log.
+- One invoice has at most 3,000 items, so that its file needs less than 500 MB of memory; the rest of the month goes on further invoices.
 - Files say neither "computer generated" nor "no signature needed": nobody has confirmed that we may.
 
 **An accountant has to confirm** vouchers for wallet money, the code 998315, the rounding, and what the PDF files show (signature, reverse charge) before the first real invoice.

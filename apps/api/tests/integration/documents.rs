@@ -1494,3 +1494,34 @@ async fn a_document_never_waits_for_its_file() {
         .unwrap();
     issue!(&w, for_payment, payment).unwrap().unwrap();
 }
+
+/// So that no file needs too much memory.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_month_with_very_many_charges_becomes_several_invoices() {
+    let w = World::new().await;
+    platform(&w).await;
+    let t = w.tree().await;
+    profile(&w, t.master, "Master", "27").await;
+    let subscription = subscription(&w, t.customer).await;
+    let sale = Sale::new(subscription, t.master, "2027-01-02T00:00:00Z", 1000);
+    sale.store(&w).await;
+    w.sql(
+        "INSERT INTO billing.charges
+         SELECT (c).* FROM (
+             SELECT jsonb_populate_record(c, jsonb_build_object('id', g, 'reference', g)) AS c
+             FROM billing.charges c, (SELECT gen_random_uuid() AS g
+                                      FROM generate_series(1, 3099)) x) y",
+    )
+    .await;
+    assert_eq!(all_monthly(&w, "2027-02-01").await, 2);
+    let items: Vec<i64> = sqlx::query_scalar(
+        "SELECT count(DISTINCT charge_id) FROM billing.document_items GROUP BY document_id
+         ORDER BY 1",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(items, [100, 3000]);
+    documents_add_up(&w).await;
+}
