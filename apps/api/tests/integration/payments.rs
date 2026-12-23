@@ -362,6 +362,7 @@ async fn a_worker_that_dies_anywhere_makes_one_link() {
         s.w.work_on_payments_later().await;
         assert_eq!(s.request(request).await["status"], "open", "{polls}");
         s.w.razorpay.page(request);
+        s.w.reset_limits(platform_user(&s).await).await;
         if done {
             break;
         }
@@ -384,6 +385,7 @@ async fn a_worker_that_dies_anywhere_credits_once() {
         expected += 1_000;
         assert_eq!(s.balance().await, expected, "{polls}");
         assert_eq!(s.payment(&payment).await["outcome"], "applied");
+        s.w.reset_limits(platform_user(&s).await).await;
         if done {
             break;
         }
@@ -664,6 +666,7 @@ async fn a_worker_that_dies_anywhere_starts_an_order_once() {
         s.w.work_on_payments_later().await;
         assert_eq!(status(&s, o.subscription).await, "active", "{polls}");
         assert_eq!(s.payment(&payment).await["outcome"], "applied", "{polls}");
+        s.w.reset_limits(platform_user(&s).await).await;
         if done {
             break;
         }
@@ -993,6 +996,28 @@ async fn a_refund_made_at_the_provider_is_debited_once() {
     notify(&s.w, &event).await;
     s.w.work_on_payments().await;
     assert_eq!(s.balance().await, -700);
+    books_are_right(&s.w).await;
+}
+
+/// Somebody was faster at the provider, and its notification got lost.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_refund_that_was_already_made_by_hand_is_noticed() {
+    let s = shop().await;
+    let (payment, id) = s.paid(1_000).await;
+    s.w.razorpay.refund_by_hand(&payment, 1_000);
+    s.refund(id, "a", json!({})).await.expect(202);
+    s.w.work_on_payments().await;
+    s.w.work_on_payments_later().await;
+    let row = s.payment(&payment).await;
+    let states: Vec<_> = row["refunds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["reason"].as_str().unwrap(), r["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(states, [("external", "done"), ("request", "refused")]);
+    assert_eq!(s.balance().await, 0);
     books_are_right(&s.w).await;
 }
 

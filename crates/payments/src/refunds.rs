@@ -292,11 +292,11 @@ impl Worker {
                     .await
             }
             Err(ProviderError::Refused(why)) => {
-                // Perhaps it was done by an earlier call that got no answer.
-                let found = self.provider.refunds(&refund.payment).await?;
-                let ours = reference(refund.id);
-                if found.iter().any(|f| f.receipt.as_deref() == Some(&ours)) {
-                    return self.sync_refunds(&refund.payment).await;
+                // Perhaps it was done by an earlier call that got no answer, or
+                // by somebody at the provider.
+                let found = self.sync_refunds(&refund.payment).await?;
+                if self.refund_status(refund.id).await? != "requested" {
+                    return Ok(());
                 }
                 let returned = found.iter().filter(|f| f.state != RefundState::Failed);
                 let returned: i64 = returned.map(|f| f.amount).fold(0, i64::saturating_add);
@@ -323,11 +323,12 @@ impl Worker {
 
     /// Brings our refunds of a payment in line with those of the provider, also
     /// those that somebody made there.
-    pub(crate) async fn sync_refunds(&self, payment: &str) -> Result<(), StepError> {
-        for refund in self.provider.refunds(payment).await? {
-            self.note_refund(payment, &refund, None).await?;
+    pub(crate) async fn sync_refunds(&self, payment: &str) -> Result<Vec<Found>, StepError> {
+        let found = self.provider.refunds(payment).await?;
+        for refund in &found {
+            self.note_refund(payment, refund, None).await?;
         }
-        Ok(())
+        Ok(found)
     }
 
     pub(crate) async fn paid(&self, payment: &str) -> Result<Option<Paid>, sqlx::Error> {
@@ -541,7 +542,8 @@ pub(crate) async fn lock_money(conn: &mut PgConnection, paid: &Paid) -> Result<(
 
 /// Takes money from the wallet that the provider took from us, and returns how
 /// much. Never more than the payment brought, because the provider may report
-/// the same loss as a dispute and as a refund.
+/// the same loss as a dispute and as a refund. What we only asked for does not
+/// count: it returns if the provider refuses.
 pub(crate) async fn take_back(
     conn: &mut PgConnection,
     paid: &Paid,
@@ -557,7 +559,8 @@ pub(crate) async fn take_back(
            FROM reseller.wallet_ledger
            WHERE reseller_id = $1
              AND kind IN ('refund', 'refund_returned', 'dispute', 'dispute_returned')
-             AND reference IN (SELECT id::text FROM billing.refunds WHERE payment_id = $2
+             AND reference IN (SELECT id::text FROM billing.refunds
+                               WHERE payment_id = $2 AND status <> 'requested'
                                UNION ALL
                                SELECT id::text FROM billing.disputes WHERE payment_id = $2)"#,
         reseller,
