@@ -6,6 +6,7 @@
 
 mod abuse;
 mod database;
+mod mail_nodes;
 mod matrix;
 mod sign_in;
 mod staff;

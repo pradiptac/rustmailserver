@@ -1864,6 +1864,8 @@ dependencies = [
  "resellermail-crypto",
  "resellermail-database",
  "resellermail-mail-engine",
+ "resellermail-monitoring-worker",
+ "resellermail-nodes",
  "resellermail-notifications",
  "resellermail-rbac",
  "resellermail-runtime",
@@ -1961,6 +1963,7 @@ dependencies = [
  "secrecy",
  "serde",
  "thiserror",
+ "url",
 ]
 
 [[package]]
@@ -2015,8 +2018,31 @@ name = "resellermail-monitoring-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "resellermail-mail-engine",
+ "resellermail-nodes",
+ "resellermail-rbac",
  "resellermail-runtime",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "resellermail-nodes"
+version = "0.1.0"
+dependencies = [
+ "resellermail-audit",
+ "resellermail-core",
+ "resellermail-mail-engine",
+ "resellermail-rbac",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

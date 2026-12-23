@@ -1,0 +1,129 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT n.id, n.name, n.hostname,\n               latest.checked_at AS \"checked_at?\", latest.reachable AS \"reachable?\",\n               latest.response_ms, latest.queue_length, latest.error,\n               coalesce(latest.checked_at > now() - make_interval(secs => $3), false) AS \"fresh!\",\n               -- Everything after the last success, once enough checks failed.\n               CASE WHEN recent.failed = $4 THEN (\n                   SELECT min(c.checked_at) FROM monitoring.mail_node_checks c\n                   WHERE c.mail_node_id = n.id AND c.checked_at > coalesce(\n                       (SELECT max(s.checked_at) FROM monitoring.mail_node_checks s\n                        WHERE s.mail_node_id = n.id AND s.reachable), '-infinity')\n               ) END AS failing_since\n        FROM infrastructure.mail_nodes n\n        LEFT JOIN LATERAL (\n            SELECT * FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id\n            ORDER BY c.checked_at DESC LIMIT 1) latest ON true\n        CROSS JOIN LATERAL (\n            SELECT count(*) FILTER (WHERE NOT l.reachable) AS failed FROM (\n                SELECT c.reachable FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id\n                ORDER BY c.checked_at DESC LIMIT $4) l) recent\n        WHERE $1 AND ($2::uuid IS NULL OR n.id = $2)\n        ORDER BY n.name\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "hostname",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "hostname"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "checked_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reachable?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "reachable"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "response_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "response_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "queue_length",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "queue_length"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "fresh!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "failing_since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "5f4c7327eadaa62662ab56c12c39df2452f635718382a08d31e277fb5c08beac"
+}

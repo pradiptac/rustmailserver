@@ -35,6 +35,7 @@ async fn every_table_with_tenant_data_is_protected_and_empty_without_a_scope() {
     let tree = w.tree().await;
     w.sign_in(&tree.master_admin).await;
     w.sign_in(&tree.customer_admin).await;
+    w.check_node().await;
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT format('%s.%s', n.nspname, c.relname), c.relrowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -165,6 +166,8 @@ async fn history_cannot_be_rewritten() {
         "UPDATE identity.grantable_permissions SET permission = 'resellers:manage'",
         "DELETE FROM identity.grantable_permissions",
         "DELETE FROM reseller.resellers",
+        "DELETE FROM infrastructure.mail_nodes",
+        "UPDATE monitoring.mail_node_checks SET reachable = true",
         "DELETE FROM customer.customers",
         "UPDATE identity.roles SET mfa_required = false",
         "INSERT INTO reseller.reseller_hierarchy
@@ -521,6 +524,8 @@ async fn foreign_keys_refuse_permissions_that_do_not_fit() {
         // Not grantable, or only in a master.
         (staff, "RESELLER_STAFF", "reseller", "users:read"),
         (staff, "RESELLER_STAFF", "reseller", "resellers:manage"),
+        (staff, "RESELLER_STAFF", "reseller", "mail-nodes:read"),
+        (staff, "RESELLER_STAFF", "reseller", "mail-queue:manage"),
         // Administrators and customers get none.
         (admin, "RESELLER_ADMIN", "reseller", "users:manage"),
         (

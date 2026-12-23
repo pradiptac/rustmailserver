@@ -12,6 +12,7 @@ use resellermail_api_common::{
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
+use resellermail_nodes::Nodes;
 use resellermail_tenants::Tenants;
 use resellermail_users::Users;
 use tower_http::{
@@ -37,16 +38,18 @@ pub struct AppState {
     pub auth: Arc<Auth>,
     pub users: Users,
     pub tenants: Tenants,
+    pub nodes: Nodes,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
 
 impl AppState {
-    pub fn new(auth: Auth, limits: Limits, trusted_proxies: Vec<IpNet>) -> Self {
+    pub fn new(auth: Auth, nodes: Nodes, limits: Limits, trusted_proxies: Vec<IpNet>) -> Self {
         let auth = Arc::new(auth);
         Self {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth)),
+            nodes,
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),

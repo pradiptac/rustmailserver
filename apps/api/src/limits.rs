@@ -34,6 +34,8 @@ pub const INVITE: Limit = limit("invite", 100, 3600);
 pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
+/// Reading and changing the mail queue, per user.
+pub const QUEUE: Limit = limit("queue", 60, 60);
 pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)
@@ -91,7 +93,7 @@ impl Limits {
                 } else {
                     Err(ApiError::new(
                         ErrorCode::ServiceUnavailable,
-                        "Sign-in is temporarily unavailable. Try again in a few minutes.",
+                        "This is temporarily unavailable. Try again in a few minutes.",
                     ))
                 }
             }

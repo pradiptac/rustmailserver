@@ -14,6 +14,7 @@ The generated contract is served at `/api/v1/openapi.json`. This page fixes the 
 | `/api/v1/users/...` | List, invite, rename, role, permissions, block, restore, reset MFA, end sessions, cancel an invitation |
 | `/api/v1/resellers/...` | List, create, read, edit, suspend, restore, close |
 | `/api/v1/customers/...` | The same, and move |
+| `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
 
 Handlers are registered through their OpenAPI description, so an endpoint missing from the contract cannot exist.
@@ -47,6 +48,20 @@ Paths are below `/api/v1`.
 | `POST /users` | Also invites the first administrator of a new tenant |
 | `PUT /users/{id}/permissions` | Replaces the whole list; an empty one removes all |
 | `DELETE /users/{id}` | Cancels an invitation and frees the address. `409` once the user has accepted; block them instead |
+
+### Mail nodes
+
+| Endpoint | Notes |
+|---|---|
+| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient; `limit` as usual. Returns `messages` and `total`. No cursor: the messages whose next attempt comes first. Never subject or content |
+| `POST /mail-nodes/{id}/queue/{message}/retry` | `204`. Next attempt now |
+| `DELETE /mail-nodes/{id}/queue/{message}` | `204`. Removes the message for good; its sender is not told |
+
+- **State:** `down` after three failed checks in a row, `unknown` without a check for two minutes, for example when the worker stopped, otherwise `up`.
+- **Errors of the queue:** `404` message gone, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
+- **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
+- **Limit:** 60 requests to the queue a minute per user.
 
 Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists share the limit of audit searches, 60 a minute.
 

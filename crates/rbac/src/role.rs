@@ -40,6 +40,8 @@ text_enum!(Permission {
     ResellersManage = "resellers:manage",
     CustomersRead = "customers:read",
     CustomersManage = "customers:manage",
+    MailNodesRead = "mail-nodes:read",
+    MailQueueManage = "mail-queue:manage",
 });
 
 text_enum!(TenantKind {

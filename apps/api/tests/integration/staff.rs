@@ -528,6 +528,8 @@ async fn nothing_outside_the_list_can_be_granted() {
             "resellers:read",
             "customers:read",
             "users:read",
+            "mail-nodes:read",
+            "mail-queue:manage",
             "users:delete",
             "USERS:MANAGE",
             "users:*",

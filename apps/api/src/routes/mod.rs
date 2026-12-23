@@ -5,6 +5,7 @@ mod account;
 mod audit;
 mod auth;
 mod customers;
+mod mail_nodes;
 mod resellers;
 mod users;
 
@@ -51,4 +52,9 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::close))
         .routes(routes!(customers::move_to))
         .routes(routes!(audit::search))
+        .routes(routes!(mail_nodes::list))
+        .routes(routes!(mail_nodes::get))
+        .routes(routes!(mail_nodes::queue))
+        .routes(routes!(mail_nodes::retry))
+        .routes(routes!(mail_nodes::cancel))
 }

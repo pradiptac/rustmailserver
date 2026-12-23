@@ -29,8 +29,10 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `resellers:manage` | yes | | yes | | + in a master | | |
 | `customers:read` | yes | yes | yes | yes | yes | | |
 | `customers:manage` | yes | | yes | yes | + | | |
+| `mail-nodes:read` | yes | yes | | | | | |
+| `mail-queue:manage` | yes | | | | | | |
 
-A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller.
+A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom.
 
 **Permissions of single staff members**
 
