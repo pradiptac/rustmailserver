@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{
     BillingError,
     charge::{Buyer, ChargeKind, Line, Link, chain},
-    money::{Tax, price, share as share_of},
+    money::{Tax, price, share as share_of, sum},
     period::{GRACE_DAYS, Interval, Period, today},
     prices::{self, Price},
     tax,
@@ -32,7 +32,8 @@ impl Wanted {
 }
 
 /// One line for each link of the chain above the customer, from the bottom up,
-/// with tax. `share`: only so many `days` `of` the period are charged.
+/// with tax. `share`: so many `days` `of` a period are charged, which can be more
+/// than it has.
 ///
 /// - `Start` and `Renewal`: `wanted` at the prices of today.
 /// - `Grace`: `wanted` at the prices that `subscription` was sold at, if they
@@ -73,7 +74,15 @@ pub async fn lines(
             }
         };
         let net = match share {
-            Some((days, of)) => share_of(whole, days, of)?,
+            Some((days, of)) => {
+                let bad = BillingError::Data("days of a period");
+                let (Some(periods), Some(rest)) = (days.checked_div(of), days.checked_rem(of))
+                else {
+                    return Err(bad);
+                };
+                let periods = whole.checked_mul(periods).ok_or(bad)?;
+                sum([periods, share_of(whole, rest, of)?])?
+            }
             // Refuses a negative amount as well.
             None => share_of(whole, 1, 1)?,
         };

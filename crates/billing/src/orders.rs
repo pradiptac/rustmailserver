@@ -681,9 +681,8 @@ impl Caller {
             .await
             .map_err(|error| self.explain(error))?;
         if more && let Some(running) = open.running(today) {
-            // A renewal that was paid early begins later than today.
             let rest = Period {
-                start: today.max(running.start),
+                start: today,
                 ..running
             };
             let share = Some((running.days_left(today), running.days()));

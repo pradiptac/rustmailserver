@@ -954,6 +954,30 @@ async fn everything_else_waits_for_the_next_period() {
     assert_eq!(quote.data()["effect"], "renewal");
 }
 
+/// A renewal that was paid early begins in some days. What is added now works
+/// from today on, longer than a period.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn days_before_an_early_renewal_are_charged_as_well() {
+    let s = Shop::new().await;
+    let id = s.subscribed().await;
+    period(&s.w, id, -7, 37).await;
+    let (reseller, master) = s.balances().await;
+    let quote = s.quote(&s.reseller, id, s.choice(s.small, 1)).await;
+    let quote = quote.expect(200);
+    let net = share(10_100, 37, 30);
+    assert_eq!(quote.data()["amount_minor"], net);
+    assert_eq!(quote.data()["period_start"], today(&s.w).await.to_string());
+    s.change(&s.reseller, id, s.choice(s.small, 1))
+        .await
+        .expect(200);
+    assert_eq!(
+        s.balances().await,
+        (reseller - net, master - taxed(share(7_003, 37, 30)))
+    );
+    books_are_right(&s.w).await;
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn parallel_changes_are_all_paid() {
