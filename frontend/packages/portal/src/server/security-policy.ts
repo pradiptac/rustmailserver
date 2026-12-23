@@ -1,11 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+export const NONCE_HEADER = "x-nonce";
+
 /**
  * Content security policy with a fresh nonce per page: only scripts that this
- * server put there can run, which protects the access token in memory. Styles need the
- * nonce as well: the colours of a brand are in the page.
+ * server put there can run, which protects the access token in memory. Styles
+ * need it as well: the colours of a brand are in the page. `more` are headers
+ * for the page itself; the browser does not see them.
  */
-export function securityPolicy(request: NextRequest) {
+export function securityPolicy(request: NextRequest, more: Record<string, string> = {}) {
   const nonce = btoa(crypto.randomUUID());
   const development = process.env.NODE_ENV === "development";
   const policy = [
@@ -21,6 +24,8 @@ export function securityPolicy(request: NextRequest) {
 
   const headers = new Headers(request.headers);
   headers.set("Content-Security-Policy", policy); // Next.js takes the nonce from here
+  headers.set(NONCE_HEADER, nonce);
+  for (const [name, value] of Object.entries(more)) headers.set(name, value);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   return response;

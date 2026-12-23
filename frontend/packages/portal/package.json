@@ -9,6 +9,7 @@
     "./components/*": "./src/components/*.tsx",
     "./pages/*": "./src/pages/*.tsx",
     "./lib/*": "./src/lib/*.ts",
+    "./server/branded": "./src/server/branded.tsx",
     "./server/*": "./src/server/*.ts"
   },
   "scripts": {

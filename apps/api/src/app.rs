@@ -95,6 +95,8 @@ impl AppState {
 #[openapi(
     info(title = "ResellerMail API", description = "Control plane API"),
     paths(health::live, health::ready),
+    // Only in a filter, so nothing else brings its description along.
+    components(schemas(resellermail_audit::Category)),
     modifiers(&Security)
 )]
 struct ApiDoc;
@@ -247,6 +249,35 @@ mod tests {
                 let mixed = text.contains(char::is_lowercase) && text.contains(char::is_uppercase);
                 assert!(!mixed, "{name}: {text}");
             }
+        }
+    }
+
+    /// A type that only a filter uses is not described by itself.
+    #[test]
+    fn every_reference_leads_to_a_description() {
+        fn references<'a>(value: &'a serde_json::Value, found: &mut Vec<&'a str>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (key, value) in map {
+                        match value.as_str() {
+                            Some(target) if key == "$ref" => found.push(target),
+                            _ => references(value, found),
+                        }
+                    }
+                }
+                serde_json::Value::Array(list) => {
+                    list.iter().for_each(|value| references(value, found));
+                }
+                _ => {}
+            }
+        }
+        let contract = serde_json::to_value(contract()).unwrap();
+        let mut found = Vec::new();
+        references(&contract, &mut found);
+        assert!(!found.is_empty());
+        for target in found {
+            let path = target.strip_prefix('#').unwrap();
+            assert!(contract.pointer(path).is_some(), "{target}");
         }
     }
 

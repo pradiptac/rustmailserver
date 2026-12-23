@@ -29,6 +29,7 @@ const RETURNED = [
   "etag",
   "retry-after",
   "set-cookie",
+  "x-content-type-options",
   "x-request-id",
 ];
 

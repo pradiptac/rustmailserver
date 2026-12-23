@@ -4,6 +4,7 @@ import { ChevronDown, CircleUser, LogOut, Menu as MenuIcon, MonitorSmartphone, S
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import type { MyBrand } from "../lib/api-types";
 import { menuFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
@@ -12,8 +13,10 @@ import { Footer } from "./footer";
 import { ErrorAlert } from "./form";
 import { Menu } from "./menu";
 import { Notices } from "./notice";
+import { SearchBox } from "./search";
 
-const MeContext = createContext<{ me: Me; set: (me: Me) => void } | null>(null);
+type Context = { me: Me; set: (me: Me) => void; home: MyBrand };
+const MeContext = createContext<Context | null>(null);
 
 function useContextOfShell() {
   const context = useContext(MeContext);
@@ -24,6 +27,8 @@ function useContextOfShell() {
 export const useMe = (): Me => useContextOfShell().me;
 /** After people changed something about themselves. */
 export const useSetMe = () => useContextOfShell().set;
+/** Brand, portal and webmail of the signed-in user. */
+export const useHome = () => useContextOfShell().home;
 
 const ACCOUNT = [
   { href: "/account", label: "Profile", icon: UserPen },
@@ -89,25 +94,21 @@ function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
 
 /**
  * Menu on the left, header, content and footer. Shows its content only to
- * people who are signed in and at home in this portal. `search` goes into the
- * header.
+ * people who are signed in and at home in this portal: the right one of the
+ * three, and for customers the address of their brand.
  */
 export function Shell({
   portal,
-  search,
-  wrongPortal,
   children,
 }: {
   portal: Portal;
-  search?: ReactNode;
-  /** For people whose account belongs to another portal. */
-  wrongPortal?: ReactNode;
   children: ReactNode;
 }) {
   const session = useSessionState();
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
+  const [home, setHome] = useState<MyBrand | null>(null);
   const [error, setError] = useState<string | null>(null);
   const drawer = useRef<HTMLDialogElement>(null);
 
@@ -125,20 +126,20 @@ export function Shell({
     }
     // On every page, because permissions can change at any time.
     call<Me>("GET", "/api/v1/me").then(
-      (result) => {
+      async (result) => {
         if (result.stage !== "active") return mfaSetupNeeded();
+        setHome(await call<MyBrand>("GET", "/api/v1/me/brand"));
         setMe(result);
         setError(null);
       },
-      (failure: unknown) => setError(errorText(failure)),
-    );
+    ).catch((failure: unknown) => setError(errorText(failure)));
   }, [pathname, router, session]);
 
   const leave = () => {
     signOut().catch((failure: unknown) => setError(errorText(failure)));
   };
 
-  if (session !== "signed-in" || !me) {
+  if (session !== "signed-in" || !me || !home) {
     return (
       <main className="mx-auto max-w-md space-y-4 px-4 py-24 text-center">
         {error ? (
@@ -154,16 +155,26 @@ export function Shell({
       </main>
     );
   }
-  if (!portal.tenants.includes(me.tenant.kind)) {
+  if (
+    !portal.tenants.includes(me.tenant.kind) ||
+    new URL(home.portal_url).origin !== window.location.origin
+  ) {
     return (
       <main className="mx-auto max-w-md space-y-4 px-4 py-24 text-center">
         <h1 className="text-2xl font-semibold">Your account is in another portal</h1>
-        <p>You are signed in as {me.email}.</p>
-        {wrongPortal}
+        <p>
+          You are signed in as {me.email}. The portal for this account is{" "}
+          {new URL(home.portal_url).host}.
+        </p>
         {error && <ErrorAlert>{error}</ErrorAlert>}
-        <button type="button" className="btn" onClick={leave}>
-          Sign out
-        </button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <a href={home.portal_url} className="btn btn-primary">
+            Go to your portal
+          </a>
+          <button type="button" className="btn" onClick={leave}>
+            Sign out
+          </button>
+        </div>
       </main>
     );
   }
@@ -171,7 +182,7 @@ export function Shell({
   const entries = menuFor(portal, me);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
-    <MeContext value={{ me, set: setMe }}>
+    <MeContext value={{ me, set: setMe, home }}>
       <a href="#content" className="btn btn-primary btn-sm sr-only z-30 focus:not-sr-only focus:absolute focus:m-2">
         Skip to content
       </a>
@@ -206,7 +217,7 @@ export function Shell({
             >
               <MenuIcon className="size-5" aria-hidden />
             </button>
-            {search}
+            {portal.search && <SearchBox places={portal.search} />}
             <AccountMenu me={me} leave={leave} />
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">

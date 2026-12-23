@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { NewPassword } from "../components/new-password";
+import { ConfirmEmail } from "./confirm-email";
 import { ForgotPassword } from "./forgot-password";
 import { SignInFlow } from "./sign-in-flow";
 
@@ -39,5 +40,14 @@ export const AcceptInvitationPage = () => (
       action="Create account"
       done="Your account is ready."
     />
+  </>
+);
+
+export const confirmEmailMetadata: Metadata = { title: "Confirm email address" };
+export const ConfirmEmailPage = () => (
+  <>
+    <h1 className="text-2xl font-semibold">Confirm your new address</h1>
+    <p>From then on you sign in with it.</p>
+    <ConfirmEmail />
   </>
 );

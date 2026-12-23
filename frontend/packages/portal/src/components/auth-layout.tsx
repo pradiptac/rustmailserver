@@ -5,7 +5,7 @@ import { BrandMark } from "./brand";
 import { Footer } from "./footer";
 
 /** Frame of the pages before the sign-in. */
-export function AuthLayout({ badge, children }: { badge: string; children: ReactNode }) {
+export function AuthLayout({ badge, children }: { badge?: string; children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-4 py-10">

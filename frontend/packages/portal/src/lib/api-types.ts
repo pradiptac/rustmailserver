@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Further addresses of the mailboxes in your scope, newest first. They are
+         *     changed at their mailbox.
+         */
+        get: operations["get_aliases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/api-keys": {
         parameters: {
             query?: never;
@@ -59,6 +79,26 @@ export interface paths {
         get: operations["get_audit_logs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a new sign-in address with the link sent to it. Ends all sessions
+         *     but the one that asked for the change.
+         */
+        post: operations["post_auth_email_confirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -179,7 +219,8 @@ export interface paths {
         /**
          * Exchange the refresh cookie for a new access token.
          * @description The only endpoint that trusts a cookie, so it also requires the portal's
-         *     own `Origin`.
+         *     own `Origin`: one of the three portals, or the address of a brand that is
+         *     switched on.
          */
         post: operations["post_auth_refresh"];
         delete?: never;
@@ -208,6 +249,115 @@ export interface paths {
         put: operations["put_billing_profiles_id"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The look of the portal at a host, for the pages before the sign-in.
+         * @description An unknown host gets the look of the platform. Which resellers exist is not
+         *     said. The answer depends on nothing but the parameter, so it can be cached by
+         *     the address of the request.
+         */
+        get: operations["get_brand"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brand/logo/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A logo. The address comes from `logo_url` of a brand. */
+        get: operations["get_brand_logo_hash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brands/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Brand and addresses of a reseller, or of the platform with `platform` as ID.
+         * @description For one's own and those below.
+         */
+        get: operations["get_brands_id"];
+        /**
+         * Set name, colour and address of a brand.
+         * @description For one's own; the platform can change every brand. An address stays with the
+         *     reseller for good, also after a change to another one.
+         */
+        put: operations["put_brands_id"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brands/{id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch the brand of a reseller off. Only for the platform.
+         * @description Its customers see the brand of the level above at once, and its address no
+         *     longer works. A new name does not switch it on again.
+         */
+        post: operations["post_brands_id_block"];
+        /** Switch the brand of a reseller on again. Only for the platform. */
+        delete: operations["delete_brands_id_block"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/brands/{id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the logo. The body is the file itself.
+         * @description PNG, JPEG or WebP, 200 KB and 1024 by 1024 pixels at most. The content type
+         *     must fit the content. Everything that is not needed to show the image is
+         *     removed.
+         */
+        put: operations["put_brands_id_logo"];
+        post?: never;
+        /** Remove the logo. The name is shown instead. */
+        delete: operations["delete_brands_id_logo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -865,6 +1015,47 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Change your own name. */
+        patch: operations["patch_me"];
+        trace?: never;
+    };
+    "/api/v1/me/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The brand that applies to the caller, the portal where they belong, and their
+         *     webmail.
+         */
+        get: operations["get_me_brand"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for another sign-in address. It counts once the link sent to it was used,
+         *     within 24 hours. The answer does not say whether the address is already taken.
+         */
+        post: operations["post_me_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1006,6 +1197,66 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whom the caller can ask for help: whoever sells to them.
+         * @description `null` for the platform. `contact` is `null` if the seller has not entered
+         *     anything.
+         */
+        get: operations["get_me_support"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the caller's own reseller, or the platform, shows to those it sells to. */
+        get: operations["get_me_support_contact"];
+        /** Replace it. A field that is empty or missing is not shown any more. */
+        put: operations["put_me_support_contact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/tenant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your own organization, for its administrators. */
+        get: operations["get_me_tenant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the contact of your own organization. Absent fields stay as they are.
+         *     The name can only be changed by whoever is above it.
+         */
+        patch: operations["patch_me_tenant"];
         trace?: never;
     };
     "/api/v1/payment-requests": {
@@ -1271,6 +1522,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The roles that you can give in a tenant, by invitation or by change. */
+        get: operations["get_roles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resellers, customers, domains and mailboxes in your scope by name. */
+        get: operations["get_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subdomains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the caller's own reseller can take an address. */
+        get: operations["get_subdomains"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscriptions": {
         parameters: {
             query?: never;
@@ -1407,6 +1709,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Figures of everything in your scope, for the first page of a portal. */
+        get: operations["get_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tax-settings": {
         parameters: {
             query?: never;
@@ -1528,8 +1847,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** Set the permissions of a staff member. */
+        /**
+         * Set the permissions of a staff member.
+         *     What this person was given on top of the role, and what you could give.
+         */
+        get: operations["get_users_id_permissions"];
         put: operations["put_users_id_permissions"];
         post?: never;
         delete?: never;
@@ -1583,6 +1905,26 @@ export interface paths {
         post?: never;
         /** End all sessions of a user. */
         delete: operations["delete_users_id_sessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wallets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your own wallet and those of the resellers below you, that of the newest
+         *     reseller first. The platform sees all, a customer has none.
+         */
+        get: operations["get_wallets"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1806,6 +2148,22 @@ export interface components {
              */
             reference: string;
         };
+        Alias: {
+            address: string;
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /** Format: uuid */
+            domain: string;
+            /**
+             * Format: uuid
+             * @description Changes when the aliases of the mailbox are set anew.
+             */
+            id: string;
+            /** Format: uuid */
+            mailbox: string;
+            mailbox_address: string;
+        };
         /** @description Error envelope: `{"error": {"code": "...", "message": "..."}}`. */
         ApiError: {
             error: components["schemas"]["ErrorBody"];
@@ -1841,6 +2199,35 @@ export interface components {
             user_id: string;
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Availability: {
+            data: {
+                free: boolean;
+                /** @description Why not. */
+                reason?: string | null;
+                /** @description The address it would be. */
+                url?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_BrandSettings: {
+            /** @description What a reseller, or the platform, has set. */
+            data: {
+                /** @description What customers see now: the own brand, else that of the level above. */
+                applies: components["schemas"]["Look"];
+                blocked?: components["schemas"]["BrandBlock"] | null;
+                /** Format: int64 */
+                max_subdomains: number;
+                own?: components["schemas"]["Look"] | null;
+                /**
+                 * Format: uuid
+                 * @description `null` for the platform.
+                 */
+                reseller_id?: string | null;
+                /** @description All addresses that were ever chosen. */
+                subdomains: components["schemas"]["Subdomain"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_CloudflarePlan: {
             /** @description What a write would do. It holds until `fingerprint` changes. */
             data: {
@@ -1868,12 +2255,25 @@ export interface components {
                 id: string;
                 name: string;
                 /**
+                 * @description Of the subscription that has not ended, as your seller calls it. Absent,
+                 *     like its state, if there is none or you may not see bills.
+                 */
+                plan_name?: string | null;
+                /**
                  * Format: uuid
                  * @description Reseller or master reseller; absent for a direct customer of the platform.
                  */
                 reseller?: string | null;
+                reseller_name?: string | null;
                 status: components["schemas"]["TenantStatus"];
+                subscription_state?: components["schemas"]["SubscriptionState"] | null;
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Dashboard: {
+            data: components["schemas"]["Summary"] & {
+                mail_nodes?: components["schemas"]["MailNodeCounts"] | null;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -1923,6 +2323,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 destinations: string[];
                 /** Format: uuid */
                 domain: string;
@@ -1977,6 +2378,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 display_name?: string | null;
                 /** Format: uuid */
                 domain: string;
@@ -2051,6 +2453,11 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Me: {
             data: {
+                /**
+                 * @description Whether the tenant buys from the platform and not from a reseller.
+                 *     Absent for the platform.
+                 */
+                direct?: boolean | null;
                 display_name: string;
                 email: string;
                 /** Format: uuid */
@@ -2084,6 +2491,16 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MyBrand: {
+            /** @description For somebody who is signed in. */
+            data: components["schemas"]["Look"] & {
+                /** @description The portal where this account belongs. */
+                portal_url: string;
+                /** @description Webmail under this brand. */
+                webmail_url: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Option_Party: {
             data: null | {
                 address: string;
@@ -2092,6 +2509,31 @@ export interface components {
                 legal_name: string;
                 /** @description GST code of the state, for example `27`. Decides which tax applies. */
                 state_code: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Option_SupportSeller: {
+            data: null | {
+                contact?: components["schemas"]["SupportContact"] | null;
+                /** @description Brand of the seller, or the name of the reseller without one. */
+                name: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_OwnTenant: {
+            data: {
+                /** @description Only for customers: mail is blocked because something is unpaid. */
+                billing_blocked?: boolean | null;
+                billing_state?: components["schemas"]["BillingState"] | null;
+                contact_email?: string | null;
+                contact_phone?: string | null;
+                /** @description Buys from the platform and not from a reseller. */
+                direct: boolean;
+                /** Format: uuid */
+                id: string;
+                /** @description `master`, `reseller` or `customer`. */
+                kind: components["schemas"]["TenantKind"];
+                name: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -2124,6 +2566,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 outcome: components["schemas"]["PaymentOutcome"];
+                payer_name?: string | null;
                 /** @description At Razorpay, to ask about it there. */
                 provider_payment_id: string;
                 purpose?: components["schemas"]["PaymentPurpose"] | null;
@@ -2159,6 +2602,7 @@ export interface components {
                 id: string;
                 /** Format: date-time */
                 paid_at?: string | null;
+                payer_name?: string | null;
                 purpose: components["schemas"]["PaymentPurpose"];
                 /** Format: uuid */
                 reseller?: string | null;
@@ -2191,6 +2635,8 @@ export interface components {
             data: {
                 /** Format: int64 */
                 base_minor: number;
+                /** @description Of that reseller or customer. */
+                buyer_name?: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /**
@@ -2206,6 +2652,8 @@ export interface components {
                 interval: components["schemas"]["Interval"];
                 /** Format: uuid */
                 plan: string;
+                /** @description The name that your buyers see: your own, or the one you know it by. */
+                plan_display_name: string;
                 /** @description Your own name for the plan, if you gave it one. */
                 plan_name?: string | null;
                 /**
@@ -2213,6 +2661,19 @@ export interface components {
                  * @description Only for this reseller.
                  */
                 reseller?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_PublicBrand: {
+            /** @description For a page that nobody is signed in to. */
+            data: components["schemas"]["Look"] & {
+                /** @description Whether the host belongs to a brand. If not, this is the platform's look. */
+                is_brand: boolean;
+                /**
+                 * @description Where the portal of this brand is now. Go there if it is another address.
+                 *     `null` if the host is unknown.
+                 */
+                portal_url?: string | null;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -2287,10 +2748,21 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Reseller: {
             data: {
+                /**
+                 * Format: int64
+                 * @description What is in its wallet. Absent if you may not see bills, or if it is not
+                 *     directly below you.
+                 */
+                balance_minor?: number | null;
                 contact_email?: string | null;
                 contact_phone?: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * Format: int64
+                 * @description Customers directly under it that are not closed.
+                 */
+                customers: number;
                 /** Format: uuid */
                 id: string;
                 kind: components["schemas"]["ResellerKind"];
@@ -2300,8 +2772,23 @@ export interface components {
                  * @description Master reseller above. Absent if there is none in your scope.
                  */
                 parent?: string | null;
+                parent_name?: string | null;
                 status: components["schemas"]["TenantStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_SearchHits: {
+            /**
+             * @description At most 5 of each kind: first those that begin with the text, then the
+             *     newest. A list is empty as well if you may not read its kind.
+             */
+            data: {
+                customers: components["schemas"]["TenantHit"][];
+                domains: components["schemas"]["DomainHit"][];
+                mailboxes: components["schemas"]["MailboxHit"][];
+                /** @description Without your own. */
+                resellers: components["schemas"]["TenantHit"][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -2325,6 +2812,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 /** Format: date-time */
                 ended_at?: string | null;
                 /** Format: int32 */
@@ -2345,6 +2833,18 @@ export interface components {
                 price?: components["schemas"]["SubscriptionPrice"] | null;
                 sale_price?: components["schemas"]["SubscriptionPrice"] | null;
                 status: components["schemas"]["SubscriptionStatus"];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_SupportContact: {
+            /** @description What a seller enters. Whatever is empty or missing is not shown. */
+            data: {
+                email?: string | null;
+                /** @description A web address with `https`. */
+                help_url?: string | null;
+                /** @description Free text, up to 200 characters. */
+                opening_hours?: string | null;
+                phone?: string | null;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -2417,7 +2917,26 @@ export interface components {
                 role: components["schemas"]["Role"];
                 status: components["schemas"]["UserStatus"];
                 tenant: components["schemas"]["TenantRef"];
+                /** @description Absent for the platform. */
+                tenant_name?: string | null;
             };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_UserPermissions: {
+            data: {
+                /** @description All that you can choose from when you replace them. */
+                grantable: components["schemas"]["Permission"][];
+                /** @description What this person has on top of the role. */
+                granted: components["schemas"]["Permission"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Vec_GrantableRole: {
+            data: {
+                /** @description What you can give to a person with this role on top of it. */
+                permissions: components["schemas"]["Permission"][];
+                role: components["schemas"]["Role"];
+            }[];
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Vec_SessionInfo: {
@@ -2450,6 +2969,7 @@ export interface components {
                 currency: string;
                 /** Format: uuid */
                 reseller: string;
+                reseller_name: string;
                 /** Format: date-time */
                 updated_at: string;
             };
@@ -2485,6 +3005,8 @@ export interface components {
                 sequence: number;
             };
         };
+        /** @enum {string} */
+        AuditCategory: "security" | "admin";
         AuditEntry: {
             action: string;
             /**
@@ -2492,6 +3014,8 @@ export interface components {
              *     reader's scope.
              */
             actor_email?: string | null;
+            /** @description Like `actor_email`. */
+            actor_name?: string | null;
             /**
              * Format: uuid
              * @description Absent for the system and for callers who were not signed in.
@@ -2513,6 +3037,13 @@ export interface components {
             resource_id: string;
             resource_type: string;
         };
+        Availability: {
+            free: boolean;
+            /** @description Why not. */
+            reason?: string | null;
+            /** @description The address it would be. */
+            url?: string | null;
+        };
         BeginMfaSetup: {
             /** @description Needed to replace an existing second factor. */
             code?: string | null;
@@ -2523,12 +3054,78 @@ export interface components {
              */
             password?: string | null;
         };
+        /** @enum {string} */
+        BillingState: "exempt" | "paid" | "unpaid" | "none";
+        BrandBlock: {
+            /** Format: date-time */
+            blocked_at: string;
+            reason: string;
+        };
+        BrandBlockReason: {
+            /** @description The reseller sees it. Up to 500 characters. */
+            reason: string;
+        };
+        BrandChange: {
+            /** @description `#rrggbb`. Black or white text must be readable on it. */
+            color: string;
+            /** @description 2 to 40 characters. Also the name of the sender of emails to customers. */
+            name: string;
+            /**
+             * @description The part before the domain of the platform. `null`: customers use the
+             *     address of the platform. Not for the platform itself.
+             */
+            subdomain?: string | null;
+        };
+        BrandColors: {
+            /** @description As chosen. */
+            color: string;
+            /** @description Made lighter if needed: 3:1 against the page of the dark theme. */
+            dark: components["schemas"]["BrandTone"];
+            /** @description The same colour, made darker if needed: 3:1 against a white page. */
+            light: components["schemas"]["BrandTone"];
+            /** @description Text on `color`. */
+            text_color: string;
+        };
+        /** @description What a reseller, or the platform, has set. */
+        BrandSettings: {
+            /** @description What customers see now: the own brand, else that of the level above. */
+            applies: components["schemas"]["Look"];
+            blocked?: components["schemas"]["BrandBlock"] | null;
+            /** Format: int64 */
+            max_subdomains: number;
+            own?: components["schemas"]["Look"] | null;
+            /**
+             * Format: uuid
+             * @description `null` for the platform.
+             */
+            reseller_id?: string | null;
+            /** @description All addresses that were ever chosen. */
+            subdomains: components["schemas"]["Subdomain"][];
+        };
+        /** @description A colour with the text that can be read on it. */
+        BrandTone: {
+            /** @description `#rrggbb` */
+            color: string;
+            /** @description `#rrggbb`, nearly black or white. Contrast at least 4.5:1. */
+            text: string;
+        };
         Change: components["schemas"]["Choice"] & {
             /**
              * Format: int64
              * @description As the preview showed it. The change is refused if it has changed.
              */
             amount_minor: number;
+        };
+        ChangeContact: {
+            /** @description Empty text removes it. */
+            contact_email?: string | null;
+            /** @description Empty text removes it. */
+            contact_phone?: string | null;
+        };
+        ChangeEmail: {
+            /** Format: password */
+            current_password: string;
+            email: string;
         };
         ChangeForwarder: {
             /** @description Replaces all destinations. */
@@ -2619,6 +3216,10 @@ export interface components {
         Code: {
             /** @description Six digits from the app, or a recovery code. */
             code: string;
+        };
+        ConfirmEmail: {
+            /** @description From the link in the email. */
+            token: string;
         };
         /** @description What a plan includes. Never changes, so nobody loses what they paid for. */
         Contents: {
@@ -2737,12 +3338,35 @@ export interface components {
             id: string;
             name: string;
             /**
+             * @description Of the subscription that has not ended, as your seller calls it. Absent,
+             *     like its state, if there is none or you may not see bills.
+             */
+            plan_name?: string | null;
+            /**
              * Format: uuid
              * @description Reseller or master reseller; absent for a direct customer of the platform.
              */
             reseller?: string | null;
+            reseller_name?: string | null;
             status: components["schemas"]["TenantStatus"];
+            subscription_state?: components["schemas"]["SubscriptionState"] | null;
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+        };
+        CustomerCounts: {
+            /** Format: int64 */
+            active: number;
+            /** Format: int64 */
+            closed: number;
+            /**
+             * Format: int64
+             * @description Created in this month, as in India.
+             */
+            new_this_month: number;
+            /** Format: int64 */
+            suspended: number;
+        };
+        Dashboard: components["schemas"]["Summary"] & {
+            mail_nodes?: components["schemas"]["MailNodeCounts"] | null;
         };
         /** @enum {string} */
         DeliveryStatus: "waiting" | "delayed" | "delivered" | "failed";
@@ -2841,6 +3465,7 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             customer: string;
+            customer_name: string;
             /**
              * @description Whether all records for mail were right at the last check. Absent until
              *     there are any.
@@ -2863,6 +3488,11 @@ export interface components {
              * @description Only for the platform.
              */
             mail_node?: string | null;
+            /**
+             * Format: int64
+             * @description How many mailboxes it has, also deleted ones that still have their mail.
+             */
+            mailboxes: number;
             /** @description International names in punycode. */
             name: string;
             /**
@@ -2885,12 +3515,39 @@ export interface components {
             /** Format: date-time */
             verified_at?: string | null;
         };
+        /** @description Each domain counts once, except for `problems`. */
+        DomainCounts: {
+            /** Format: int64 */
+            active: number;
+            /** Format: int64 */
+            deleting: number;
+            /** Format: int64 */
+            pending: number;
+            /**
+             * Format: int64
+             * @description Those of the active ones whose DNS records are not all right, which is
+             *     `dns_ok: false` in the list.
+             */
+            problems: number;
+            /** Format: int64 */
+            suspended: number;
+            /** Format: int64 */
+            verified: number;
+        };
         DomainDetail: components["schemas"]["Domain"] & {
             /**
              * @description What the owner has to publish: first the proof of ownership, then the
              *     records for mail.
              */
             records: components["schemas"]["DomainRecord"][];
+        };
+        DomainHit: {
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         DomainRecord: {
             /** Format: date-time */
@@ -2955,6 +3612,7 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             customer: string;
+            customer_name: string;
             destinations: string[];
             /** Format: uuid */
             domain: string;
@@ -2971,6 +3629,11 @@ export interface components {
         };
         /** @enum {string} */
         ForwarderStatus: "active" | "deleting";
+        GrantableRole: {
+            /** @description What you can give to a person with this role on top of it. */
+            permissions: components["schemas"]["Permission"][];
+            role: components["schemas"]["Role"];
+        };
         HealthReport: {
             components?: {
                 [key: string]: components["schemas"]["HealthStatus"];
@@ -3040,6 +3703,26 @@ export interface components {
             reason: string;
         };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_Alias: {
+            data: {
+                address: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /** Format: uuid */
+                domain: string;
+                /**
+                 * Format: uuid
+                 * @description Changes when the aliases of the mailbox are set anew.
+                 */
+                id: string;
+                /** Format: uuid */
+                mailbox: string;
+                mailbox_address: string;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_ApiKey: {
             data: {
                 /** Format: date-time */
@@ -3082,6 +3765,8 @@ export interface components {
                  *     reader's scope.
                  */
                 actor_email?: string | null;
+                /** @description Like `actor_email`. */
+                actor_name?: string | null;
                 /**
                  * Format: uuid
                  * @description Absent for the system and for callers who were not signed in.
@@ -3116,11 +3801,18 @@ export interface components {
                 id: string;
                 name: string;
                 /**
+                 * @description Of the subscription that has not ended, as your seller calls it. Absent,
+                 *     like its state, if there is none or you may not see bills.
+                 */
+                plan_name?: string | null;
+                /**
                  * Format: uuid
                  * @description Reseller or master reseller; absent for a direct customer of the platform.
                  */
                 reseller?: string | null;
+                reseller_name?: string | null;
                 status: components["schemas"]["TenantStatus"];
+                subscription_state?: components["schemas"]["SubscriptionState"] | null;
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
             }[];
             page: components["schemas"]["PageInfo"];
@@ -3189,6 +3881,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 /**
                  * @description Whether all records for mail were right at the last check. Absent until
                  *     there are any.
@@ -3211,6 +3904,11 @@ export interface components {
                  * @description Only for the platform.
                  */
                 mail_node?: string | null;
+                /**
+                 * Format: int64
+                 * @description How many mailboxes it has, also deleted ones that still have their mail.
+                 */
+                mailboxes: number;
                 /** @description International names in punycode. */
                 name: string;
                 /**
@@ -3243,6 +3941,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 destinations: string[];
                 /** Format: uuid */
                 domain: string;
@@ -3285,6 +3984,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 display_name?: string | null;
                 /** Format: uuid */
                 domain: string;
@@ -3359,6 +4059,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 outcome: components["schemas"]["PaymentOutcome"];
+                payer_name?: string | null;
                 /** @description At Razorpay, to ask about it there. */
                 provider_payment_id: string;
                 purpose?: components["schemas"]["PaymentPurpose"] | null;
@@ -3394,6 +4095,7 @@ export interface components {
                 id: string;
                 /** Format: date-time */
                 paid_at?: string | null;
+                payer_name?: string | null;
                 purpose: components["schemas"]["PaymentPurpose"];
                 /** Format: uuid */
                 reseller?: string | null;
@@ -3427,6 +4129,8 @@ export interface components {
             data: {
                 /** Format: int64 */
                 base_minor: number;
+                /** @description Of that reseller or customer. */
+                buyer_name?: string | null;
                 /** Format: date-time */
                 created_at: string;
                 /**
@@ -3442,6 +4146,8 @@ export interface components {
                 interval: components["schemas"]["Interval"];
                 /** Format: uuid */
                 plan: string;
+                /** @description The name that your buyers see: your own, or the one you know it by. */
+                plan_display_name: string;
                 /** @description Your own name for the plan, if you gave it one. */
                 plan_name?: string | null;
                 /**
@@ -3455,10 +4161,21 @@ export interface components {
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_Reseller: {
             data: {
+                /**
+                 * Format: int64
+                 * @description What is in its wallet. Absent if you may not see bills, or if it is not
+                 *     directly below you.
+                 */
+                balance_minor?: number | null;
                 contact_email?: string | null;
                 contact_phone?: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * Format: int64
+                 * @description Customers directly under it that are not closed.
+                 */
+                customers: number;
                 /** Format: uuid */
                 id: string;
                 kind: components["schemas"]["ResellerKind"];
@@ -3468,6 +4185,7 @@ export interface components {
                  * @description Master reseller above. Absent if there is none in your scope.
                  */
                 parent?: string | null;
+                parent_name?: string | null;
                 status: components["schemas"]["TenantStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
             }[];
@@ -3530,6 +4248,7 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 customer: string;
+                customer_name: string;
                 /** Format: date-time */
                 ended_at?: string | null;
                 /** Format: int32 */
@@ -3598,6 +4317,30 @@ export interface components {
                 role: components["schemas"]["Role"];
                 status: components["schemas"]["UserStatus"];
                 tenant: components["schemas"]["TenantRef"];
+                /** @description Absent for the platform. */
+                tenant_name?: string | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_Wallet: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description In paise. Below zero if credit is used.
+                 */
+                balance_minor: number;
+                /**
+                 * Format: int64
+                 * @description How far the balance may fall below zero.
+                 */
+                credit_limit_minor: number;
+                currency: string;
+                /** Format: uuid */
+                reseller: string;
+                reseller_name: string;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -3642,6 +4385,13 @@ export interface components {
             outcome: string;
             user_agent: string;
         };
+        /** @description A brand as the portals show it. */
+        Look: {
+            colors: components["schemas"]["BrandColors"];
+            /** @description Path of the logo at the API. It changes with the logo. */
+            logo_url?: string | null;
+            name: string;
+        };
         Mailbox: {
             access: components["schemas"]["MailboxAccess"];
             address: string;
@@ -3653,6 +4403,7 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             customer: string;
+            customer_name: string;
             display_name?: string | null;
             /** Format: uuid */
             domain: string;
@@ -3696,6 +4447,28 @@ export interface components {
          * @enum {string}
          */
         MailboxAccess: "full" | "no_sending" | "blocked" | "refused";
+        /** @description Each mailbox counts once. */
+        MailboxCounts: {
+            /** Format: int64 */
+            active: number;
+            /**
+             * Format: int64
+             * @description Deleted by a user, and still restorable for some days.
+             */
+            deleting: number;
+            /** Format: int64 */
+            provisioning: number;
+            /** Format: int64 */
+            suspended: number;
+        };
+        MailboxHit: {
+            address: string;
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /** Format: uuid */
+            id: string;
+        };
         /** @enum {string} */
         MailboxStatus: "provisioning" | "active" | "suspended" | "deleting" | "purging";
         MailNode: {
@@ -3729,6 +4502,12 @@ export interface components {
             /** Format: int32 */
             response_ms?: number | null;
         };
+        MailNodeCounts: {
+            down: number;
+            /** @description Not checked lately. */
+            unknown: number;
+            up: number;
+        };
         /**
          * @description Why a check or a request failed.
          * @enum {string}
@@ -3750,6 +4529,11 @@ export interface components {
             total: number;
         };
         Me: {
+            /**
+             * @description Whether the tenant buys from the platform and not from a reseller.
+             *     Absent for the platform.
+             */
+            direct?: boolean | null;
             display_name: string;
             email: string;
             /** Format: uuid */
@@ -3782,6 +4566,13 @@ export interface components {
              *     forgotten field does not move anything.
              */
             reseller: string | null;
+        };
+        /** @description For somebody who is signed in. */
+        MyBrand: components["schemas"]["Look"] & {
+            /** @description The portal where this account belongs. */
+            portal_url: string;
+            /** @description Webmail under this brand. */
+            webmail_url: string;
         };
         NewMailboxPassword: {
             /** Format: password */
@@ -3836,6 +4627,34 @@ export interface components {
              */
             customer?: string | null;
         };
+        OwnSubscription: {
+            /** @description It ends then instead of being renewed. */
+            cancel_at_period_end: boolean;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description The first day after the paid period, on which it is renewed or ends.
+             *     Absent before the first payment.
+             */
+            period_end?: string | null;
+            plan_name: string;
+            status: components["schemas"]["SubscriptionState"];
+        };
+        OwnTenant: {
+            /** @description Only for customers: mail is blocked because something is unpaid. */
+            billing_blocked?: boolean | null;
+            billing_state?: components["schemas"]["BillingState"] | null;
+            contact_email?: string | null;
+            contact_phone?: string | null;
+            /** @description Buys from the platform and not from a reseller. */
+            direct: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description `master`, `reseller` or `customer`. */
+            kind: components["schemas"]["TenantKind"];
+            name: string;
+        };
         PageInfo: {
             /**
              * Format: uuid
@@ -3873,6 +4692,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             outcome: components["schemas"]["PaymentOutcome"];
+            payer_name?: string | null;
             /** @description At Razorpay, to ask about it there. */
             provider_payment_id: string;
             purpose?: components["schemas"]["PaymentPurpose"] | null;
@@ -3909,6 +4729,7 @@ export interface components {
             id: string;
             /** Format: date-time */
             paid_at?: string | null;
+            payer_name?: string | null;
             purpose: components["schemas"]["PaymentPurpose"];
             /** Format: uuid */
             reseller?: string | null;
@@ -3920,8 +4741,18 @@ export interface components {
         };
         /** @enum {string} */
         PaymentRequestStatus: "creating" | "open" | "paid" | "cancelling" | "cancelled" | "expired" | "failed";
+        /**
+         * @description What arrived online in this month, as in India, and was used for what it was
+         *     meant for. Refunds are not taken off.
+         */
+        PaymentsReceived: {
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int64 */
+            count: number;
+        };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -3939,6 +4770,8 @@ export interface components {
         PlanPrice: {
             /** Format: int64 */
             base_minor: number;
+            /** @description Of that reseller or customer. */
+            buyer_name?: string | null;
             /** Format: date-time */
             created_at: string;
             /**
@@ -3954,6 +4787,8 @@ export interface components {
             interval: components["schemas"]["Interval"];
             /** Format: uuid */
             plan: string;
+            /** @description The name that your buyers see: your own, or the one you know it by. */
+            plan_display_name: string;
             /** @description Your own name for the plan, if you gave it one. */
             plan_name?: string | null;
             /**
@@ -3970,6 +4805,16 @@ export interface components {
              * @description Your own customer if absent.
              */
             customer?: string | null;
+        };
+        /** @description For a page that nobody is signed in to. */
+        PublicBrand: components["schemas"]["Look"] & {
+            /** @description Whether the host belongs to a brand. If not, this is the platform's look. */
+            is_brand: boolean;
+            /**
+             * @description Where the portal of this brand is now. Go there if it is another address.
+             *     `null` if the host is unknown.
+             */
+            portal_url?: string | null;
         };
         QueuedMessage: {
             /** Format: date-time */
@@ -4076,14 +4921,28 @@ export interface components {
         RefundReason: "request" | "unapplied" | "external";
         /** @enum {string} */
         RefundStatus: "requested" | "pending" | "done" | "refused";
+        RenameOwn: {
+            display_name: string;
+        };
         RenameUser: {
             display_name: string;
         };
         Reseller: {
+            /**
+             * Format: int64
+             * @description What is in its wallet. Absent if you may not see bills, or if it is not
+             *     directly below you.
+             */
+            balance_minor?: number | null;
             contact_email?: string | null;
             contact_phone?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @description Customers directly under it that are not closed.
+             */
+            customers: number;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["ResellerKind"];
@@ -4093,13 +4952,33 @@ export interface components {
              * @description Master reseller above. Absent if there is none in your scope.
              */
             parent?: string | null;
+            parent_name?: string | null;
             status: components["schemas"]["TenantStatus"];
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+        };
+        ResellerCounts: {
+            /** Format: int64 */
+            active: number;
+            /** Format: int64 */
+            closed: number;
+            /** Format: int64 */
+            suspended: number;
         };
         /** @enum {string} */
         ResellerKind: "master" | "reseller";
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "SUPPORT_AGENT" | "MASTER_RESELLER" | "RESELLER_ADMIN" | "RESELLER_STAFF" | "CUSTOMER_ADMIN" | "CUSTOMER_STAFF";
+        /**
+         * @description At most 5 of each kind: first those that begin with the text, then the
+         *     newest. A list is empty as well if you may not read its kind.
+         */
+        SearchHits: {
+            customers: components["schemas"]["TenantHit"][];
+            domains: components["schemas"]["DomainHit"][];
+            mailboxes: components["schemas"]["MailboxHit"][];
+            /** @description Without your own. */
+            resellers: components["schemas"]["TenantHit"][];
+        };
         SessionInfo: {
             /** Format: date-time */
             created_at: string;
@@ -4219,12 +5098,19 @@ export interface components {
             /** Format: int64 */
             total_minor: number;
         };
+        Subdomain: {
+            /** @description The one in use. The others lead to the same brand. */
+            current: boolean;
+            name: string;
+            url: string;
+        };
         Subscription: {
             cancel_at_period_end: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
             customer: string;
+            customer_name: string;
             /** Format: date-time */
             ended_at?: string | null;
             /** Format: int32 */
@@ -4246,6 +5132,27 @@ export interface components {
             sale_price?: components["schemas"]["SubscriptionPrice"] | null;
             status: components["schemas"]["SubscriptionStatus"];
         };
+        SubscriptionCounts: {
+            /** Format: int64 */
+            active: number;
+            /**
+             * Format: int64
+             * @description Not paid for too long.
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description Not paid, but everything still works.
+             */
+            grace: number;
+            /** Format: int64 */
+            pending: number;
+            /**
+             * Format: int64
+             * @description Active ones whose period ends within the next 7 days and that go on.
+             */
+            renewals_in_7_days: number;
+        };
         SubscriptionPlan: components["schemas"]["Contents"] & {
             /** Format: uuid */
             id: string;
@@ -4259,8 +5166,44 @@ export interface components {
             /** Format: int64 */
             extra_mailbox_minor?: number | null;
         };
+        /**
+         * @description Of a subscription that has not ended.
+         * @enum {string}
+         */
+        SubscriptionState: "pending" | "active" | "grace" | "blocked";
         /** @enum {string} */
         SubscriptionStatus: "pending" | "active" | "grace" | "blocked" | "ended";
+        /**
+         * @description A block is `null` if it does not apply to this kind of tenant or if you lack
+         *     the permission to read its data.
+         */
+        Summary: {
+            customers?: components["schemas"]["CustomerCounts"] | null;
+            domains?: components["schemas"]["DomainCounts"] | null;
+            kind: components["schemas"]["TenantKind"];
+            mailboxes?: components["schemas"]["MailboxCounts"] | null;
+            payments_this_month?: components["schemas"]["PaymentsReceived"] | null;
+            resellers?: components["schemas"]["ResellerCounts"] | null;
+            subscription?: components["schemas"]["OwnSubscription"] | null;
+            subscriptions?: components["schemas"]["SubscriptionCounts"] | null;
+            usage?: components["schemas"]["Usage"] | null;
+            wallet?: components["schemas"]["WalletSummary"] | null;
+        };
+        /** @description What a seller enters. Whatever is empty or missing is not shown. */
+        SupportContact: {
+            email?: string | null;
+            /** @description A web address with `https`. */
+            help_url?: string | null;
+            /** @description Free text, up to 200 characters. */
+            opening_hours?: string | null;
+            phone?: string | null;
+        };
+        /** @description Whom somebody can ask. */
+        SupportSeller: {
+            contact?: components["schemas"]["SupportContact"] | null;
+            /** @description Brand of the seller, or the name of the reseller without one. */
+            name: string;
+        };
         Suspend: {
             reason: components["schemas"]["SuspensionReason"];
         };
@@ -4292,6 +5235,11 @@ export interface components {
              * @description First day in India on which they apply.
              */
             valid_from: string;
+        };
+        TenantHit: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /** @enum {string} */
         TenantKind: "platform" | "master" | "reseller" | "customer";
@@ -4338,6 +5286,46 @@ export interface components {
              */
             amount_minor: number;
         };
+        /** @description What a customer has and may have. */
+        Usage: {
+            /** Format: int64 */
+            aliases: number;
+            /**
+             * Format: int64
+             * @description In all mailboxes together. The limit applies to each one.
+             */
+            aliases_included: number;
+            /** Format: int64 */
+            aliases_per_mailbox: number;
+            /** Format: int64 */
+            forwarders: number;
+            /**
+             * Format: int64
+             * @description In all domains together. The limit applies to each one.
+             */
+            forwarders_included: number;
+            /** Format: int64 */
+            forwarders_per_domain: number;
+            /**
+             * Format: int64
+             * @description All that count towards the limit, so also deleted ones that can be restored.
+             */
+            mailboxes: number;
+            /** Format: int64 */
+            mailboxes_included: number;
+            /**
+             * Format: int64
+             * @description Sum of what the mailboxes may use.
+             */
+            storage_allotted_bytes: number;
+            /**
+             * Format: date-time
+             * @description Oldest check among the mailboxes: the used storage is at least as new.
+             */
+            storage_checked_at?: string | null;
+            /** Format: int64 */
+            storage_used_bytes: number;
+        };
         /** @description Part of an advance that an invoice uses up. */
         UsedAdvance: {
             /**
@@ -4362,6 +5350,14 @@ export interface components {
             role: components["schemas"]["Role"];
             status: components["schemas"]["UserStatus"];
             tenant: components["schemas"]["TenantRef"];
+            /** @description Absent for the platform. */
+            tenant_name?: string | null;
+        };
+        UserPermissions: {
+            /** @description All that you can choose from when you replace them. */
+            grantable: components["schemas"]["Permission"][];
+            /** @description What this person has on top of the role. */
+            granted: components["schemas"]["Permission"][];
         };
         /** @enum {string} */
         UserStatus: "invited" | "active" | "blocked";
@@ -4379,6 +5375,7 @@ export interface components {
             currency: string;
             /** Format: uuid */
             reseller: string;
+            reseller_name: string;
             /** Format: date-time */
             updated_at: string;
         };
@@ -4410,6 +5407,13 @@ export interface components {
              */
             sequence: number;
         };
+        WalletSummary: {
+            /** Format: int64 */
+            balance_minor: number;
+            /** Format: int64 */
+            credit_limit_minor: number;
+            currency: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -4421,11 +5425,15 @@ export type AddDomain = components['schemas']['AddDomain'];
 export type AddTaxSettings = components['schemas']['AddTaxSettings'];
 export type AdjustmentKind = components['schemas']['AdjustmentKind'];
 export type AdjustWallet = components['schemas']['AdjustWallet'];
+export type Alias = components['schemas']['Alias'];
 export type ApiError = components['schemas']['ApiError'];
 export type ApiKey = components['schemas']['ApiKey'];
+export type ApiResponseAvailability = components['schemas']['ApiResponse_Availability'];
+export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandSettings'];
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
 export type ApiResponseCreatedApiKey = components['schemas']['ApiResponse_CreatedApiKey'];
 export type ApiResponseCustomer = components['schemas']['ApiResponse_Customer'];
+export type ApiResponseDashboard = components['schemas']['ApiResponse_Dashboard'];
 export type ApiResponseDocumentDetail = components['schemas']['ApiResponse_DocumentDetail'];
 export type ApiResponseDomainDetail = components['schemas']['ApiResponse_DomainDetail'];
 export type ApiResponseEnded = components['schemas']['ApiResponse_Ended'];
@@ -4439,27 +5447,46 @@ export type ApiResponseMailQueue = components['schemas']['ApiResponse_MailQueue'
 export type ApiResponseMe = components['schemas']['ApiResponse_Me'];
 export type ApiResponseMfaConfirmed = components['schemas']['ApiResponse_MfaConfirmed'];
 export type ApiResponseMfaSetup = components['schemas']['ApiResponse_MfaSetup'];
+export type ApiResponseMyBrand = components['schemas']['ApiResponse_MyBrand'];
 export type ApiResponseOptionParty = components['schemas']['ApiResponse_Option_Party'];
+export type ApiResponseOptionSupportSeller = components['schemas']['ApiResponse_Option_SupportSeller'];
+export type ApiResponseOwnTenant = components['schemas']['ApiResponse_OwnTenant'];
 export type ApiResponseParty = components['schemas']['ApiResponse_Party'];
 export type ApiResponsePayment = components['schemas']['ApiResponse_Payment'];
 export type ApiResponsePaymentRequest = components['schemas']['ApiResponse_PaymentRequest'];
 export type ApiResponsePlan = components['schemas']['ApiResponse_Plan'];
 export type ApiResponsePlanPrice = components['schemas']['ApiResponse_PlanPrice'];
+export type ApiResponsePublicBrand = components['schemas']['ApiResponse_PublicBrand'];
 export type ApiResponseQuote = components['schemas']['ApiResponse_Quote'];
 export type ApiResponseRecoveryCodes = components['schemas']['ApiResponse_RecoveryCodes'];
 export type ApiResponseRefund = components['schemas']['ApiResponse_Refund'];
 export type ApiResponseReseller = components['schemas']['ApiResponse_Reseller'];
+export type ApiResponseSearchHits = components['schemas']['ApiResponse_SearchHits'];
 export type ApiResponseSignIn = components['schemas']['ApiResponse_SignIn'];
 export type ApiResponseSubscription = components['schemas']['ApiResponse_Subscription'];
+export type ApiResponseSupportContact = components['schemas']['ApiResponse_SupportContact'];
 export type ApiResponseTaxSettings = components['schemas']['ApiResponse_TaxSettings'];
 export type ApiResponseTopUp = components['schemas']['ApiResponse_TopUp'];
 export type ApiResponseUser = components['schemas']['ApiResponse_User'];
+export type ApiResponseUserPermissions = components['schemas']['ApiResponse_UserPermissions'];
+export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec_GrantableRole'];
 export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
+export type AuditCategory = components['schemas']['AuditCategory'];
 export type AuditEntry = components['schemas']['AuditEntry'];
+export type Availability = components['schemas']['Availability'];
 export type BeginMfaSetup = components['schemas']['BeginMfaSetup'];
+export type BillingState = components['schemas']['BillingState'];
+export type BrandBlock = components['schemas']['BrandBlock'];
+export type BrandBlockReason = components['schemas']['BrandBlockReason'];
+export type BrandChange = components['schemas']['BrandChange'];
+export type BrandColors = components['schemas']['BrandColors'];
+export type BrandSettings = components['schemas']['BrandSettings'];
+export type BrandTone = components['schemas']['BrandTone'];
 export type Change = components['schemas']['Change'];
+export type ChangeContact = components['schemas']['ChangeContact'];
+export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangePassword = components['schemas']['ChangePassword'];
@@ -4472,6 +5499,7 @@ export type CloudflareChangeAction = components['schemas']['CloudflareChangeActi
 export type CloudflarePlan = components['schemas']['CloudflarePlan'];
 export type CloudflarePreview = components['schemas']['CloudflarePreview'];
 export type Code = components['schemas']['Code'];
+export type ConfirmEmail = components['schemas']['ConfirmEmail'];
 export type Contents = components['schemas']['Contents'];
 export type CreateApiKey = components['schemas']['CreateApiKey'];
 export type CreateCustomer = components['schemas']['CreateCustomer'];
@@ -4482,6 +5510,8 @@ export type CreatePlan = components['schemas']['CreatePlan'];
 export type CreateReseller = components['schemas']['CreateReseller'];
 export type Credentials = components['schemas']['Credentials'];
 export type Customer = components['schemas']['Customer'];
+export type CustomerCounts = components['schemas']['CustomerCounts'];
+export type Dashboard = components['schemas']['Dashboard'];
 export type DeliveryStatus = components['schemas']['DeliveryStatus'];
 export type Direction = components['schemas']['Direction'];
 export type Document = components['schemas']['Document'];
@@ -4489,7 +5519,9 @@ export type DocumentDetail = components['schemas']['DocumentDetail'];
 export type DocumentItem = components['schemas']['DocumentItem'];
 export type DocumentKind = components['schemas']['DocumentKind'];
 export type Domain = components['schemas']['Domain'];
+export type DomainCounts = components['schemas']['DomainCounts'];
 export type DomainDetail = components['schemas']['DomainDetail'];
+export type DomainHit = components['schemas']['DomainHit'];
 export type DomainRecord = components['schemas']['DomainRecord'];
 export type DomainStatus = components['schemas']['DomainStatus'];
 export type Effect = components['schemas']['Effect'];
@@ -4500,6 +5532,7 @@ export type ErrorCode = components['schemas']['ErrorCode'];
 export type ForgotPassword = components['schemas']['ForgotPassword'];
 export type Forwarder = components['schemas']['Forwarder'];
 export type ForwarderStatus = components['schemas']['ForwarderStatus'];
+export type GrantableRole = components['schemas']['GrantableRole'];
 export type HealthReport = components['schemas']['HealthReport'];
 export type HealthStatus = components['schemas']['HealthStatus'];
 export type Import = components['schemas']['Import'];
@@ -4509,6 +5542,7 @@ export type ImportResult = components['schemas']['ImportResult'];
 export type Interval = components['schemas']['Interval'];
 export type InviteUser = components['schemas']['InviteUser'];
 export type IssueCreditNote = components['schemas']['IssueCreditNote'];
+export type ListResponseAlias = components['schemas']['ListResponse_Alias'];
 export type ListResponseApiKey = components['schemas']['ListResponse_ApiKey'];
 export type ListResponseAuditEntry = components['schemas']['ListResponse_AuditEntry'];
 export type ListResponseCustomer = components['schemas']['ListResponse_Customer'];
@@ -4527,13 +5561,18 @@ export type ListResponseStatement = components['schemas']['ListResponse_Statemen
 export type ListResponseSubscription = components['schemas']['ListResponse_Subscription'];
 export type ListResponseTaxSettings = components['schemas']['ListResponse_TaxSettings'];
 export type ListResponseUser = components['schemas']['ListResponse_User'];
+export type ListResponseWallet = components['schemas']['ListResponse_Wallet'];
 export type ListResponseWalletEntry = components['schemas']['ListResponse_WalletEntry'];
 export type LoginRecord = components['schemas']['LoginRecord'];
+export type Look = components['schemas']['Look'];
 export type Mailbox = components['schemas']['Mailbox'];
 export type MailboxAccess = components['schemas']['MailboxAccess'];
+export type MailboxCounts = components['schemas']['MailboxCounts'];
+export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailNode = components['schemas']['MailNode'];
 export type MailNodeCheck = components['schemas']['MailNodeCheck'];
+export type MailNodeCounts = components['schemas']['MailNodeCounts'];
 export type MailNodeFailure = components['schemas']['MailNodeFailure'];
 export type MailNodeState = components['schemas']['MailNodeState'];
 export type MailQueue = components['schemas']['MailQueue'];
@@ -4541,12 +5580,15 @@ export type Me = components['schemas']['Me'];
 export type MfaConfirmed = components['schemas']['MfaConfirmed'];
 export type MfaSetup = components['schemas']['MfaSetup'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
+export type MyBrand = components['schemas']['MyBrand'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
 export type NewPassword = components['schemas']['NewPassword'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
 export type OpenPayment = components['schemas']['OpenPayment'];
 export type Order = components['schemas']['Order'];
+export type OwnSubscription = components['schemas']['OwnSubscription'];
+export type OwnTenant = components['schemas']['OwnTenant'];
 export type PageInfo = components['schemas']['PageInfo'];
 export type Party = components['schemas']['Party'];
 export type PasswordAndCode = components['schemas']['PasswordAndCode'];
@@ -4555,11 +5597,13 @@ export type PaymentOutcome = components['schemas']['PaymentOutcome'];
 export type PaymentPurpose = components['schemas']['PaymentPurpose'];
 export type PaymentRequest = components['schemas']['PaymentRequest'];
 export type PaymentRequestStatus = components['schemas']['PaymentRequestStatus'];
+export type PaymentsReceived = components['schemas']['PaymentsReceived'];
 export type Permission = components['schemas']['Permission'];
 export type Plan = components['schemas']['Plan'];
 export type PlanPrice = components['schemas']['PlanPrice'];
 export type PlanStatus = components['schemas']['PlanStatus'];
 export type PreviewOrder = components['schemas']['PreviewOrder'];
+export type PublicBrand = components['schemas']['PublicBrand'];
 export type QueuedMessage = components['schemas']['QueuedMessage'];
 export type QueuedRecipient = components['schemas']['QueuedRecipient'];
 export type Quote = components['schemas']['Quote'];
@@ -4571,10 +5615,13 @@ export type Refund = components['schemas']['Refund'];
 export type RefundPayment = components['schemas']['RefundPayment'];
 export type RefundReason = components['schemas']['RefundReason'];
 export type RefundStatus = components['schemas']['RefundStatus'];
+export type RenameOwn = components['schemas']['RenameOwn'];
 export type RenameUser = components['schemas']['RenameUser'];
 export type Reseller = components['schemas']['Reseller'];
+export type ResellerCounts = components['schemas']['ResellerCounts'];
 export type ResellerKind = components['schemas']['ResellerKind'];
 export type Role = components['schemas']['Role'];
+export type SearchHits = components['schemas']['SearchHits'];
 export type SessionInfo = components['schemas']['SessionInfo'];
 export type SetAliases = components['schemas']['SetAliases'];
 export type SetCreditLimit = components['schemas']['SetCreditLimit'];
@@ -4585,25 +5632,104 @@ export type Side = components['schemas']['Side'];
 export type SignIn = components['schemas']['SignIn'];
 export type SignInStage = components['schemas']['SignInStage'];
 export type Statement = components['schemas']['Statement'];
+export type Subdomain = components['schemas']['Subdomain'];
 export type Subscription = components['schemas']['Subscription'];
+export type SubscriptionCounts = components['schemas']['SubscriptionCounts'];
 export type SubscriptionPlan = components['schemas']['SubscriptionPlan'];
 export type SubscriptionPrice = components['schemas']['SubscriptionPrice'];
+export type SubscriptionState = components['schemas']['SubscriptionState'];
 export type SubscriptionStatus = components['schemas']['SubscriptionStatus'];
+export type Summary = components['schemas']['Summary'];
+export type SupportContact = components['schemas']['SupportContact'];
+export type SupportSeller = components['schemas']['SupportSeller'];
 export type Suspend = components['schemas']['Suspend'];
 export type SuspensionReason = components['schemas']['SuspensionReason'];
 export type TaxSettings = components['schemas']['TaxSettings'];
+export type TenantHit = components['schemas']['TenantHit'];
 export type TenantKind = components['schemas']['TenantKind'];
 export type TenantRef = components['schemas']['TenantRef'];
 export type TenantStatus = components['schemas']['TenantStatus'];
 export type TopUp = components['schemas']['TopUp'];
 export type TopUpWallet = components['schemas']['TopUpWallet'];
+export type Usage = components['schemas']['Usage'];
 export type UsedAdvance = components['schemas']['UsedAdvance'];
 export type User = components['schemas']['User'];
+export type UserPermissions = components['schemas']['UserPermissions'];
 export type UserStatus = components['schemas']['UserStatus'];
 export type Wallet = components['schemas']['Wallet'];
 export type WalletEntry = components['schemas']['WalletEntry'];
+export type WalletSummary = components['schemas']['WalletSummary'];
 export type $defs = Record<string, never>;
 export interface operations {
+    get_aliases: {
+        parameters: {
+            query?: {
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string;
+                customer?: string;
+                domain?: string;
+                limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
+                /** @description Part of the address, in any case. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_Alias"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_api_keys: {
         parameters: {
             query?: {
@@ -4740,10 +5866,16 @@ export interface operations {
                 /** @description For example `user.blocked`. */
                 action?: string;
                 actor?: string;
+                /** @description `security` for everything about the safety of accounts, or `admin`. */
+                category?: components["schemas"]["AuditCategory"];
                 cursor?: string;
+                /** @description Only entries about this customer. */
+                customer?: string;
                 /** @description RFC 3339, inclusive. */
                 from?: string;
                 limit?: number;
+                /** @description Only entries about this reseller itself, without those of its customers. */
+                reseller?: string;
                 resource?: string;
                 /** @description RFC 3339, exclusive. */
                 to?: string;
@@ -4762,7 +5894,76 @@ export interface operations {
                     "application/json": components["schemas"]["ListResponse_AuditEntry"];
                 };
             };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_auth_email_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmail"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4987,6 +6188,14 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     get_billing_profiles_id: {
@@ -5066,6 +6275,470 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_brand: {
+        parameters: {
+            query?: {
+                /** @description Host name of the page, with its port if it has one. */
+                host?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PublicBrand"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_brand_logo_hash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": number[];
+                    "image/png": number[];
+                    "image/webp": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_brands_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of a reseller, or `platform` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BrandSettings"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_brands_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of a reseller, or `platform` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BrandSettings"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_brands_id_block: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandBlockReason"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_brands_id_block: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_brands_id_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of a reseller, or `platform` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": number[];
+                "image/png": number[];
+                "image/webp": number[];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BrandSettings"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description There is no brand yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description More than 1 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_brands_id_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description ID of a reseller, or `platform` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5544,6 +7217,8 @@ export interface operations {
                 cursor?: string;
                 customer?: string;
                 limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
                 /** @description Part of the name, in any case. */
                 search?: string;
                 status?: components["schemas"]["DomainStatus"];
@@ -5975,6 +7650,8 @@ export interface operations {
                 customer?: string;
                 domain?: string;
                 limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
                 /** @description Part of the address, in any case. */
                 search?: string;
             };
@@ -6184,8 +7861,16 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                /** @description Only what this customer got. */
+                customer?: string;
+                /** @description Issued on this day or later, for example `2027-01-31`. */
+                from?: string;
                 kind?: components["schemas"]["DocumentKind"];
                 limit?: number;
+                /** @description Only what this reseller got. */
+                reseller?: string;
+                /** @description Issued on this day or earlier. */
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -6202,6 +7887,30 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6490,6 +8199,8 @@ export interface operations {
                 domain?: string;
                 import?: string;
                 limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
@@ -7012,6 +8723,165 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameOwn"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Me"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_me_brand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MyBrand"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_me_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeEmail"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     get_me_login_history: {
@@ -7267,6 +9137,229 @@ export interface operations {
             };
         };
     };
+    get_me_support: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Option_SupportSeller"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_me_support_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SupportContact"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_me_support_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportContact"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SupportContact"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_me_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OwnTenant"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_me_tenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeContact"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OwnTenant"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_payment_requests: {
         parameters: {
             query?: {
@@ -7339,8 +9432,16 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string;
+                /** @description Only what this customer paid. */
+                customer?: string;
+                /** @description RFC 3339, inclusive. */
+                from?: string;
                 limit?: number;
                 outcome?: components["schemas"]["PaymentOutcome"];
+                /** @description Only what this reseller paid. */
+                reseller?: string;
+                /** @description RFC 3339, exclusive. */
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -7357,6 +9458,22 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7467,6 +9584,8 @@ export interface operations {
             query?: {
                 cursor?: string;
                 limit?: number;
+                /** @description Part of the name, in any case. */
+                search?: string;
                 /** @description Only the platform sees retired ones. */
                 status?: components["schemas"]["PlanStatus"];
             };
@@ -8067,12 +10186,194 @@ export interface operations {
             };
         };
     };
+    get_roles: {
+        parameters: {
+            query?: {
+                /** @description For users of this customer. */
+                customer?: string;
+                /** @description For users of this reseller. Your own tenant without both. */
+                reseller?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_GrantableRole"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_search: {
+        parameters: {
+            query: {
+                /** @description Part of a name or address, in any case. 2 to 200 characters. */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SearchHits"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_subdomains: {
+        parameters: {
+            query?: {
+                /** @description The wanted part before the domain of the platform. */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Availability"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_subscriptions: {
         parameters: {
             query?: {
                 cursor?: string;
                 customer?: string;
                 limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
                 status?: components["schemas"]["SubscriptionStatus"];
             };
             header?: never;
@@ -8454,6 +10755,49 @@ export interface operations {
             };
         };
     };
+    get_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Dashboard"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_tax_settings: {
         parameters: {
             query?: never;
@@ -8529,6 +10873,9 @@ export interface operations {
                 limit?: number;
                 /** @description Only users of this reseller, without those of its customers. */
                 reseller?: string;
+                role?: components["schemas"]["Role"];
+                /** @description Part of the address or the name, in any case. */
+                search?: string;
                 status?: components["schemas"]["UserStatus"];
             };
             header?: never;
@@ -8545,6 +10892,14 @@ export interface operations {
                     "application/json": components["schemas"]["ListResponse_User"];
                 };
             };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8554,6 +10909,22 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8806,6 +11177,59 @@ export interface operations {
             };
         };
     };
+    get_users_id_permissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UserPermissions"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     put_users_id_permissions: {
         parameters: {
             query?: never;
@@ -8953,6 +11377,65 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_wallets: {
+        parameters: {
+            query?: {
+                /** @description Only balances below this amount in paise; 0 finds those that use credit. */
+                below_minor?: number;
+                /** @description `next_cursor` of the previous page. */
+                cursor?: string;
+                limit?: number;
+                /** @description Part of the name of the reseller, in any case. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_Wallet"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

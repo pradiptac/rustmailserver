@@ -14,12 +14,19 @@ export type MenuItem = {
 };
 export type MenuSection = { label: string; icon: LucideIcon; items: MenuItem[] };
 
+/** Address of the page of one hit, for each kind that this portal has pages for. */
+export type SearchPlaces = Partial<
+  Record<"resellers" | "customers" | "domains" | "mailboxes", (id: string) => string>
+>;
+
 export type Portal = {
-  /** Next to the product name. */
-  badge: string;
+  /** Next to the product name. Customers see only the name of their brand. */
+  badge?: string;
   /** Whose home this portal is. Everybody else is sent to theirs. */
   tenants: readonly TenantKind[];
   menu: readonly (MenuItem | MenuSection)[];
+  /** Pages for what the search field at the top finds. Without it there is none. */
+  search?: SearchPlaces;
   /** Page with the list of changes, if this portal has one. */
   changes?: string;
 };

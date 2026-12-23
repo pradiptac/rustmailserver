@@ -2,5 +2,5 @@ import { AuthLayout } from "@resellermail/portal/components/auth-layout";
 import type { ReactNode } from "react";
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <AuthLayout badge="Mail">{children}</AuthLayout>;
+  return <AuthLayout>{children}</AuthLayout>;
 }

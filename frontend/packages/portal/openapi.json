@@ -10,6 +10,137 @@
     "version": "0.7.0"
   },
   "paths": {
+    "/api/v1/aliases": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Further addresses of the mailboxes in your scope, newest first. They are\nchanged at their mailbox.",
+        "operationId": "get_aliases",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_Alias"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/api-keys": {
       "get": {
         "tags": [
@@ -235,6 +366,15 @@
             }
           },
           {
+            "name": "category",
+            "in": "query",
+            "description": "`security` for everything about the safety of accounts, or `admin`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AuditCategory"
+            }
+          },
+          {
             "name": "actor",
             "in": "query",
             "required": false,
@@ -246,6 +386,26 @@
           {
             "name": "resource",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only entries about this reseller itself, without those of its customers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only entries about this customer.",
             "required": false,
             "schema": {
               "type": "string",
@@ -283,7 +443,43 @@
               }
             }
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -301,6 +497,46 @@
             "api_key": []
           }
         ]
+      }
+    },
+    "/api/v1/auth/email/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirm a new sign-in address with the link sent to it. Ends all sessions\nbut the one that asked for the change.",
+        "operationId": "post_auth_email_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/invitation/accept": {
@@ -520,7 +756,7 @@
           "auth"
         ],
         "summary": "Exchange the refresh cookie for a new access token.",
-        "description": "The only endpoint that trusts a cookie, so it also requires the portal's\nown `Origin`.",
+        "description": "The only endpoint that trusts a cookie, so it also requires the portal's\nown `Origin`: one of the three portals, or the address of a brand that is\nswitched on.",
         "operationId": "post_auth_refresh",
         "responses": {
           "200": {
@@ -542,6 +778,15 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -666,6 +911,649 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/brand": {
+      "get": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "The look of the portal at a host, for the pages before the sign-in.",
+        "description": "An unknown host gets the look of the platform. Which resellers exist is not\nsaid. The answer depends on nothing but the parameter, so it can be cached by\nthe address of the request.",
+        "operationId": "get_brand",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "description": "Host name of the page, with its port if it has one.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PublicBrand"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/brand/logo/{hash}": {
+      "get": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "A logo. The address comes from `logo_url` of a brand.",
+        "operationId": "get_brand_logo_hash",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/brands/{id}": {
+      "get": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Brand and addresses of a reseller, or of the platform with `platform` as ID.",
+        "description": "For one's own and those below.",
+        "operationId": "get_brands_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID of a reseller, or `platform`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BrandSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Set name, colour and address of a brand.",
+        "description": "For one's own; the platform can change every brand. An address stays with the\nreseller for good, also after a change to another one.",
+        "operationId": "put_brands_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID of a reseller, or `platform`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BrandSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/brands/{id}/block": {
+      "post": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Switch the brand of a reseller off. Only for the platform.",
+        "description": "Its customers see the brand of the level above at once, and its address no\nlonger works. A new name does not switch it on again.",
+        "operationId": "post_brands_id_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandBlockReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Switch the brand of a reseller on again. Only for the platform.",
+        "operationId": "delete_brands_id_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/brands/{id}/logo": {
+      "put": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Replace the logo. The body is the file itself.",
+        "description": "PNG, JPEG or WebP, 200 KB and 1024 by 1024 pixels at most. The content type\nmust fit the content. Everything that is not needed to show the image is\nremoved.",
+        "operationId": "put_brands_id_logo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID of a reseller, or `platform`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BrandSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no brand yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More than 1 MB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Remove the logo. The name is shown instead.",
+        "operationId": "delete_brands_id_logo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID of a reseller, or `platform`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1459,6 +2347,16 @@
             }
           },
           {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "search",
             "in": "query",
             "description": "Part of the name, in any case.",
@@ -2111,6 +3009,16 @@
             }
           },
           {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "domain",
             "in": "query",
             "required": false,
@@ -2456,6 +3364,46 @@
             "schema": {
               "$ref": "#/components/schemas/DocumentKind"
             }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only what this reseller got.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only what this customer got.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Issued on this day or later, for example `2027-01-31`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Issued on this day or earlier.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
           }
         ],
         "responses": {
@@ -2469,6 +3417,33 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2920,6 +3895,16 @@
           {
             "name": "customer",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
             "required": false,
             "schema": {
               "type": "string",
@@ -3729,6 +4714,199 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change your own name.",
+        "operationId": "patch_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameOwn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/brand": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The brand that applies to the caller, the portal where they belong, and their\nwebmail.",
+        "operationId": "get_me_brand",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MyBrand"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/email": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Ask for another sign-in address. It counts once the link sent to it was used,\nwithin 24 hours. The answer does not say whether the address is already taken.",
+        "operationId": "post_me_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4102,6 +5280,283 @@
         ]
       }
     },
+    "/api/v1/me/support": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Whom the caller can ask for help: whoever sells to them.",
+        "description": "`null` for the platform. `contact` is `null` if the seller has not entered\nanything.",
+        "operationId": "get_me_support",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Option_SupportSeller"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/support-contact": {
+      "get": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "What the caller's own reseller, or the platform, shows to those it sells to.",
+        "operationId": "get_me_support_contact",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SupportContact"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Replace it. A field that is empty or missing is not shown any more.",
+        "operationId": "put_me_support_contact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SupportContact"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/tenant": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Your own organization, for its administrators.",
+        "operationId": "get_me_tenant",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OwnTenant"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change the contact of your own organization. Absent fields stay as they are.\nThe name can only be changed by whoever is above it.",
+        "operationId": "patch_me_tenant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OwnTenant"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/payment-requests": {
       "get": {
         "tags": [
@@ -4258,6 +5713,46 @@
             "schema": {
               "$ref": "#/components/schemas/PaymentOutcome"
             }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only what this reseller paid.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only what this customer paid.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -4271,6 +5766,24 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4470,6 +5983,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PlanStatus"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5385,6 +6907,251 @@
         ]
       }
     },
+    "/api/v1/roles": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "The roles that you can give in a tenant, by invitation or by change.",
+        "operationId": "get_roles",
+        "parameters": [
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "For users of this reseller. Your own tenant without both.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "For users of this customer.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_GrantableRole"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Resellers, customers, domains and mailboxes in your scope by name.",
+        "operationId": "get_search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of a name or address, in any case. 2 to 200 characters.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SearchHits"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/subdomains": {
+      "get": {
+        "tags": [
+          "brands"
+        ],
+        "summary": "Whether the caller's own reseller can take an address.",
+        "operationId": "get_subdomains",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The wanted part before the domain of the platform.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Availability"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/subscriptions": {
       "get": {
         "tags": [
@@ -5414,6 +7181,16 @@
           {
             "name": "customer",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
             "required": false,
             "schema": {
               "type": "string",
@@ -5966,6 +7743,58 @@
         ]
       }
     },
+    "/api/v1/summary": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Figures of everything in your scope, for the first page of a portal.",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Dashboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/tax-settings": {
       "get": {
         "tags": [
@@ -6105,6 +7934,23 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Role"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address or the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6113,6 +7959,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListResponse_User"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -6127,6 +7982,24 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -6481,11 +8354,80 @@
       }
     },
     "/api/v1/users/{id}/permissions": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Set the permissions of a staff member.\nWhat this person was given on top of the role, and what you could give.",
+        "operationId": "get_users_id_permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UserPermissions"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "users"
         ],
-        "summary": "Set the permissions of a staff member.",
         "operationId": "put_users_id_permissions",
         "parameters": [
           {
@@ -6711,6 +8653,110 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/wallets": {
+      "get": {
+        "tags": [
+          "wallets"
+        ],
+        "summary": "Your own wallet and those of the resellers below you, that of the newest\nreseller first. The platform sees all, a customer has none.",
+        "operationId": "get_wallets",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "below_minor",
+            "in": "query",
+            "description": "Only balances below this amount in paise; 0 finds those that use credit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name of the reseller, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_Wallet"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -7386,6 +9432,46 @@
           "correction"
         ]
       },
+      "Alias": {
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "mailbox",
+          "mailbox_address",
+          "domain",
+          "customer",
+          "customer_name"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Changes when the aliases of the mailbox are set anew."
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mailbox_address": {
+            "type": "string"
+          }
+        }
+      },
       "ApiError": {
         "type": "object",
         "description": "Error envelope: `{\"error\": {\"code\": \"...\", \"message\": \"...\"}}`.",
@@ -7463,6 +9549,105 @@
             "type": "string",
             "format": "uuid",
             "description": "Whom the key acts for."
+          }
+        }
+      },
+      "ApiResponse_Availability": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "free"
+            ],
+            "properties": {
+              "free": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why not."
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The address it would be."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_BrandSettings": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What a reseller, or the platform, has set.",
+            "required": [
+              "applies",
+              "subdomains",
+              "max_subdomains"
+            ],
+            "properties": {
+              "applies": {
+                "$ref": "#/components/schemas/Look",
+                "description": "What customers see now: the own brand, else that of the level above."
+              },
+              "blocked": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BrandBlock",
+                    "description": "Set if the platform switched the own brand off."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "max_subdomains": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "own": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Look",
+                    "description": "`null` until something was chosen."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reseller_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "`null` for the platform."
+              },
+              "subdomains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Subdomain"
+                },
+                "description": "All addresses that were ever chosen."
+              }
+            }
           }
         }
       },
@@ -7566,6 +9751,13 @@
               "name": {
                 "type": "string"
               },
+              "plan_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+              },
               "reseller": {
                 "type": [
                   "string",
@@ -7574,8 +9766,24 @@
                 "format": "uuid",
                 "description": "Reseller or master reseller; absent for a direct customer of the platform."
               },
+              "reseller_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
                 "$ref": "#/components/schemas/TenantStatus"
+              },
+              "subscription_state": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SubscriptionState"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "suspension_reason": {
                 "oneOf": [
@@ -7588,6 +9796,38 @@
                 ]
               }
             }
+          }
+        }
+      },
+      "ApiResponse_Dashboard": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Summary"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mail_nodes": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/MailNodeCounts",
+                        "description": "Only for the platform."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -7729,6 +9969,7 @@
             "required": [
               "id",
               "customer",
+              "customer_name",
               "domain",
               "address",
               "destinations",
@@ -7747,6 +9988,9 @@
               "customer": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
               },
               "destinations": {
                 "type": "array",
@@ -7953,6 +10197,7 @@
             "required": [
               "id",
               "customer",
+              "customer_name",
               "domain",
               "address",
               "aliases",
@@ -7991,6 +10236,9 @@
               "customer": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
               },
               "display_name": {
                 "type": [
@@ -8094,6 +10342,13 @@
               "stage"
             ],
             "properties": {
+              "direct": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the tenant buys from the platform and not from a reseller.\nAbsent for the platform."
+              },
               "display_name": {
                 "type": "string"
               },
@@ -8198,6 +10453,40 @@
           }
         }
       },
+      "ApiResponse_MyBrand": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Look"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "portal_url",
+                  "webmail_url"
+                ],
+                "properties": {
+                  "portal_url": {
+                    "type": "string",
+                    "description": "The portal where this account belongs."
+                  },
+                  "webmail_url": {
+                    "type": "string",
+                    "description": "Webmail under this brand."
+                  }
+                }
+              }
+            ],
+            "description": "For somebody who is signed in."
+          }
+        }
+      },
       "ApiResponse_Option_Party": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -8239,6 +10528,111 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "ApiResponse_Option_SupportSeller": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "description": "Whom somebody can ask.",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "contact": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/SupportContact",
+                        "description": "`null` if the seller has not entered anything."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Brand of the seller, or the name of the reseller without one."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_OwnTenant": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "direct"
+            ],
+            "properties": {
+              "billing_blocked": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only for customers: mail is blocked because something is unpaid."
+              },
+              "billing_state": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BillingState",
+                    "description": "Only for customers."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "contact_email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "direct": {
+                "type": "boolean",
+                "description": "Buys from the platform and not from a reseller."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/TenantKind",
+                "description": "`master`, `reseller` or `customer`."
+              },
+              "name": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -8330,6 +10724,12 @@
               },
               "outcome": {
                 "$ref": "#/components/schemas/PaymentOutcome"
+              },
+              "payer_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "provider_payment_id": {
                 "type": "string",
@@ -8428,6 +10828,12 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "payer_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "purpose": {
                 "$ref": "#/components/schemas/PaymentPurpose"
@@ -8531,6 +10937,7 @@
               "id",
               "plan",
               "interval",
+              "plan_display_name",
               "base_minor",
               "created_at"
             ],
@@ -8538,6 +10945,13 @@
               "base_minor": {
                 "type": "integer",
                 "format": "int64"
+              },
+              "buyer_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Of that reseller or customer."
               },
               "created_at": {
                 "type": "string",
@@ -8569,6 +10983,10 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "plan_display_name": {
+                "type": "string",
+                "description": "The name that your buyers see: your own, or the one you know it by."
+              },
               "plan_name": {
                 "type": [
                   "string",
@@ -8585,6 +11003,42 @@
                 "description": "Only for this reseller."
               }
             }
+          }
+        }
+      },
+      "ApiResponse_PublicBrand": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Look"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "is_brand"
+                ],
+                "properties": {
+                  "is_brand": {
+                    "type": "boolean",
+                    "description": "Whether the host belongs to a brand. If not, this is the platform's look."
+                  },
+                  "portal_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Where the portal of this brand is now. Go there if it is another address.\n`null` if the host is unknown."
+                  }
+                }
+              }
+            ],
+            "description": "For a page that nobody is signed in to."
           }
         }
       },
@@ -8760,10 +11214,19 @@
               "id",
               "kind",
               "name",
+              "customers",
               "status",
               "created_at"
             ],
             "properties": {
+              "balance_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "What is in its wallet. Absent if you may not see bills, or if it is not\ndirectly below you."
+              },
               "contact_email": {
                 "type": [
                   "string",
@@ -8779,6 +11242,11 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "customers": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Customers directly under it that are not closed."
               },
               "id": {
                 "type": "string",
@@ -8798,6 +11266,12 @@
                 "format": "uuid",
                 "description": "Master reseller above. Absent if there is none in your scope."
               },
+              "parent_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
                 "$ref": "#/components/schemas/TenantStatus"
               },
@@ -8810,6 +11284,52 @@
                     "type": "null"
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_SearchHits": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "At most 5 of each kind: first those that begin with the text, then the\nnewest. A list is empty as well if you may not read its kind.",
+            "required": [
+              "resellers",
+              "customers",
+              "domains",
+              "mailboxes"
+            ],
+            "properties": {
+              "customers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TenantHit"
+                }
+              },
+              "domains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DomainHit"
+                }
+              },
+              "mailboxes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxHit"
+                }
+              },
+              "resellers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TenantHit"
+                },
+                "description": "Without your own."
               }
             }
           }
@@ -8859,6 +11379,7 @@
             "required": [
               "id",
               "customer",
+              "customer_name",
               "plan",
               "interval",
               "extra_mailboxes",
@@ -8877,6 +11398,9 @@
               "customer": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
               },
               "ended_at": {
                 "type": [
@@ -8959,6 +11483,47 @@
               },
               "status": {
                 "$ref": "#/components/schemas/SubscriptionStatus"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_SupportContact": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What a seller enters. Whatever is empty or missing is not shown.",
+            "properties": {
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "help_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A web address with `https`."
+              },
+              "opening_hours": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Free text, up to 200 characters."
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -9150,6 +11715,76 @@
               },
               "tenant": {
                 "$ref": "#/components/schemas/TenantRef"
+              },
+              "tenant_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absent for the platform."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_UserPermissions": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "granted",
+              "grantable"
+            ],
+            "properties": {
+              "grantable": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                "description": "All that you can choose from when you replace them."
+              },
+              "granted": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Permission"
+                },
+                "description": "What this person has on top of the role."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_GrantableRole": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "permissions"
+              ],
+              "properties": {
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Permission"
+                  },
+                  "description": "What you can give to a person with this role on top of it."
+                },
+                "role": {
+                  "$ref": "#/components/schemas/Role"
+                }
               }
             }
           }
@@ -9213,6 +11848,7 @@
             "type": "object",
             "required": [
               "reseller",
+              "reseller_name",
               "currency",
               "balance_minor",
               "credit_limit_minor",
@@ -9235,6 +11871,9 @@
               "reseller": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "reseller_name": {
+                "type": "string"
               },
               "updated_at": {
                 "type": "string",
@@ -9306,6 +11945,13 @@
           }
         }
       },
+      "AuditCategory": {
+        "type": "string",
+        "enum": [
+          "security",
+          "admin"
+        ]
+      },
       "AuditEntry": {
         "type": "object",
         "required": [
@@ -9327,6 +11973,13 @@
               "null"
             ],
             "description": "Absent, like `ip` and `request_id`, when the actor is outside the\nreader's scope."
+          },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Like `actor_email`."
           },
           "actor_user_id": {
             "type": [
@@ -9385,6 +12038,31 @@
           }
         }
       },
+      "Availability": {
+        "type": "object",
+        "required": [
+          "free"
+        ],
+        "properties": {
+          "free": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address it would be."
+          }
+        }
+      },
       "BeginMfaSetup": {
         "type": "object",
         "properties": {
@@ -9402,6 +12080,168 @@
             ],
             "format": "password",
             "description": "Not needed right after a sign-in that requires the setup. Needed in a\nsession that was open before."
+          }
+        }
+      },
+      "BillingState": {
+        "type": "string",
+        "enum": [
+          "exempt",
+          "paid",
+          "unpaid",
+          "none"
+        ]
+      },
+      "BrandBlock": {
+        "type": "object",
+        "required": [
+          "reason",
+          "blocked_at"
+        ],
+        "properties": {
+          "blocked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "BrandBlockReason": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The reseller sees it. Up to 500 characters."
+          }
+        }
+      },
+      "BrandChange": {
+        "type": "object",
+        "required": [
+          "name",
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "`#rrggbb`. Black or white text must be readable on it."
+          },
+          "name": {
+            "type": "string",
+            "description": "2 to 40 characters. Also the name of the sender of emails to customers."
+          },
+          "subdomain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The part before the domain of the platform. `null`: customers use the\naddress of the platform. Not for the platform itself."
+          }
+        }
+      },
+      "BrandColors": {
+        "type": "object",
+        "required": [
+          "color",
+          "text_color",
+          "light",
+          "dark"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "As chosen."
+          },
+          "dark": {
+            "$ref": "#/components/schemas/BrandTone",
+            "description": "Made lighter if needed: 3:1 against the page of the dark theme."
+          },
+          "light": {
+            "$ref": "#/components/schemas/BrandTone",
+            "description": "The same colour, made darker if needed: 3:1 against a white page."
+          },
+          "text_color": {
+            "type": "string",
+            "description": "Text on `color`."
+          }
+        }
+      },
+      "BrandSettings": {
+        "type": "object",
+        "description": "What a reseller, or the platform, has set.",
+        "required": [
+          "applies",
+          "subdomains",
+          "max_subdomains"
+        ],
+        "properties": {
+          "applies": {
+            "$ref": "#/components/schemas/Look",
+            "description": "What customers see now: the own brand, else that of the level above."
+          },
+          "blocked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrandBlock",
+                "description": "Set if the platform switched the own brand off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_subdomains": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Look",
+                "description": "`null` until something was chosen."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reseller_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the platform."
+          },
+          "subdomains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subdomain"
+            },
+            "description": "All addresses that were ever chosen."
+          }
+        }
+      },
+      "BrandTone": {
+        "type": "object",
+        "description": "A colour with the text that can be read on it.",
+        "required": [
+          "color",
+          "text"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "`#rrggbb`"
+          },
+          "text": {
+            "type": "string",
+            "description": "`#rrggbb`, nearly black or white. Contrast at least 4.5:1."
           }
         }
       },
@@ -9424,6 +12264,41 @@
             }
           }
         ]
+      },
+      "ChangeContact": {
+        "type": "object",
+        "properties": {
+          "contact_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty text removes it."
+          },
+          "contact_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty text removes it."
+          }
+        }
+      },
+      "ChangeEmail": {
+        "type": "object",
+        "required": [
+          "email",
+          "current_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "email": {
+            "type": "string"
+          }
+        }
       },
       "ChangeForwarder": {
         "type": "object",
@@ -9668,6 +12543,18 @@
           "code": {
             "type": "string",
             "description": "Six digits from the app, or a recovery code."
+          }
+        }
+      },
+      "ConfirmEmail": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "From the link in the email."
           }
         }
       },
@@ -9972,6 +12859,13 @@
           "name": {
             "type": "string"
           },
+          "plan_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+          },
           "reseller": {
             "type": [
               "string",
@@ -9980,8 +12874,24 @@
             "format": "uuid",
             "description": "Reseller or master reseller; absent for a direct customer of the platform."
           },
+          "reseller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/TenantStatus"
+          },
+          "subscription_state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "suspension_reason": {
             "oneOf": [
@@ -9994,6 +12904,57 @@
             ]
           }
         }
+      },
+      "CustomerCounts": {
+        "type": "object",
+        "required": [
+          "active",
+          "suspended",
+          "closed",
+          "new_this_month"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_this_month": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Created in this month, as in India."
+          },
+          "suspended": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Dashboard": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Summary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mail_nodes": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MailNodeCounts",
+                    "description": "Only for the platform."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "DeliveryStatus": {
         "type": "string",
@@ -10250,9 +13211,11 @@
         "required": [
           "id",
           "customer",
+          "customer_name",
           "name",
           "status",
           "name_taken",
+          "mailboxes",
           "created_at"
         ],
         "properties": {
@@ -10263,6 +13226,9 @@
           "customer": {
             "type": "string",
             "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
           },
           "dns_ok": {
             "type": [
@@ -10297,6 +13263,11 @@
             ],
             "format": "uuid",
             "description": "Only for the platform."
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many mailboxes it has, also deleted ones that still have their mail."
           },
           "name": {
             "type": "string",
@@ -10344,6 +13315,45 @@
           }
         }
       },
+      "DomainCounts": {
+        "type": "object",
+        "description": "Each domain counts once, except for `problems`.",
+        "required": [
+          "pending",
+          "verified",
+          "active",
+          "suspended",
+          "deleting",
+          "problems"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deleting": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "problems": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of the active ones whose DNS records are not all right, which is\n`dns_ok: false` in the list."
+          },
+          "suspended": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "verified": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "DomainDetail": {
         "allOf": [
           {
@@ -10365,6 +13375,31 @@
             }
           }
         ]
+      },
+      "DomainHit": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "customer",
+          "customer_name"
+        ],
+        "properties": {
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "DomainRecord": {
         "type": "object",
@@ -10549,6 +13584,7 @@
         "required": [
           "id",
           "customer",
+          "customer_name",
           "domain",
           "address",
           "destinations",
@@ -10567,6 +13603,9 @@
           "customer": {
             "type": "string",
             "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
           },
           "destinations": {
             "type": "array",
@@ -10604,6 +13643,25 @@
           "active",
           "deleting"
         ]
+      },
+      "GrantableRole": {
+        "type": "object",
+        "required": [
+          "role",
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "What you can give to a person with this role on top of it."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
       },
       "HealthReport": {
         "type": "object",
@@ -10789,6 +13847,62 @@
           }
         }
       },
+      "ListResponse_Alias": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "address",
+                "mailbox",
+                "mailbox_address",
+                "domain",
+                "customer",
+                "customer_name"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Changes when the aliases of the mailbox are set anew."
+                },
+                "mailbox": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "mailbox_address": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_ApiKey": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -10905,6 +14019,13 @@
                   ],
                   "description": "Absent, like `ip` and `request_id`, when the actor is outside the\nreader's scope."
                 },
+                "actor_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Like `actor_email`."
+                },
                 "actor_user_id": {
                   "type": [
                     "string",
@@ -11010,6 +14131,13 @@
                 "name": {
                   "type": "string"
                 },
+                "plan_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Of the subscription that has not ended, as your seller calls it. Absent,\nlike its state, if there is none or you may not see bills."
+                },
                 "reseller": {
                   "type": [
                     "string",
@@ -11018,8 +14146,24 @@
                   "format": "uuid",
                   "description": "Reseller or master reseller; absent for a direct customer of the platform."
                 },
+                "reseller_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "status": {
                   "$ref": "#/components/schemas/TenantStatus"
+                },
+                "subscription_state": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SubscriptionState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "suspension_reason": {
                   "oneOf": [
@@ -11199,9 +14343,11 @@
               "required": [
                 "id",
                 "customer",
+                "customer_name",
                 "name",
                 "status",
                 "name_taken",
+                "mailboxes",
                 "created_at"
               ],
               "properties": {
@@ -11212,6 +14358,9 @@
                 "customer": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
                 },
                 "dns_ok": {
                   "type": [
@@ -11246,6 +14395,11 @@
                   ],
                   "format": "uuid",
                   "description": "Only for the platform."
+                },
+                "mailboxes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many mailboxes it has, also deleted ones that still have their mail."
                 },
                 "name": {
                   "type": "string",
@@ -11315,6 +14469,7 @@
               "required": [
                 "id",
                 "customer",
+                "customer_name",
                 "domain",
                 "address",
                 "destinations",
@@ -11333,6 +14488,9 @@
                 "customer": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
                 },
                 "destinations": {
                   "type": "array",
@@ -11489,6 +14647,7 @@
               "required": [
                 "id",
                 "customer",
+                "customer_name",
                 "domain",
                 "address",
                 "aliases",
@@ -11527,6 +14686,9 @@
                 "customer": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
                 },
                 "display_name": {
                   "type": [
@@ -11668,6 +14830,12 @@
                 "outcome": {
                   "$ref": "#/components/schemas/PaymentOutcome"
                 },
+                "payer_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "provider_payment_id": {
                   "type": "string",
                   "description": "At Razorpay, to ask about it there."
@@ -11772,6 +14940,12 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "payer_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "purpose": {
                   "$ref": "#/components/schemas/PaymentPurpose"
@@ -11889,6 +15063,7 @@
                 "id",
                 "plan",
                 "interval",
+                "plan_display_name",
                 "base_minor",
                 "created_at"
               ],
@@ -11896,6 +15071,13 @@
                 "base_minor": {
                   "type": "integer",
                   "format": "int64"
+                },
+                "buyer_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Of that reseller or customer."
                 },
                 "created_at": {
                   "type": "string",
@@ -11926,6 +15108,10 @@
                 "plan": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "plan_display_name": {
+                  "type": "string",
+                  "description": "The name that your buyers see: your own, or the one you know it by."
                 },
                 "plan_name": {
                   "type": [
@@ -11966,10 +15152,19 @@
                 "id",
                 "kind",
                 "name",
+                "customers",
                 "status",
                 "created_at"
               ],
               "properties": {
+                "balance_minor": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "What is in its wallet. Absent if you may not see bills, or if it is not\ndirectly below you."
+                },
                 "contact_email": {
                   "type": [
                     "string",
@@ -11985,6 +15180,11 @@
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "customers": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Customers directly under it that are not closed."
                 },
                 "id": {
                   "type": "string",
@@ -12003,6 +15203,12 @@
                   ],
                   "format": "uuid",
                   "description": "Master reseller above. Absent if there is none in your scope."
+                },
+                "parent_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "status": {
                   "$ref": "#/components/schemas/TenantStatus"
@@ -12151,6 +15357,7 @@
               "required": [
                 "id",
                 "customer",
+                "customer_name",
                 "plan",
                 "interval",
                 "extra_mailboxes",
@@ -12169,6 +15376,9 @@
                 "customer": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
                 },
                 "ended_at": {
                   "type": [
@@ -12392,6 +15602,66 @@
                 },
                 "tenant": {
                   "$ref": "#/components/schemas/TenantRef"
+                },
+                "tenant_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Absent for the platform."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_Wallet": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "reseller",
+                "reseller_name",
+                "currency",
+                "balance_minor",
+                "credit_limit_minor",
+                "updated_at"
+              ],
+              "properties": {
+                "balance_minor": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "In paise. Below zero if credit is used."
+                },
+                "credit_limit_minor": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How far the balance may fall below zero."
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "reseller": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "reseller_name": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -12499,6 +15769,29 @@
           }
         }
       },
+      "Look": {
+        "type": "object",
+        "description": "A brand as the portals show it.",
+        "required": [
+          "name",
+          "colors"
+        ],
+        "properties": {
+          "colors": {
+            "$ref": "#/components/schemas/BrandColors"
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the logo at the API. It changes with the logo."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "MailNode": {
         "type": "object",
         "required": [
@@ -12584,6 +15877,29 @@
           }
         }
       },
+      "MailNodeCounts": {
+        "type": "object",
+        "required": [
+          "up",
+          "down",
+          "unknown"
+        ],
+        "properties": {
+          "down": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "Not checked lately.",
+            "minimum": 0
+          },
+          "up": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "MailNodeFailure": {
         "type": "string",
         "description": "Why a check or a request failed.",
@@ -12638,6 +15954,7 @@
         "required": [
           "id",
           "customer",
+          "customer_name",
           "domain",
           "address",
           "aliases",
@@ -12676,6 +15993,9 @@
           "customer": {
             "type": "string",
             "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
           },
           "display_name": {
             "type": [
@@ -12766,6 +16086,60 @@
           "refused"
         ]
       },
+      "MailboxCounts": {
+        "type": "object",
+        "description": "Each mailbox counts once.",
+        "required": [
+          "provisioning",
+          "active",
+          "suspended",
+          "deleting"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deleting": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deleted by a user, and still restorable for some days."
+          },
+          "provisioning": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "suspended": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MailboxHit": {
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "customer",
+          "customer_name"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MailboxStatus": {
         "type": "string",
         "enum": [
@@ -12790,6 +16164,13 @@
           "stage"
         ],
         "properties": {
+          "direct": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the tenant buys from the platform and not from a reseller.\nAbsent for the platform."
+          },
           "display_name": {
             "type": "string"
           },
@@ -12889,6 +16270,31 @@
             "description": "New reseller, or `null` for the platform. Must be present, so that a\nforgotten field does not move anything."
           }
         }
+      },
+      "MyBrand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Look"
+          },
+          {
+            "type": "object",
+            "required": [
+              "portal_url",
+              "webmail_url"
+            ],
+            "properties": {
+              "portal_url": {
+                "type": "string",
+                "description": "The portal where this account belongs."
+              },
+              "webmail_url": {
+                "type": "string",
+                "description": "Webmail under this brand."
+              }
+            }
+          }
+        ],
+        "description": "For somebody who is signed in."
       },
       "NewMailboxPassword": {
         "type": "object",
@@ -13027,6 +16433,95 @@
           }
         ]
       },
+      "OwnSubscription": {
+        "type": "object",
+        "required": [
+          "id",
+          "plan_name",
+          "status",
+          "cancel_at_period_end"
+        ],
+        "properties": {
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "It ends then instead of being renewed."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "period_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first day after the paid period, on which it is renewed or ends.\nAbsent before the first payment."
+          },
+          "plan_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubscriptionState"
+          }
+        }
+      },
+      "OwnTenant": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "direct"
+        ],
+        "properties": {
+          "billing_blocked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only for customers: mail is blocked because something is unpaid."
+          },
+          "billing_state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BillingState",
+                "description": "Only for customers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contact_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "Buys from the platform and not from a reseller."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TenantKind",
+            "description": "`master`, `reseller` or `customer`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PageInfo": {
         "type": "object",
         "properties": {
@@ -13128,6 +16623,12 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/PaymentOutcome"
+          },
+          "payer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "provider_payment_id": {
             "type": "string",
@@ -13235,6 +16736,12 @@
             ],
             "format": "date-time"
           },
+          "payer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "purpose": {
             "$ref": "#/components/schemas/PaymentPurpose"
           },
@@ -13276,6 +16783,24 @@
           "failed"
         ]
       },
+      "PaymentsReceived": {
+        "type": "object",
+        "description": "What arrived online in this month, as in India, and was used for what it was\nmeant for. Refunds are not taken off.",
+        "required": [
+          "count",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Permission": {
         "type": "string",
         "enum": [
@@ -13297,7 +16822,8 @@
           "billing:manage",
           "plans:manage",
           "wallets:manage",
-          "api-keys:manage"
+          "api-keys:manage",
+          "branding:manage"
         ]
       },
       "Plan": {
@@ -13355,6 +16881,7 @@
           "id",
           "plan",
           "interval",
+          "plan_display_name",
           "base_minor",
           "created_at"
         ],
@@ -13362,6 +16889,13 @@
           "base_minor": {
             "type": "integer",
             "format": "int64"
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of that reseller or customer."
           },
           "created_at": {
             "type": "string",
@@ -13392,6 +16926,10 @@
           "plan": {
             "type": "string",
             "format": "uuid"
+          },
+          "plan_display_name": {
+            "type": "string",
+            "description": "The name that your buyers see: your own, or the one you know it by."
           },
           "plan_name": {
             "type": [
@@ -13436,6 +16974,33 @@
             }
           }
         ]
+      },
+      "PublicBrand": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Look"
+          },
+          {
+            "type": "object",
+            "required": [
+              "is_brand"
+            ],
+            "properties": {
+              "is_brand": {
+                "type": "boolean",
+                "description": "Whether the host belongs to a brand. If not, this is the platform's look."
+              },
+              "portal_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where the portal of this brand is now. Go there if it is another address.\n`null` if the host is unknown."
+              }
+            }
+          }
+        ],
+        "description": "For a page that nobody is signed in to."
       },
       "QueuedMessage": {
         "type": "object",
@@ -13704,6 +17269,17 @@
           "refused"
         ]
       },
+      "RenameOwn": {
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
       "RenameUser": {
         "type": "object",
         "required": [
@@ -13721,10 +17297,19 @@
           "id",
           "kind",
           "name",
+          "customers",
           "status",
           "created_at"
         ],
         "properties": {
+          "balance_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is in its wallet. Absent if you may not see bills, or if it is not\ndirectly below you."
+          },
           "contact_email": {
             "type": [
               "string",
@@ -13740,6 +17325,11 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "customers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Customers directly under it that are not closed."
           },
           "id": {
             "type": "string",
@@ -13759,6 +17349,12 @@
             "format": "uuid",
             "description": "Master reseller above. Absent if there is none in your scope."
           },
+          "parent_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/TenantStatus"
           },
@@ -13771,6 +17367,28 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "ResellerCounts": {
+        "type": "object",
+        "required": [
+          "active",
+          "suspended",
+          "closed"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "suspended": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -13792,6 +17410,43 @@
           "CUSTOMER_ADMIN",
           "CUSTOMER_STAFF"
         ]
+      },
+      "SearchHits": {
+        "type": "object",
+        "description": "At most 5 of each kind: first those that begin with the text, then the\nnewest. A list is empty as well if you may not read its kind.",
+        "required": [
+          "resellers",
+          "customers",
+          "domains",
+          "mailboxes"
+        ],
+        "properties": {
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantHit"
+            }
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DomainHit"
+            }
+          },
+          "mailboxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailboxHit"
+            }
+          },
+          "resellers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantHit"
+            },
+            "description": "Without your own."
+          }
+        }
       },
       "SessionInfo": {
         "type": "object",
@@ -14068,11 +17723,32 @@
           }
         }
       },
+      "Subdomain": {
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The one in use. The others lead to the same brand."
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
       "Subscription": {
         "type": "object",
         "required": [
           "id",
           "customer",
+          "customer_name",
           "plan",
           "interval",
           "extra_mailboxes",
@@ -14091,6 +17767,9 @@
           "customer": {
             "type": "string",
             "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
           },
           "ended_at": {
             "type": [
@@ -14176,6 +17855,41 @@
           }
         }
       },
+      "SubscriptionCounts": {
+        "type": "object",
+        "required": [
+          "pending",
+          "active",
+          "grace",
+          "blocked",
+          "renewals_in_7_days"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "blocked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not paid for too long."
+          },
+          "grace": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not paid, but everything still works."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "renewals_in_7_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active ones whose period ends within the next 7 days and that go on."
+          }
+        }
+      },
       "SubscriptionPlan": {
         "allOf": [
           {
@@ -14220,6 +17934,16 @@
           }
         }
       },
+      "SubscriptionState": {
+        "type": "string",
+        "description": "Of a subscription that has not ended.",
+        "enum": [
+          "pending",
+          "active",
+          "grace",
+          "blocked"
+        ]
+      },
       "SubscriptionStatus": {
         "type": "string",
         "enum": [
@@ -14229,6 +17953,172 @@
           "blocked",
           "ended"
         ]
+      },
+      "Summary": {
+        "type": "object",
+        "description": "A block is `null` if it does not apply to this kind of tenant or if you lack\nthe permission to read its data.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "customers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerCounts",
+                "description": "For the platform and resellers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domains": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DomainCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TenantKind"
+          },
+          "mailboxes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailboxCounts",
+                "description": "For the platform and resellers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payments_this_month": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentsReceived",
+                "description": "Only for the platform."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resellers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResellerCounts",
+                "description": "Without your own. For the platform and masters."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscription": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OwnSubscription",
+                "description": "Only for customers, if there is one that has not ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscriptions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionCounts",
+                "description": "For the platform and resellers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Usage",
+                "description": "Only for customers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wallet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WalletSummary",
+                "description": "Your own wallet. Only for resellers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SupportContact": {
+        "type": "object",
+        "description": "What a seller enters. Whatever is empty or missing is not shown.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "help_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A web address with `https`."
+          },
+          "opening_hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text, up to 200 characters."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SupportSeller": {
+        "type": "object",
+        "description": "Whom somebody can ask.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "contact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupportContact",
+                "description": "`null` if the seller has not entered anything."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Brand of the seller, or the name of the reseller without one."
+          }
+        }
       },
       "Suspend": {
         "type": "object",
@@ -14306,6 +18196,22 @@
             "type": "string",
             "format": "date",
             "description": "First day in India on which they apply."
+          }
+        }
+      },
+      "TenantHit": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -14414,6 +18320,76 @@
           }
         }
       },
+      "Usage": {
+        "type": "object",
+        "description": "What a customer has and may have.",
+        "required": [
+          "mailboxes",
+          "mailboxes_included",
+          "storage_used_bytes",
+          "storage_allotted_bytes",
+          "aliases",
+          "aliases_included",
+          "aliases_per_mailbox",
+          "forwarders",
+          "forwarders_included",
+          "forwarders_per_domain"
+        ],
+        "properties": {
+          "aliases": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "aliases_included": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In all mailboxes together. The limit applies to each one."
+          },
+          "aliases_per_mailbox": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forwarders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "forwarders_included": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In all domains together. The limit applies to each one."
+          },
+          "forwarders_per_domain": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All that count towards the limit, so also deleted ones that can be restored."
+          },
+          "mailboxes_included": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storage_allotted_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of what the mailboxes may use."
+          },
+          "storage_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Oldest check among the mailboxes: the used storage is at least as new."
+          },
+          "storage_used_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UsedAdvance": {
         "type": "object",
         "description": "Part of an advance that an invoice uses up.",
@@ -14483,6 +18459,36 @@
           },
           "tenant": {
             "$ref": "#/components/schemas/TenantRef"
+          },
+          "tenant_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the platform."
+          }
+        }
+      },
+      "UserPermissions": {
+        "type": "object",
+        "required": [
+          "granted",
+          "grantable"
+        ],
+        "properties": {
+          "grantable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "All that you can choose from when you replace them."
+          },
+          "granted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "description": "What this person has on top of the role."
           }
         }
       },
@@ -14498,6 +18504,7 @@
         "type": "object",
         "required": [
           "reseller",
+          "reseller_name",
           "currency",
           "balance_minor",
           "credit_limit_minor",
@@ -14520,6 +18527,9 @@
           "reseller": {
             "type": "string",
             "format": "uuid"
+          },
+          "reseller_name": {
+            "type": "string"
           },
           "updated_at": {
             "type": "string",
@@ -14577,6 +18587,27 @@
             "type": "integer",
             "format": "int64",
             "description": "Counts the entries of this wallet."
+          }
+        }
+      },
+      "WalletSummary": {
+        "type": "object",
+        "required": [
+          "currency",
+          "balance_minor",
+          "credit_limit_minor"
+        ],
+        "properties": {
+          "balance_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credit_limit_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
           }
         }
       }

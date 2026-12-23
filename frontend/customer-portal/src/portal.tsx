@@ -6,7 +6,6 @@ import { LayoutDashboard } from "lucide-react";
 import type { ReactNode } from "react";
 
 const PORTAL: Portal = {
-  badge: "Mail",
   tenants: ["customer"],
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
