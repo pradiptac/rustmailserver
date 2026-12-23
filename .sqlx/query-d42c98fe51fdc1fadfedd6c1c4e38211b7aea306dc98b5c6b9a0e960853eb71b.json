@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET next_run_at = now()\n             WHERE id = $1 AND status = 'active' AND failures = 0 AND next_run_at > now()\n               AND checked_at < now() - make_interval(secs => $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d42c98fe51fdc1fadfedd6c1c4e38211b7aea306dc98b5c6b9a0e960853eb71b"
+}

@@ -110,6 +110,7 @@ async fn object_errors_inside_http_200_are_reported() {
         quota_bytes: 1,
         aliases: Vec::new(),
         access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
     };
     let error = engine(&server)
         .configure_account(&bob, &settings)

@@ -34,7 +34,7 @@ pub struct Settings {
     /// Only processes that talk to the mail engine need this section.
     pub mail: Option<MailSettings>,
     /// Whoever sends emails to users: the API, the notification worker and the
-    /// billing worker.
+    /// billing worker. Also the usage worker, for the hosts of the webmail.
     pub portals: Option<PortalSettings>,
     /// The API and the notification worker.
     pub auth: Option<AuthSettings>,
@@ -42,6 +42,8 @@ pub struct Settings {
     pub emails: Option<EmailSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
+    /// The usage worker, which writes the configuration of the webmail.
+    pub webmail: Option<WebmailSettings>,
     /// The provisioning worker looks records up, the API asks Cloudflare.
     #[serde(default)]
     pub dns: DnsSettings,
@@ -106,6 +108,18 @@ impl MailSettings {
                 "mail.base_url or mail.node_hostname has no valid host name",
             ))
     }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct WebmailSettings {
+    /// How the reverse proxy reaches the webmail.
+    pub server_url: String,
+    /// How the reverse proxy and the webmail reach the mail server.
+    pub mail_url: String,
+    /// The webmail reads this directory.
+    pub config_dir: PathBuf,
+    /// The reverse proxy reads this directory.
+    pub proxy_dir: PathBuf,
 }
 
 #[derive(Clone, Debug, Deserialize)]

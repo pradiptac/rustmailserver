@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT credentials AS \"credentials: Json<Vec<AppPassword>>\", two_step, checked_at,\n                   status IN ('provisioning', 'active')\n                       AND (server_work OR next_run_at <= now()) AS \"checking!\",\n                   revoke_requested_at IS NOT NULL AS \"revoking!\"\n               FROM mail.mailboxes WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "credentials: Json<Vec<AppPassword>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "credentials"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "two_step",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "two_step"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "checking!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "revoking!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "fc8a60d2c3947258577e10f6ca288bbb5dc9999e04f43131d43ed7371443049b"
+}

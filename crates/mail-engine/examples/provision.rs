@@ -44,6 +44,7 @@ async fn main() -> anyhow::Result<()> {
         quota_bytes: 1024 * 1024 * 1024,
         aliases: Vec::new(),
         access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
     };
     engine.configure_account(&account.value, &settings).await?;
     println!(

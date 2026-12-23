@@ -114,7 +114,54 @@ def main(customer):
     act(a, "password", {"password": PASSWORD}, 202)
     ok("a new password ends the old one and open connections")
 
+    def allow(**uses):
+        call("PATCH", f"/mailboxes/{a}", {"allowed": uses})
+        settled(a)
+
     before = inbox(anna)
+    allow(sending=False)
+    expect("sending while it is off", send(anna, ben, "no"), False)
+    expect("reading meanwhile", inbox(anna), before)
+    act(a, "suspend", {"reason": "admin"})
+    act(a, "restore")
+    expect("sending after a suspension", send(anna, ben, "no"), False)
+    allow(sending=True, imap=False)
+    expect("IMAP while it is off", inbox(anna), None)
+    expect("sending meanwhile", send(anna, ben, "without IMAP"), True)
+    arrives(ben, "without IMAP")
+    allow(imap=True)
+    expect("IMAP again", inbox(anna), before)
+    ok("IMAP and sending are switched off and on, also around a suspension")
+
+    path = f"/mailboxes/{a}/app-passwords"
+    made = jmap(anna, "x:AppPassword/set", {"create": {"n": {"description": "phone"}}})
+    app = made["created"]["n"]["secret"]
+    expect("sign-in with the app password", inbox(anna, app), before)
+    sql(f"UPDATE mail.mailboxes SET checked_at = now() - interval '1 hour' WHERE id = '{a}'")
+    found = until("the list", lambda: call("GET", path)["items"])
+    expect("the list", [i["description"] for i in found], ["phone"])
+    expect("its secret in the list", app in json.dumps(found), False)
+    call("DELETE", path, status=202)
+    settled(a)
+    expect("the revoked app password", inbox(anna, app), None)
+    expect("the password", inbox(anna), before)
+    expect("the list", call("GET", path)["items"], [])
+    ok("app passwords are listed and revoked")
+
+    key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    url = f"otpauth://totp/Mail:{anna}?secret={key}&issuer=Mail&algorithm=SHA1&digits=6&period=30"
+    otp = {"otpUrl": url, "otpCode": totp(key)}
+    change = {"singleton": {"currentSecret": PASSWORD, "otpAuth": otp}}
+    done = jmap(anna, "x:AccountPassword/set", {"update": change})
+    expect("two-step sign-in", "singleton" in (done.get("updated") or {}), True)
+    expect("sign-in without a code", inbox(anna), None)
+    act(a, "password", {"password": OTHER}, 202)
+    expect("the same after a new password", inbox(anna, OTHER), None)
+    expect("two-step sign-in is shown", call("GET", f"/mailboxes/{a}")["two_step"], True)
+    act(a, "password", {"password": PASSWORD, "remove_two_step": True}, 202)
+    expect("sign-in after its removal", inbox(anna), before)
+    ok("a new password keeps two-step sign-in, or removes it if asked")
+
     call("DELETE", f"/mailboxes/{a}", status=202)
     settled(a)
     expect("sign-in", inbox(anna), None)

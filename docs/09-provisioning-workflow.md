@@ -75,6 +75,8 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 | `no_sending` | SPF and all DKIM keys of the domain were never right | yes | no | stored |
 | `full` | Otherwise | yes | yes | stored |
 
+- **What the customer switched off** (IMAP, POP3, filters from mail programs, sending) applies besides, and stays when `access` changes. Switching off is urgent, like blocking.
+- **Removing app passwords** is a wish with the time it was made. The worker repeats it until the mail server has done it, and clears it only if no newer one came meanwhile.
 - **An unpaid subscription** blocks through a column of its own, see [13](13-billing.md#subscriptions). Forwarding addresses keep working.
 - **Billing keeps mail coming in,** so that a late payment costs nobody mail. There is no second stage that refuses mail later.
 - **Abuse stops everything at once,** in both directions. For a customer it also removes the forwarding addresses from the mail server; restoring the customer brings them back.

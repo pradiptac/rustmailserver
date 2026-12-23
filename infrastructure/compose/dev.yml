@@ -9,7 +9,7 @@ x-logging: &logging
 
 x-rust: &rust
   <<: *logging
-  image: resellermail/platform:dev
+  image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
   restart: unless-stopped
   networks: [data]
   depends_on: &data-ready
@@ -84,7 +84,9 @@ services:
     volumes:
       - stalwart-etc:/etc/stalwart
       - stalwart-data:/var/lib/stalwart
-    networks: [mail-data, mail-admin, edge]
+    # Never `edge`: whoever reaches its HTTP port can name any address as that of
+    # the client. The published port is for scripts on this machine only.
+    networks: [mail-data, mail-admin, webmail, mail-edge]
     ports:
       - "127.0.0.1:${DEV_MAIL_ADMIN_PORT:-18080}:8080"
       - "127.0.0.1:${DEV_SMTPS_PORT:-10465}:465"
@@ -94,7 +96,7 @@ services:
 
   migrate:
     <<: *logging
-    image: resellermail/platform:dev
+    image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
     command: ["resellermail-api", "migrate"]
     networks: [data]
     environment:
@@ -156,7 +158,15 @@ services:
   usage-worker:
     <<: *rust
     command: ["resellermail-usage-worker"]
-    environment: *rust-env
+    environment:
+      <<: [*rust-env, *portals-env]
+      RM__WEBMAIL__SERVER_URL: http://webmail:3000
+      RM__WEBMAIL__MAIL_URL: http://stalwart:8080
+      RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
+      RM__WEBMAIL__PROXY_DIR: /var/lib/resellermail/proxy
+    volumes:
+      - webmail-config:/var/lib/resellermail/webmail
+      - proxy-config:/var/lib/resellermail/proxy
   notification-worker:
     <<: *rust
     command: ["resellermail-notification-worker"]
@@ -176,7 +186,7 @@ services:
     environment:
       # Lets tests refuse mail for a while, as a busy server would.
       MP_ENABLE_CHAOS: "true"
-    networks: [data, edge]
+    networks: [data, mail-edge]
     ports: ["127.0.0.1:${DEV_MAILPIT_PORT:-8025}:8025"]
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
@@ -186,7 +196,7 @@ services:
 
   admin-portal:
     <<: *logging
-    image: resellermail/admin-portal:dev
+    image: resellermail/admin-portal:${DEV_IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -197,7 +207,7 @@ services:
 
   reseller-portal:
     <<: *logging
-    image: resellermail/reseller-portal:dev
+    image: resellermail/reseller-portal:${DEV_IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -208,7 +218,7 @@ services:
 
   customer-portal:
     <<: *logging
-    image: resellermail/customer-portal:dev
+    image: resellermail/customer-portal:${DEV_IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -217,15 +227,101 @@ services:
     networks: [edge]
     ports: ["127.0.0.1:${DEV_CUSTOMER_PORT:-3002}:3000"]
 
+  # Bulwark, unmodified. It has no way out, and nobody reaches it directly.
+  webmail:
+    <<: *logging
+    image: resellermail/webmail:1.25.1
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777", "/app/.next/cache:uid=1001,gid=1001,mode=0700"]
+    environment:
+      # What the browser uses, and what the webmail itself uses for the same.
+      JMAP_SERVER_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
+      JMAP_INTERNAL_SERVER_URL: http://stalwart:8080
+      # Hosts and brands, written by the usage worker.
+      ADMIN_CONFIG_DIR: /config
+      ADMIN_CONFIG_READONLY: "true"
+      SESSION_SECRET: ${WEBMAIL_SESSION_SECRET:?run scripts/dev-up.sh}
+      # Without "remember me" the sign-in ends with the browser.
+      LOGIN_SHOW_REMEMBER_ME: "true"
+      BROWSER_SESSION_SIGN_IN: "true"
+      COOKIE_SECURE: "true"
+      # Traefik alone decides which address the visitor has.
+      TRUSTED_PROXY_DEPTH: "1"
+      ALLOW_CUSTOM_JMAP_ENDPOINT: "false"
+      # No administration: neither with a password nor for mail administrators.
+      STALWART_ADMIN_ACCESS: "off"
+      NO_THIRD_PARTY_TRAFFIC: "true"
+      BULWARK_TELEMETRY: "off"
+      BULWARK_UPDATE_CHECK: "off"
+      CONNECTOR_ENABLED: "false"
+      # Under its licence, everybody who uses it can get exactly this source.
+      SOURCE_CODE_URL: https://github.com/bulwarkmail/webmail/tree/1.25.1
+    volumes:
+      - webmail-config:/config:ro
+      - webmail-data:/app/data
+    networks: [webmail]
+    depends_on:
+      stalwart: { condition: service_healthy }
+      usage-worker: { condition: service_healthy }
+
+  # The way into the webmail. Not connected to Docker: the usage worker writes
+  # its rules.
+  proxy:
+    <<: *logging
+    image: docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --entryPoints.web.address=:8080
+      # The default of one minute cuts off big attachments on slow lines.
+      - --entryPoints.web.transport.respondingTimeouts.readTimeout=15m
+      - --entryPoints.ping.address=127.0.0.1:8082
+      - --ping.entryPoint=ping
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+    volumes: ["proxy-config:/etc/traefik/dynamic:ro"]
+    networks: [web, webmail]
+    ports: ["127.0.0.1:${DEV_WEBMAIL_PORT:-8090}:8080"]
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping.entryPoint=ping", "--entryPoints.ping.address=127.0.0.1:8082"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      webmail: { condition: service_healthy }
+      usage-worker: { condition: service_healthy }
+
 networks:
   # Published ports need a network that is not internal.
   edge:
   data: { internal: true }
   mail-data: { internal: true }
-  mail-admin: { internal: true }
+  # Only our own processes: the mail server never bans its addresses, see
+  # stalwart_bootstrap.py. Fixed, because the mail server stores them.
+  mail-admin:
+    internal: true
+    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.1.0/24" }] }
+  # The published ports of the mail server, and its way to Mailpit.
+  mail-edge:
+    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.2.0/24", gateway: "${DEV_SUBNET:-10.213}.2.1" }] }
+  # From browsers to the proxy.
+  web:
+    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.3.0/24", gateway: "${DEV_SUBNET:-10.213}.3.1" }] }
+  webmail: { internal: true }
 
 volumes:
   postgres:
   redis:
   stalwart-etc:
   stalwart-data:
+  webmail-config:
+  webmail-data:
+  proxy-config:

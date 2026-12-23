@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,\n             quota_bytes, password_hash, import_id, request_key, next_run_at,\n             allow_imap, allow_pop3, allow_manage_sieve, allow_sending)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10),\n             $11, $12, $13, $14)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Uuid",
+        "Text",
+        "Float8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b47e5e01547f79f3b367f908fc8869b0e13f7959d7f03f61815c92a88e87696"
+}

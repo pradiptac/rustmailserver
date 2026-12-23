@@ -4,7 +4,9 @@
 init        completes bootstrap mode: PostgreSQL store, host name, log output
 relay       development only: sends all outside mail to the host given as
             HOST:PORT, so that test mail never leaves the machine
-limits      limits how many recipients a signed-in sender reaches
+limits      limits how many recipients a sender reaches
+bans        takes the address of webmail users from the reverse proxy, gives
+            bans an end, and never bans the given addresses and networks
 create-keys creates the control-plane service account and its API keys, and
             prints them as NAME=secret lines; everything that gave access to
             the account before stops working
@@ -26,13 +28,44 @@ ACCOUNT_DESCRIPTION = "ResellerMail control plane"
 
 
 HOUR = 60 * 60 * 1000
-# Recipients accepted from signed-in senders: description, key, count, period in
-# milliseconds. Counted by account and not by address, so aliases share a limit.
+# Naming the recipient makes the server count each of them, not only messages.
+SIGNED_IN = "!is_empty(authenticated_as) && !is_empty(rcpt)"
+# Recipients: description, keys, condition, count, period in milliseconds.
+# "authenticatedAs" is the account and not the address, so aliases share a limit.
 LIMITS = (
-    ("ResellerMail: mailbox per hour", "authenticatedAs", 100, HOUR),
-    ("ResellerMail: mailbox per day", "authenticatedAs", 500, 24 * HOUR),
-    ("ResellerMail: domain per hour", "senderDomain", 1000, HOUR),
+    ("ResellerMail: mailbox per hour", ["authenticatedAs"], SIGNED_IN, 100, HOUR),
+    ("ResellerMail: mailbox per day", ["authenticatedAs"], SIGNED_IN, 500, 24 * HOUR),
+    ("ResellerMail: domain per hour", ["senderDomain"], SIGNED_IN, 1000, HOUR),
+    # Stalwart's own rule, by its name. It also counts mail to our mailboxes,
+    # where all senders at gmail.com together reach 25 an hour soon, and so do
+    # the alerts and scanners of a company. There the next one applies.
+    (
+        "Sender address to recipient throttle",
+        ["senderDomain", "rcpt"],
+        "!is_local_domain(rcpt_domain)",
+        25,
+        HOUR,
+    ),
+    (
+        "ResellerMail: domain to one mailbox per hour",
+        ["senderDomain", "rcpt"],
+        "is_local_domain(rcpt_domain)",
+        500,
+        HOUR,
+    ),
 )
+# Failures of one address, or for one mailbox, before the address is banned, and
+# for how long. Bans apply to all protocols and to everybody behind the address,
+# so a phone that keeps trying an old password must not lock out its office.
+BANS = {
+    "authBan": (100, HOUR, HOUR),
+    # Mail to addresses that do not exist.
+    "abuseBan": (100, HOUR, HOUR),
+    # Connections that do nothing.
+    "loiterBan": (150, HOUR, HOUR),
+    # Asking for paths like /wp-login.php bans at the first request.
+    "scanBan": (30, HOUR, HOUR),
+}
 
 
 def call(method, arguments):
@@ -128,14 +161,12 @@ def limits():
     """Takes effect when the server restarts."""
     known = call("x:MtaInboundThrottle/get", {"ids": None})["list"]
     ids = {entry["description"]: entry["id"] for entry in known}
-    for description, key, count, period in LIMITS:
+    for description, keys, condition, count, period in LIMITS:
         limit = {
             "enable": True,
             "description": description,
-            "key": {key: True},
-            # Naming the recipient makes the server count each of them, not
-            # only messages.
-            "match": {"else": "!is_empty(authenticated_as) && !is_empty(rcpt)"},
+            "key": {key: True for key in keys},
+            "match": {"else": condition},
             "rate": {"count": count, "period": period},
         }
         if description in ids:
@@ -143,6 +174,46 @@ def limits():
         else:
             call("x:MtaInboundThrottle/set", {"create": {"new": limit}})
     print("sending is limited")
+
+
+def bans(*trusted):
+    """Takes effect when the server restarts."""
+    # The last entry of X-Forwarded-For, which our proxy writes. Whoever reaches
+    # the HTTP port without the proxy can claim any address: keep it private.
+    source = {"clientIpSource": "xForwardedFor", "forwardedHops": 1}
+    call("x:Http/set", {"update": {"singleton": source}})
+    # Our own processes do not come through the proxy. Without this, the server
+    # writes a warning for every request of theirs.
+    for tracer in call("x:Tracer/get", {"ids": None})["list"]:
+        quiet = {
+            "events": {"http.x-forwarded-missing": True},
+            "eventsPolicy": "exclude",
+        }
+        call("x:Tracer/set", {"update": {tracer["id"]: quiet}})
+    rules = {}
+    for name, (count, period, length) in BANS.items():
+        rules[f"{name}Rate"] = {"count": count, "period": period}
+        rules[f"{name}Period"] = length
+    call("x:Security/set", {"update": {"singleton": rules}})
+
+    reason = "ResellerMail: own processes"
+    known = call("x:AllowedIp/get", {"ids": None})["list"]
+    ours = {entry["address"]: entry["id"] for entry in known if entry["reason"] == reason}
+    if stale := [ours[address] for address in ours if address not in trusted]:
+        call("x:AllowedIp/set", {"destroy": stale})
+    for address in set(trusted) - set(ours):
+        new = {"address": address, "reason": reason}
+        call("x:AllowedIp/set", {"create": {"new": new}})
+
+    # From before bans had an end. Those that a person made stay.
+    endless = [
+        entry["id"]
+        for entry in call("x:BlockedIp/get", {"ids": None})["list"]
+        if not entry.get("expiresAt") and entry["reason"] != "manual"
+    ]
+    if endless:
+        call("x:BlockedIp/set", {"destroy": endless})
+    print(f"bans end; never banned: {' '.join(trusted)}")
 
 
 def service_account():
@@ -240,9 +311,10 @@ if __name__ == "__main__":
         "init": (init, 0),
         "relay": (relay, 1),
         "limits": (limits, 0),
+        "bans": (bans, None),
         "create-keys": (create_keys, 0),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))
-    if command is None or len(sys.argv) != 2 + count:
+    if command is None or count not in (None, len(sys.argv) - 2):
         sys.exit(__doc__)
     command(*sys.argv[2:])

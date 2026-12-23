@@ -311,6 +311,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
         ),
         (
+            "GET /api/v1/mailboxes/{id}/app-passwords",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/app-passwords",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
             "POST /api/v1/mailboxes/{id}/suspend",
             On(Mailbox, "mailboxes:manage", reason),
         ),
@@ -825,6 +833,8 @@ const FOR_API_KEYS: &[&str] = &[
     "PATCH /api/v1/mailboxes/{id}",
     "DELETE /api/v1/mailboxes/{id}",
     "PUT /api/v1/mailboxes/{id}/aliases",
+    "GET /api/v1/mailboxes/{id}/app-passwords",
+    "DELETE /api/v1/mailboxes/{id}/app-passwords",
     "POST /api/v1/mailboxes/{id}/suspend",
     "POST /api/v1/mailboxes/{id}/restore",
     "GET /api/v1/forwarders",

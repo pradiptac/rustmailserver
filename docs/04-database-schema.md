@@ -76,11 +76,11 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 
 ## Mailboxes (Phase 5)
 
-`migrations/0010_mailboxes.sql`
+`migrations/0010_mailboxes.sql`, `0015_mailbox_access.sql`
 
 | Table | Key points |
 |---|---|
-| `mail.mailboxes` | `status` is `provisioning`, `active`, `purging` or `deleted`. A suspension (`suspension_reason`, `suspension_rank`) and a deletion that can still be taken back (`purge_at`) are stored beside it, so restoring a mailbox brings its suspension back. The generated column `state` shows all together. `password_hash` is filled only until the mail server has it. `missing_since`: the mail server lost the mailbox. Rows are never deleted. |
+| `mail.mailboxes` | `status` is `provisioning`, `active`, `purging` or `deleted`. A suspension (`suspension_reason`, `suspension_rank`) and a deletion that can still be taken back (`purge_at`) are stored beside it, so restoring a mailbox brings its suspension back. The generated column `state` shows all together. `password_hash` is filled only until the mail server has it. `missing_since`: the mail server lost the mailbox. `allow_imap`, `allow_pop3`, `allow_manage_sieve` and `allow_sending` are the choice of the customer. `credentials` (descriptions and dates, no secrets) and `two_step` are what the worker saw last. `revoke_requested_at` and `remove_two_step` are wishes, which the worker clears when done. Rows are never deleted. |
 | `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. `id` is for paging through aliases. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
 | `mail.mail_forwarders` | One to five `destinations`. `on_server` is empty while a call to the mail server is not confirmed. Rows are never deleted. |
 | `mail.mailbox_imports` | One row per CSV import, with the number of mailboxes. No passwords and no file. |

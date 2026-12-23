@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use resellermail_mail_engine::{AccountAccess, MailError};
+use resellermail_mail_engine::{
+    AccountAccess, AccountCredential, AccountUses, CredentialKind, MailError,
+};
 use resellermail_mailboxes::Lane;
 use resellermail_provisioning_worker::work;
 use serde_json::{Value, json};
@@ -1600,4 +1602,222 @@ async fn queries_alone_separate_the_mail_of_tenants() {
         assert!(reply.expect(422).body["error"]["fields"]["2.address"].is_string());
     }
     assert_eq!(show(&w, &owner, &anna).await["status"], "provisioning");
+}
+
+// What it may be used for, and app passwords ------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn uses_can_be_switched_off_and_on() {
+    let (w, _, token, anna) = with_anna().await;
+    let path = format!("/mailboxes/{anna}");
+    let new = json!({"imap": true, "pop3": false, "manage_sieve": true, "sending": true});
+    assert_eq!(show(&w, &token, &anna).await["allowed"], new);
+    let used = || w.engine.account(ANNA).unwrap().settings.allowed;
+    let default = AccountUses {
+        pop3: false,
+        ..AccountUses::ALL
+    };
+    assert_eq!(used(), default);
+
+    // Only what is named changes, and it goes before other work.
+    let body = json!({"allowed": {"sending": false}});
+    let reply = call(&w, &token, "PATCH", &path, body.clone()).await;
+    let changed = reply.expect(200).data().clone();
+    let off = json!({"imap": true, "pop3": false, "manage_sieve": true, "sending": false});
+    assert_eq!(
+        (&changed["allowed"], &changed["pending"]),
+        (&off, &json!(true))
+    );
+    assert_eq!(column(&w, &anna, "urgent").await.unwrap(), "true");
+    w.provision().await;
+    let no_sending = AccountUses {
+        sending: false,
+        ..default
+    };
+    assert_eq!(used(), no_sending);
+    let entry = audit_text(&w).await;
+    assert!(entry.contains("allowed"), "{entry}");
+
+    // The same again is no work: each change closes connections.
+    let revision = column(&w, &anna, "revision").await;
+    let same = call(&w, &token, "PATCH", &path, body).await.expect(200);
+    assert_eq!(same.data()["pending"], false);
+    assert_eq!(column(&w, &anna, "revision").await, revision);
+
+    // A suspension leaves the choice alone, also one made meanwhile.
+    mailbox(&w, &token, &anna, "suspend", because("admin"))
+        .await
+        .expect(200);
+    let body = json!({"allowed": {"imap": false}});
+    call(&w, &token, "PATCH", &path, body).await.expect(200);
+    w.provision().await;
+    assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Blocked));
+    mailbox(&w, &token, &anna, "restore", Value::Null)
+        .await
+        .expect(200);
+    w.provision().await;
+    assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Full));
+    let wanted = AccountUses {
+        imap: false,
+        ..no_sending
+    };
+    assert_eq!(used(), wanted);
+
+    // Someone changed the server by hand.
+    w.engine
+        .accounts
+        .lock()
+        .unwrap()
+        .get_mut(ANNA)
+        .unwrap()
+        .settings
+        .allowed = AccountUses::ALL;
+    w.provision_later().await;
+    assert_eq!(used(), wanted);
+
+    // Chosen from the start.
+    let body =
+        json!({"address": "ben@example.com", "password": PASSWORD, "allowed": {"pop3": true}});
+    let ben = call(&w, &token, "POST", "/mailboxes", body)
+        .await
+        .expect(202);
+    let all = json!({"imap": true, "pop3": true, "manage_sieve": true, "sending": true});
+    assert_eq!(ben.data()["allowed"], all);
+    let body = json!({"allowed": {"webmail": false}});
+    call(&w, &token, "PATCH", &path, body).await.expect(422);
+}
+
+/// The owner of the mailbox makes app passwords and turns two-step sign-in on.
+fn owner_adds(w: &World, description: &str) {
+    let mut accounts = w.engine.accounts.lock().unwrap();
+    let account = accounts.get_mut(ANNA).unwrap();
+    account.two_step = true;
+    account.credentials.push(AccountCredential {
+        kind: CredentialKind::AppPassword,
+        description: description.into(),
+        created_at: time::OffsetDateTime::from_unix_timestamp(1_800_000_000).ok(),
+        expires_at: None,
+    });
+}
+
+async fn app_passwords(w: &World, token: &str, method: &str, id: &str) -> Reply {
+    call(
+        w,
+        token,
+        method,
+        &format!("/mailboxes/{id}/app-passwords"),
+        Value::Null,
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn app_passwords_are_listed_and_revoked() {
+    let (w, _, token, anna) = with_anna().await;
+    let list = async || {
+        let reply = app_passwords(&w, &token, "GET", &anna).await.expect(200);
+        reply.data().clone()
+    };
+    let first = list().await;
+    assert_eq!(
+        (&first["items"], &first["two_step"]),
+        (&json!([]), &json!(false))
+    );
+    assert_eq!(first["checking"], false);
+
+    // A text that the database cannot store must not stop the worker.
+    owner_adds(&w, "phone\u{0}");
+    // Fresh enough: no further look at the server.
+    assert_eq!(list().await["checking"], false);
+    w.sql("UPDATE mail.mailboxes SET checked_at = now() - interval '2 minutes'")
+        .await;
+    let old = list().await;
+    assert_eq!(
+        (&old["items"], &old["checking"]),
+        (&json!([]), &json!(true))
+    );
+    w.provision().await;
+    let seen = list().await;
+    let phone = json!([{"kind": "app_password", "description": "phone",
+        "created_at": "2027-01-15T08:00:00Z", "expires_at": null}]);
+    assert_eq!(seen["items"], phone);
+    assert_eq!(
+        (&seen["two_step"], &seen["checking"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(show(&w, &token, &anna).await["two_step"], true);
+
+    // Failing work keeps its pause, whoever looks.
+    w.sql("UPDATE mail.mailboxes SET checked_at = now() - interval '2 minutes', failures = 1")
+        .await;
+    assert_eq!(list().await["checking"], false);
+    w.sql("UPDATE mail.mailboxes SET failures = 0").await;
+
+    let reply = app_passwords(&w, &token, "DELETE", &anna).await.expect(202);
+    assert_eq!(reply.data()["pending"], true);
+    assert_eq!(list().await["revoking"], true);
+    dies_and_is_replaced(&w, Lane::Urgent).await;
+    // One that the owner makes meanwhile goes as well.
+    owner_adds(&w, "tablet");
+    w.provision().await;
+    let after = list().await;
+    assert_eq!(
+        (&after["items"], &after["revoking"]),
+        (&json!([]), &json!(false))
+    );
+    // Neither the password nor the two-step sign-in is touched.
+    let account = w.engine.account(ANNA).unwrap();
+    assert!(account.credentials.is_empty() && account.two_step);
+    assert_eq!(calls(&w, "password"), 0);
+    // Done once and not again.
+    let revoked = calls(&w, "revoke");
+    owner_adds(&w, "new");
+    w.provision_later().await;
+    assert_eq!(calls(&w, "revoke"), revoked);
+    assert_eq!(list().await["items"][0]["description"], "new");
+    let id = anna.parse().unwrap();
+    assert!(w.audited("mailbox.app_passwords_revoked", id).await);
+
+    // Works for a blocked mailbox, and not for a deleted one.
+    mailbox(&w, &token, &anna, "suspend", because("abuse"))
+        .await
+        .expect(200);
+    app_passwords(&w, &token, "DELETE", &anna).await.expect(202);
+    w.provision().await;
+    assert_eq!(list().await["items"], json!([]));
+    remove(&w, &token, &anna, "").await.expect(202);
+    app_passwords(&w, &token, "DELETE", &anna).await.expect(409);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_reset_removes_two_step_only_when_asked() {
+    let (w, _, token, anna) = with_anna().await;
+    let two_step = || w.engine.account(ANNA).unwrap().two_step;
+    let reset = async |body: Value| {
+        mailbox(&w, &token, &anna, "password", body)
+            .await
+            .expect(202);
+    };
+    owner_adds(&w, "phone");
+    reset(json!({"password": "violet-lantern-orbit-77"})).await;
+    w.provision().await;
+    assert!(two_step());
+    assert!(w.engine.account(ANNA).unwrap().credentials.is_empty());
+    assert_eq!(show(&w, &token, &anna).await["two_step"], true);
+
+    // Asked for once, a second reset before the worker comes does not undo it.
+    reset(json!({"password": "violet-lantern-orbit-78", "remove_two_step": true})).await;
+    reset(json!({"password": "violet-lantern-orbit-79"})).await;
+    w.provision().await;
+    assert!(!two_step());
+    assert_eq!(show(&w, &token, &anna).await["two_step"], false);
+    assert!(audit_text(&w).await.contains("remove_two_step"));
+    // It does not stay for the next one.
+    owner_adds(&w, "phone");
+    reset(json!({"password": "violet-lantern-orbit-80"})).await;
+    w.provision().await;
+    assert!(two_step());
 }

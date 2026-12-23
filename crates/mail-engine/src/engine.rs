@@ -1,4 +1,5 @@
 use secrecy::SecretString;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{DnsRecord, MailError};
@@ -61,13 +62,62 @@ pub struct AccountSettings {
     /// Further names in the same domain.
     pub aliases: Vec<String>,
     pub access: AccountAccess,
+    pub allowed: AccountUses,
 }
 
+/// What an account may be used for while [`AccountAccess`] is open. The two are
+/// independent: whatever one of them forbids is forbidden. As with the access,
+/// each change closes all connections of the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccountUses {
+    pub imap: bool,
+    pub pop3: bool,
+    /// Editing filters from mail programs. Webmail does it without.
+    pub manage_sieve: bool,
+    /// From mail programs and from webmail.
+    pub sending: bool,
+}
+
+impl AccountUses {
+    pub const ALL: Self = Self {
+        imap: true,
+        pop3: true,
+        manage_sieve: true,
+        sending: true,
+    };
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountState {
     pub used_bytes: u64,
     /// The server had other settings than the wanted ones.
     pub changed: bool,
+    pub credentials: Vec<AccountCredential>,
+    /// Signing in with the password also needs a code from an app.
+    pub two_step: bool,
+}
+
+/// Something besides the password that opens an account. Its owner made it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountCredential {
+    pub kind: CredentialKind,
+    pub description: String,
+    pub created_at: Option<OffsetDateTime>,
+    pub expires_at: Option<OffsetDateTime>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredentialKind {
+    AppPassword,
+    ApiKey,
+}
+
+/// What a new password does to the two-step sign-in of the account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TwoStep {
+    /// Signing in still needs the code.
+    Keep,
+    Remove,
 }
 
 /// From open to closed. Changing it closes all connections of the account.
@@ -153,7 +203,10 @@ pub trait MailEngine: Send + Sync {
         &self,
         account: &AccountRef,
         password: &SecretString,
+        two_step: TwoStep,
     ) -> Result<(), MailError>;
+    /// Removes app passwords and API keys and leaves the password alone.
+    async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called.
     async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError>;

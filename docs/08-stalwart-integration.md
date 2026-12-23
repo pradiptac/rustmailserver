@@ -15,8 +15,9 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `delete_domain` | destroy the domain; if only `x:DkimSignature` objects are left, set DKIM to manual, destroy them and try again |
 | `create_account` | `x:Account/set` create, `@type: User`, closed until the first settings arrive |
 | `find_new_account` | `x:Account/query`, `/get`: one that was created, but the answer was lost |
-| `configure_account` | `x:Account/get`, which also returns `usedDiskQuota`, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases` |
-| `set_password` | patch `credentials/<slot>/secret` |
+| `configure_account` | `x:Account/get`, which also returns `usedDiskQuota` and `credentials` without secrets, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases` |
+| `set_password` | patch `credentials/<slot>/secret`, and all other slots to `null`; with `TwoStep::Remove` also `credentials/<slot>/otpUrl` |
+| `revoke_app_passwords` | patch the slots of type `AppPassword` and `ApiKey` to `null` |
 | `delete_account` | `x:Account/set` destroy |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
@@ -38,9 +39,15 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched. A mailbox has the marker only until its first settings, because its `description` is the display name that people see. From then on the platform knows its ID.
 - **IDs are used again.** The server gives the ID of a deleted account to a new one. Every call for a mailbox therefore compares the address first, so that no password or deletion reaches someone else's mailbox.
 - **Passwords** are accepted as an Argon2id hash, so the platform never has to hand over the password itself.
-- **A new password or a change of access closes all open connections** of the mailbox (shown for IMAP).
+- **A new password or any change of permissions closes all open connections** of the mailbox, also those of other protocols. The engine therefore compares first and patches only what differs.
+- **A reset with only the secret is not enough:** app passwords would keep working. The engine removes them, and API keys, in the same patch. OAuth tokens end with the password. The live test keeps both.
+- **Two-step sign-in survives a new password.** Mail users can switch it on themselves. The new password alone then gets `402`, so somebody who lost the phone stays out until `otpUrl` is removed as well.
+- **App passwords work without the second step**, and with everything the mailbox may do.
+- **Mail users can create masked addresses** (`x:MaskedEmail`) in their domain. The platform does not see them and they do not count as aliases. **Open:** whether to forbid this with the permission.
 - **`name+anything` is delivered to `name`,** so addresses with `+` are not offered.
 - **Suspension has no flag.** `NoSending` disables the permission `emailSend`, `Blocked` also `authenticate`, `Refused` also `emailReceive`. Other permission changes on the account are kept.
+- **What the owner of a mailbox allows** uses the same list: `imapAuthenticate`, `pop3Authenticate`, `sieveAuthenticate` and `emailSend`. The engine sends the union of both, so the strictest wins, and lifting a suspension brings the choice back.
+- **IMAP and POP3 switched off look like a fault:** the server drops the connection at sign-in, and mail programs show an error of the network or the password. ManageSieve and sending give a clear refusal. `emailSend` covers SMTP and JMAP.
 - **A mailbox with `Refused` bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
 - **A disabled domain** (`enable: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
 - **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so the worker waits for both before a customer sees the records. Until the customer publishes them, receivers see failing signatures. Mailboxes can therefore send only after SPF and all DKIM keys were right once.
@@ -48,7 +55,8 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `v=spf1 mx ~all` and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
 - **Settings such as routes and sending limits** take effect when the server restarts.
-- **Five messages per second** are accepted from one IP address; beyond that the server closes the connection. A webmail server (Phase 7) sends for everyone from one address and needs its own rule.
+- **Five SMTP connections per second** are accepted from one IP address, whatever is sent in them, and **10 messages in one connection** (then `452 4.4.5`). JMAP is not affected, so the webmail needs no exception.
+- **`x:Http` takes effect** after the action `ReloadSettings` or a restart.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
 
 ## Sending limits
@@ -58,13 +66,18 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | Mailbox | 100 an hour and 500 a day |
 | Domain of the sender | 1,000 an hour |
 
+| One sender domain to one address elsewhere | 25 an hour |
+| One sender domain to one of our mailboxes | 500 an hour |
+
 They keep one stolen password from putting the server's IP address on blocklists. The mail server enforces them, because all mail passes there, whatever program sent it. `scripts/stalwart_bootstrap.py limits` sets them as `x:MtaInboundThrottle`, which works in the Community edition. The rule names the recipient, so the server counts each one and not only messages, over SMTP and JMAP. It counts by account and not by address, so aliases share the limit of their mailbox. The live test proves this and the hourly limit of a mailbox over SMTP.
+
+The last two replace a rule of Stalwart, "Sender address to recipient throttle": 25 an hour from one domain to one recipient, everywhere. Inside it hit normal businesses, because it counts per *domain*: alerts and a scanner that write to one mailbox of their own company reach 25 soon, and so do all senders at one big provider together. The live test proves both numbers.
 
 The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. **Forwarded mail is not covered,** see below.
 
 ## Forwarding
 
-Administrators get **forwarding addresses**: an address without a mailbox that passes mail on to several others, here or outside. Forwarding from inside a mailbox, with or without a copy, is a rule of its owner (`x:MailRule`). Setting it for someone else needs `impersonate`, which opens every mailbox, so we do not do it: owners set it themselves after signing in (Phase 7).
+Administrators get **forwarding addresses**: an address without a mailbox that passes mail on to several others, here or outside. Forwarding from inside a mailbox, with or without a copy, is a rule of its owner (`x:MailRule`). Setting it for someone else needs `impersonate`, which opens every mailbox, so we do not do it: owners set it themselves in the webmail.
 
 Shown by the live test:
 
@@ -83,6 +96,32 @@ Known limits:
 - Cancelling is final, and the sender is **not** told.
 - While a message is being delivered it is locked; the engine reports `Busy`.
 - Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. **Open:** nothing cancels it, because the provisioning worker has no key for the queue. The platform can do it by hand.
+
+## Addresses of clients and bans
+
+| Reason | Failures of one address in an hour |
+|---|---|
+| Wrong password (`authBan`) | 100 |
+| Mail to addresses that do not exist (`abuseBan`) | 100 |
+| Idle connections (`loiterBan`) | 150 |
+| Requests that look like a scan (`scanBan`) | 30, or one request to a path such as `/wp-login.php` |
+
+`scripts/stalwart_bootstrap.py bans` sets them. **A ban ends after an hour.** Stalwart's own bans never end, and a phone with an old password would lock out its whole office for good. 100 guesses an hour are far too few to find a password that passes our rules.
+
+- **A ban covers all protocols:** too many wrong passwords in a mail program also close the webmail for that address.
+- **Failures also count per mailbox.** While somebody guesses the password of one mailbox from many addresses, its owner can sign in, but a single typo bans the owner's address for the hour.
+- **Behind the proxy** the address of the client is the last one in `X-Forwarded-For` (`clientIpSource: xForwardedFor`, `forwardedHops: 1`). Without this the first ban would hit the proxy, and so everybody.
+- **Whoever reaches the HTTP port directly can claim any address** and get it banned. The port must therefore be reachable only from the proxy, the webmail and our own processes, see [10](10-docker-deployment.md#networks-of-the-mail-server).
+- **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
+- **To lift a ban early,** destroy the `x:BlockedIp` and run the action `ReloadBlockedIps`. None of our keys may do that; it needs the recovery administrator.
+
+## Webmail
+
+[Bulwark](https://github.com/bulwarkmail/webmail) 1.25.1, unmodified, AGPL-3.0. It speaks JMAP; the browser signs in at the mail server with the address and password of the mailbox.
+
+The JMAP endpoint serves mail and management. All 140 `x:*` objects of this version were tried as a mail user: only things of the own mailbox answer (password, app passwords, rules, masked addresses, calendar settings and the like), everything else is `forbidden`. Other mailboxes are `accountNotFound`, and names of others cannot be searched. `scripts/test-webmail.mjs` keeps the important ones.
+
+How it is set up and updated: [10](10-docker-deployment.md#webmail).
 
 ## Credentials
 
@@ -112,4 +151,4 @@ Upstream does not publish or test this variant as its main image, so every upgra
 
 ## Upgrades
 
-Change version, commit and, if needed, the Rust image in the Dockerfile (upstream declares no minimum; v1.3.2 needs Rust 1.98) → build → `scripts/test-live.sh` → staging node → backup → production, one node at a time.
+Change version, commit and, if needed, the Rust image in the Dockerfile (upstream declares no minimum; v1.3.2 needs Rust 1.98) → build → `scripts/test-live.sh` and `scripts/test-webmail.mjs` → staging node → backup → production, one node at a time.

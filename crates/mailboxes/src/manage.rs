@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError, MailboxStatus,
-    Mailboxes,
+    ChangeUses, Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError,
+    MailboxStatus, MailboxUses, Mailboxes,
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -22,6 +22,7 @@ pub struct NewMailbox {
     /// 1 GiB if absent, or less if the subscription allows only that.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
+    pub allowed: ChangeUses,
 }
 
 /// Fields to change; `None` leaves one as it is and an empty name removes it.
@@ -29,6 +30,7 @@ pub struct NewMailbox {
 pub struct Changes {
     pub display_name: Option<String>,
     pub quota_bytes: Option<i64>,
+    pub allowed: ChangeUses,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -64,6 +66,11 @@ struct Row {
     domain_suspended: bool,
     access: String,
     aliases: Vec<String>,
+    allow_imap: bool,
+    allow_pop3: bool,
+    allow_manage_sieve: bool,
+    allow_sending: bool,
+    two_step: Option<bool>,
 }
 
 impl Row {
@@ -78,6 +85,13 @@ impl Row {
             aliases: self.aliases,
             status: MailboxStatus::parse(&self.state)?,
             access: MailboxAccess::parse(&self.access)?,
+            allowed: MailboxUses {
+                imap: self.allow_imap,
+                pop3: self.allow_pop3,
+                manage_sieve: self.allow_manage_sieve,
+                sending: self.allow_sending,
+            },
+            two_step: self.two_step,
             domain_suspended: self.domain_suspended,
             pending: self.server_work,
             suspension_reason: self
@@ -97,7 +111,7 @@ impl Row {
     }
 }
 
-async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
+pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
         Row,
@@ -106,6 +120,9 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               two_step,
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
            FROM mail.mailbox_details
@@ -140,6 +157,9 @@ async fn select(
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               two_step,
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
                FROM mail.mailbox_details
@@ -176,6 +196,9 @@ async fn select(
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
+               allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
+               two_step,
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
         FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (
@@ -207,7 +230,10 @@ async fn select(
 
 /// Finds and locks a mailbox. The second value is the authority of whoever
 /// suspended it.
-async fn target(tx: &mut ScopedTx, id: MailboxId) -> Result<(Mailbox, Option<i16>), MailboxError> {
+pub(crate) async fn target(
+    tx: &mut ScopedTx,
+    id: MailboxId,
+) -> Result<(Mailbox, Option<i16>), MailboxError> {
     // Lock first: what is read afterwards is then current. Row-level security
     // already limits this statement to the scope.
     let rank = sqlx::query_scalar!(
@@ -229,7 +255,7 @@ fn may_lift(actor: &Identity, rank: Option<i16>) -> Result<(), MailboxError> {
     Ok(())
 }
 
-fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
+pub(crate) fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
     match mailbox.status {
         MailboxStatus::Deleting => Err(MailboxError::Conflict(
             "This mailbox is deleted. Restore it first.",
@@ -277,6 +303,7 @@ pub(crate) struct Spec {
     /// `None`: as [`Limits::quota`] says.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
+    pub allowed: MailboxUses,
 }
 
 impl Spec {
@@ -291,6 +318,7 @@ impl Spec {
             display_name: valid_name(display_name.unwrap_or_default())?,
             quota_bytes: quota_bytes.map(valid_quota).transpose()?,
             aliases: parse_aliases(aliases, &address)?,
+            allowed: MailboxUses::NEW,
             address,
         })
     }
@@ -324,8 +352,10 @@ pub(crate) async fn insert(
     let id = MailboxId::new();
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
-             quota_bytes, password_hash, import_id, request_key, next_run_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10))",
+             quota_bytes, password_hash, import_id, request_key, next_run_at,
+             allow_imap, allow_pop3, allow_manage_sieve, allow_sending)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10),
+             $11, $12, $13, $14)",
         id.as_uuid(),
         place.customer,
         place.domain,
@@ -335,7 +365,11 @@ pub(crate) async fn insert(
         password_hash,
         source.import,
         source.request_key,
-        f64::from(u32::try_from(source.position).unwrap_or(u32::MAX)) * 0.2
+        f64::from(u32::try_from(source.position).unwrap_or(u32::MAX)) * 0.2,
+        spec.allowed.imap,
+        spec.allowed.pop3,
+        spec.allowed.manage_sieve,
+        spec.allowed.sending
     )
     .execute(tx.conn())
     .await?;
@@ -361,7 +395,11 @@ pub(crate) fn valid_key(key: Option<&str>) -> Result<(), MailboxError> {
 }
 
 /// Tells the worker about a change of the settings. Blocking is `urgent`.
-async fn touch(tx: &mut ScopedTx, id: MailboxId, urgent: bool) -> Result<(), sqlx::Error> {
+pub(crate) async fn touch(
+    tx: &mut ScopedTx,
+    id: MailboxId,
+    urgent: bool,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE mail.mailboxes
          SET revision = revision + 1, urgent = urgent OR $2, next_run_at = now()
@@ -444,12 +482,13 @@ impl Mailboxes {
     ) -> Result<Mailbox, MailboxError> {
         actor.require(Permission::MailboxesManage)?;
         valid_key(key)?;
-        let spec = Spec::new(
+        let mut spec = Spec::new(
             &new.address,
             new.display_name.as_deref(),
             new.quota_bytes,
             &new.aliases,
         )?;
+        spec.allowed = spec.allowed.with(new.allowed);
         // Everything once before the expensive hash, and again afterwards.
         if let Some(mailbox) = self.admit(actor, &spec, key).await?.2 {
             return Ok(mailbox);
@@ -479,6 +518,7 @@ impl Mailboxes {
             "address": mailbox.address,
             "aliases": mailbox.aliases,
             "quota_bytes": mailbox.quota_bytes,
+            "allowed": mailbox.allowed,
         });
         self.finish(tx, actor, &mailbox, client, Action::MailboxCreated, detail)
             .await
@@ -563,22 +603,32 @@ impl Mailboxes {
                 "The mailbox already holds more than that.",
             ));
         }
-        if name == before.display_name && quota == before.quota_bytes {
+        let allowed = before.allowed.with(changes.allowed);
+        let same = name == before.display_name && quota == before.quota_bytes;
+        if same && allowed == before.allowed {
             return Ok(before);
         }
         sqlx::query!(
-            "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3 WHERE id = $1",
+            "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,
+                 allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7
+             WHERE id = $1",
             id.as_uuid(),
             name,
-            quota
+            quota,
+            allowed.imap,
+            allowed.pop3,
+            allowed.manage_sieve,
+            allowed.sending
         )
         .execute(tx.conn())
         .await?;
-        touch(&mut tx, id, false).await?;
+        // Closing a door goes before other work, as blocking does.
+        touch(&mut tx, id, allowed.forbids_more_than(before.allowed)).await?;
         let detail = json!({
             "address": before.address,
-            "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes},
-            "to": {"display_name": name, "quota_bytes": quota},
+            "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes,
+                     "allowed": before.allowed},
+            "to": {"display_name": name, "quota_bytes": quota, "allowed": allowed},
         });
         self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
             .await
@@ -639,12 +689,15 @@ impl Mailboxes {
             .await
     }
 
-    /// Sets a new password. All mail programs have to sign in again.
+    /// Sets a new password. All mail programs have to sign in again, and app
+    /// passwords end. The two-step sign-in of the owner stays unless
+    /// `remove_two_step`, which is the way back in after losing the phone.
     pub async fn reset_password(
         &self,
         actor: &Identity,
         id: MailboxId,
         password: &SecretString,
+        remove_two_step: bool,
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
@@ -660,14 +713,16 @@ impl Mailboxes {
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now()
+            "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now(),
+                 remove_two_step = remove_two_step OR $3
              WHERE id = $1",
             id.as_uuid(),
-            hash
+            hash,
+            remove_two_step
         )
         .execute(tx.conn())
         .await?;
-        let detail = json!({"address": before.address});
+        let detail = json!({"address": before.address, "remove_two_step": remove_two_step});
         let action = Action::MailboxPasswordReset;
         self.finish(tx, actor, &before, client, action, detail)
             .await
@@ -777,7 +832,7 @@ impl Mailboxes {
             .await
     }
 
-    async fn finish(
+    pub(crate) async fn finish(
         &self,
         mut tx: ScopedTx,
         actor: &Identity,

@@ -96,6 +96,37 @@ for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET; do
   done
 done
 pass "the key of Razorpay is held by the billing worker only, the webhook secret by the API only"
+for other in "${!passed[@]}"; do
+  [[ "$other" == webmail || "${passed[$other]}" != *"$(value WEBMAIL_SESSION_SECRET)"* ]] \
+    || fail "$other holds the secret of the webmail"
+done
+pass "the secret of the webmail sessions is held by the webmail only"
+
+# Whoever reaches this port can claim any address as that of the client.
+reaches() { # service
+  compose exec -T "$1" curl -s -o /dev/null -m 3 "http://$mail_ip:8080/healthz/live"
+}
+for service in api provisioning-worker monitoring-worker billing-worker notification-worker usage-worker; do
+  mail_ip="" state=closed
+  # By address: a name that is not found says little about the way there.
+  for mail_ip in $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' \
+    "$(compose ps -q stalwart)"); do
+    reaches "$service" && state=open
+  done
+  case "$service" in
+    api | provisioning-worker | monitoring-worker) wanted=open ;;
+    *) wanted=closed ;;
+  esac
+  [[ "$state" == "$wanted" ]] || fail "the way from $service to the mail server is $state"
+done
+pass "of our processes, only those with a mail key reach the HTTP port of the mail server"
+for service in webmail proxy; do
+  state="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.Config.User}} {{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' \
+    "$(compose ps -q "$service")")"
+  [[ "$state" == "true [ALL] "* && "$state" != *docker.sock* ]] || fail "$service: $state"
+  [[ "$(compose exec -T "$service" id -u)" != 0 ]] || fail "$service runs as root"
+done
+pass "webmail and proxy run read-only, without root, capabilities or a way to Docker"
 [[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
 pass "recovery administrator is gone"
 
@@ -119,14 +150,14 @@ pass "readiness recovers"
 
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
-  [[ "$name" == STALWART_SETUP ]] && continue # a version number, no secret
+  [[ "$name" == STALWART_SETUP || "$name" == DEV_* ]] && continue # no secrets
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
 done < .env
 grep -qF -- "$(value AUTH_ENCRYPTION_KEYS | cut -d: -f2)" <<<"$logs" && fail "encryption key appears in the logs"
 grep -q 'live-test-' <<<"$logs" && fail "mailbox password appears in the logs"
 # Passwords, access tokens, links and cookies of scripts/test-portal.mjs and
-# scripts/test-mailboxes.py.
+# scripts/test-mailboxes.py and scripts/test-webmail.mjs.
 for pattern in orbit-lantern quartz-meadow harbor-copper 'argon2id' 'eyJ[A-Za-z0-9_-]*\.' 'token=' 'rm_refresh=' 'otpauth:'; do
   grep -q -- "$pattern" <<<"$logs" && fail "\`$pattern\` appears in the logs"
 done

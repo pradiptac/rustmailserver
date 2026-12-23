@@ -2322,8 +2322,16 @@ name = "resellermail-usage-worker"
 version = "0.7.0"
 dependencies = [
  "anyhow",
+ "resellermail-brands",
+ "resellermail-config",
+ "resellermail-rbac",
  "resellermail-runtime",
+ "serde_json",
+ "thiserror",
  "tokio",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]
