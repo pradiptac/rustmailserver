@@ -35,7 +35,7 @@
 | `RM__AUTH__SIGNING_KEY` | Ed25519 private key, PKCS#8 in base64 | Set the new key and put the old *public* key into `RM__AUTH__PREVIOUS_PUBLIC_KEYS` for 10 minutes |
 | `RM__AUTH__ENCRYPTION_KEYS` | `id:base64`, comma-separated. The first encrypts, all decrypt. | Add the new key *behind* the old one everywhere, restart, then move it to the front. Keep the old one while data uses it |
 
-Losing the encryption key means that everyone with MFA has to set it up again. Back it up apart from the database.
+Losing the encryption key means that everyone with MFA has to set it up again. Back it up apart from the database. The billing worker has it as well, because it seals the emails it queues; so it could also read MFA secrets. A key of its own for emails is planned for Phase 10.
 
 ## Administrators
 

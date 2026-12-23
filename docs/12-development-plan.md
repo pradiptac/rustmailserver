@@ -36,6 +36,9 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 6 | **Open:** an accountant confirms vouchers for wallet money, service code and rounding, before the first real invoice |
 | 9 | Limit forwarded mail, which the sending limits do not cover, and decide whether to rewrite its sender |
 | 7 | Invoices as PDF; screens for plans, wallets and payment |
+| 7 | A refund voucher for a bank transfer that is taken back; one email for several renewals of a reseller |
+| 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
+| 9 | Alerts for the readiness check `wallet_ledger` and for a Razorpay key that is refused |
 | 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |
 
 ## Differences from the blueprint

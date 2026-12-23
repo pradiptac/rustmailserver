@@ -97,9 +97,9 @@ sequenceDiagram
 
 ### Setting it up
 
-1. In the Razorpay dashboard, in test mode, create an API key.
+1. In the Razorpay dashboard, in test mode, create an API key. Use an account for this platform only, and switch automatic capture of payments on.
 2. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` into `.env`.
-3. Create a webhook to `https://<your host>/api/v1/webhooks/razorpay` for all events of payment links, payments, refunds and disputes. Put its secret into `RAZORPAY_WEBHOOK_SECRET`. When you change it, keep the old one in `RAZORPAY_PREVIOUS_WEBHOOK_SECRET` for a day.
+3. Create a webhook to `https://<your host>/api/v1/webhooks/razorpay` for the events `payment_link.paid`, `payment_link.cancelled`, `payment_link.expired`, `payment.captured`, `refund.*` and `payment.dispute.*`. Put its secret into `RAZORPAY_WEBHOOK_SECRET`. When you change it, keep the old one in `RAZORPAY_PREVIOUS_WEBHOOK_SECRET` for a day.
 4. Run `scripts/dev-up.sh` again.
 
 ## Tax documents
@@ -113,6 +113,14 @@ sequenceDiagram
 - Money counts whether or not its document can be written. A missing one is written later, within the hour.
 
 **An accountant has to confirm** vouchers for wallet money, the code 998315 and the rounding before the first real invoice.
+
+## Known limits
+
+- A bank transfer that is taken back with a correction leaves its receipt voucher open. A refund voucher exists only for online payments.
+- A wrong Razorpay key shows only in the logs at first; the administrators get an email after 5 days.
+- A payment made after its link ended is noticed only through a notification.
+- First orders that are never paid stay in the list.
+- One email per subscription and event, which can be many for a large reseller.
 
 ## Not included
 
