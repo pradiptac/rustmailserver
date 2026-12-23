@@ -11,7 +11,7 @@ export type SuspendChoice = readonly [reason: SuspensionReason, label: string, e
 export function SuspendDialog({ title, submit, choices, close, action, children }: {
   title: string;
   submit: string;
-  choices: readonly SuspendChoice[];
+  choices: readonly [SuspendChoice, ...SuspendChoice[]];
   close: () => void;
   action: (reason: SuspensionReason) => Promise<unknown>;
   children?: ReactNode;

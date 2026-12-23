@@ -127,7 +127,8 @@ export function AddressField({ label, domains, fixed, error }: {
   error?: string;
 }) {
   const rows = fixed ? domains.rows.filter((row) => row.id === fixed) : domains.rows;
-  const whole = rows.length === 0 || (domains.tooMany && !fixed);
+  const [first] = rows;
+  const whole = !first || (domains.tooMany && !fixed);
   const look = `input ${error ? "input-error" : ""}`;
   return (
     <fieldset className="space-y-1">
@@ -150,8 +151,8 @@ export function AddressField({ label, domains, fixed, error }: {
           <span aria-hidden>@</span>
           {rows.length === 1 ? (
             <>
-              <span className="min-w-0 break-all">{rows[0].name}</span>
-              <input type="hidden" name="at" value={rows[0].name} />
+              <span className="min-w-0 break-all">{first.name}</span>
+              <input type="hidden" name="at" value={first.name} />
             </>
           ) : (
             <select name="at" aria-label="Domain" className="select min-w-32 flex-1">
