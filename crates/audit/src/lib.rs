@@ -71,6 +71,7 @@ actions! {
     MailboxCreated = "mailbox.created", "admin";
     MailboxChanged = "mailbox.changed", "admin";
     MailboxPasswordReset = "mailbox.password_reset", "security";
+    MailboxAppPasswordsRevoked = "mailbox.app_passwords_revoked", "security";
     MailboxSuspended = "mailbox.suspended", "admin";
     MailboxRestored = "mailbox.restored", "admin";
     MailboxDeletionRequested = "mailbox.deletion_requested", "admin";

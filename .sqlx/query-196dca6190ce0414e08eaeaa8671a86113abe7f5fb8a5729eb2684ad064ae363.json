@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\"\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
   "describe": {
     "columns": [
       {
@@ -211,6 +211,61 @@
             "name": "aliases"
           }
         }
+      },
+      {
+        "ordinal": 19,
+        "name": "allow_imap!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_imap"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "allow_pop3!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_pop3"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "allow_manage_sieve!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_manage_sieve"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "allow_sending!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_sending"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "two_step",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "two_step"
+          }
+        }
       }
     ],
     "parameters": {
@@ -246,8 +301,13 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "e2c4e74d20b28a657274bb05be1301db4cbee3a93e5360f03e621bd3f41d8ac3"
+  "hash": "196dca6190ce0414e08eaeaa8671a86113abe7f5fb8a5729eb2684ad064ae363"
 }

@@ -3,12 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    AccountAccess, AccountRef, AccountSettings, AccountState, CreateAccountRequest,
-    CreateDomainRequest, DnsRecord, EngineDomain, EngineDomainId, EngineForwarderId,
-    ForwarderRequest, MailEngine, MailError, Provisioned,
+    AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
+    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, EngineDomain,
+    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, Provisioned,
+    TwoStep,
     client::{JmapClient, ignore_missing},
     dns,
 };
@@ -29,6 +31,18 @@ const PAGE: usize = 200;
 const AUTHENTICATE: &str = "authenticate";
 const EMAIL_SEND: &str = "emailSend";
 const EMAIL_RECEIVE: &str = "emailReceive";
+const IMAP: &str = "imapAuthenticate";
+const POP3: &str = "pop3Authenticate";
+const MANAGE_SIEVE: &str = "sieveAuthenticate";
+/// The permissions that the platform decides about.
+const MANAGED: [&str; 6] = [
+    AUTHENTICATE,
+    EMAIL_SEND,
+    EMAIL_RECEIVE,
+    IMAP,
+    POP3,
+    MANAGE_SIEVE,
+];
 
 pub struct StalwartEngine {
     client: JmapClient,
@@ -70,9 +84,36 @@ struct RawAlias {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawCredential {
     #[serde(rename = "@type")]
     kind: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    created_at: Option<OffsetDateTime>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    expires_at: Option<OffsetDateTime>,
+    /// Masked. Present if signing in needs a code.
+    #[serde(default)]
+    otp_url: Option<String>,
+}
+
+impl RawCredential {
+    /// `None` for the password itself and what else the server may have.
+    fn made_by_owner(&self) -> Option<AccountCredential> {
+        let kind = match self.kind.as_str() {
+            "AppPassword" => CredentialKind::AppPassword,
+            "ApiKey" => CredentialKind::ApiKey,
+            _ => return None,
+        };
+        Some(AccountCredential {
+            kind,
+            description: self.description.clone().unwrap_or_default(),
+            created_at: self.created_at,
+            expires_at: self.expires_at,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -106,19 +147,27 @@ enum Permissions {
 }
 
 impl Permissions {
-    /// Changes only the three permissions that express access and keeps any
-    /// other customisation of the account.
-    fn with_access(self, access: AccountAccess) -> Self {
+    /// Changes only the permissions in [`MANAGED`] and keeps any other
+    /// customisation of the account.
+    fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
         let blocked: &[&str] = match access {
             AccountAccess::Full => &[],
             AccountAccess::NoSending => &[EMAIL_SEND],
             AccountAccess::Blocked => &[AUTHENTICATE, EMAIL_SEND],
             AccountAccess::Refused => &[AUTHENTICATE, EMAIL_SEND, EMAIL_RECEIVE],
         };
+        let uses = [
+            (allowed.imap, IMAP),
+            (allowed.pop3, POP3),
+            (allowed.manage_sieve, MANAGE_SIEVE),
+            (allowed.sending, EMAIL_SEND),
+        ];
+        let unwanted = uses
+            .into_iter()
+            .filter_map(|(on, name)| (!on).then_some(name));
+        let blocked: Vec<&str> = blocked.iter().copied().chain(unwanted).collect();
         let apply = |mut disabled: PermissionSet| {
-            for permission in [AUTHENTICATE, EMAIL_SEND, EMAIL_RECEIVE] {
-                disabled.remove(permission);
-            }
+            disabled.retain(|name, _| !MANAGED.contains(&name.as_str()));
             disabled.extend(blocked.iter().map(|p| ((*p).to_owned(), true)));
             disabled
         };
@@ -456,7 +505,8 @@ impl MailEngine for StalwartEngine {
             "domainId": domain_id,
             "description": marker,
             "roles": {"@type": "User"},
-            "permissions": Permissions::Inherit.with_access(AccountAccess::Refused),
+            "permissions": Permissions::Inherit
+                .with_access(AccountAccess::Refused, AccountUses::ALL),
             "quotas": {"maxDiskQuota": quota},
             "credentials": {
                 "0": {"@type": "Password", "secret": request.password.expose_secret()}
@@ -501,8 +551,20 @@ impl MailEngine for StalwartEngine {
         let mut state = AccountState {
             used_bytes: current.used_disk_quota,
             changed: false,
+            credentials: current
+                .credentials
+                .values()
+                .filter_map(RawCredential::made_by_owner)
+                .collect(),
+            two_step: current
+                .credentials
+                .values()
+                .any(|credential| credential.otp_url.is_some()),
         };
-        let permissions = current.permissions.clone().with_access(settings.access);
+        let permissions = current
+            .permissions
+            .clone()
+            .with_access(settings.access, settings.allowed);
         if permissions != current.permissions {
             let patch = json!({"permissions": permissions});
             self.client.update("Account", &account.id, patch).await?;
@@ -565,6 +627,7 @@ impl MailEngine for StalwartEngine {
         &self,
         account: &AccountRef,
         password: &SecretString,
+        two_step: TwoStep,
     ) -> Result<(), MailError> {
         // App passwords and API keys are in the same list. The owner of the
         // mailbox can create them, and so can whoever knew the old password:
@@ -586,6 +649,25 @@ impl MailEngine for StalwartEngine {
             format!("credentials/{slot}/secret"),
             password.expose_secret().into(),
         );
+        if two_step == TwoStep::Remove {
+            patch.insert(format!("credentials/{slot}/otpUrl"), Value::Null);
+        }
+        self.client
+            .update("Account", &account.id, Value::Object(patch))
+            .await
+    }
+
+    async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError> {
+        let current = self.own_account(account).await?;
+        let patch: serde_json::Map<String, Value> = current
+            .credentials
+            .iter()
+            .filter(|(_, credential)| credential.made_by_owner().is_some())
+            .map(|(slot, _)| (format!("credentials/{slot}"), Value::Null))
+            .collect();
+        if patch.is_empty() {
+            return Ok(());
+        }
         self.client
             .update("Account", &account.id, Value::Object(patch))
             .await
@@ -677,6 +759,8 @@ mod tests {
 
     use AccountAccess::{Blocked, Full, NoSending, Refused};
 
+    const ALL: AccountUses = AccountUses::ALL;
+
     fn blocked(permissions: &Permissions) -> Vec<&str> {
         match permissions {
             Permissions::Inherit => Vec::new(),
@@ -701,30 +785,65 @@ mod tests {
         ];
         for (before, _) in levels {
             for (access, expected) in levels {
-                let permissions = Permissions::Inherit.with_access(before).with_access(access);
+                let permissions = Permissions::Inherit
+                    .with_access(before, ALL)
+                    .with_access(access, ALL);
                 assert_eq!(blocked(&permissions), expected, "{before:?} to {access:?}");
             }
         }
         assert_eq!(
-            Permissions::Inherit.with_access(Refused).with_access(Full),
+            Permissions::Inherit
+                .with_access(Refused, ALL)
+                .with_access(Full, ALL),
             Permissions::Inherit
         );
+    }
+
+    #[test]
+    fn whatever_one_rule_forbids_is_forbidden() {
+        let allowed = AccountUses {
+            imap: false,
+            sending: false,
+            ..ALL
+        };
+        let open = Permissions::Inherit.with_access(Full, allowed);
+        assert_eq!(blocked(&open), [EMAIL_SEND, IMAP]);
+        // Sending was off already, so nothing changes and no connection ends.
+        assert_eq!(open.clone().with_access(NoSending, allowed), open);
+        let closed = open.clone().with_access(Refused, allowed);
+        assert_eq!(
+            blocked(&closed),
+            [AUTHENTICATE, EMAIL_RECEIVE, EMAIL_SEND, IMAP]
+        );
+        // Lifting a block brings back what the owner had chosen.
+        assert_eq!(closed.with_access(Full, allowed), open);
+        let no_programs = AccountUses {
+            pop3: false,
+            manage_sieve: false,
+            ..ALL
+        };
+        let changed = open.with_access(Full, no_programs);
+        assert_eq!(blocked(&changed), [POP3, MANAGE_SIEVE]);
+        assert_eq!(changed.with_access(Full, ALL), Permissions::Inherit);
     }
 
     #[test]
     fn unrelated_permissions_stay() {
         let custom = Permissions::Merge {
             enabled_permissions: PermissionSet::new(),
-            disabled_permissions: [("pop3Authenticate".to_owned(), true)].into(),
+            disabled_permissions: [("jmapWebSocket".to_owned(), true)].into(),
         };
-        let restored = custom.clone().with_access(Refused).with_access(Full);
+        let restored = custom
+            .clone()
+            .with_access(Refused, ALL)
+            .with_access(Full, ALL);
         assert_eq!(restored, custom);
     }
 
     #[test]
     fn permissions_use_the_wire_format() {
         assert_eq!(
-            serde_json::to_value(Permissions::Inherit.with_access(Blocked)).unwrap(),
+            serde_json::to_value(Permissions::Inherit.with_access(Blocked, ALL)).unwrap(),
             json!({
                 "@type": "Merge",
                 "enabledPermissions": {},

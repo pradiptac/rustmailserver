@@ -7,12 +7,14 @@
 //! server has it.
 
 mod address;
+mod app_passwords;
 mod forwarders;
 mod import;
 mod limits;
 mod manage;
 mod work;
 
+pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use manage::{Changes, MailboxFilter, NewMailbox};
@@ -22,7 +24,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use resellermail_auth::{Auth, AuthError};
 use resellermail_core::{Client, CustomerId};
-use resellermail_mail_engine::AccountAccess;
+use resellermail_mail_engine::{AccountAccess, AccountUses};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::{SuspensionReason, TenantError};
 use serde::{Deserialize, Serialize};
@@ -162,6 +164,74 @@ impl From<MailboxAccess> for AccountAccess {
     }
 }
 
+/// What the mailbox may be used for, as whoever manages it has chosen. `access`
+/// applies as well: whatever one of the two forbids is forbidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct MailboxUses {
+    /// Reading with mail programs. Webmail does not need it.
+    pub imap: bool,
+    /// Downloading with mail programs, which usually deletes the mail here.
+    pub pop3: bool,
+    /// Editing filters from mail programs. Webmail does not need it.
+    pub manage_sieve: bool,
+    /// From mail programs and from webmail.
+    pub sending: bool,
+}
+
+impl MailboxUses {
+    /// POP3 is a further way to guess passwords, few people use it, and it
+    /// takes mail off the server unnoticed. So it has to be asked for.
+    pub(crate) const NEW: Self = Self {
+        imap: true,
+        pop3: false,
+        manage_sieve: true,
+        sending: true,
+    };
+
+    pub(crate) fn with(self, change: ChangeUses) -> Self {
+        Self {
+            imap: change.imap.unwrap_or(self.imap),
+            pop3: change.pop3.unwrap_or(self.pop3),
+            manage_sieve: change.manage_sieve.unwrap_or(self.manage_sieve),
+            sending: change.sending.unwrap_or(self.sending),
+        }
+    }
+
+    /// Whether this forbids something that `other` allows.
+    pub(crate) const fn forbids_more_than(self, other: Self) -> bool {
+        (other.imap && !self.imap)
+            || (other.pop3 && !self.pop3)
+            || (other.manage_sieve && !self.manage_sieve)
+            || (other.sending && !self.sending)
+    }
+}
+
+impl From<MailboxUses> for AccountUses {
+    fn from(uses: MailboxUses) -> Self {
+        Self {
+            imap: uses.imap,
+            pop3: uses.pop3,
+            manage_sieve: uses.manage_sieve,
+            sending: uses.sending,
+        }
+    }
+}
+
+/// Absent fields stay as they are; of a new mailbox, all but `pop3` are on.
+#[derive(Clone, Copy, Debug, Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = ChangeMailboxUses)]
+pub struct ChangeUses {
+    /// Reading with mail programs.
+    pub imap: Option<bool>,
+    /// Downloading with mail programs.
+    pub pop3: Option<bool>,
+    /// Editing filters from mail programs.
+    pub manage_sieve: Option<bool>,
+    /// From mail programs and from webmail.
+    pub sending: Option<bool>,
+}
+
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Mailbox {
     pub id: Uuid,
@@ -173,6 +243,10 @@ pub struct Mailbox {
     pub aliases: Vec<String>,
     pub status: MailboxStatus,
     pub access: MailboxAccess,
+    pub allowed: MailboxUses,
+    /// Signing in also needs a code from an app, as the owner has set up. Known
+    /// from the last check, absent before the first.
+    pub two_step: Option<bool>,
     /// Mail for the whole domain is stopped.
     pub domain_suspended: bool,
     /// The mail server does not have the latest change yet.

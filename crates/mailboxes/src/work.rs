@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
-    AccountRef, AccountSettings, AccountState, CreateAccountRequest, EngineDomainId,
-    EngineForwarderId, ForwarderRequest, MailEngine, MailError,
+    AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, EngineDomainId,
+    EngineForwarderId, ForwarderRequest, MailEngine, MailError, TwoStep,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -13,7 +13,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{MailboxAccess, MailboxError};
+use crate::{AppPassword, MailboxAccess, MailboxError};
 
 const DAY: f64 = 24.0 * 3600.0;
 const HOUR: f64 = 3600.0;
@@ -95,9 +95,15 @@ struct Claimed {
     /// Without the domain.
     aliases: Vec<String>,
     access: String,
+    allow_imap: bool,
+    allow_pop3: bool,
+    allow_manage_sieve: bool,
+    allow_sending: bool,
     domain_engine_id: String,
     engine_id: Option<String>,
     password_hash: Option<String>,
+    remove_two_step: bool,
+    revoke_requested_at: Option<OffsetDateTime>,
     revision: i64,
     server_work: bool,
     urgent: bool,
@@ -237,11 +243,12 @@ impl Worker {
                     Claimed,
                     r#"
                     SELECT m.id, m.customer_id, v.address AS "address!", m.local_part,
-                        m.display_name, m.quota_bytes, 
+                        m.display_name, m.quota_bytes,
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
                         v.access AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
-                        m.password_hash, m.revision, m.server_work, m.urgent, m.failures,
+                        m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
+                        m.password_hash, m.remove_two_step, m.revoke_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         m.next_run_at,
                         m.status = 'purging' AS "purging!",
                         extract(epoch FROM m.purge_at - now())::float8 AS seconds_left
@@ -295,18 +302,43 @@ impl Worker {
             quota_bytes: mailbox.quota(),
             aliases: mailbox.aliases.clone(),
             access: access.into(),
+            allowed: AccountUses {
+                imap: mailbox.allow_imap,
+                pop3: mailbox.allow_pop3,
+                manage_sieve: mailbox.allow_manage_sieve,
+                sending: mailbox.allow_sending,
+            },
         };
         // Nothing opens with an old password, and nothing delays blocking.
         let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending);
+        let two_step = if mailbox.remove_two_step {
+            TwoStep::Remove
+        } else {
+            TwoStep::Keep
+        };
+        let revoke = mailbox.revoke_requested_at.is_some();
         let work = async {
-            if let Some(hash) = hash.as_ref().filter(|_| opens) {
-                self.engine.set_password(&account, hash).await?;
+            let secrets = async {
+                if let Some(hash) = &hash {
+                    self.engine.set_password(&account, hash, two_step).await?;
+                }
+                if revoke {
+                    self.engine.revoke_app_passwords(&account).await?;
+                }
+                Ok::<_, MailError>(())
+            };
+            if opens {
+                secrets.await?;
+                return self.engine.configure_account(&account, &settings).await;
             }
-            let state = self.engine.configure_account(&account, &settings).await?;
-            if let Some(hash) = hash.as_ref().filter(|_| !opens) {
-                self.engine.set_password(&account, hash).await?;
+            let mut state = self.engine.configure_account(&account, &settings).await?;
+            secrets.await?;
+            // What was seen before that.
+            if hash.is_some() || revoke {
+                state.credentials.clear();
             }
-            Ok::<_, MailError>(state)
+            state.two_step &= !mailbox.remove_two_step;
+            Ok(state)
         };
         match work.await {
             Ok(state) => {
@@ -346,11 +378,19 @@ impl Worker {
                 "the mail server had other settings than the platform; corrected");
         }
         let used = i64::try_from(state.used_bytes).unwrap_or(i64::MAX);
+        let credentials: Vec<_> = state
+            .credentials
+            .into_iter()
+            .map(AppPassword::from)
+            .collect();
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET
                  status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
-                 missing_since = NULL,
+                 missing_since = NULL, credentials = $5, two_step = $6,
+                 revoke_requested_at = CASE WHEN revoke_requested_at = $7 THEN NULL
+                                            ELSE revoke_requested_at END,
+                 remove_two_step = remove_two_step AND password_hash IS DISTINCT FROM $4,
                  password_hash = CASE WHEN password_hash = $4 THEN NULL ELSE password_hash END,
                  urgent = urgent AND (revision <> $2
                      OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
@@ -358,7 +398,10 @@ impl Worker {
             mailbox.id,
             mailbox.revision,
             used,
-            mailbox.password_hash
+            mailbox.password_hash,
+            sqlx::types::Json(credentials) as _,
+            state.two_step,
+            mailbox.revoke_requested_at
         )
         .execute(tx.conn())
         .await?;
@@ -432,7 +475,8 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         let ended = sqlx::query!(
             "UPDATE mail.mailboxes
-             SET status = 'deleted', deleted_at = now(), password_hash = NULL, urgent = false
+             SET status = 'deleted', deleted_at = now(), password_hash = NULL,
+                 remove_two_step = false, credentials = '[]', urgent = false
              WHERE id = $1 AND status = 'purging'",
             mailbox.id
         )

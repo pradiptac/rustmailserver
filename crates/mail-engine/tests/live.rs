@@ -63,6 +63,107 @@ async fn app_password(user: &str, password: &str) -> String {
     secret.as_str().unwrap_or_else(|| panic!("{reply}")).into()
 }
 
+/// As a program that signs in with OAuth gets it.
+struct OauthToken {
+    client: String,
+    access: String,
+    refresh: String,
+}
+
+impl OauthToken {
+    async fn post(path: &str, body: Value) -> Value {
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = http.post(format!("{}{path}", env("LIVE_MAIL_URL")));
+        let request = if path == "/auth/token" {
+            let fields: Vec<String> = body
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| format!("{name}={}", escape(value.as_str().unwrap())))
+                .collect();
+            request
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(fields.join("&"))
+        } else {
+            request.json(&body)
+        };
+        request.send().await.unwrap().json().await.unwrap()
+    }
+
+    async fn of(user: &str, password: &str) -> Self {
+        let redirect = "http://127.0.0.1:1234/cb";
+        let client = Self::post(
+            "/auth/register",
+            json!({"redirect_uris": [redirect], "client_name": "test",
+                "token_endpoint_auth_method": "none", "response_types": ["code"],
+                "grant_types": ["authorization_code", "refresh_token"]}),
+        )
+        .await;
+        let client = client["client_id"].as_str().unwrap().to_owned();
+        // The example of RFC 7636.
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+        let query = format!(
+            "client_id={client}&redirect_uri={}&response_type=code&state=s\
+             &code_challenge={challenge}&code_challenge_method=S256",
+            escape(redirect)
+        );
+        let mut reply = Self::post(
+            "/api/auth",
+            json!({"type": "authCode", "accountName": user, "accountSecret": password,
+                "query": query, "consent": true}),
+        )
+        .await;
+        if reply["type"] == "consentRequired" {
+            let consent = json!({"type": "authConsent", "token": reply["token"],
+                "query": query, "consent": true});
+            reply = Self::post("/api/auth", consent).await;
+        }
+        let location = reply["location"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{reply}"));
+        let (_, code) = location.split_once("code=").unwrap();
+        let code = code.split('&').next().unwrap();
+        let reply = Self::post(
+            "/auth/token",
+            json!({"grant_type": "authorization_code", "client_id": client, "code": code,
+                "redirect_uri": redirect, "code_verifier": verifier}),
+        )
+        .await;
+        let token = |name: &str| reply[name].as_str().unwrap().to_owned();
+        Self {
+            access: token("access_token"),
+            refresh: token("refresh_token"),
+            client,
+        }
+    }
+
+    /// Status of a request with it.
+    async fn session(&self) -> u16 {
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = http.get(format!("{}/jmap/session", env("LIVE_MAIL_URL")));
+        let reply = request.bearer_auth(&self.access).send().await.unwrap();
+        reply.status().as_u16()
+    }
+
+    async fn refreshes(&self) -> bool {
+        let body = json!({"grant_type": "refresh_token", "client_id": self.client,
+            "refresh_token": self.refresh});
+        Self::post("/auth/token", body).await["access_token"].is_string()
+    }
+}
+
+/// Everything except letters and digits as %XX.
+fn escape(text: &str) -> String {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte);
+    text.bytes()
+        .map(|byte| match byte {
+            byte if plain(byte) => char::from(byte).to_string(),
+            byte => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 /// Messages in INBOX, or the server's refusal.
 fn inbox(user: &str, password: &str) -> Result<usize, String> {
     let tls = native_tls::TlsConnector::builder()
@@ -223,6 +324,7 @@ async fn domain_and_mailbox_lifecycle() {
         quota_bytes: 10 * MIB,
         aliases: Vec::new(),
         access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
     };
     let alice_account = engine.create_account(account("alice")).await.unwrap().value;
     engine
@@ -264,7 +366,7 @@ async fn domain_and_mailbox_lifecycle() {
         Err(MailError::NotFound)
     );
     assert_eq!(
-        engine.set_password(&reused, &password).await,
+        engine.set_password(&reused, &password, TwoStep::Keep).await,
         Err(MailError::NotFound)
     );
     engine.delete_account(&reused).await.unwrap();
@@ -385,11 +487,18 @@ async fn domain_and_mailbox_lifecycle() {
     // passwords that somebody who knew the old one gave to apps.
     let app = app_password(&bob, PASSWORD).await;
     assert!(inbox(&bob, &app).is_ok());
+    let token = OauthToken::of(&bob, PASSWORD).await;
+    assert_eq!(token.session().await, 200);
     let hash = SecretString::from(argon2id(NEW_PASSWORD));
-    engine.set_password(&bob_account, &hash).await.unwrap();
+    engine
+        .set_password(&bob_account, &hash, TwoStep::Keep)
+        .await
+        .unwrap();
     assert!(inbox(&bob, PASSWORD).is_err());
     assert_eq!(inbox(&bob, NEW_PASSWORD), Ok(4));
     assert!(inbox(&bob, &app).is_err());
+    assert_eq!(token.session().await, 401);
+    assert!(!token.refreshes().await);
 
     // Deletion, blocked while mailboxes remain.
     assert_eq!(
@@ -487,6 +596,7 @@ impl Fixture {
                 quota_bytes: 10 * MIB,
                 aliases: Vec::new(),
                 access: AccountAccess::Full,
+                allowed: AccountUses::ALL,
             };
             engine.configure_account(&account, &open).await.unwrap();
             accounts.push(account);
@@ -786,6 +896,7 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
         quota_bytes: 10 * MIB,
         aliases: vec!["sales".into()],
         access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
     };
     let engine = &world.engine;
     engine
@@ -796,5 +907,76 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
     // Another name of the same mailbox does not start anew.
     assert_eq!(offer(&alice, &world.address("sales"), 60), 40);
     assert_eq!(offer(&bob, &bob, 1), 1);
+    world.remove().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn uses_and_app_passwords_of_a_mailbox() {
+    let world = Fixture::new(&["alice", "bob"]).await;
+    let (alice, bob) = (world.address("alice"), world.address("bob"));
+    let account = &world.accounts[0];
+    let engine = &world.engine;
+    let configure = async |access, allowed| {
+        let settings = AccountSettings {
+            display_name: None,
+            quota_bytes: 10 * MIB,
+            aliases: Vec::new(),
+            access,
+            allowed,
+        };
+        engine.configure_account(account, &settings).await.unwrap()
+    };
+    let no_imap = AccountUses {
+        imap: false,
+        ..AccountUses::ALL
+    };
+    let no_sending = AccountUses {
+        sending: false,
+        ..AccountUses::ALL
+    };
+    // Each switch does its own thing and nothing else.
+    assert!(configure(AccountAccess::Full, no_imap).await.changed);
+    assert!(!configure(AccountAccess::Full, no_imap).await.changed);
+    assert!(inbox(&alice, PASSWORD).is_err());
+    send(&alice, PASSWORD, &bob, "one".into()).unwrap();
+    configure(AccountAccess::Full, no_sending).await;
+    assert_eq!(inbox(&alice, PASSWORD), Ok(0));
+    assert!(send(&alice, PASSWORD, &bob, "blocked".into()).is_err());
+    // A block on top, and what was chosen is back after it.
+    configure(AccountAccess::Blocked, no_sending).await;
+    assert!(inbox(&alice, PASSWORD).is_err());
+    configure(AccountAccess::Full, no_sending).await;
+    assert_eq!(inbox(&alice, PASSWORD), Ok(0));
+    assert!(send(&alice, PASSWORD, &bob, "blocked".into()).is_err());
+    configure(AccountAccess::Full, AccountUses::ALL).await;
+    send(&alice, PASSWORD, &bob, "two".into()).unwrap();
+
+    // App passwords are seen without their secret, and end on their own.
+    let app = app_password(&alice, PASSWORD).await;
+    assert_eq!(inbox(&alice, &app), Ok(0));
+    let state = configure(AccountAccess::Full, AccountUses::ALL).await;
+    assert!(!state.changed && !state.two_step);
+    let [seen] = &state.credentials[..] else {
+        panic!("{state:?}")
+    };
+    assert_eq!(
+        (seen.kind, seen.description.as_str()),
+        (CredentialKind::AppPassword, "phone")
+    );
+    assert!(seen.created_at.is_some() && seen.expires_at.is_none());
+    assert!(!format!("{state:?}").contains(&app));
+    for _ in 0..2 {
+        engine.revoke_app_passwords(account).await.unwrap();
+    }
+    assert!(inbox(&alice, &app).is_err());
+    assert_eq!(inbox(&alice, PASSWORD), Ok(0));
+    // Without two-step sign-in there is nothing to remove, and no error.
+    let password = SecretString::from(argon2id(NEW_PASSWORD));
+    engine
+        .set_password(account, &password, TwoStep::Remove)
+        .await
+        .unwrap();
+    assert_eq!(inbox(&alice, NEW_PASSWORD), Ok(0));
     world.remove().await;
 }

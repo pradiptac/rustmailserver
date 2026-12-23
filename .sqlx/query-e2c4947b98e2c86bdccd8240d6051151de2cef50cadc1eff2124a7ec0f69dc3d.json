@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3, allow_imap = $4,\n                 allow_pop3 = $5, allow_manage_sieve = $6, allow_sending = $7\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2c4947b98e2c86bdccd8240d6051151de2cef50cadc1eff2124a7ec0f69dc3d"
+}

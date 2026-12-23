@@ -2,7 +2,8 @@ use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::MailboxId;
 use resellermail_mailboxes::{
-    Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus, NewMailbox,
+    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus,
+    NewMailbox,
 };
 use secrecy::SecretString;
 use serde::Deserialize;
@@ -75,6 +76,10 @@ pub struct CreateMailbox {
     /// Further names in the same domain, as many as the subscription allows.
     #[serde(default)]
     aliases: Vec<String>,
+    /// Everything except POP3 is on if absent.
+    #[serde(default)]
+    #[schema(value_type = Option<ChangeUses>)]
+    allowed: ChangeUses,
 }
 
 /// Create a mailbox.
@@ -102,6 +107,7 @@ pub async fn create(
         password: body.password,
         quota_bytes: body.quota_bytes,
         aliases: body.aliases,
+        allowed: body.allowed,
     };
     let data = state
         .mailboxes
@@ -129,9 +135,19 @@ pub struct ChangeMailbox {
     display_name: Option<String>,
     /// Not below what the mailbox already holds.
     quota_bytes: Option<i64>,
+    /// Only the fields that should change.
+    #[serde(default)]
+    #[schema(value_type = Option<ChangeUses>)]
+    allowed: ChangeUses,
 }
 
-/// Change the name or the size of a mailbox.
+/// Change the name, the size or the allowed uses of a mailbox.
+///
+/// `allowed.sending` covers mail programs and webmail. Each change of `allowed`
+/// closes all open connections of the mailbox, also those that stay allowed:
+/// mail programs connect again by themselves. Mail programs show a use that is
+/// off as a wrong password or as an error of the server. A suspension applies
+/// besides and does not change what is chosen here.
 #[utoipa::path(patch, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
     params(("id" = Uuid, Path)), request_body = ChangeMailbox, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
@@ -150,6 +166,7 @@ pub async fn change(
     let changes = Changes {
         display_name: body.display_name,
         quota_bytes: body.quota_bytes,
+        allowed: body.allowed,
     };
     let data = state.mailboxes.change(&actor, id, changes, &client).await?;
     Ok(ApiResponse { data })
@@ -223,11 +240,16 @@ pub async fn set_aliases(
 pub struct NewPassword {
     #[schema(value_type = String, format = Password)]
     password: SecretString,
+    /// Also turns off the two-step sign-in of the mailbox, for someone who has
+    /// lost the phone. Without it, signing in still needs the code.
+    #[serde(default)]
+    remove_two_step: bool,
 }
 
 /// Set a new password for a mailbox.
 ///
-/// Mail programs are signed out within seconds. The audit log shows who did
+/// Mail programs and webmail are signed out within seconds, and app passwords
+/// and API keys of the mailbox end. The audit log shows who did
 /// it, also to the customer. Not possible with an API key, because it opens the
 /// mail that is already there.
 #[utoipa::path(post, path = "/api/v1/mailboxes/{id}/password", tag = "mailboxes",
@@ -247,7 +269,55 @@ pub async fn reset_password(
     let id = MailboxId::from_uuid(id);
     let data = state
         .mailboxes
-        .reset_password(&actor, id, &body.password, &client)
+        .reset_password(&actor, id, &body.password, body.remove_two_step, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// App passwords and API keys of a mailbox, as the mail server last had them.
+///
+/// The owner makes them in the webmail; their secrets are shown only there and
+/// only once. If the last check is older than a minute, this request asks for a
+/// new one: `checking` is then true, and the list is current a few seconds later.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/app-passwords", tag = "mailboxes",
+    operation_id = "app_passwords", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<AppPasswords>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn app_passwords(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<AppPasswords>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.app_passwords(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+/// Revoke all app passwords and API keys of a mailbox.
+///
+/// Done within seconds; `pending` is true until then. The programs that use
+/// them are signed out. The password of the mailbox stays as it is: if someone
+/// else may know it, set a new one instead, which revokes these as well.
+#[utoipa::path(delete, path = "/api/v1/mailboxes/{id}/app-passwords", tag = "mailboxes",
+    operation_id = "revoke_app_passwords", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn revoke_app_passwords(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .revoke_app_passwords(&actor, id, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
 }

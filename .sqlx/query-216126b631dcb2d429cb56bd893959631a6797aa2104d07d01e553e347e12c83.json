@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -211,6 +211,61 @@
             "name": "aliases"
           }
         }
+      },
+      {
+        "ordinal": 19,
+        "name": "allow_imap!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_imap"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "allow_pop3!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_pop3"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "allow_manage_sieve!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_manage_sieve"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "allow_sending!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "allow_sending"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "two_step",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "two_step"
+          }
+        }
       }
     ],
     "parameters": {
@@ -240,8 +295,13 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "4e376f04910f0192456363543b843cb25423cbd29629b8c46a407ee9731c7c5f"
+  "hash": "216126b631dcb2d429cb56bd893959631a6797aa2104d07d01e553e347e12c83"
 }

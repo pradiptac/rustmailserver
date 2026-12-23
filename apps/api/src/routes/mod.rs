@@ -82,6 +82,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(mailboxes::set_aliases))
         .routes(routes!(mailboxes::reset_password))
+        .routes(routes!(
+            mailboxes::app_passwords,
+            mailboxes::revoke_app_passwords
+        ))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
         .routes(routes!(forwarders::list, forwarders::create))

@@ -225,6 +225,9 @@ pub struct Account {
     pub password: String,
     pub settings: AccountSettings,
     pub used_bytes: u64,
+    /// Made by the owner of the mailbox.
+    pub credentials: Vec<AccountCredential>,
+    pub two_step: bool,
 }
 
 #[derive(Default)]
@@ -419,8 +422,11 @@ impl MailEngine for FakeEngine {
                     quota_bytes: request.quota_bytes,
                     aliases: Vec::new(),
                     access: AccountAccess::Refused,
+                    allowed: AccountUses::ALL,
                 },
                 used_bytes: 0,
+                credentials: Vec::new(),
+                two_step: false,
             });
             if account.new_for == Some(request.owner_ref) {
                 let id = account.id.clone();
@@ -465,6 +471,8 @@ impl MailEngine for FakeEngine {
             AccountState {
                 used_bytes: found.used_bytes,
                 changed,
+                credentials: found.credentials.clone(),
+                two_step: found.two_step,
             }
         });
         self.answer().await;
@@ -474,11 +482,20 @@ impl MailEngine for FakeEngine {
         &self,
         account: &AccountRef,
         password: &SecretString,
+        two_step: TwoStep,
     ) -> Result<(), MailError> {
         self.called(format!("password {}", account.address))?;
         let result = self.with_account(account, |found| {
             found.password = password.expose_secret().into();
+            found.credentials.clear();
+            found.two_step &= two_step == TwoStep::Keep;
         });
+        self.answer().await;
+        result
+    }
+    async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError> {
+        self.called(format!("revoke {}", account.address))?;
+        let result = self.with_account(account, |found| found.credentials.clear());
         self.answer().await;
         result
     }
