@@ -1787,7 +1787,22 @@ async fn a_first_order_that_nobody_pays_ends_after_14_days() {
     let s = shop().await;
     let w = &s.w;
     let (old, request) = first_order(&s, 15, "expired").await;
-    let (young, _) = first_order(&s, 13, "expired").await;
+    // Each of the two dates counts alone: the order is young, or its last request.
+    let (young, never_sent) = first_order(&s, 13, "expired").await;
+    let (asked_again, latest) = first_order(&s, 40, "expired").await;
+    for (change, request) in [
+        (
+            "DELETE FROM billing.payment_requests WHERE id = $1",
+            never_sent,
+        ),
+        (
+            "UPDATE billing.payment_requests SET created_at = now() - interval '13 days' WHERE id = $1",
+            latest,
+        ),
+    ] {
+        let done = sqlx::query(change).bind(request).execute(&w.root).await;
+        assert_eq!(done.unwrap().rows_affected(), 1);
+    }
     // The provider has not said yet that nothing was paid.
     let (open, _) = first_order(&s, 40, "creating").await;
     let paying = subscribe(w, w.customer(None).await, s.plan, 20).await;
@@ -1800,6 +1815,7 @@ async fn a_first_order_that_nobody_pays_ends_after_14_days() {
     for (id, status) in [
         (old, "ended"),
         (young, "pending"),
+        (asked_again, "pending"),
         (open, "pending"),
         (paying, "active"),
     ] {
