@@ -188,6 +188,28 @@ services:
     networks: [edge]
     ports: ["127.0.0.1:${DEV_ADMIN_PORT:-3000}:3000"]
 
+  reseller-portal:
+    <<: *logging
+    image: resellermail/reseller-portal:dev
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8000
+      # Reachable from this machine only, so the address can be believed.
+      BEHIND_PROXY: "true"
+    networks: [edge]
+    ports: ["127.0.0.1:${DEV_RESELLER_PORT:-3001}:3000"]
+
+  customer-portal:
+    <<: *logging
+    image: resellermail/customer-portal:dev
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8000
+      # Reachable from this machine only, so the address can be believed.
+      BEHIND_PROXY: "true"
+    networks: [edge]
+    ports: ["127.0.0.1:${DEV_CUSTOMER_PORT:-3002}:3000"]
+
 networks:
   # Published ports need a network that is not internal.
   edge:

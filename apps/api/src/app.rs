@@ -196,6 +196,8 @@ fn request_span<B>(request: &Request<B>) -> tracing::Span {
 mod tests {
     use std::collections::BTreeSet;
 
+    use resellermail_rbac::{Permission, Role, TenantKind};
+
     use super::contract;
 
     #[test]
@@ -214,6 +216,31 @@ mod tests {
             operations.len()
         );
         assert!(operations.contains(&"post_customers_id_suspend"));
+    }
+
+    /// The portals' types come from here, so a wrong name breaks them.
+    #[test]
+    fn values_are_described_as_they_are_sent() {
+        let contract = serde_json::to_value(contract()).unwrap();
+        let described = |name: &str| contract["components"]["schemas"][name]["enum"].clone();
+        let sent = |values: serde_json::Result<serde_json::Value>| values.unwrap();
+        assert_eq!(described("Role"), sent(serde_json::to_value(Role::ALL)));
+        assert_eq!(
+            described("Permission"),
+            sent(serde_json::to_value(Permission::ALL))
+        );
+        assert_eq!(
+            described("TenantKind"),
+            sent(serde_json::to_value(TenantKind::ALL))
+        );
+        // Nothing the API sends is written like a name in the code.
+        for (name, schema) in contract["components"]["schemas"].as_object().unwrap() {
+            for value in schema["enum"].as_array().into_iter().flatten() {
+                let text = value.as_str().unwrap();
+                let mixed = text.contains(char::is_lowercase) && text.contains(char::is_uppercase);
+                assert!(!mixed, "{name}: {text}");
+            }
+        }
     }
 
     #[test]

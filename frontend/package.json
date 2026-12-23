@@ -1,11 +1,16 @@
 {
   "name": "resellermail-frontend",
+  "version": "0.7.0",
   "private": true,
   "packageManager": "pnpm@10.28.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "test": "pnpm -r --if-present test",
+    "api-types": "pnpm --filter @resellermail/portal api-types"
   }
 }

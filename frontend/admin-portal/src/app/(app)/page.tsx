@@ -1,8 +1,5 @@
-import type { Metadata } from "next";
-import { Status } from "./status";
+import { PageHeader } from "@resellermail/portal/components/ui";
 
-export const metadata: Metadata = { title: "System status" };
-
-export default function StatusPage() {
-  return <Status />;
+export default function Page() {
+  return <PageHeader title="Dashboard" />;
 }

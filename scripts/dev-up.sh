@@ -33,7 +33,7 @@ exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
 if [[ "${1:-}" == "--build" ]] || ! exists resellermail/platform:dev; then
   scripts/build-images.sh platform
 fi
-if [[ "${1:-}" == "--build" ]] || ! exists resellermail/admin-portal:dev; then
+if [[ "${1:-}" == "--build" ]] || ! exists resellermail/customer-portal:dev; then
   scripts/build-images.sh portal
 fi
 
@@ -89,10 +89,12 @@ compose up -d --wait --remove-orphans "${services[@]}"
 cat <<EOF
 
 Ready.
-  Admin portal  http://localhost:$(compose port admin-portal 3000 | sed 's/.*://')
-  Emails        http://$(compose port mailpit 8025)
-  API health    http://$(compose port api 8000)/health/ready
-  OpenAPI       http://$(compose port api 8000)/api/v1/openapi.json
+  Admin portal     http://localhost:$(compose port admin-portal 3000 | sed "s/.*://")
+  Reseller portal  http://localhost:$(compose port reseller-portal 3000 | sed "s/.*://")
+  Customer portal  http://localhost:$(compose port customer-portal 3000 | sed "s/.*://")
+  Emails           http://$(compose port mailpit 8025)
+  API health       http://$(compose port api 8000)/health/ready
+  OpenAPI          http://$(compose port api 8000)/api/v1/openapi.json
 EOF
 
 admins="$(compose exec -T postgres psql -U postgres -d resellermail_platform -tAc \

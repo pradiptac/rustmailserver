@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::Payments;
 
 macro_rules! text {
-    ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $variant:ident = $text:tt),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
         $(#[$meta])*
         pub enum $name { $($(#[$doc])* #[serde(rename = $text)] $variant),+ }

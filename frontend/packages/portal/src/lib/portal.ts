@@ -1,0 +1,51 @@
+import type { LucideIcon } from "lucide-react";
+import type { Me, Permission, TenantKind } from "./api-types";
+
+export type MenuItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  /** Hidden from people without all of these. */
+  needs?: Permission[];
+  /** For rules that permissions cannot express. */
+  when?: (me: Me) => boolean;
+  /** Leaves the portal. */
+  external?: boolean;
+};
+export type MenuSection = { label: string; icon: LucideIcon; items: MenuItem[] };
+
+export type Portal = {
+  /** Next to the product name. */
+  badge: string;
+  /** Whose home this portal is. Everybody else is sent to theirs. */
+  tenants: readonly TenantKind[];
+  menu: readonly (MenuItem | MenuSection)[];
+  /** Page with the list of changes, if this portal has one. */
+  changes?: string;
+};
+
+export type Brand = { name: string; logo: string | null };
+export const PRODUCT: Brand = { name: "ResellerMail", logo: null };
+
+const visible = (item: MenuItem, me: Me) =>
+  (item.needs ?? []).every((permission) => me.permissions.includes(permission)) &&
+  (item.when?.(me) ?? true);
+
+/** The menu for one person, without sections that would be empty. */
+export function menuFor(portal: Portal, me: Me): (MenuItem | MenuSection)[] {
+  return portal.menu.flatMap<MenuItem | MenuSection>((entry) => {
+    if (!("items" in entry)) return visible(entry, me) ? [entry] : [];
+    const items = entry.items.filter((item) => visible(item, me));
+    return items.length > 0 ? [{ ...entry, items }] : [];
+  });
+}
+
+/** The entry that a page belongs to: the longest address that contains it. */
+export function currentItem(menu: readonly (MenuItem | MenuSection)[], pathname: string) {
+  const inside = (href: string) =>
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  return menu
+    .flatMap((entry) => ("items" in entry ? entry.items : [entry]))
+    .filter((item) => !item.external && inside(item.href))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+}

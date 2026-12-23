@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/app-shell";
+import { PortalShell } from "@/portal";
 
-export default function AppLayout({ children }: { children: ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+export default function Layout({ children }: { children: ReactNode }) {
+  return <PortalShell>{children}</PortalShell>;
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the images. The first Stalwart build compiles the whole mail server.
 # Usage: scripts/build-images.sh [stalwart|platform|portal ...]   (default: all)
+# `portal` builds all three portals.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,8 +27,10 @@ for image in "$@"; do
       docker build "${args[@]}" -f infrastructure/docker/rust.Dockerfile \
         -t resellermail/platform:dev . ;;
     portal)
-      docker build "${args[@]}" -f infrastructure/docker/portal.Dockerfile \
-        -t resellermail/admin-portal:dev . ;;
+      for app in admin-portal reseller-portal customer-portal; do
+        docker build "${args[@]}" -f infrastructure/docker/portal.Dockerfile \
+          --build-arg APP="$app" -t "resellermail/$app:dev" .
+      done ;;
     *) echo "unknown image: $image" >&2; exit 2 ;;
   esac
 done

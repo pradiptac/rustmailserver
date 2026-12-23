@@ -127,6 +127,9 @@ try {
   const codes = await page.locator("ul.font-mono li").allTextContents();
   assert.equal(codes.length, 10);
   for (const key of ["Tab", "Tab", "Space", "Tab", "Enter"]) await page.keyboard.press(key);
+  await heading("Dashboard");
+  await page.locator("summary", { hasText: "Infrastructure" }).click();
+  await page.getByRole("link", { name: "Status" }).click();
   await heading("System status");
   await page.getByText("All services are running").waitFor();
   await shot("status");
@@ -140,20 +143,21 @@ try {
 
   const second = watch(await context.newPage());
   const third = watch(await context.newPage());
-  await Promise.all([second.goto(`${PORTAL}/account`), third.goto(PORTAL), page.reload()]);
+  await Promise.all([second.goto(`${PORTAL}/account/sessions`), third.goto(`${PORTAL}/status`), page.reload()]);
   await Promise.all([
     heading("My sessions", second),
     heading("System status", third),
     heading("System status"),
   ]);
   step("three tabs refresh at the same time");
+  await second.locator("header summary").click();
   await button("Sign out", second).click();
   await Promise.all([heading("Sign in", second), heading("Sign in", third), heading("Sign in")]);
   await Promise.all([second.close(), third.close()]);
   step("signing out in one tab signs out the others");
 
   const signIn = async (target, password, code) => {
-    await target.goto(`${PORTAL}/sign-in?next=/account`);
+    await target.goto(`${PORTAL}/sign-in?next=/account/sessions`);
     await target.getByLabel("Email").fill(email);
     await target.getByLabel("Password").fill(password);
     await button("Sign in", target).click();
@@ -212,9 +216,27 @@ try {
   step("password reset by email ends every session, the new password works");
 
   await page.goto(`${PORTAL}/sign-in?next=https://example.com`);
-  await heading("System status");
+  await heading("Dashboard");
   assert(page.url().startsWith(PORTAL));
   step("the return address cannot lead to another site");
+
+  const year = new Date().getFullYear();
+  const footer = page.locator("footer");
+  assert.match(await footer.innerText(), new RegExp(`^© ${year} ResellerMail · v\\d+\\.\\d+\\.\\d+\\s+Developed by Altis Infonet Private Limited$`));
+  const developer = footer.getByRole("link", { name: "Altis Infonet Private Limited" });
+  assert.equal(await developer.getAttribute("href"), "https://www.altisinfonet.com");
+  assert.equal(await page.locator("aside footer").count(), 0, "the footer belongs to the page, not to the menu");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Open menu").click();
+  const drawer = page.getByRole("dialog", { name: "Menu" });
+  await drawer.locator("summary", { hasText: "Infrastructure" }).click();
+  await drawer.getByRole("link", { name: "Status" }).click();
+  await heading("System status");
+  await drawer.waitFor({ state: "hidden" });
+  await button("Open menu").click();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "hidden" });
+  step("footer with year, version and developer; menu on a phone");
 
   assert.deepEqual(problems, []);
   step("no script errors and no content security policy violations");

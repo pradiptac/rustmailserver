@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import { FormDialog, SecretDialog } from "../components/dialog";
+import { Field, SubmitButton, ErrorAlert, text, useSubmit } from "../components/form";
+import { useNotice } from "../components/notice";
+import { useMe, useSetMe } from "../components/shell";
+import { DataTable } from "../components/table";
+import { Badge, Card, PageHeader } from "../components/ui";
+import { api } from "../lib/api";
+import { dateTime, words } from "../lib/format";
+import { ApiFailure, call, signedIn, type SignIn } from "../lib/session";
+import { useList } from "../lib/use-api";
+import { ConfirmSetup, type Setup } from "./mfa-setup";
+import { device } from "./sessions";
+
+function Password() {
+  const notify = useNotice();
+  const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
+    const password = text(data, "password");
+    if (password !== text(data, "repeat")) {
+      throw new ApiFailure(0, "MISMATCH", "", { repeat: "The two passwords are different." });
+    }
+    signedIn(await api("post", "/api/v1/me/password", {
+      body: { current_password: text(data, "current"), password },
+    }));
+    notify("Your password was changed. All other sessions were ended.");
+    document.querySelector<HTMLFormElement>("#change-password")?.reset();
+  });
+  return (
+    <Card title="Password">
+      <form id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
+        <p className="text-sm text-base-content/75">
+          A new password ends all other sessions and revokes your API keys.
+        </p>
+        <ErrorAlert>{message}</ErrorAlert>
+        <Field label="Present password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />
+        <Field label="New password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Several unrelated words work well." error={fields.password} minLength={12} maxLength={128} required />
+        <Field label="Repeat the new password" name="repeat" type="password" autoComplete="new-password" error={fields.repeat} required />
+        <SubmitButton pending={pending} small>Change password</SubmitButton>
+      </form>
+    </Card>
+  );
+}
+
+/** Password and a code, which every change of the second factor needs. */
+function Confirmation({ code }: { code: boolean }) {
+  return (
+    <>
+      <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+      {code && (
+        <Field label="Code from your app, or a recovery code" name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required />
+      )}
+    </>
+  );
+}
+
+function TwoStep() {
+  const me = useMe();
+  const setMe = useSetMe();
+  const notify = useNotice();
+  const [open, setOpen] = useState<"set up" | "turn off" | "codes" | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const close = () => setOpen(null);
+  const refresh = async () => setMe(await api("get", "/api/v1/me"));
+
+  if (setup) {
+    return (
+      <Card>
+        <div className="max-w-md space-y-4">
+          <ConfirmSetup
+            setup={setup}
+            failed={null}
+            post={(path, body) => call("POST", path, body)}
+            done={(result?: SignIn | null) => {
+              if (result) signedIn(result);
+              setSetup(null);
+              notify("Two-step verification is on.");
+              void refresh();
+            }}
+            expired={() => setSetup(null)}
+          />
+          <button type="button" className="btn btn-sm" onClick={() => setSetup(null)}>Cancel</button>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Two-step verification" action={me.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}>
+      <p className="max-w-prose">
+        After the password you also enter a code from an app on your phone. A stolen password alone is then useless.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {me.mfa_enabled ? (
+          <>
+            <button type="button" className="btn btn-sm" onClick={() => setOpen("codes")}>New recovery codes</button>
+            <button type="button" className="btn btn-sm" onClick={() => setOpen("set up")}>Move to another app</button>
+            {!me.mfa_required && (
+              <button type="button" className="btn btn-sm btn-error btn-outline" onClick={() => setOpen("turn off")}>Turn off</button>
+            )}
+          </>
+        ) : (
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("set up")}>Set up</button>
+        )}
+      </div>
+      {open === "set up" && (
+        <FormDialog title="Set up two-step verification" submit="Continue" close={close} action={async (data) => {
+          const body = { password: text(data, "password"), ...(me.mfa_enabled ? { code: text(data, "code") } : {}) };
+          setSetup(await api("post", "/api/v1/me/mfa/setup", { body }));
+        }}>
+          <Confirmation code={me.mfa_enabled} />
+        </FormDialog>
+      )}
+      {open === "codes" && (
+        <FormDialog title="New recovery codes" submit="Replace codes" close={close} action={async (data) => {
+          const body = { password: text(data, "password"), code: text(data, "code") };
+          setCodes((await api("post", "/api/v1/me/mfa/recovery-codes", { body })).recovery_codes);
+        }}>
+          <p>Your present codes stop working.</p>
+          <Confirmation code />
+        </FormDialog>
+      )}
+      {open === "turn off" && (
+        <FormDialog title="Turn off two-step verification?" submit="Turn off" danger close={close} action={async (data) => {
+          const body = { password: text(data, "password"), code: text(data, "code") };
+          await api("post", "/api/v1/me/mfa/disable", { body });
+          await refresh();
+          notify("Two-step verification is off.");
+        }}>
+          <p>Your account is then protected by the password alone.</p>
+          <Confirmation code />
+        </FormDialog>
+      )}
+      {codes && (
+        <SecretDialog title="Your new recovery codes" close={() => setCodes(null)}>
+          <p>They let you in if you lose your phone. Each works once.</p>
+          <ul className="space-y-1 rounded-box bg-base-200 p-4 text-center font-mono text-sm">
+            {codes.map((code) => <li key={code}>{code}</li>)}
+          </ul>
+        </SecretDialog>
+      )}
+    </Card>
+  );
+}
+
+function History() {
+  const list = useList("/api/v1/me/login-history");
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">Recent sign-ins</h2>
+      <DataTable
+        list={list}
+        label="Recent sign-ins"
+        empty="No sign-ins yet."
+        columns={[
+          { header: "Time", cell: (row) => dateTime(row.created_at) },
+          { header: "Result", cell: (row) => words(row.outcome) },
+          { header: "Device", cell: (row) => device(row.user_agent) },
+          { header: "Address", cell: (row) => row.ip },
+        ]}
+      />
+    </section>
+  );
+}
+
+export function Security() {
+  return (
+    <>
+      <PageHeader title="Security" />
+      <Password />
+      <TwoStep />
+      <History />
+    </>
+  );
+}

@@ -1,5 +1,22 @@
 packages:
   - admin-portal
+  - reseller-portal
+  - customer-portal
+  - packages/*
+# One version of everything the portals share.
+catalog:
+  "@tailwindcss/postcss": 4.3.5
+  "@types/node": ^24.19.5
+  "@types/react": ^19.3.4
+  "@types/react-dom": ^19.3.0
+  daisyui: 5.8.3
+  eslint: 10.17.0
+  eslint-config-next: 16.5.3
+  next: 16.5.3
+  react: 19.3.1
+  react-dom: 19.3.1
+  tailwindcss: 4.3.5
+  typescript: 6.0.3
 onlyBuiltDependencies:
   - sharp
   - unrs-resolver

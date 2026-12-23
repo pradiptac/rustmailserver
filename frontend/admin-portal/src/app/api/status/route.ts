@@ -1,5 +1,5 @@
-import { apiBaseUrl } from "@/lib/api-server";
-import { getPlatformHealth } from "@/lib/health";
+import { apiBaseUrl } from "@resellermail/portal/server/api";
+import { getPlatformHealth } from "@resellermail/portal/server/health";
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
 

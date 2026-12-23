@@ -1,0 +1,39 @@
+{
+  "name": "@resellermail/portal",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./next-config": "./next-config.mjs",
+    "./eslint": "./eslint.config.mjs",
+    "./styles.css": "./src/styles.css",
+    "./components/*": "./src/components/*.tsx",
+    "./pages/*": "./src/pages/*.tsx",
+    "./lib/*": "./src/lib/*.ts",
+    "./server/*": "./src/server/*.ts"
+  },
+  "scripts": {
+    "lint": "eslint --max-warnings 0 .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "api-types": "openapi-typescript openapi.json --root-types --root-types-no-schema-prefix --alphabetize -o src/lib/api-types.ts"
+  },
+  "dependencies": {
+    "lucide-react": "1.96.0",
+    "next": "catalog:",
+    "qrcode.react": "4.2.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "daisyui": "catalog:",
+    "eslint": "catalog:",
+    "eslint-config-next": "catalog:",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:"
+  }
+}
