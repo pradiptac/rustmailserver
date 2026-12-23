@@ -19,6 +19,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::AuthSettings;
+use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Pace, ReservedNames, Worker};
 use resellermail_mail_engine::{
@@ -28,7 +29,7 @@ use resellermail_mailboxes::Lane;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_rbac::Db;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use sqlx::{
     Connection, PgPool,
@@ -386,6 +387,7 @@ impl World {
             "cloudflare",
             "queue",
             "wallet",
+            "confirm",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -670,6 +672,25 @@ impl World {
             tx.commit().await.unwrap();
         }
         sent
+    }
+
+    /// An API key of this user that works for a day, without going through the
+    /// API. Returns the secret.
+    pub async fn api_key(&self, user: Uuid, permissions: &[&str]) -> String {
+        let secret = OpaqueToken::generate().unwrap();
+        sqlx::query(
+            "INSERT INTO identity.api_keys
+                 (id, user_id, name, prefix, secret_hash, permissions, expires_at)
+             VALUES ($1, $2, 'K', 'rm_live_abcdef', $3, $4, now() + interval '1 day')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user)
+        .bind(&secret.hash[..])
+        .bind(permissions)
+        .execute(&self.root)
+        .await
+        .unwrap();
+        format!("rm_live_{}", secret.token.expose_secret())
     }
 
     /// Runs SQL as superuser, for example to let time pass.

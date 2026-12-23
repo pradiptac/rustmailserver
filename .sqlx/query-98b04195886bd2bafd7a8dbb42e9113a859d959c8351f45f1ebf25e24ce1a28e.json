@@ -1,0 +1,172 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.description, c.sac, c.tax_rate_bp, c.net_minor, c.cgst_minor,\n                  c.sgst_minor, c.igst_minor, c.total_minor, c.seller_state, c.buyer_state,\n                  s.id AS \"settings?\", s.gstin AS \"gstin?\"\n           FROM billing.payments p\n           JOIN billing.payment_requests r ON r.id = p.request_id\n           JOIN billing.charges c ON c.subscription_id = r.subscription_id\n               AND c.seller_id IS NULL AND c.buyer_customer_id = p.buyer_customer_id\n               AND c.reference IN (SELECT line ->> 'reference'\n                                   FROM jsonb_array_elements(r.charges) line)\n           LEFT JOIN LATERAL (\n               SELECT t.id, t.gstin FROM billing.tax_settings t\n               WHERE t.valid_from <= (c.created_at AT TIME ZONE 'Asia/Kolkata')::date\n               ORDER BY (t.state_code = c.seller_state AND t.rate_bp = c.tax_rate_bp) DESC,\n                        t.valid_from DESC, t.id DESC LIMIT 1) s ON true\n           WHERE p.id = $1 AND c.total_minor > 0 ORDER BY c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sac",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "sac"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "tax_rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "net_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "net_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "cgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "sgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "igst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "igst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "total_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "total_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "seller_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "seller_state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "buyer_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "buyer_state"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "settings?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "gstin?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "gstin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "98b04195886bd2bafd7a8dbb42e9113a859d959c8351f45f1ebf25e24ce1a28e"
+}

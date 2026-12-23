@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -28,12 +28,12 @@ pub struct ListParams {
 
 /// Your own current prices, newest first. What you pay is shown with the plans.
 #[utoipa::path(get, path = "/api/v1/prices", tag = "billing", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<SalePrice>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<SalePrice>> {
     let page = page_request(params.limit, params.cursor)?;

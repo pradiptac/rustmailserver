@@ -7,6 +7,7 @@ use axum::{
 };
 use ipnet::IpNet;
 use resellermail_api_common::{ApiError, ErrorCode, request_id::REQUEST_ID_HEADER};
+use resellermail_auth::{API_KEY_PREFIX, NEEDS_SESSION};
 use resellermail_core::{Client, PageRequest};
 use resellermail_rbac::{Identity, Stage};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -14,6 +15,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use crate::{
     app::AppState,
     error::{Failure, not_found},
+    limits,
 };
 
 /// Address, browser and request ID of the caller.
@@ -69,8 +71,58 @@ fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
 /// A valid session in any stage. Only for finishing a sign-in.
 pub struct AnySession(pub Identity);
 
-/// A user who is completely signed in.
+/// A user who is completely signed in. Refuses API keys: a route that also
+/// accepts them says so with [`Caller`].
 pub struct SignedIn(pub Identity);
+
+/// A user who is completely signed in, or an API key that acts for one. The
+/// handler must check a permission. Never for the caller's own account,
+/// passwords, users, API keys or money.
+pub struct Caller(pub Identity);
+
+/// Whoever the request is from, by access token or API key.
+async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failure> {
+    let ClientInfo(client) = ClientInfo::from_request_parts(parts, state).await?;
+    let token = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or_else(unauthenticated)?;
+    if !token.starts_with(API_KEY_PREFIX) {
+        let identity = state.auth.authenticate(token).await?;
+        return identity.ok_or_else(unauthenticated);
+    }
+    let limits = &state.limits;
+    limits.check_reached(limits::UNKNOWN_KEY, client.ip).await?;
+    let found = state.auth.authenticate_key(token, client.ip).await?;
+    // Only unknown keys count against the address. One that has expired is no
+    // guess, and must not stop the others that are used from the same server.
+    let identity = if let Some((id, identity)) = found {
+        limits.check(limits::API_KEY, &id.to_string()).await?;
+        identity
+    } else {
+        limits.check_ip(limits::UNKNOWN_KEY, client.ip).await?;
+        None
+    };
+    // The same answer for every reason, so that a stolen key tells nothing.
+    identity.ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Unauthenticated,
+            "This API key cannot be used. It may be wrong, expired or revoked, or limited to \
+             other networks.",
+        )
+        .into()
+    })
+}
+
+fn complete(identity: Identity) -> Result<Identity, Failure> {
+    if identity.stage == Stage::Active {
+        Ok(identity)
+    } else {
+        Err(ApiError::new(ErrorCode::MfaRequired, "Finish signing in first.").into())
+    }
+}
 
 fn unauthenticated() -> Failure {
     ApiError::new(ErrorCode::Unauthenticated, "Sign in first.").into()
@@ -80,14 +132,11 @@ impl FromRequestParts<AppState> for AnySession {
     type Rejection = Failure;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .ok_or_else(unauthenticated)?;
-        let identity = state.auth.authenticate(token).await?;
-        identity.map(Self).ok_or_else(unauthenticated)
+        let identity = identify(parts, state).await?;
+        if identity.session().is_none() {
+            return Err(ApiError::new(ErrorCode::Forbidden, NEEDS_SESSION).into());
+        }
+        Ok(Self(identity))
     }
 }
 
@@ -96,10 +145,15 @@ impl FromRequestParts<AppState> for SignedIn {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
         let AnySession(identity) = AnySession::from_request_parts(parts, state).await?;
-        if identity.stage != Stage::Active {
-            return Err(ApiError::new(ErrorCode::MfaRequired, "Finish signing in first.").into());
-        }
-        Ok(Self(identity))
+        complete(identity).map(Self)
+    }
+}
+
+impl FromRequestParts<AppState> for Caller {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        complete(identify(parts, state).await?).map(Self)
     }
 }
 

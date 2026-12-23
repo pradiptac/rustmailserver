@@ -170,7 +170,7 @@ impl Auth {
     }
 
     /// Password, and a code if two-step verification is on.
-    async fn confirm_user(
+    pub(crate) async fn confirm_user(
         &self,
         identity: &Identity,
         password: Option<&SecretString>,
@@ -196,6 +196,7 @@ impl Auth {
         code: Option<&str>,
         client: &Client,
     ) -> Result<MfaSetup, AuthError> {
+        sessions::of(identity)?;
         match identity.stage {
             Stage::MfaPending => return Err(AuthError::NotAllowed("Finish signing in first.")),
             // Someone finished the setup in another window.
@@ -284,12 +285,18 @@ impl Auth {
         self.notify(tx.conn(), user.id, &user.email, Notice::MfaEnabled)
             .await?;
         let tokens = if !identity.sign_in_complete {
-            sessions::end_all(tx.conn(), user.id, Some(identity.session_id), "mfa_changed").await?;
+            sessions::end_all(
+                tx.conn(),
+                user.id,
+                Some(sessions::of(identity)?),
+                "mfa_changed",
+            )
+            .await?;
             let refresh = self
-                .activate(&mut tx, identity.session_id, &user, client)
+                .activate(&mut tx, sessions::of(identity)?, &user, client)
                 .await?;
             Tokens {
-                access: self.jwt.issue(user.id, identity.session_id)?,
+                access: self.jwt.issue(user.id, sessions::of(identity)?)?,
                 refresh: Some(refresh),
             }
         } else {

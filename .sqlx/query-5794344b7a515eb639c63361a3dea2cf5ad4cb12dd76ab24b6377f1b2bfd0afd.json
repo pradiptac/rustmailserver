@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.profiles\n             SET legal_name = $3, address = $4, state_code = $5, gstin = $6, updated_at = now()\n             WHERE reseller_id = $1 OR customer_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5794344b7a515eb639c63361a3dea2cf5ad4cb12dd76ab24b6377f1b2bfd0afd"
+}

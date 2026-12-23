@@ -2,7 +2,9 @@
 //! the authorization; every use is audited.
 
 use resellermail_audit::{Action, Event};
-use resellermail_auth::{Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa};
+use resellermail_auth::{
+    Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa, revoke_all_api_keys,
+};
 use resellermail_core::UserId;
 use resellermail_rbac::{Role, Tenant};
 use secrecy::SecretString;
@@ -87,6 +89,7 @@ pub async fn reset_admin_mfa(auth: &Auth, email: &str) -> Result<(), AdminComman
     .ok_or(AdminCommandError::NoSuchAdmin)?;
     remove_mfa(tx.conn(), id).await?;
     end_all_sessions(tx.conn(), id, None, "mfa_reset").await?;
+    revoke_all_api_keys(tx.conn(), id).await?;
     auth.notify(tx.conn(), id, &email, Notice::MfaReset).await?;
     resellermail_audit::record(tx.conn(), event(Action::UserMfaReset, id)).await?;
     tx.commit().await?;

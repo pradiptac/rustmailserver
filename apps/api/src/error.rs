@@ -63,6 +63,8 @@ impl From<AuthError> for Failure {
             ),
             AuthError::WeakPassword(message) => ApiError::invalid("password", message),
             AuthError::NotAllowed(message) => new(ErrorCode::Forbidden, message),
+            AuthError::Conflict(message) => new(ErrorCode::Conflict, message),
+            AuthError::Invalid { field, message } => ApiError::invalid(field, message),
             AuthError::NotFound => not_found(),
             AuthError::Busy => new(
                 ErrorCode::ServiceUnavailable,
@@ -130,9 +132,10 @@ impl From<BillingError> for Failure {
             BillingError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             BillingError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
             BillingError::Invalid { field, message } => ApiError::invalid(field, message),
+            // Does not say whose, because that may be above the caller.
             BillingError::NoProfile(_) => ApiError::new(
                 ErrorCode::Conflict,
-                "A billing address is missing. Enter it first, or ask your seller.",
+                "A billing address is missing. Enter yours, or ask your seller to complete theirs.",
             ),
             BillingError::NoPrice(_) => ApiError::new(
                 ErrorCode::Conflict,

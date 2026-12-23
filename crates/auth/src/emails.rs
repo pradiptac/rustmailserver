@@ -5,6 +5,7 @@ pub enum Notice<'a> {
     Invitation { token: &'a str, days: i32 },
     PasswordReset { token: &'a str, minutes: i32 },
     PasswordChanged,
+    ApiKeyCreated { name: &'a str },
     MfaEnabled,
     MfaDisabled,
     MfaReset,
@@ -43,7 +44,15 @@ impl Notice<'_> {
             Self::PasswordChanged => (
                 "Your ResellerMail password was changed",
                 format!(
-                    "Your password was changed and your other sessions were ended.\n\n{NOT_YOU}"
+                    "Your password was changed. Your other sessions were ended and your API keys \
+                     were revoked.\n\n{NOT_YOU}"
+                ),
+            ),
+            Self::ApiKeyCreated { name } => (
+                "An API key was created",
+                format!(
+                    "The API key \"{name}\" was created for your account. It works without your \
+                     password until it expires or you revoke it.\n\n{NOT_YOU}"
                 ),
             ),
             Self::MfaEnabled => (
@@ -56,8 +65,8 @@ impl Notice<'_> {
             ),
             Self::MfaReset => (
                 "Two-step verification was reset",
-                "An administrator removed two-step verification from your account and ended your \
-                 sessions. You can set it up again after signing in.\n\nIf you did not ask for \
+                "An administrator removed two-step verification from your account, ended your \
+                 sessions and revoked your API keys. You can set it up again after signing in.\n\nIf you did not ask for \
                  this, tell your administrator."
                     .to_owned(),
             ),

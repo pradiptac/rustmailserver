@@ -1,0 +1,120 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH resellers AS MATERIALIZED (\n            SELECT descendant_id AS id FROM reseller.reseller_hierarchy WHERE ancestor_id = $1\n        ), customers AS MATERIALIZED (\n            SELECT id FROM customer.customers\n            WHERE id = $2 OR reseller_id IN (SELECT id FROM resellers)\n        ), entries AS (\n            SELECT a.* FROM resellers t CROSS JOIN LATERAL (\n                SELECT * FROM audit.audit_logs a WHERE a.reseller_id = t.id\n          AND ($3::text IS NULL OR a.action = $3)\n          AND ($4::uuid IS NULL OR a.actor_user_id = $4)\n          AND ($5::uuid IS NULL OR a.resource_id = $5)\n          AND ($6::timestamptz IS NULL OR a.created_at >= $6)\n          AND ($7::timestamptz IS NULL OR a.created_at < $7)\n          AND ($8::uuid IS NULL OR a.id < $8)\n                ORDER BY a.id DESC LIMIT $9) a\n            UNION ALL\n            SELECT a.* FROM customers t CROSS JOIN LATERAL (\n                SELECT * FROM audit.audit_logs a WHERE a.customer_id = t.id\n          AND ($3::text IS NULL OR a.action = $3)\n          AND ($4::uuid IS NULL OR a.actor_user_id = $4)\n          AND ($5::uuid IS NULL OR a.resource_id = $5)\n          AND ($6::timestamptz IS NULL OR a.created_at >= $6)\n          AND ($7::timestamptz IS NULL OR a.created_at < $7)\n          AND ($8::uuid IS NULL OR a.id < $8)\n                ORDER BY a.id DESC LIMIT $9) a\n        ), newest AS (\n            SELECT * FROM entries ORDER BY id DESC LIMIT $9\n        )\n        SELECT a.id AS \"id!\", a.created_at AS \"created_at!\", a.category AS \"category!\",\n               a.action AS \"action!\", a.actor_user_id AS \"actor_user_id?\",\n               u.email AS \"actor_email?\", a.resource_type AS \"resource_type!\",\n               a.resource_id AS \"resource_id!\", a.reseller_id AS \"reseller_id?\",\n               a.customer_id AS \"customer_id?\",\n               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN host(a.ip) END AS \"ip?\",\n               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.request_id END AS \"request_id?\",\n               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.detail\n                    ELSE a.detail - 'api_key_id' END AS \"detail!\"\n        FROM newest a LEFT JOIN identity.users u ON u.id = a.actor_user_id\n             AND (u.reseller_id IN (SELECT id FROM resellers)\n                  OR u.customer_id IN (SELECT id FROM customers))\n        ORDER BY a.id DESC LIMIT $9\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "category!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "action!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_user_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "actor_email?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "resource_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "resource_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "reseller_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "customer_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "ip?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "request_id?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "detail!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9a63ac8d14291def7fd2aaf99ec7bfa959f300a8f2f0434144344a1bf0e45800"
+}

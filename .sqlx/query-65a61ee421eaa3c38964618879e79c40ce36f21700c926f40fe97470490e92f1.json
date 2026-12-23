@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.legal_name, v.address, v.state_code, v.gstin\n         FROM billing.profiles p JOIN billing.profile_versions v ON v.profile_id = p.id\n         WHERE (p.reseller_id = $1 OR p.customer_id = $2) AND v.state_code = $3\n         ORDER BY v.id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legal_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.profile_versions",
+            "name": "legal_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.profile_versions",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.profile_versions",
+            "name": "state_code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gstin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.profile_versions",
+            "name": "gstin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "65a61ee421eaa3c38964618879e79c40ce36f21700c926f40fe97470490e92f1"
+}

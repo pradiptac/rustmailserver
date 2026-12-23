@@ -1,0 +1,102 @@
+use axum::extract::State;
+use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_billing::{
+    documents::{self, Document, DocumentDetail, DocumentKind},
+    statements::{self, Statement, StatementFilter, parse_month},
+};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::{
+    app::AppState,
+    error::Result,
+    extract::{Caller, Id, Params, page_request},
+    limits,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    kind: Option<DocumentKind>,
+}
+
+/// Invoices, credit notes and vouchers of the platform, newest first, without
+/// their items. A reseller sees its own and those below it, a customer its own.
+#[utoipa::path(get, path = "/api/v1/invoices", tag = "billing", params(ListParams),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ListResponse<Document>), (status = 403, body = ApiError)))]
+pub async fn list(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Params(params): Params<ListParams>,
+) -> Result<ListResponse<Document>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
+    let page = page_request(params.limit, params.cursor)?;
+    let page = documents::list(state.auth.db(), &actor, params.kind, page).await?;
+    Ok(ListResponse {
+        data: page.items,
+        page: PageInfo {
+            next_cursor: page.next,
+        },
+    })
+}
+
+/// One invoice, credit note or voucher with its items. An invoice also names the
+/// receipt vouchers whose advance it uses up.
+#[utoipa::path(get, path = "/api/v1/invoices/{id}", tag = "billing",
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<DocumentDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn get(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<DocumentDetail>> {
+    let data = documents::get(state.auth.db(), &actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ChargeParams {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    /// For example `2027-01`, in Indian time.
+    month: Option<String>,
+    /// Only what this reseller bought.
+    reseller: Option<Uuid>,
+}
+
+/// What was charged, newest first: what you bought, and what you sold to
+/// resellers right below you.
+///
+/// For a master this is the statement for its resellers. What a reseller takes
+/// from its own customers is not part of it.
+#[utoipa::path(get, path = "/api/v1/charges", tag = "billing", params(ChargeParams),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ListResponse<Statement>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn charges(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Params(params): Params<ChargeParams>,
+) -> Result<ListResponse<Statement>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
+    let page = page_request(params.limit, params.cursor)?;
+    let filter = StatementFilter {
+        month: params.month.as_deref().map(parse_month).transpose()?,
+        reseller: params.reseller,
+    };
+    let page = statements::list(state.auth.db(), &actor, &filter, page).await?;
+    Ok(ListResponse {
+        data: page.items,
+        page: PageInfo {
+            next_cursor: page.next,
+        },
+    })
+}
