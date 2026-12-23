@@ -88,6 +88,14 @@ impl Modify for Security {
                 "access_token",
                 SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
             );
+        // Sent in the same way. Only for the operations that name it.
+        openapi
+            .components
+            .get_or_insert_default()
+            .add_security_scheme(
+                "api_key",
+                SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+            );
     }
 }
 

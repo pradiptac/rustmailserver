@@ -8,17 +8,17 @@ use utoipa::IntoParams;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{ClientInfo, Id, Params, QueuedId, SignedIn, page_request},
+    extract::{Caller, ClientInfo, Id, Params, QueuedId, SignedIn, page_request},
     limits,
 };
 
 /// All mail servers and their state, by name. Always one page.
 #[utoipa::path(get, path = "/api/v1/mail-nodes", tag = "mail nodes",
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<MailNode>), (status = 403, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
 ) -> Result<ListResponse<MailNode>> {
     let who = actor.user_id.to_string();
     state.limits.check(limits::SEARCH, &who).await?;
@@ -29,12 +29,12 @@ pub async fn list(
 }
 
 #[utoipa::path(get, path = "/api/v1/mail-nodes/{id}", tag = "mail nodes",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<MailNode>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<MailNode>> {
     let data = state.nodes.get(&actor, MailNodeId::from_uuid(id)).await?;

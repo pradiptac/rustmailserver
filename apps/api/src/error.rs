@@ -62,6 +62,8 @@ impl From<AuthError> for Failure {
             ),
             AuthError::WeakPassword(message) => ApiError::invalid("password", message),
             AuthError::NotAllowed(message) => new(ErrorCode::Forbidden, message),
+            AuthError::Conflict(message) => new(ErrorCode::Conflict, message),
+            AuthError::Invalid { field, message } => ApiError::invalid(field, message),
             AuthError::NotFound => not_found(),
             AuthError::Busy => new(
                 ErrorCode::ServiceUnavailable,
