@@ -10,7 +10,10 @@ mod forwarders;
 mod mail_nodes;
 mod mailboxes;
 mod payments;
+mod plans;
+mod prices;
 mod resellers;
+mod subscriptions;
 mod users;
 mod wallets;
 mod webhooks;
@@ -88,6 +91,17 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(payments::requests))
         .routes(routes!(payments::request))
         .merge(webhooks::router())
+        .routes(routes!(plans::list, plans::create))
+        .routes(routes!(plans::get, plans::change))
+        .routes(routes!(prices::list, prices::set))
+        .routes(routes!(prices::end))
+        .routes(routes!(subscriptions::list, subscriptions::order))
+        .routes(routes!(subscriptions::preview_order))
+        .routes(routes!(subscriptions::get))
+        .routes(routes!(subscriptions::preview_change))
+        .routes(routes!(subscriptions::change))
+        .routes(routes!(subscriptions::cancel))
+        .routes(routes!(subscriptions::resume))
         .routes(routes!(audit::search))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))

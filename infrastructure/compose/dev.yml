@@ -107,6 +107,9 @@ services:
       # Not the provisioning key: that one could reset the password of any
       # mailbox, and this process faces the internet.
       RM__MAIL__API_KEY: ${STALWART_QUEUE_KEY:-}
+      # Checks what Razorpay reports. Without it, nothing can be paid online.
+      RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
     networks: [data, mail-admin, edge]
     ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
     depends_on:
@@ -125,7 +128,13 @@ services:
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
-    environment: *rust-env
+    # `edge` for the API of Razorpay.
+    networks: [data, edge]
+    environment:
+      <<: *rust-env
+      # Moves money, so no other process gets it.
+      RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]

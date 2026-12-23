@@ -12,6 +12,8 @@ mod internet;
 mod mail_nodes;
 mod mailboxes;
 mod matrix;
+mod payments;
+mod razorpay;
 mod sign_in;
 mod staff;
 mod tenants;

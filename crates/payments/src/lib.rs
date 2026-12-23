@@ -36,7 +36,7 @@ pub use work::{Lane, Worker};
 use std::sync::Arc;
 
 use resellermail_auth::Auth;
-use resellermail_billing::BillingError;
+use resellermail_billing::{BillingError, PAYMENT_IS_OFF};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 
 /// What the API does with payments.
@@ -57,12 +57,7 @@ impl Payments {
 
     /// Call this before asking somebody for money online.
     pub fn require_online(&self) -> Result<(), BillingError> {
-        match self.secrets {
-            Some(_) => Ok(()),
-            None => Err(BillingError::Conflict(
-                "Online payment is not set up on this platform.",
-            )),
-        }
+        self.secrets.is_some().then_some(()).ok_or(PAYMENT_IS_OFF)
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, BillingError> {

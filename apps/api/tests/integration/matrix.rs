@@ -23,6 +23,8 @@ enum Kind {
     Forwarder,
     Import,
     TopUp,
+    PaymentRequest,
+    Payment,
 }
 
 enum Access {
@@ -44,7 +46,10 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, TopUp, User};
+    use Kind::{
+        Customer, Domain, Forwarder, Import, MailNode, Mailbox, Payment, PaymentRequest, Reseller,
+        TopUp, User,
+    };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -301,7 +306,23 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "GET /api/v1/wallets/top-ups/{id}",
-            On(TopUp, "billing:read", none),
+            On(TopUp, "billing:read", none.clone()),
+        ),
+        // Signed by Razorpay instead.
+        ("POST /api/v1/webhooks/razorpay", Public),
+        ("GET /api/v1/payments", Permission),
+        (
+            "GET /api/v1/payments/{id}",
+            On(Payment, "billing:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/payments/{id}/refund",
+            On(Payment, PLATFORM_WALLETS, json!({"amount_minor": 100})),
+        ),
+        ("GET /api/v1/payment-requests", Permission),
+        (
+            "GET /api/v1/payment-requests/{id}",
+            On(PaymentRequest, "billing:read", none),
         ),
     ])
 }
@@ -520,6 +541,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
          UNION ALL SELECT 'entry ' || t::text FROM reseller.wallet_ledger t
          UNION ALL SELECT 'request ' || t::text FROM billing.payment_requests t
+         UNION ALL SELECT 'payment ' || t::text FROM billing.payments t
+         UNION ALL SELECT 'refund ' || t::text FROM billing.refunds t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -547,6 +570,10 @@ struct Scene {
     mail_of: BTreeMap<Uuid, Mail>,
     /// A top-up of each reseller, although only masters can ask for one.
     top_up_of: BTreeMap<Uuid, Uuid>,
+    /// What each customer was asked to pay.
+    order_of: BTreeMap<Uuid, Uuid>,
+    /// A payment of each reseller and customer.
+    payment_of: BTreeMap<Uuid, Uuid>,
 }
 
 #[derive(Clone, Copy)]
@@ -671,6 +698,41 @@ async fn scene(w: &World) -> Scene {
         .unwrap();
         top_up_of.insert(reseller, id);
     }
+    let mut order_of = BTreeMap::new();
+    for &customer in domain_of.keys() {
+        let subscription = crate::charging::subscription(w, customer).await;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payment_requests (id, buyer_customer_id, purpose, subscription_id,
+                 subscription_version, plan_id, interval, extra_mailboxes, description,
+                 amount_minor, expires_at)
+             SELECT $1, $2, 'renewal', $3, version, plan_id, interval, 0, 'O', 100, now()
+             FROM billing.subscriptions WHERE id = $3",
+        )
+        .bind(id)
+        .bind(customer)
+        .bind(subscription)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        order_of.insert(customer, id);
+    }
+    let mut payment_of = BTreeMap::new();
+    for (&buyer, &request) in top_up_of.iter().chain(&order_of) {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payments (id, provider, provider_payment_id, request_id,
+                 buyer_reseller_id, buyer_customer_id, amount_minor, currency, outcome)
+             SELECT $1, 'razorpay', $1::text, id, buyer_reseller_id, buyer_customer_id, 100, 'INR',
+                 'applied' FROM billing.payment_requests WHERE id = $2",
+        )
+        .bind(id)
+        .bind(request)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        payment_of.insert(buyer, id);
+    }
     Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
@@ -679,6 +741,8 @@ async fn scene(w: &World) -> Scene {
         domain_of,
         mail_of,
         top_up_of,
+        order_of,
+        payment_of,
         a,
         b,
         direct,
@@ -700,6 +764,8 @@ struct Caller<'a> {
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
     top_ups: BTreeSet<Uuid>,
+    orders: BTreeSet<Uuid>,
+    payments: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -716,6 +782,8 @@ impl Caller<'_> {
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
             Kind::TopUp => &self.top_ups,
+            Kind::PaymentRequest => &self.orders,
+            Kind::Payment => &self.payments,
         }
     }
 
@@ -727,6 +795,9 @@ impl Caller<'_> {
 }
 
 /// Permissions by role, as the plans of Phases 2 to 5 have them.
+/// Not a permission: masters have `wallets:manage` as well, but only the
+/// platform can pay back.
+const PLATFORM_WALLETS: &str = "wallets:manage on the platform";
 const SUPER: &[&str] = &[
     "users:read",
     "users:manage",
@@ -745,6 +816,7 @@ const SUPER: &[&str] = &[
     "billing:read",
     "billing:manage",
     "wallets:manage",
+    PLATFORM_WALLETS,
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -856,6 +928,8 @@ impl Scene {
         let (a, b) = (&self.a, &self.b);
         let caller =
             |user, holds, users: &[&User], resellers: &[Uuid], customers: &[Uuid]| Caller {
+                orders: BTreeSet::new(),
+                payments: BTreeSet::new(),
                 user,
                 holds,
                 users: users.iter().map(|user| user.id).collect(),
@@ -912,7 +986,7 @@ impl Scene {
         let mut all_customers = vec![a.customer];
         all_customers.extend(self.customers());
         let (under, own) = ([a.reseller], [a.customer]);
-        vec![
+        let mut callers = vec![
             caller(
                 &self.super_admin,
                 SUPER,
@@ -987,7 +1061,20 @@ impl Scene {
                 &[b.reseller],
                 &[b.customer],
             ),
-        ]
+        ];
+        for caller in &mut callers {
+            let mut buyers = caller.resellers.clone();
+            // Between a customer and the platform. No reseller sees it.
+            if ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&caller.user.role) || buyers.is_empty() {
+                buyers.extend(&caller.customers);
+            }
+            for buyer in &buyers {
+                let asked = self.top_up_of.get(buyer).or(self.order_of.get(buyer));
+                caller.orders.extend(asked);
+                caller.payments.extend(self.payment_of.get(buyer));
+            }
+        }
+        callers
     }
 }
 
@@ -1030,6 +1117,9 @@ async fn foreign_ids_do_not_exist() {
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
     let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
+    let mut orders = top_ups.clone();
+    orders.extend(scene.order_of.values());
+    let payments: Vec<Uuid> = scene.payment_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -1065,6 +1155,8 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
                 Kind::TopUp => &top_ups,
+                Kind::PaymentRequest => &orders,
+                Kind::Payment => &payments,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1223,7 +1315,8 @@ async fn the_same_requests_work_inside_the_scope() {
                 }
                 Kind::Customer if in_path => w.customer(Some(a.reseller)).await,
                 Kind::Customer => a.customer,
-                Kind::TopUp => scene.top_up_of[&a.reseller],
+                Kind::TopUp | Kind::PaymentRequest => scene.top_up_of[&a.reseller],
+                Kind::Payment => scene.payment_of[&a.reseller],
                 Kind::Reseller if top_up => a.master,
                 Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,

@@ -83,6 +83,19 @@ for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
   done
 done
 pass "each mail key is held by one process; the API has none for provisioning"
+# The secrets of Razorpay are optional.
+for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET; do
+  service="${pair%%:*}" secret="$(value "${pair##*:}")"
+  [[ -n "$secret" ]] || continue
+  for other in "${!passed[@]}"; do
+    if [[ "$other" == "$service" ]]; then
+      [[ "${passed[$other]}" == *"$secret"* ]] || fail "$service lacks ${pair##*:}"
+    else
+      [[ "${passed[$other]}" != *"$secret"* ]] || fail "$other holds ${pair##*:}"
+    fi
+  done
+done
+pass "the key of Razorpay is held by the billing worker only, the webhook secret by the API only"
 [[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
 pass "recovery administrator is gone"
 
@@ -107,6 +120,7 @@ pass "readiness recovers"
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
   [[ "$name" == STALWART_SETUP ]] && continue # a version number, no secret
+  [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
 done < .env
 grep -qF -- "$(value AUTH_ENCRYPTION_KEYS | cut -d: -f2)" <<<"$logs" && fail "encryption key appears in the logs"

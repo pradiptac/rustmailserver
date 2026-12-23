@@ -235,6 +235,8 @@ impl Call<'_> {
 
 pub struct World {
     pub router: Router,
+    /// The same API without the settings of Razorpay.
+    offline: Router,
     pub auth: Arc<Auth>,
     pub queue: Arc<FakeQueue>,
     pub engine: Arc<FakeEngine>,
@@ -357,15 +359,15 @@ impl World {
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let state = AppState::new(auth, domains, nodes, limits, proxies).with_online_payment(
-            WebhookSecrets {
-                current: WEBHOOK_SECRET.into(),
-                previous: Some(OLD_WEBHOOK_SECRET.into()),
-            },
-        );
+        let offline = AppState::new(auth, domains, nodes, limits, proxies);
+        let state = offline.clone().with_online_payment(WebhookSecrets {
+            current: WEBHOOK_SECRET.into(),
+            previous: Some(OLD_WEBHOOK_SECRET.into()),
+        });
         Self {
             auth: Arc::clone(&state.auth),
             router: router(state, Vec::new()),
+            offline: router(offline, Vec::new()),
             queue,
             engine: Arc::default(),
             internet,
@@ -426,6 +428,10 @@ impl World {
             .unwrap()
     }
 
+    pub fn switch_online_payment_off(&mut self) {
+        self.router = self.offline.clone();
+    }
+
     pub fn payment_worker(&self) -> resellermail_payments::Worker {
         let provider = Arc::new(self.razorpay.client());
         resellermail_payments::Worker::new(Arc::clone(&self.auth), provider)
@@ -439,11 +445,12 @@ impl World {
         }
     }
 
-    /// The same after every waiting time.
+    /// The same after every waiting time and every lease.
     pub async fn work_on_payments_later(&self) {
         for table in ["payment_requests", "refunds", "payment_webhooks"] {
-            let sql =
-                format!("UPDATE billing.{table} SET next_run_at = now(), leased_until = NULL");
+            let sql = format!(
+                "UPDATE billing.{table} SET next_run_at = now(), leased_until = leased_until - interval '1 hour'"
+            );
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .execute(&self.root)
                 .await

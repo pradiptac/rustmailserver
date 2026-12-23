@@ -12,6 +12,7 @@ use resellermail_api_common::{
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
+use resellermail_billing::Billing;
 use resellermail_billing::wallets::Wallets;
 use resellermail_domains::Domains;
 use resellermail_mailboxes::Mailboxes;
@@ -47,6 +48,7 @@ pub struct AppState {
     pub nodes: Nodes,
     pub payments: Payments,
     pub wallets: Wallets,
+    pub billing: Billing,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -66,6 +68,7 @@ impl AppState {
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
+            billing: Billing::new(Arc::clone(&auth)),
             domains,
             nodes,
             auth,
@@ -78,6 +81,7 @@ impl AppState {
     #[must_use]
     pub fn with_online_payment(mut self, secrets: WebhookSecrets) -> Self {
         self.payments = Payments::new(Arc::clone(&self.auth), Some(secrets));
+        self.billing = self.billing.with_online_payment();
         self
     }
 }

@@ -51,6 +51,8 @@ pub const CHECK: Limit = limit("check", 60, 600);
 /// Calls to Cloudflare per user. Each brings a token, so this also keeps the
 /// API from being used to try tokens out.
 pub const CLOUDFLARE: Limit = limit("cloudflare", 20, 600);
+/// Orders, changes and their previews, per user.
+pub const BILLING: Limit = limit("billing", 300, 3600);
 /// Reading and changing the mail queue, per user.
 pub const QUEUE: Limit = limit("queue", 60, 60);
 /// Entries, credit limits and top-ups of wallets, per user.
