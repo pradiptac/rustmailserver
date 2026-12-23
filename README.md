@@ -2,7 +2,12 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 6 implemented, waiting for acceptance. Still open: the test of Phase 4 with a real domain, and online payment with a real Razorpay test account.** The API manages resellers, customers, staff permissions, domains and mailboxes, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. Customers prove that they own a domain, get its DNS records checked, and can set them at Cloudflare. In their domains they create mailboxes, aliases and forwarding addresses, one by one or from a CSV file; the mail server limits how much each may send. The API also watches the mail server and its queue of waiting messages. Plans, prices per seller, subscriptions, prepaid wallets, GST invoices, online payment through Razorpay and API keys complete it. The portal has no screens for this yet. Mail from and to the internet has not been tested yet. Not ready for production.
+**Status: Phase 7 (portals) is being built. Not ready for production.** Still open: a real domain, mail from and to the internet, and online payment with a real Razorpay test account.
+
+- **Portals** for the platform, resellers and customers. A reseller can show customers its own name, logo, colour and address.
+- **Mail:** domains with proof of ownership and DNS checks, mailboxes, aliases, forwarding, CSV import, [Bulwark](https://github.com/bulwarkmail/webmail) as webmail.
+- **Sales:** plans, prices per seller, subscriptions, prepaid wallets, GST invoices as PDF, online payment through Razorpay.
+- **Operation:** state of the mail servers, queue of waiting mail, audit trail, API keys.
 
 ## Start
 
@@ -12,12 +17,18 @@ Needs Docker with Compose, OpenSSL and Python 3.
 scripts/dev-up.sh
 ```
 
-The first run compiles Stalwart from source, which takes a while. Later runs reuse the image. The script prints the addresses of the admin portal and API when everything is healthy, and can be repeated safely. After pulling a new version, use `scripts/dev-up.sh --build`.
+The first run compiles Stalwart from source, which takes a while. Later runs reuse the image. The script prints the addresses of the portals, webmail and API when everything is healthy, and can be repeated safely. After pulling a new version, use `scripts/dev-up.sh --build`.
 
 Create the first administrator. The command prints a link to set the password:
 
 ```bash
 docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api create-admin you@example.com
+```
+
+Or fill an empty system with demo resellers, customers and mailboxes. The accounts go into `.demo-accounts.json`:
+
+```bash
+python3 scripts/demo-data.py
 ```
 
 Emails of the platform go to a local mailbox at <http://127.0.0.1:8025>, never to real people.
@@ -44,6 +55,7 @@ docker compose --env-file .env -f infrastructure/compose/dev.yml down
 cargo test --workspace         # no services needed
 scripts/test-integration.sh    # API with throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs   # sign-in in a real browser; needs Playwright
+node scripts/test-webmail.mjs  # webmail and brands in a real browser
 scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker
@@ -65,6 +77,7 @@ scripts/test-environment.sh    # restarts services briefly
 [Security](docs/11-security-assessment.md) ·
 [Plan](docs/12-development-plan.md) ·
 [Billing](docs/13-billing.md) ·
+[Portals](docs/14-portals.md) ·
 [Open questions](docs/assumptions.md)
 
 ## Claude Code plugins

@@ -8,6 +8,9 @@ Reseller platform for hosted email: Rust control plane, Stalwart Community as ma
 scripts/dev-up.sh            # start everything (--build rebuilds our images)
 scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
+node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
+python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development
+scripts/api-types.sh         # after every change of the API: contract and types of the portals
 scripts/test-live.sh         # mail engine against the running Stalwart
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
@@ -23,7 +26,10 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 3. Modular monolith plus workers. No further services. Create a crate when its phase needs it.
 4. Stalwart stays behind the `MailEngine` trait. Never touch its tables and never reimplement SMTP, IMAP or JMAP.
 5. Verify every Stalwart call against the pinned source and a running server. Never invent method names. Community has no tenant administrators.
-6. Portals use Next.js, Tailwind CSS and **daisyUI** (not shadcn/ui). Use daisyUI component classes and theme colours; no hard-coded colours, because reseller branding swaps the theme.
+6. Portals use Next.js, Tailwind CSS and **daisyUI** (not shadcn/ui). Use daisyUI component classes and theme colours; no hard-coded colours, because reseller branding swaps the theme. Rules for screens: `docs/14-portals.md`.
+7. Left menu of every portal: icons on every entry, sections as an accordion with one open at a time.
+8. Footer at the bottom of the page body, not in the menu: "© year name · version" and "Developed by Altis Infonet Private Limited", linked to https://www.altisinfonet.com. In a branded portal the name is that of the brand.
+9. One version number in `Cargo.toml` and `frontend/package.json`. Raise it with every release and describe the change in `CHANGELOG.md`. The middle number is the phase.
 
 ## Code rules
 

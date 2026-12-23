@@ -6,6 +6,15 @@ The version is in `Cargo.toml`. The API, the workers and the portals show the sa
 
 Portals for the platform, resellers and customers.
 
+- Admin, reseller and customer portal on shared parts.
+- Resellers show their customers their own name, logo, colour and address.
+- Webmail (Bulwark), with the brand of the reseller.
+- Switches for IMAP, POP3, filter access and sending; app passwords can be listed and revoked, and end with every password reset.
+- Invoices and vouchers as PDF. A bank transfer can be taken back, with a refund voucher.
+- One email a day for each reseller instead of one for every renewal.
+- First orders that nobody pays end after 14 days.
+- Everybody can change their name and email address, administrators their company data and support contact.
+- Dashboards, search, list of wallets, and names instead of IDs in all lists.
 - One version number for everything, shown in the footer of every page.
 - The API describes every operation with a unique name. `resellermail-api openapi` prints the description.
 - Lists have a request limit of their own (300 a minute). Searching stays at 60.
