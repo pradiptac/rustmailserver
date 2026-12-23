@@ -24,8 +24,10 @@ export function BrandMark({ badge, href }: { badge?: string; href?: string }) {
       ) : (
         <Mails className="size-6 shrink-0 text-primary" aria-hidden />
       )}
-      <span className="truncate">{name}</span>
-      {badge && <span className="badge badge-outline badge-sm shrink-0">{badge}</span>}
+      <span className="min-w-0 leading-tight">
+        <span className="line-clamp-2 break-words">{name}</span>
+        {badge && <span className="block text-xs font-medium text-base-content/70">{badge} portal</span>}
+      </span>
     </>
   );
   const look = "flex min-w-0 items-center gap-2 text-lg font-semibold";
