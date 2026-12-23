@@ -3520,6 +3520,96 @@
         ]
       }
     },
+    "/api/v1/invoices/{id}/pdf": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "The PDF file of an invoice, credit note or voucher.",
+        "description": "It is written in the background after the document, usually within seconds, and\nnever changes. Until then (`pdf_ready` is `false`) the answer is 503 with\n`Retry-After`.",
+        "operationId": "get_invoices_id_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with the number of the document as name"
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not written yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/mail-nodes": {
       "get": {
         "tags": [
@@ -4297,7 +4387,8 @@
         "tags": [
           "mailboxes"
         ],
-        "summary": "Change the name or the size of a mailbox.",
+        "summary": "Change the name, the size or the allowed uses of a mailbox.",
+        "description": "`allowed.sending` covers mail programs and webmail. Each change of `allowed`\ncloses all open connections of the mailbox, also those that stay allowed:\nmail programs connect again by themselves. Mail programs show a use that is\noff as a wrong password or as an error of the server. A suspension applies\nbesides and does not change what is chosen here.",
         "operationId": "patch_mailboxes_id",
         "parameters": [
           {
@@ -4462,13 +4553,136 @@
         ]
       }
     },
+    "/api/v1/mailboxes/{id}/app-passwords": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "App passwords and API keys of a mailbox, as the mail server last had them.",
+        "description": "The owner makes them in the webmail; their secrets are shown only there and\nonly once. If the last check is older than a minute, this request asks for a\nnew one: `checking` is then true, and the list is current a few seconds later.",
+        "operationId": "get_mailboxes_id_app_passwords",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AppPasswords"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Revoke all app passwords and API keys of a mailbox.",
+        "description": "Done within seconds; `pending` is true until then. The programs that use\nthem are signed out. The password of the mailbox stays as it is: if someone\nelse may know it, set a new one instead, which revokes these as well.",
+        "operationId": "delete_mailboxes_id_app_passwords",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Mailbox"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/mailboxes/{id}/password": {
       "post": {
         "tags": [
           "mailboxes"
         ],
         "summary": "Set a new password for a mailbox.",
-        "description": "Mail programs are signed out within seconds. The audit log shows who did\nit, also to the customer. Not possible with an API key, because it opens the\nmail that is already there.",
+        "description": "Mail programs and webmail are signed out within seconds, and app passwords\nand API keys of the mailbox end. The audit log shows who did\nit, also to the customer. Not possible with an API key, because it opens the\nmail that is already there.",
         "operationId": "post_mailboxes_id_password",
         "parameters": [
           {
@@ -9422,6 +9636,14 @@
           "reference": {
             "type": "string",
             "description": "For example the number of a bank transfer. Each one can be entered once\nas payment, once as credit and once as debit."
+          },
+          "reverses": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ID of the entry of a payment that was entered here and did not last, for\nexample because the bank took it back. Only with a correction that is a\ndebit, and once for each payment. If the payment has a receipt voucher, a\nrefund voucher is written for the part that no invoice has used."
           }
         }
       },
@@ -9549,6 +9771,54 @@
             "type": "string",
             "format": "uuid",
             "description": "Whom the key acts for."
+          }
+        }
+      },
+      "ApiResponse_AppPasswords": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "checking",
+              "revoking"
+            ],
+            "properties": {
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the mail server had these. Absent before the first check."
+              },
+              "checking": {
+                "type": "boolean",
+                "description": "A newer check is on its way. Ask again in a few seconds."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AppPassword"
+                }
+              },
+              "revoking": {
+                "type": "boolean",
+                "description": "All of these are about to be revoked."
+              },
+              "two_step": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Signing in with the password also needs a code from an app. App\npasswords work without the code. Absent before the first check."
+              }
+            }
           }
         }
       },
@@ -10203,6 +10473,7 @@
               "aliases",
               "status",
               "access",
+              "allowed",
               "domain_suspended",
               "pending",
               "quota_bytes",
@@ -10221,6 +10492,9 @@
                   "type": "string"
                 },
                 "description": "Further addresses that deliver to this mailbox and can send from it."
+              },
+              "allowed": {
+                "$ref": "#/components/schemas/MailboxUses"
               },
               "checked_at": {
                 "type": [
@@ -10308,6 +10582,13 @@
                     "type": "null"
                   }
                 ]
+              },
+              "two_step": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
               },
               "used_bytes": {
                 "type": [
@@ -11936,12 +12217,106 @@
                 "type": "string",
                 "description": "The charge, the payment, or what a person entered."
               },
+              "reversed_by": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The correction that took this payment back."
+              },
+              "reverses": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The payment that this correction takes back."
+              },
               "sequence": {
                 "type": "integer",
                 "format": "int64",
                 "description": "Counts the entries of this wallet."
               }
             }
+          }
+        }
+      },
+      "AppPassword": {
+        "type": "object",
+        "description": "Opens the mailbox besides its password. The secret is not known here.",
+        "required": [
+          "kind",
+          "description"
+        ],
+        "properties": {
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string",
+            "description": "As the owner of the mailbox wrote it. May be empty."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Absent if it does not expire."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AppPasswordKind"
+          }
+        }
+      },
+      "AppPasswordKind": {
+        "type": "string",
+        "enum": [
+          "app_password",
+          "api_key"
+        ]
+      },
+      "AppPasswords": {
+        "type": "object",
+        "required": [
+          "items",
+          "checking",
+          "revoking"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the mail server had these. Absent before the first check."
+          },
+          "checking": {
+            "type": "boolean",
+            "description": "A newer check is on its way. Ask again in a few seconds."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppPassword"
+            }
+          },
+          "revoking": {
+            "type": "boolean",
+            "description": "All of these are about to be revoked."
+          },
+          "two_step": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Signing in with the password also needs a code from an app. App\npasswords work without the code. Absent before the first check."
           }
         }
       },
@@ -12318,6 +12693,17 @@
       "ChangeMailbox": {
         "type": "object",
         "properties": {
+          "allowed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeMailboxUses",
+                "description": "Only the fields that should change."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "type": [
               "string",
@@ -12334,6 +12720,41 @@
             "description": "Not below what the mailbox already holds."
           }
         }
+      },
+      "ChangeMailboxUses": {
+        "type": "object",
+        "description": "Absent fields stay as they are; of a new mailbox, all but `pop3` are on.",
+        "properties": {
+          "imap": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Reading with mail programs."
+          },
+          "manage_sieve": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Editing filters from mail programs."
+          },
+          "pop3": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Downloading with mail programs."
+          },
+          "sending": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "From mail programs and from webmail."
+          }
+        },
+        "additionalProperties": false
       },
       "ChangePassword": {
         "type": "object",
@@ -12712,6 +13133,17 @@
             },
             "description": "Further names in the same domain, as many as the subscription allows."
           },
+          "allowed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeMailboxUses",
+                "description": "Everything except POP3 is on if absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "type": [
               "string",
@@ -12990,7 +13422,8 @@
           "sgst_minor",
           "igst_minor",
           "total_minor",
-          "created_at"
+          "created_at",
+          "pdf_ready"
         ],
         "properties": {
           "buyer": {
@@ -13007,6 +13440,14 @@
             ],
             "format": "uuid",
             "description": "The invoice of a credit note, or the receipt voucher of a refund voucher."
+          },
+          "corrects_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Day on which that document was issued."
           },
           "corrects_number": {
             "type": [
@@ -13066,6 +13507,10 @@
             ],
             "format": "uuid",
             "description": "Payment that belongs to a voucher or to the invoice of a customer."
+          },
+          "pdf_ready": {
+            "type": "boolean",
+            "description": "Whether the PDF file can be downloaded. It is written in the background,\nusually within seconds."
           },
           "place_of_supply": {
             "type": "string",
@@ -14211,7 +14656,8 @@
                 "sgst_minor",
                 "igst_minor",
                 "total_minor",
-                "created_at"
+                "created_at",
+                "pdf_ready"
               ],
               "properties": {
                 "buyer": {
@@ -14228,6 +14674,14 @@
                   ],
                   "format": "uuid",
                   "description": "The invoice of a credit note, or the receipt voucher of a refund voucher."
+                },
+                "corrects_date": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "description": "Day on which that document was issued."
                 },
                 "corrects_number": {
                   "type": [
@@ -14287,6 +14741,10 @@
                   ],
                   "format": "uuid",
                   "description": "Payment that belongs to a voucher or to the invoice of a customer."
+                },
+                "pdf_ready": {
+                  "type": "boolean",
+                  "description": "Whether the PDF file can be downloaded. It is written in the background,\nusually within seconds."
                 },
                 "place_of_supply": {
                   "type": "string",
@@ -14653,6 +15111,7 @@
                 "aliases",
                 "status",
                 "access",
+                "allowed",
                 "domain_suspended",
                 "pending",
                 "quota_bytes",
@@ -14671,6 +15130,9 @@
                     "type": "string"
                   },
                   "description": "Further addresses that deliver to this mailbox and can send from it."
+                },
+                "allowed": {
+                  "$ref": "#/components/schemas/MailboxUses"
                 },
                 "checked_at": {
                   "type": [
@@ -14758,6 +15220,13 @@
                       "type": "null"
                     }
                   ]
+                },
+                "two_step": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
                 },
                 "used_bytes": {
                   "type": [
@@ -15727,6 +16196,22 @@
                   "type": "string",
                   "description": "The charge, the payment, or what a person entered."
                 },
+                "reversed_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The correction that took this payment back."
+                },
+                "reverses": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The payment that this correction takes back."
+                },
                 "sequence": {
                   "type": "integer",
                   "format": "int64",
@@ -15960,6 +16445,7 @@
           "aliases",
           "status",
           "access",
+          "allowed",
           "domain_suspended",
           "pending",
           "quota_bytes",
@@ -15978,6 +16464,9 @@
               "type": "string"
             },
             "description": "Further addresses that deliver to this mailbox and can send from it."
+          },
+          "allowed": {
+            "$ref": "#/components/schemas/MailboxUses"
           },
           "checked_at": {
             "type": [
@@ -16066,6 +16555,13 @@
               }
             ]
           },
+          "two_step": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Signing in also needs a code from an app, as the owner has set up. Known\nfrom the last check, absent before the first."
+          },
           "used_bytes": {
             "type": [
               "integer",
@@ -16149,6 +16645,34 @@
           "deleting",
           "purging"
         ]
+      },
+      "MailboxUses": {
+        "type": "object",
+        "description": "What the mailbox may be used for, as whoever manages it has chosen. `access`\napplies as well: whatever one of the two forbids is forbidden.",
+        "required": [
+          "imap",
+          "pop3",
+          "manage_sieve",
+          "sending"
+        ],
+        "properties": {
+          "imap": {
+            "type": "boolean",
+            "description": "Reading with mail programs. Webmail does not need it."
+          },
+          "manage_sieve": {
+            "type": "boolean",
+            "description": "Editing filters from mail programs. Webmail does not need it."
+          },
+          "pop3": {
+            "type": "boolean",
+            "description": "Downloading with mail programs, which usually deletes the mail here."
+          },
+          "sending": {
+            "type": "boolean",
+            "description": "From mail programs and from webmail."
+          }
+        }
       },
       "Me": {
         "type": "object",
@@ -16305,6 +16829,10 @@
           "password": {
             "type": "string",
             "format": "password"
+          },
+          "remove_two_step": {
+            "type": "boolean",
+            "description": "Also turns off the two-step sign-in of the mailbox, for someone who has\nlost the phone. Without it, signing in still needs the code."
           }
         }
       },
@@ -18396,6 +18924,7 @@
         "required": [
           "voucher",
           "number",
+          "issued_on",
           "amount_minor"
         ],
         "properties": {
@@ -18403,6 +18932,11 @@
             "type": "integer",
             "format": "int64",
             "description": "With tax."
+          },
+          "issued_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Of the voucher."
           },
           "number": {
             "type": "string"
@@ -18582,6 +19116,22 @@
           "reference": {
             "type": "string",
             "description": "The charge, the payment, or what a person entered."
+          },
+          "reversed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The correction that took this payment back."
+          },
+          "reverses": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The payment that this correction takes back."
           },
           "sequence": {
             "type": "integer",

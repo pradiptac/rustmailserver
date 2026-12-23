@@ -24,9 +24,9 @@ FROM docker.io/library/debian:trixie-slim
 RUN apt-get update \
     && apt-get install -yq --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd -r -u 10001 -s /usr/sbin/nologin -M resellermail \
-    # The usage worker writes to volumes here, which take over the owner.
-    && install -d -o resellermail /var/lib/resellermail/webmail /var/lib/resellermail/proxy
+    && useradd -r -u 10001 -s /usr/sbin/nologin -M resellermail
+# The usage worker writes to volumes here, which take over the owner.
+RUN install -d -o resellermail /var/lib/resellermail/webmail /var/lib/resellermail/proxy
 COPY --from=builder /out/ /usr/local/bin/
 USER resellermail
 EXPOSE 8000

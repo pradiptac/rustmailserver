@@ -742,6 +742,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invoices/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The PDF file of an invoice, credit note or voucher.
+         * @description It is written in the background after the document, usually within seconds, and
+         *     never changes. Until then (`pdf_ready` is `false`) the answer is 503 with
+         *     `Retry-After`.
+         */
+        get: operations["get_invoices_id_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail-nodes": {
         parameters: {
             query?: never;
@@ -873,7 +895,14 @@ export interface paths {
         delete: operations["delete_mailboxes_id"];
         options?: never;
         head?: never;
-        /** Change the name or the size of a mailbox. */
+        /**
+         * Change the name, the size or the allowed uses of a mailbox.
+         * @description `allowed.sending` covers mail programs and webmail. Each change of `allowed`
+         *     closes all open connections of the mailbox, also those that stay allowed:
+         *     mail programs connect again by themselves. Mail programs show a use that is
+         *     off as a wrong password or as an error of the server. A suspension applies
+         *     besides and does not change what is chosen here.
+         */
         patch: operations["patch_mailboxes_id"];
         trace?: never;
     };
@@ -894,6 +923,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * App passwords and API keys of a mailbox, as the mail server last had them.
+         * @description The owner makes them in the webmail; their secrets are shown only there and
+         *     only once. If the last check is older than a minute, this request asks for a
+         *     new one: `checking` is then true, and the list is current a few seconds later.
+         */
+        get: operations["get_mailboxes_id_app_passwords"];
+        put?: never;
+        post?: never;
+        /**
+         * Revoke all app passwords and API keys of a mailbox.
+         * @description Done within seconds; `pending` is true until then. The programs that use
+         *     them are signed out. The password of the mailbox stays as it is: if someone
+         *     else may know it, set a new one instead, which revokes these as well.
+         */
+        delete: operations["delete_mailboxes_id_app_passwords"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes/{id}/password": {
         parameters: {
             query?: never;
@@ -905,7 +962,8 @@ export interface paths {
         put?: never;
         /**
          * Set a new password for a mailbox.
-         * @description Mail programs are signed out within seconds. The audit log shows who did
+         * @description Mail programs and webmail are signed out within seconds, and app passwords
+         *     and API keys of the mailbox end. The audit log shows who did
          *     it, also to the customer. Not possible with an API key, because it opens the
          *     mail that is already there.
          */
@@ -2147,6 +2205,14 @@ export interface components {
              *     as payment, once as credit and once as debit.
              */
             reference: string;
+            /**
+             * Format: uuid
+             * @description ID of the entry of a payment that was entered here and did not last, for
+             *     example because the bank took it back. Only with a correction that is a
+             *     debit, and once for each payment. If the payment has a receipt voucher, a
+             *     refund voucher is written for the part that no invoice has used.
+             */
+            reverses?: string | null;
         };
         Alias: {
             address: string;
@@ -2197,6 +2263,26 @@ export interface components {
              * @description Whom the key acts for.
              */
             user_id: string;
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_AppPasswords: {
+            data: {
+                /**
+                 * Format: date-time
+                 * @description When the mail server had these. Absent before the first check.
+                 */
+                checked_at?: string | null;
+                /** @description A newer check is on its way. Ask again in a few seconds. */
+                checking: boolean;
+                items: components["schemas"]["AppPassword"][];
+                /** @description All of these are about to be revoked. */
+                revoking: boolean;
+                /**
+                 * @description Signing in with the password also needs a code from an app. App
+                 *     passwords work without the code. Absent before the first check.
+                 */
+                two_step?: boolean | null;
+            };
         };
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Availability: {
@@ -2372,6 +2458,7 @@ export interface components {
                 address: string;
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
+                allowed: components["schemas"]["MailboxUses"];
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -2410,6 +2497,11 @@ export interface components {
                 quota_bytes: number;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+                /**
+                 * @description Signing in also needs a code from an app, as the owner has set up. Known
+                 *     from the last check, absent before the first.
+                 */
+                two_step?: boolean | null;
                 /**
                  * Format: int64
                  * @description At the last check. Absent before the first.
@@ -2999,11 +3091,53 @@ export interface components {
                 /** @description The charge, the payment, or what a person entered. */
                 reference: string;
                 /**
+                 * Format: uuid
+                 * @description The correction that took this payment back.
+                 */
+                reversed_by?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The payment that this correction takes back.
+                 */
+                reverses?: string | null;
+                /**
                  * Format: int64
                  * @description Counts the entries of this wallet.
                  */
                 sequence: number;
             };
+        };
+        /** @description Opens the mailbox besides its password. The secret is not known here. */
+        AppPassword: {
+            /** Format: date-time */
+            created_at?: string | null;
+            /** @description As the owner of the mailbox wrote it. May be empty. */
+            description: string;
+            /**
+             * Format: date-time
+             * @description Absent if it does not expire.
+             */
+            expires_at?: string | null;
+            kind: components["schemas"]["AppPasswordKind"];
+        };
+        /** @enum {string} */
+        AppPasswordKind: "app_password" | "api_key";
+        AppPasswords: {
+            /**
+             * Format: date-time
+             * @description When the mail server had these. Absent before the first check.
+             */
+            checked_at?: string | null;
+            /** @description A newer check is on its way. Ask again in a few seconds. */
+            checking: boolean;
+            items: components["schemas"]["AppPassword"][];
+            /** @description All of these are about to be revoked. */
+            revoking: boolean;
+            /**
+             * @description Signing in with the password also needs a code from an app. App
+             *     passwords work without the code. Absent before the first check.
+             */
+            two_step?: boolean | null;
         };
         /** @enum {string} */
         AuditCategory: "security" | "admin";
@@ -3132,6 +3266,7 @@ export interface components {
             destinations: string[];
         };
         ChangeMailbox: {
+            allowed?: components["schemas"]["ChangeMailboxUses"] | null;
             /** @description Empty to remove it. */
             display_name?: string | null;
             /**
@@ -3139,6 +3274,17 @@ export interface components {
              * @description Not below what the mailbox already holds.
              */
             quota_bytes?: number | null;
+        };
+        /** @description Absent fields stay as they are; of a new mailbox, all but `pop3` are on. */
+        ChangeMailboxUses: {
+            /** @description Reading with mail programs. */
+            imap?: boolean | null;
+            /** @description Editing filters from mail programs. */
+            manage_sieve?: boolean | null;
+            /** @description Downloading with mail programs. */
+            pop3?: boolean | null;
+            /** @description From mail programs and from webmail. */
+            sending?: boolean | null;
         };
         ChangePassword: {
             /** Format: password */
@@ -3297,6 +3443,7 @@ export interface components {
             address: string;
             /** @description Further names in the same domain, as many as the subscription allows. */
             aliases?: string[];
+            allowed?: components["schemas"]["ChangeMailboxUses"] | null;
             display_name?: string | null;
             /**
              * Format: password
@@ -3382,6 +3529,11 @@ export interface components {
              * @description The invoice of a credit note, or the receipt voucher of a refund voucher.
              */
             corrects?: string | null;
+            /**
+             * Format: date
+             * @description Day on which that document was issued.
+             */
+            corrects_date?: string | null;
             corrects_number?: string | null;
             /** Format: date-time */
             created_at: string;
@@ -3411,6 +3563,11 @@ export interface components {
              * @description Payment that belongs to a voucher or to the invoice of a customer.
              */
             payment?: string | null;
+            /**
+             * @description Whether the PDF file can be downloaded. It is written in the background,
+             *     usually within seconds.
+             */
+            pdf_ready: boolean;
             /** @description GST code of the state that gets the tax. */
             place_of_supply: string;
             place_of_supply_name: string;
@@ -3828,6 +3985,11 @@ export interface components {
                  * @description The invoice of a credit note, or the receipt voucher of a refund voucher.
                  */
                 corrects?: string | null;
+                /**
+                 * Format: date
+                 * @description Day on which that document was issued.
+                 */
+                corrects_date?: string | null;
                 corrects_number?: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -3857,6 +4019,11 @@ export interface components {
                  * @description Payment that belongs to a voucher or to the invoice of a customer.
                  */
                 payment?: string | null;
+                /**
+                 * @description Whether the PDF file can be downloaded. It is written in the background,
+                 *     usually within seconds.
+                 */
+                pdf_ready: boolean;
                 /** @description GST code of the state that gets the tax. */
                 place_of_supply: string;
                 place_of_supply_name: string;
@@ -3978,6 +4145,7 @@ export interface components {
                 address: string;
                 /** @description Further addresses that deliver to this mailbox and can send from it. */
                 aliases: string[];
+                allowed: components["schemas"]["MailboxUses"];
                 /** Format: date-time */
                 checked_at?: string | null;
                 /** Format: date-time */
@@ -4016,6 +4184,11 @@ export interface components {
                 quota_bytes: number;
                 status: components["schemas"]["MailboxStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+                /**
+                 * @description Signing in also needs a code from an app, as the owner has set up. Known
+                 *     from the last check, absent before the first.
+                 */
+                two_step?: boolean | null;
                 /**
                  * Format: int64
                  * @description At the last check. Absent before the first.
@@ -4369,6 +4542,16 @@ export interface components {
                 /** @description The charge, the payment, or what a person entered. */
                 reference: string;
                 /**
+                 * Format: uuid
+                 * @description The correction that took this payment back.
+                 */
+                reversed_by?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The payment that this correction takes back.
+                 */
+                reverses?: string | null;
+                /**
                  * Format: int64
                  * @description Counts the entries of this wallet.
                  */
@@ -4397,6 +4580,7 @@ export interface components {
             address: string;
             /** @description Further addresses that deliver to this mailbox and can send from it. */
             aliases: string[];
+            allowed: components["schemas"]["MailboxUses"];
             /** Format: date-time */
             checked_at?: string | null;
             /** Format: date-time */
@@ -4436,6 +4620,11 @@ export interface components {
             status: components["schemas"]["MailboxStatus"];
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
             /**
+             * @description Signing in also needs a code from an app, as the owner has set up. Known
+             *     from the last check, absent before the first.
+             */
+            two_step?: boolean | null;
+            /**
              * Format: int64
              * @description At the last check. Absent before the first.
              */
@@ -4471,6 +4660,20 @@ export interface components {
         };
         /** @enum {string} */
         MailboxStatus: "provisioning" | "active" | "suspended" | "deleting" | "purging";
+        /**
+         * @description What the mailbox may be used for, as whoever manages it has chosen. `access`
+         *     applies as well: whatever one of the two forbids is forbidden.
+         */
+        MailboxUses: {
+            /** @description Reading with mail programs. Webmail does not need it. */
+            imap: boolean;
+            /** @description Editing filters from mail programs. Webmail does not need it. */
+            manage_sieve: boolean;
+            /** @description Downloading with mail programs, which usually deletes the mail here. */
+            pop3: boolean;
+            /** @description From mail programs and from webmail. */
+            sending: boolean;
+        };
         MailNode: {
             /**
              * Format: date-time
@@ -4577,6 +4780,11 @@ export interface components {
         NewMailboxPassword: {
             /** Format: password */
             password: string;
+            /**
+             * @description Also turns off the two-step sign-in of the mailbox, for someone who has
+             *     lost the phone. Without it, signing in still needs the code.
+             */
+            remove_two_step?: boolean;
         };
         NewPassword: {
             /** Format: password */
@@ -5333,6 +5541,11 @@ export interface components {
              * @description With tax.
              */
             amount_minor: number;
+            /**
+             * Format: date
+             * @description Of the voucher.
+             */
+            issued_on: string;
             number: string;
             /** Format: uuid */
             voucher: string;
@@ -5402,6 +5615,16 @@ export interface components {
             /** @description The charge, the payment, or what a person entered. */
             reference: string;
             /**
+             * Format: uuid
+             * @description The correction that took this payment back.
+             */
+            reversed_by?: string | null;
+            /**
+             * Format: uuid
+             * @description The payment that this correction takes back.
+             */
+            reverses?: string | null;
+            /**
              * Format: int64
              * @description Counts the entries of this wallet.
              */
@@ -5428,6 +5651,7 @@ export type AdjustWallet = components['schemas']['AdjustWallet'];
 export type Alias = components['schemas']['Alias'];
 export type ApiError = components['schemas']['ApiError'];
 export type ApiKey = components['schemas']['ApiKey'];
+export type ApiResponseAppPasswords = components['schemas']['ApiResponse_AppPasswords'];
 export type ApiResponseAvailability = components['schemas']['ApiResponse_Availability'];
 export type ApiResponseBrandSettings = components['schemas']['ApiResponse_BrandSettings'];
 export type ApiResponseCloudflarePlan = components['schemas']['ApiResponse_CloudflarePlan'];
@@ -5473,6 +5697,9 @@ export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec
 export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
+export type AppPassword = components['schemas']['AppPassword'];
+export type AppPasswordKind = components['schemas']['AppPasswordKind'];
+export type AppPasswords = components['schemas']['AppPasswords'];
 export type AuditCategory = components['schemas']['AuditCategory'];
 export type AuditEntry = components['schemas']['AuditEntry'];
 export type Availability = components['schemas']['Availability'];
@@ -5489,6 +5716,7 @@ export type ChangeContact = components['schemas']['ChangeContact'];
 export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeMailbox = components['schemas']['ChangeMailbox'];
+export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
 export type ChangePassword = components['schemas']['ChangePassword'];
 export type ChangePlan = components['schemas']['ChangePlan'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
@@ -5570,6 +5798,7 @@ export type MailboxAccess = components['schemas']['MailboxAccess'];
 export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
+export type MailboxUses = components['schemas']['MailboxUses'];
 export type MailNode = components['schemas']['MailNode'];
 export type MailNodeCheck = components['schemas']['MailNodeCheck'];
 export type MailNodeCounts = components['schemas']['MailNodeCounts'];
@@ -7957,6 +8186,62 @@ export interface operations {
             };
         };
     };
+    get_invoices_id_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description `attachment` with the number of the document as name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not written yet */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mail_nodes: {
         parameters: {
             query?: never;
@@ -8460,6 +8745,88 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mailboxes_id_app_passwords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AppPasswords"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mailboxes_id_app_passwords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Mailbox"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
