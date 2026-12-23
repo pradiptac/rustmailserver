@@ -41,3 +41,10 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - The content security policy allows only scripts and styles with the nonce of the page (`server/security-policy.ts`).
 - The browser talks to its portal only. `server/forward.ts` passes API calls on, with a fixed list of headers. It adds no rights.
 - After the sign-in, only addresses of the same portal are possible (`lib/next-page.ts`).
+
+## Reseller portal
+
+- **Three kinds of people**: a master (resellers below it, invoices, online top-up), a reseller below a master (its wallet is kept by the master, so it sees whom to pay instead of a button), and staff, who only see what their role allows.
+- **Prices:** "Plans" shows what a plan costs the reseller, "My prices" what it takes, with the margin. A reseller never sees what its master pays.
+- **Dashboard:** the API counts the renewals of the next 7 days but does not say what they cost. So the portal only warns when the wallet is empty.
+- **Preview of the brand colour:** `lib/brand-colors.ts` repeats the calculation of `crates/brands/src/color.rs`. The browser test compares both.
