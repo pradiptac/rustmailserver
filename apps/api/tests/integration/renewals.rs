@@ -106,8 +106,9 @@ async fn ends_in(w: &World, subscription: Uuid, days: i32) {
              anchor_day = extract(day FROM billing.today() + $2),
              next_run_at = now(), leased_until = NULL,
              notices = ARRAY(
-                 SELECT CASE WHEN n LIKE 'last_day:%' THEN 'last_day:' ||
-                     (substr(n, 10)::date + (billing.today() + $2 - period_end)) ELSE n END
+                 SELECT CASE WHEN n LIKE '%:%' THEN split_part(n, ':', 1) || ':' ||
+                     (split_part(n, ':', 2)::date + (billing.today() + $2 - period_end))
+                     ELSE n END
                  FROM unnest(notices) n)
          WHERE id = $1",
     )
@@ -812,16 +813,96 @@ async fn a_link_for_the_renewal_is_worth_nothing_after_the_block() {
     let (Shop { w, .. }, _, _, id) = direct().await;
     ends_in(&w, id, -6).await;
     run(&w).await;
-    ends_in(&w, id, -7).await;
-    run(&w).await;
+    // One day more, because the payment may have been overlooked.
+    for (left, status) in [(-7, "grace"), (-8, "blocked")] {
+        ends_in(&w, id, left).await;
+        run(&w).await;
+        assert_eq!(state(&w, id).await.status, status);
+    }
     let now = state(&w, id).await;
-    assert_eq!((now.status.as_str(), now.blocked), ("blocked", true));
+    assert!(now.blocked);
     let asked = requests(&w, id).await;
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].1, "cancelling");
     assert!(!pay(&w, asked[0].0).await);
     assert_eq!(state(&w, id).await, now);
     assert!(charges(&w, id).await.is_empty());
+}
+
+/// A direct customer with a link that can be paid, on the last day.
+async fn last_day_with_link() -> (Shop, Uuid, Uuid) {
+    let (shop, _, _, id) = direct().await;
+    ends_in(&shop.w, id, -6).await;
+    run(&shop.w).await;
+    shop.w.work_on_payments().await;
+    let asked = requests(&shop.w, id).await;
+    assert_eq!((asked.len(), asked[0].1.as_str()), (1, "open"));
+    (shop, id, asked[0].0)
+}
+
+async fn visit_again(w: &World) {
+    w.sql("UPDATE billing.subscriptions SET next_run_at = now()")
+        .await;
+    run(w).await;
+}
+
+/// Neither blocked nor paid back, although nobody told us of the payment.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn paid_on_the_last_day_counts_even_if_the_notification_is_lost() {
+    let (Shop { w, .. }, id, request) = last_day_with_link().await;
+    w.razorpay.pay(request);
+    ends_in(&w, id, -7).await;
+    let end = state(&w, id).await.period_end;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "grace");
+    // The question is due now, not only after its usual pause.
+    w.work_on_payments().await;
+    run(&w).await;
+    let now = state(&w, id).await;
+    assert_eq!((now.status.as_str(), now.blocked), ("active", false));
+    assert_eq!(now.period_start, end);
+    assert_eq!(requests(&w, id).await[0].1, "paid");
+    let refunds: i64 = sqlx::query_scalar("SELECT count(*) FROM billing.refunds")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    assert_eq!(refunds, 0);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_link_that_expires_unpaid_ends_in_the_block() {
+    let (Shop { w, .. }, id, _) = last_day_with_link().await;
+    ends_in(&w, id, -7).await;
+    w.sql("UPDATE billing.payment_requests SET expires_at = now() - interval '1 hour'")
+        .await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "grace");
+    w.work_on_payments().await;
+    visit_again(&w).await;
+    let now = state(&w, id).await;
+    assert_eq!((now.status.as_str(), now.blocked), ("blocked", true));
+    // After the deadline nobody is asked again.
+    let asked = requests(&w, id).await;
+    assert_eq!((asked.len(), asked[0].1.as_str()), (1, "expired"));
+}
+
+/// Without an answer from the provider nobody goes on for free for ever.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_outage_of_the_provider_puts_the_block_off_by_one_day() {
+    let (Shop { w, .. }, id, _) = last_day_with_link().await;
+    ends_in(&w, id, -7).await;
+    for _ in 0..3 {
+        visit_again(&w).await;
+        assert_eq!(state(&w, id).await.status, "grace");
+    }
+    assert_eq!(requests(&w, id).await.len(), 1);
+    ends_in(&w, id, -8).await;
+    run(&w).await;
+    assert_eq!(state(&w, id).await.status, "blocked");
+    assert_eq!(requests(&w, id).await[0].1, "cancelling");
 }
 
 #[tokio::test]
