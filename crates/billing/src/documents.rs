@@ -413,7 +413,9 @@ pub async fn for_top_up(
     payment: Uuid,
 ) -> Result<Option<Uuid>, BillingError> {
     let paid = sqlx::query!(
-        "SELECT buyer_reseller_id, amount_minor, outcome FROM billing.payments WHERE id = $1",
+        r#"SELECT buyer_reseller_id, amount_minor, outcome,
+                  (created_at AT TIME ZONE 'Asia/Kolkata')::date AS "day!"
+           FROM billing.payments WHERE id = $1"#,
         payment
     )
     .fetch_optional(&mut *conn)
@@ -427,7 +429,8 @@ pub async fn for_top_up(
     if let Some(known) = of_payment(conn, DocumentKind::ReceiptVoucher, payment).await? {
         return Ok(Some(known));
     }
-    receipt_voucher(conn, reseller, paid.amount_minor, (Some(payment), None)).await
+    let source = (Some(payment), None);
+    receipt_voucher(conn, reseller, paid.amount_minor, paid.day, source).await
 }
 
 /// Receipt voucher for money that a person entered in a wallet. `None` for any
@@ -437,8 +440,10 @@ pub async fn for_manual_payment(
     ledger_entry: Uuid,
 ) -> Result<Option<Uuid>, BillingError> {
     let paid = sqlx::query!(
-        "SELECT l.reseller_id, l.credit_minor, l.kind, r.parent_id FROM reseller.wallet_ledger l
-         JOIN reseller.resellers r ON r.id = l.reseller_id WHERE l.id = $1",
+        r#"SELECT l.reseller_id, l.credit_minor, l.kind, r.parent_id,
+                  (l.created_at AT TIME ZONE 'Asia/Kolkata')::date AS "day!"
+           FROM reseller.wallet_ledger l
+           JOIN reseller.resellers r ON r.id = l.reseller_id WHERE l.id = $1"#,
         ledger_entry
     )
     .fetch_optional(&mut *conn)
@@ -458,7 +463,7 @@ pub async fn for_manual_payment(
         return Ok(known);
     }
     let source = (None, Some(ledger_entry));
-    receipt_voucher(conn, paid.reseller_id, paid.credit_minor, source).await
+    receipt_voucher(conn, paid.reseller_id, paid.credit_minor, paid.day, source).await
 }
 
 /// The same in the transaction of the entry. If it fails, everything else in
@@ -477,15 +482,16 @@ pub(crate) async fn try_manual_payment(
     }
 }
 
-/// For money from a payment or an entry in the wallet.
+/// For money from a payment or an entry in the wallet. The tax was due on the
+/// `day` on which it came, however late the voucher is written.
 async fn receipt_voucher(
     conn: &mut PgConnection,
     reseller: Uuid,
     amount: i64,
+    day: Date,
     (payment, ledger_entry): (Option<Uuid>, Option<Uuid>),
 ) -> Result<Option<Uuid>, BillingError> {
     let buyer = Buyer::Reseller(reseller);
-    let day = today(conn).await?;
     let settings = sqlx::query!(
         "SELECT legal_name, address, state_code, gstin, receipt_vouchers FROM billing.tax_settings
          WHERE valid_from <= $1 ORDER BY valid_from DESC, id DESC LIMIT 1",
@@ -523,7 +529,7 @@ async fn receipt_voucher(
         ledger_entry,
         ..NewDocument::new(
             DocumentKind::ReceiptVoucher,
-            day,
+            today(conn).await?,
             buyer,
             (&seller, &party),
             &items,

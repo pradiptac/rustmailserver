@@ -527,3 +527,35 @@ async fn a_missing_voucher_is_written_later() {
     assert_eq!(vouchers(&w).await, written);
     books_are_right(&w).await;
 }
+
+/// The tax belongs to the day on which the money came.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_late_voucher_has_the_tax_of_the_day_of_the_money() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    platform_can_sell(&w).await;
+    adjust(&w, &p.platform, p.t.master, "k", payment(1180, "A"))
+        .await
+        .expect(201);
+    assert_eq!(vouchers(&w).await, []);
+    w.sql(
+        "UPDATE reseller.wallet_ledger SET created_at = created_at - interval '3 days';
+         INSERT INTO billing.tax_settings (id, valid_from, legal_name, address, state_code, gstin,
+             sac, rate_bp, receipt_vouchers, created_by)
+         SELECT gen_random_uuid(), billing.today() - 1, 'New', address, state_code, gstin, sac,
+             500, false, created_by FROM billing.tax_settings",
+    )
+    .await;
+    can_be_invoiced(&w, p.t.master).await;
+    w.billing_worker().write_missing_vouchers().await.unwrap();
+    assert_eq!(vouchers(&w).await, [(1180, 90, "A".to_owned())]);
+    let today: bool = sqlx::query_scalar(
+        "SELECT issued_on = billing.today() AND seller ->> 'legal_name' = 'P'
+         FROM billing.documents",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert!(today);
+}
