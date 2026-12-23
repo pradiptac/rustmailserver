@@ -28,7 +28,7 @@ UUIDv7 primary keys; `timestamptz` in UTC; money as `bigint` minor units plus `c
 
 | Table | Key points |
 |---|---|
-| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked` |
+| `users` | One home tenant (`tenant_kind`, `reseller_id`, `customer_id`); email unique across the platform, lower case; status `invited`, `active` or `blocked`; `blocked_rank` is the rank of whoever blocked them |
 | `roles`, `role_tenants`, `permissions`, `role_permissions` | Seeded by migration, read-only for the application. A test compares them with the Rust enums. |
 | `user_roles` | One role per user. Foreign keys refuse a role that does not fit the tenant. |
 | `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
@@ -133,5 +133,7 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 | `reseller:<id>` | The reseller, those below it, their customers and all their users |
 | `customer:<id>` | The customer and its users |
 | missing or unknown | Nothing |
+
+Policies find the visible tenants once per statement and compare IDs. Never call a function with a column of the row in a policy: that cost 0.1 ms per row and made one search take minutes on 600,000 entries.
 
 The setting ends with the transaction; a session-wide one would leak to the next user of the pooled connection. The pool is private to `rbac::Db`, so a query without a scope cannot be written elsewhere. A test fails if a new table with tenant data has no policy.

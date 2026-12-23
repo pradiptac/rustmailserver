@@ -25,6 +25,12 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded | Planned, 7 |
 | Supply chain | Lock files, pinned Stalwart commit, `cargo audit` and `pnpm audit` in CI | Done |
 
+## Review of Phase 1
+
+An independent review of the finished code found no way around sign-in, MFA or the tenant boundary, and eleven smaller defects. Ten are fixed: a password change could overwrite a reset that happened meanwhile; audit searches could occupy all database connections; the portal buffered requests of any size; customers saw the IP address of platform staff; a block from above could be lifted from below; a copied refresh token survived a password change; strangers could use up someone's reset links; a key rotation could lose queued emails; signing out and blocking could deadlock; a forwarded address was believed without a proxy.
+
+Open: an invitation that was never accepted occupies its address for good. Phase 2 adds cancelling it (**proposal**).
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.
@@ -32,7 +38,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 - Base images are pinned by tag, not digest, until Phase 10.
 
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
-- A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs.
+- A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs. Both stay in the same session until it is replaced or ended.
 - Someone who has the password of an account that must have MFA, but has not set it up yet, can set it up first. The invitation link is the protection until then.
 - Reads by staff are not audited, only changes. Support access to customer data gets its own rule in Phase 9.
 

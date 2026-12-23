@@ -5,15 +5,15 @@
 | Passwords | Argon2id, 19 MiB, 2 iterations, 1 lane as a minimum; tuned on production hardware. Rehash at sign-in when parameters change. Parallel hashes are limited to the number of CPUs. 12 to 128 characters; easily guessed ones are refused. |
 | Access token | JWT, 10 minutes, EdDSA, with `kid` for key rotation. Contains user and session ID, **no roles**, so a role change applies at once. |
 | Refresh token | 256 random bits, 30 days, stored as SHA-256, replaced on every use. |
-| Reuse detection | A used refresh token seen again ends the whole session. A 10-second grace window covers two tabs refreshing together. A session ends after 90 days in any case. |
+| Reuse detection | A used refresh token seen again ends the whole session. A 10-second grace window covers two tabs refreshing together. A session ends after 90 days in any case. A new password, new MFA or "end all others" also replaces the current session, so a copied token does not survive it. |
 | Browser storage | Refresh token in an `HttpOnly; Secure; SameSite=Strict` cookie limited to `/api/v1/auth`. Access token in memory. Tabs share it and take turns refreshing. |
 | CSRF | State-changing calls need the `Authorization` header, which another site cannot send. The refresh endpoint also checks `Origin`. |
 | MFA | TOTP with replay protection and ten single-use recovery codes. **Mandatory** for `SUPER_ADMIN`, `MASTER_RESELLER` and `SUPPORT_AGENT`: until it is set up, the session can do nothing else. Five wrong codes end the sign-in. |
 | Lockout | Growing delay per account in PostgreSQL: after 5 attempts, up to 60 seconds for passwords and 15 minutes for codes. Addresses the user signed in from in the last 30 days have their own counter, so an attacker elsewhere cannot keep the user out. No permanent lock. |
-| Rate limits | Per client address in Redis (IPv6: per /64). Without Redis nobody can sign in, and existing sessions continue. `X-Forwarded-For` counts only behind `RM__HTTP__TRUSTED_PROXIES`. |
+| Rate limits | Per client address in Redis (IPv6: per /64). Without Redis nobody can sign in, and existing sessions continue. Password checks and audit searches are limited per user. `X-Forwarded-For` counts only behind `RM__HTTP__TRUSTED_PROXIES`. |
 | Enumeration | Login gives the same answer and takes the same time for unknown addresses. The API only queues a reset request; the worker looks the address up. |
 | Revocation | Session, role and tenant status are read from PostgreSQL on every request, so blocking someone works at once. |
-| Links | Invitation 3 days, reset 30 minutes, once each. The token is in the URL fragment, which never reaches a server log. |
+| Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. The token is in the URL fragment, which never reaches a server log. |
 | API keys | Phase 5 (**proposal**): `rm_live_<prefix>_<secret>`, hashed, scoped, optional network list. |
 
 ## Keys
@@ -21,7 +21,7 @@
 | Setting | Content | Rotation |
 |---|---|---|
 | `RM__AUTH__SIGNING_KEY` | Ed25519 private key, PKCS#8 in base64 | Set the new key and put the old *public* key into `RM__AUTH__PREVIOUS_PUBLIC_KEYS` for 10 minutes |
-| `RM__AUTH__ENCRYPTION_KEYS` | `id:base64`, comma-separated. The first encrypts, all decrypt. | Put a new key first; keep the old one while data uses it |
+| `RM__AUTH__ENCRYPTION_KEYS` | `id:base64`, comma-separated. The first encrypts, all decrypt. | Add the new key *behind* the old one everywhere, restart, then move it to the front. Keep the old one while data uses it |
 
 Losing the encryption key means that everyone with MFA has to set it up again. Back it up apart from the database.
 

@@ -4,7 +4,7 @@
 |---|---|---|
 | 0 | Foundation, plus the provisioning proof from Phase 3 | Services healthy; live test passes |
 | 1 | Authentication, RBAC, audit, account emails, sign-in screens | Route matrix: no cross-tenant access |
-| 2 | Resellers, customers, staff | Same matrix over the hierarchy |
+| 2 | Resellers, customers, staff, cancelling invitations | Same matrix over the hierarchy |
 | 3 | Rest of the mail engine: queue and node health, forwarding decision | Live tests |
 | 4 | Domains, DNS, Cloudflare | A real domain verified |
 | 5 | Mailboxes, jobs, reconciliation, basic outbound limits | Lifecycle through the API; worker killed mid-job |

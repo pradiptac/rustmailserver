@@ -13,8 +13,9 @@ use crate::{Auth, AuthError, Notice, UserRow, emails, normalize_email, record_ow
 
 const INVITATION_DAYS: i32 = 3;
 const RESET_MINUTES: i32 = 30;
-/// Reset emails one address can receive per hour.
-const RESETS_PER_HOUR: i64 = 3;
+/// Usable reset links one user can have. Used and expired ones do not count:
+/// strangers who ask for links cannot leave the user without one.
+const MAX_OPEN_RESETS: i64 = 3;
 
 pub(crate) async fn store_password(
     conn: &mut PgConnection,
@@ -122,14 +123,14 @@ impl Auth {
             r#"SELECT u.id,
                       (SELECT count(*) FROM identity.user_tokens t
                        WHERE t.user_id = u.id AND t.purpose = 'password_reset'
-                         AND t.created_at > now() - interval '1 hour') AS "recent!"
+                         AND t.used_at IS NULL AND t.expires_at > now()) AS "open!"
                FROM identity.users u
                WHERE u.email = $1 AND u.status = 'active' FOR UPDATE"#,
             email
         )
         .fetch_optional(tx.conn())
         .await?;
-        let Some(user) = user.filter(|user| user.recent < RESETS_PER_HOUR) else {
+        let Some(user) = user.filter(|user| user.open < MAX_OPEN_RESETS) else {
             return Ok(());
         };
         let id = UserId::from_uuid(user.id);

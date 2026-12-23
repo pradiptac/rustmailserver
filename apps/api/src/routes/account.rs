@@ -1,19 +1,20 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_auth::{LoginRecord, SessionInfo};
+use resellermail_auth::{LoginRecord, SessionInfo, Tokens};
 use resellermail_core::SessionId;
-use resellermail_rbac::{Permission, Role, Stage};
+use resellermail_rbac::{Identity, Permission, Role, Stage};
 use resellermail_users::TenantRef;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::auth::{Code, SignIn, SignInStage, signed_in};
+use super::auth::{Code, SignIn, SignInStage, refresh_cookie, signed_in};
 use crate::{
     app::AppState,
     error::Result,
     extract::{AnySession, Body, ClientInfo, Id, PageParams, Params, SignedIn},
+    limits,
 };
 
 #[derive(Serialize, ToSchema)]
@@ -81,22 +82,34 @@ pub struct Ended {
     pub ended: u64,
 }
 
-/// Sign out everywhere.
+#[derive(Serialize, ToSchema)]
+pub struct EndedOwn {
+    /// Number of sessions that were ended.
+    ended: u64,
+    /// With `keep_current`: replaces the tokens of this session.
+    sign_in: Option<SignIn>,
+}
+
+/// Every check of a password costs CPU time and, if it succeeds, an email.
+async fn limit_confirmations(state: &AppState, identity: &Identity) -> Result<()> {
+    let who = identity.user_id.to_string();
+    Ok(state.limits.check(limits::CONFIRM, &who).await?)
+}
+
+/// Sign out everywhere, or everywhere else.
 #[utoipa::path(delete, path = "/api/v1/me/sessions", tag = "account", params(EndSessions),
-    security(("access_token" = [])), responses((status = 200, body = ApiResponse<Ended>)))]
+    security(("access_token" = [])), responses((status = 200, body = ApiResponse<EndedOwn>)))]
 pub async fn end_sessions(
     State(state): State<AppState>,
     SignedIn(identity): SignedIn,
     ClientInfo(client): ClientInfo,
     Params(params): Params<EndSessions>,
-) -> Result<ApiResponse<Ended>> {
-    let ended = state
+) -> Result<axum::response::Response> {
+    let (ended, tokens) = state
         .auth
         .end_own_sessions(&identity, params.keep_current, &client)
         .await?;
-    Ok(ApiResponse {
-        data: Ended { ended },
-    })
+    Ok(with_tokens(tokens, |sign_in| EndedOwn { ended, sign_in }))
 }
 
 /// End one of your own sessions.
@@ -140,21 +153,23 @@ pub struct ChangePassword {
     password: SecretString,
 }
 
-/// Change your own password. Ends your other sessions.
+/// Change your own password. Ends all sessions and starts a new one here.
 #[utoipa::path(post, path = "/api/v1/me/password", tag = "account",
     request_body = ChangePassword, security(("access_token" = [])),
-    responses((status = 204), (status = 401, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = ApiResponse<SignIn>), (status = 401, body = ApiError),
+              (status = 422, body = ApiError)))]
 pub async fn change_password(
     State(state): State<AppState>,
     SignedIn(identity): SignedIn,
     ClientInfo(client): ClientInfo,
     Body(body): Body<ChangePassword>,
-) -> Result<StatusCode> {
-    state
+) -> Result<axum::response::Response> {
+    limit_confirmations(&state, &identity).await?;
+    let tokens = state
         .auth
         .change_password(&identity, &body.current_password, &body.password, &client)
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(signed_in(tokens, Stage::Active))
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -184,6 +199,7 @@ pub async fn begin_mfa_setup(
     ClientInfo(client): ClientInfo,
     Body(body): Body<BeginMfaSetup>,
 ) -> Result<ApiResponse<MfaSetup>> {
+    limit_confirmations(&state, &identity).await?;
     let setup = state
         .auth
         .begin_mfa_setup(
@@ -211,7 +227,7 @@ pub struct RecoveryCodes {
 pub struct MfaConfirmed {
     /// Shown once. Each works one time.
     recovery_codes: Vec<String>,
-    /// Present if this completed a sign-in.
+    /// Replaces the tokens used for this request.
     sign_in: Option<SignIn>,
 }
 
@@ -229,29 +245,23 @@ pub async fn confirm_mfa_setup(
         .auth
         .confirm_mfa_setup(&identity, &body.code, &client)
         .await?;
-    let access = tokens.as_ref().map(|tokens| tokens.access.clone());
-    let mut response = ApiResponse {
-        data: MfaConfirmed {
-            recovery_codes,
-            sign_in: access.map(|access_token| SignIn {
-                access_token,
-                expires_in: resellermail_auth::ACCESS_TOKEN_SECONDS,
-                stage: SignInStage::Active,
-            }),
-        },
-    }
-    .into_response();
-    if let Some(tokens) = tokens {
-        let cookies = signed_in(tokens, Stage::Active);
-        response.headers_mut().extend(
-            cookies
-                .headers()
-                .get_all(axum::http::header::SET_COOKIE)
-                .iter()
-                .map(|value| (axum::http::header::SET_COOKIE, value.clone())),
-        );
-    }
-    Ok(response)
+    Ok(with_tokens(Some(tokens), |sign_in| MfaConfirmed {
+        recovery_codes,
+        sign_in,
+    }))
+}
+
+/// A response that carries new tokens next to other data.
+fn with_tokens<T: Serialize>(
+    tokens: Option<Tokens>,
+    data: impl FnOnce(Option<SignIn>) -> T,
+) -> axum::response::Response {
+    let Some(tokens) = tokens else {
+        return ApiResponse { data: data(None) }.into_response();
+    };
+    let cookie = refresh_cookie(&tokens);
+    let data = data(Some(SignIn::new(tokens, Stage::Active)));
+    (cookie, ApiResponse { data }).into_response()
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -271,6 +281,7 @@ pub async fn disable_mfa(
     ClientInfo(client): ClientInfo,
     Body(body): Body<PasswordAndCode>,
 ) -> Result<StatusCode> {
+    limit_confirmations(&state, &identity).await?;
     state
         .auth
         .disable_mfa(&identity, &body.password, &body.code, &client)
@@ -288,6 +299,7 @@ pub async fn new_recovery_codes(
     ClientInfo(client): ClientInfo,
     Body(body): Body<PasswordAndCode>,
 ) -> Result<ApiResponse<RecoveryCodes>> {
+    limit_confirmations(&state, &identity).await?;
     let recovery_codes = state
         .auth
         .new_recovery_codes(&identity, &body.password, &body.code, &client)

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert } from "@/components/form";
-import { call, errorText } from "@/lib/session";
+import { call, errorText, signedIn, type SignIn } from "@/lib/session";
 
 type Session = {
   id: string;
@@ -53,7 +53,9 @@ export function Sessions() {
     setError(null);
     setDone(null);
     try {
-      await call("DELETE", path);
+      const result = await call<{ sign_in?: SignIn } | undefined>("DELETE", path);
+      // Ending all others also gives this tab new tokens.
+      if (result?.sign_in) signedIn(result.sign_in);
       setDone(message);
     } catch (failure) {
       setError(errorText(failure));

@@ -30,6 +30,12 @@ pub const CODE: Limit = limit("code", 30, 300);
 pub const LINK: Limit = limit("link", 20, 600);
 pub const FORGOT: Limit = limit("forgot", 10, 3600);
 pub const INVITE: Limit = limit("invite", 100, 3600);
+/// Per user: each password check is expensive.
+pub const CONFIRM: Limit = limit("confirm", 20, 600);
+pub const SEARCH: Limit = Limit {
+    fail_open: true,
+    ..limit("search", 60, 60)
+};
 /// People who are signed in stay so without Redis.
 pub const REFRESH: Limit = Limit {
     fail_open: true,

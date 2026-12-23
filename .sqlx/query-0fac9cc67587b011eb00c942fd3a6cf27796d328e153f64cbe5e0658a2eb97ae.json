@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT a.id, a.created_at, a.category, a.action, a.actor_user_id,\n               u.email AS \"actor_email?\", a.resource_type, a.resource_id, a.reseller_id,\n               a.customer_id, host(a.ip) AS ip, a.request_id, a.detail\n        FROM audit.audit_logs a\n        LEFT JOIN identity.users u ON u.id = a.actor_user_id\n             AND ($1 OR u.customer_id = $3\n                  OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                       WHERE ancestor_id = $2)\n                  OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                       JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                       WHERE h.ancestor_id = $2))\n        WHERE ($1 OR a.customer_id = $3\n               OR a.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR a.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n          AND ($4::text IS NULL OR a.action = $4)\n          AND ($5::uuid IS NULL OR a.actor_user_id = $5)\n          AND ($6::uuid IS NULL OR a.resource_id = $6)\n          AND ($7::timestamptz IS NULL OR a.created_at >= $7)\n          AND ($8::timestamptz IS NULL OR a.created_at < $8)\n          AND ($9::uuid IS NULL OR a.id < $9)\n        ORDER BY a.id DESC\n        LIMIT $10\n        ",
+  "query": "\n        SELECT a.id AS \"id!\", a.created_at AS \"created_at!\", a.category AS \"category!\",\n               a.action AS \"action!\", a.actor_user_id AS \"actor_user_id?\",\n               u.email AS \"actor_email?\", a.resource_type AS \"resource_type!\",\n               a.resource_id AS \"resource_id!\", a.reseller_id AS \"reseller_id?\",\n               a.customer_id AS \"customer_id?\",\n               host(a.ip) AS \"ip?\",\n               a.request_id AS \"request_id?\",\n               a.detail AS \"detail!\"\n        FROM audit.audit_logs a LEFT JOIN identity.users u ON u.id = a.actor_user_id\n        WHERE ($1::text IS NULL OR a.action = $1)\n          AND ($2::uuid IS NULL OR a.actor_user_id = $2)\n          AND ($3::uuid IS NULL OR a.resource_id = $3)\n          AND ($4::timestamptz IS NULL OR a.created_at >= $4)\n          AND ($5::timestamptz IS NULL OR a.created_at < $5)\n          AND ($6::uuid IS NULL OR a.id < $6)\n        ORDER BY a.id DESC LIMIT $7\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "created_at",
+        "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "category",
+        "name": "category!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "action",
+        "name": "action!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "actor_user_id",
+        "name": "actor_user_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -71,7 +71,7 @@
       },
       {
         "ordinal": 6,
-        "name": "resource_type",
+        "name": "resource_type!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +82,7 @@
       },
       {
         "ordinal": 7,
-        "name": "resource_id",
+        "name": "resource_id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -93,7 +93,7 @@
       },
       {
         "ordinal": 8,
-        "name": "reseller_id",
+        "name": "reseller_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -104,7 +104,7 @@
       },
       {
         "ordinal": 9,
-        "name": "customer_id",
+        "name": "customer_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -115,13 +115,13 @@
       },
       {
         "ordinal": 10,
-        "name": "ip",
+        "name": "ip?",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
         "ordinal": 11,
-        "name": "request_id",
+        "name": "request_id?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -132,7 +132,7 @@
       },
       {
         "ordinal": 12,
-        "name": "detail",
+        "name": "detail!",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
@@ -144,9 +144,6 @@
     ],
     "parameters": {
       "Left": [
-        "Bool",
-        "Uuid",
-        "Uuid",
         "Text",
         "Uuid",
         "Uuid",
@@ -172,5 +169,5 @@
       false
     ]
   },
-  "hash": "ff296a007568851a4d4734527c7bca4c1693ed98d98d4daf4602776dad7230f8"
+  "hash": "0fac9cc67587b011eb00c942fd3a6cf27796d328e153f64cbe5e0658a2eb97ae"
 }

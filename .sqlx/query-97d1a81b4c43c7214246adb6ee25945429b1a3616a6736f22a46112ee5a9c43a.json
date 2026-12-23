@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT u.id, u.email, u.display_name, u.status, ur.role, u.tenant_kind, u.reseller_id,\n               u.customer_id, u.created_at,\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE ($1 OR u.customer_id = $3\n               OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n          AND ($4::uuid IS NULL OR u.id = $4)\n          AND ($5::text IS NULL OR u.status = $5)\n          AND ($6::uuid IS NULL OR u.id < $6)\n        ORDER BY u.id DESC\n        LIMIT $7\n        ",
+  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE u.id = $4 AND ($1 OR u.customer_id = $3\n               OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "email",
+        "name": "email!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "display_name",
+        "name": "display_name!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "status",
+        "name": "status!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "role",
+        "name": "role!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "tenant_kind",
+        "name": "tenant_kind!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +71,7 @@
       },
       {
         "ordinal": 6,
-        "name": "reseller_id",
+        "name": "reseller_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -82,7 +82,7 @@
       },
       {
         "ordinal": 7,
-        "name": "customer_id",
+        "name": "customer_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -93,7 +93,7 @@
       },
       {
         "ordinal": 8,
-        "name": "created_at",
+        "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -114,10 +114,7 @@
         "Bool",
         "Uuid",
         "Uuid",
-        "Uuid",
-        "Text",
-        "Uuid",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -133,5 +130,5 @@
       null
     ]
   },
-  "hash": "bd875061daf64d569c82c8127324f411e305f046d56058adc4596f280b434749"
+  "hash": "97d1a81b4c43c7214246adb6ee25945429b1a3616a6736f22a46112ee5a9c43a"
 }

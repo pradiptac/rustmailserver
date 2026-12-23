@@ -77,7 +77,9 @@ async fn handle(auth: &Auth, mailer: &Mailer, claimed: Claimed) -> anyhow::Resul
                 Err(error) => (error.to_string(), false),
             }
         }
-        Err(error) => (error.to_string(), true),
+        // For example during a key rotation, while this process does not know the
+        // new key yet.
+        Err(error) => (error.to_string(), false),
     };
     tracing::warn!(email_id = %id, attempt = claimed.attempt, permanent, %error, "email not sent");
     fail(auth.db(), &claimed, &error, permanent).await?;

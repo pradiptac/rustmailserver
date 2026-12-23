@@ -146,15 +146,17 @@ async fn optional_second_factor_can_be_replaced_and_removed() {
     let user = &tree.customer_admin;
     let token = w.sign_in(user).await;
     let other = w.sign_in(user).await;
-    let setup = async |body| {
+    let setup = async |token: &str, body| {
         w.post("/api/v1/me/mfa/setup", body)
-            .token(&token)
+            .token(token)
             .send()
             .await
     };
     // Someone at an unlocked computer does not know the password.
-    setup(json!({})).await.expect_error(403, "FORBIDDEN");
-    setup(json!({"password": "wrong-password-x"}))
+    setup(&token, json!({}))
+        .await
+        .expect_error(403, "FORBIDDEN");
+    setup(&token, json!({"password": "wrong-password-x"}))
         .await
         .expect_error(401, "INVALID_CREDENTIALS");
     let secret = w.begin_mfa(&token, json!({"password": PASSWORD})).await;
@@ -164,11 +166,17 @@ async fn optional_second_factor_can_be_replaced_and_removed() {
         .send()
         .await
         .expect(200);
-    assert_eq!(done.data()["sign_in"], json!(null));
-    w.get("/api/v1/me").token(&other).send().await.expect(401);
+    // Only the session that replaces this one goes on.
+    for old in [&token, &other] {
+        w.get("/api/v1/me").token(old).send().await.expect(401);
+    }
+    let token = done.data()["sign_in"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // Replacing needs the old factor, and an unfinished setup changes nothing.
-    setup(json!({"password": PASSWORD}))
+    setup(&token, json!({"password": PASSWORD}))
         .await
         .expect_error(403, "FORBIDDEN");
     let second = w
@@ -231,13 +239,16 @@ async fn password_change_and_reset_end_other_sessions() {
         .await
         .expect_error(422, "VALIDATION_FAILED");
     assert!(weak.body["error"]["fields"]["password"].is_string());
-    change(PASSWORD, NEW).await.expect(204);
-    w.get("/api/v1/me").token(&token).send().await.expect(200);
-    w.get("/api/v1/me")
-        .token(&other.token())
-        .send()
+    change(PASSWORD, PASSWORD)
         .await
-        .expect(401);
+        .expect_error(422, "VALIDATION_FAILED");
+    let changed = change(PASSWORD, NEW).await.expect(200);
+    for old in [&token, &other.token()] {
+        w.get("/api/v1/me").token(old).send().await.expect(401);
+    }
+    let token = changed.token();
+    w.get("/api/v1/me").token(&token).send().await.expect(200);
+    w.refresh(&changed.cookie().unwrap()).await.expect(200);
     w.refresh(&other.cookie().unwrap()).await.expect(401);
     w.login(&user.email, PASSWORD)
         .await
@@ -276,11 +287,16 @@ async fn password_change_and_reset_end_other_sessions() {
     assert!(w.audited("password.reset", user.id).await);
     w.deliver().await;
 
-    // Three emails an hour, one of them already used.
+    // Three usable links at a time. Once they expire, the owner gets a new one,
+    // so strangers cannot use up the allowance.
     for _ in 0..4 {
         forgot().await;
     }
-    assert_eq!(w.deliver().await.len(), 2);
+    assert_eq!(w.deliver().await.len(), 3);
+    w.sql("UPDATE identity.user_tokens SET expires_at = now()")
+        .await;
+    forgot().await;
+    assert_eq!(w.deliver().await.len(), 1);
 }
 
 #[tokio::test]
@@ -310,9 +326,14 @@ async fn sessions_can_be_listed_and_ended() {
         .await
         .expect(200);
     assert_eq!(ended.data()["ended"], 2);
-    for token in [&second, &third] {
+    for token in [&mine, &second, &third] {
         w.get("/api/v1/me").token(token).send().await.expect(401);
     }
+    let mine = ended.data()["sign_in"]["access_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.get("/api/v1/me").token(&mine).send().await.expect(200);
     w.call("DELETE", "/api/v1/me/sessions")
         .token(&mine)
         .send()

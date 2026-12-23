@@ -483,3 +483,122 @@ async fn secrets_are_not_stored_in_plain_text() {
         .await;
     assert_eq!(kept, 0);
 }
+
+/// Waits until a statement of this test waits for a row lock.
+async fn wait_for_lock(w: &World) {
+    for _ in 0..200 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("nothing waits for the lock");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_password_change_cannot_overwrite_a_reset() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let user = &tree.customer_admin;
+    let token = w.sign_in(user).await;
+    // The reset holds the user while the change has already checked the old password.
+    let mut reset = w.root.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.users WHERE id = $1 FOR UPDATE")
+        .bind(user.id)
+        .execute(&mut *reset)
+        .await
+        .unwrap();
+    let change = w
+        .post(
+            "/api/v1/me/password",
+            json!({"current_password": PASSWORD, "password": "quartz-meadow-ribbon-77"}),
+        )
+        .token(&token)
+        .send();
+    let finish = async {
+        wait_for_lock(&w).await;
+        sqlx::query("UPDATE identity.users SET password_hash = 'from-the-reset' WHERE id = $1")
+            .bind(user.id)
+            .execute(&mut *reset)
+            .await
+            .unwrap();
+        reset.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(change, finish);
+    reply.expect(401);
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM identity.users WHERE id = $1")
+        .bind(user.id)
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    assert_eq!(hash, "from-the-reset");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_copied_refresh_token_does_not_survive_a_password_change() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let user = &tree.customer_admin;
+    let cookie = w.sign_in_reply(user).await.cookie().unwrap();
+    // Used by owner and thief within the grace period: two valid chains.
+    let owner = w.refresh(&cookie).await.expect(200);
+    let thief = w.refresh(&cookie).await.expect(200);
+    let changed = w
+        .post(
+            "/api/v1/me/password",
+            json!({"current_password": PASSWORD, "password": "quartz-meadow-ribbon-77"}),
+        )
+        .token(&owner.token())
+        .send()
+        .await
+        .expect(200);
+    w.refresh(&thief.cookie().unwrap()).await.expect(401);
+    w.get("/api/v1/me")
+        .token(&thief.token())
+        .send()
+        .await
+        .expect(401);
+    w.refresh(&changed.cookie().unwrap()).await.expect(200);
+}
+
+/// Blocking someone locks the user, then the sessions. Signing out in the other
+/// order would let the two wait for each other.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn signing_out_and_blocking_do_not_deadlock() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let user = &tree.customer_admin;
+    let token = w.sign_in(user).await;
+    let mut block = w.root.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM identity.users WHERE id = $1 FOR UPDATE")
+        .bind(user.id)
+        .execute(&mut *block)
+        .await
+        .unwrap();
+    let logout = w.call("POST", "/api/v1/auth/logout").token(&token).send();
+    let finish = async {
+        wait_for_lock(&w).await;
+        sqlx::query("SET LOCAL lock_timeout = '1s'")
+            .execute(&mut *block)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE identity.user_sessions SET revoked_at = now() WHERE user_id = $1")
+            .bind(user.id)
+            .execute(&mut *block)
+            .await
+            .expect("the sign-out holds the session while it waits for the user");
+        block.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(logout, finish);
+    assert!(reply.status.as_u16() < 500, "{}", reply.body);
+}

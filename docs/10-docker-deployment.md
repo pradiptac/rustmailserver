@@ -15,7 +15,7 @@
 
 [Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, so none reaches a real person.
 
-The management API uses plain HTTP inside the development network. Configuration refuses that when `RM__ENVIRONMENT=production`, as well as a portal address without HTTPS and SMTP without TLS.
+The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. Configuration refuses plain HTTP when it is `production`, as well as a portal address without HTTPS and SMTP without TLS.
 
 Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator → the script selects the PostgreSQL store → restart → it creates the restricted key → the container is recreated without the recovery administrator.
 
@@ -24,7 +24,7 @@ Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator �
 Separate Compose projects as in blueprint section 21: `control-plane`, `database`, one per mail node, `monitoring`, `backup`.
 
 - Images are pinned by digest and built in CI. Stalwart is built with upstream's link settings (`STALWART_LTO=true STALWART_CODEGEN_UNITS=1`).
-- Traefik sends `/api/v1` straight to the API and must overwrite `X-Forwarded-For`. The portal's own forwarding passes that header on as it is, so the portal must never be reachable directly. `RM__HTTP__TRUSTED_PROXIES` names Traefik's network only.
+- Traefik sends `/api/v1` straight to the API and must overwrite `X-Forwarded-For`. The portal drops that header unless `BEHIND_PROXY=true`, which is only safe if the portal cannot be reached directly. Without it, everyone who comes through the portal shares the limits of one address. `RM__HTTP__TRUSTED_PROXIES` names Traefik's network only.
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL__CA_CERTIFICATE_PATH`).
 - Secrets come from a secret manager, not an `.env` file.

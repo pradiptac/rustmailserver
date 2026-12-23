@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     Auth, AuthError, REFRESH_TOKEN_DAYS, SESSION_DAYS, UserRow, delay, normalize_email, record_own,
+    sessions,
 };
 
 /// Time to finish the second step of a sign-in.
@@ -219,6 +220,7 @@ impl Auth {
         self.record_login(Some(identity.user_id.as_uuid()), "wrong_code", client)
             .await?;
         let mut tx = self.db.begin_system().await?;
+        sessions::lock_user(tx.conn(), identity.user_id).await?;
         let ended = sqlx::query_scalar!(
             r#"UPDATE identity.user_sessions SET
                    mfa_failures = mfa_failures + 1,
@@ -254,6 +256,7 @@ impl Auth {
         user: &UserRow,
         client: &Client,
     ) -> Result<SecretString, AuthError> {
+        sessions::lock_user(tx.conn(), user.id).await?;
         let updated = sqlx::query!(
             "UPDATE identity.user_sessions s
              SET stage = 'active', expires_at = now() + make_interval(days => $2),
@@ -287,6 +290,15 @@ impl Auth {
     pub async fn refresh(&self, token: &str, client: &Client) -> Result<Tokens, AuthError> {
         let hash = sha256(token.as_bytes());
         let mut tx = self.db.begin_system().await?;
+        let owner = sqlx::query_scalar!(
+            "SELECT s.user_id FROM identity.refresh_tokens t
+             JOIN identity.user_sessions s ON s.id = t.session_id WHERE t.token_hash = $1",
+            &hash[..]
+        )
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(AuthError::SessionEnded)?;
+        sessions::lock_user(tx.conn(), UserId::from_uuid(owner)).await?;
         let row = sqlx::query!(
             r#"
             SELECT s.id AS session_id, u.id AS user_id, u.email, u.tenant_kind, u.reseller_id,
@@ -390,12 +402,13 @@ impl Auth {
         Ok(())
     }
 
-    /// Asks again for the password of someone who is signed in.
+    /// Asks again for the password of someone who is signed in. Returns the
+    /// stored hash, for [`sessions::recheck`] in the transaction that follows.
     pub(crate) async fn confirm_password(
         &self,
         user: UserId,
         password: &SecretString,
-    ) -> Result<(), AuthError> {
+    ) -> Result<String, AuthError> {
         let key = delay::key(&["confirm", &user.to_string()]);
         delay::begin(&self.db, &key, delay::PASSWORD).await?;
         let mut tx = self.db.begin_system().await?;
@@ -409,7 +422,8 @@ impl Auth {
         if !self.hasher.verify(password, hash.as_deref()).await?.correct {
             return Err(AuthError::InvalidCredentials);
         }
-        delay::succeeded(&self.db, &key).await
+        delay::succeeded(&self.db, &key).await?;
+        hash.ok_or(AuthError::InvalidCredentials)
     }
 }
 
@@ -444,7 +458,7 @@ async fn insert_login(
     Ok(())
 }
 
-async fn new_refresh_token(
+pub(crate) async fn new_refresh_token(
     conn: &mut PgConnection,
     session: SessionId,
 ) -> Result<SecretString, AuthError> {

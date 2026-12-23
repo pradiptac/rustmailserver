@@ -11,6 +11,7 @@ use crate::{
     app::AppState,
     error::Result,
     extract::{Params, SignedIn, page_request},
+    limits,
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -40,6 +41,8 @@ pub async fn search(
     Params(params): Params<AuditParams>,
 ) -> Result<ListResponse<Entry>> {
     actor.require(Permission::AuditRead)?;
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = Filter {
         action: params.action,

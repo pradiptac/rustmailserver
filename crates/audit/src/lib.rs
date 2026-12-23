@@ -100,7 +100,8 @@ pub struct Entry {
     pub action: String,
     /// Absent for the system and for callers who were not signed in.
     pub actor_user_id: Option<Uuid>,
-    /// Absent when the actor is outside the reader's scope.
+    /// Absent, like `ip` and `request_id`, when the actor is outside the
+    /// reader's scope.
     pub actor_email: Option<String>,
     pub resource_type: String,
     pub resource_id: Uuid,
@@ -119,49 +120,98 @@ pub async fn search(
     page: PageRequest,
 ) -> Result<Page<Entry>, sqlx::Error> {
     let scope = tx.scope().filter();
-    // The address of an actor outside the scope, such as platform staff, stays
-    // hidden: the join has the same scope filter as the entries.
-    let rows = sqlx::query_as!(
-        Entry,
-        r#"
-        SELECT a.id, a.created_at, a.category, a.action, a.actor_user_id,
-               u.email AS "actor_email?", a.resource_type, a.resource_id, a.reseller_id,
-               a.customer_id, host(a.ip) AS ip, a.request_id, a.detail
-        FROM audit.audit_logs a
-        LEFT JOIN identity.users u ON u.id = a.actor_user_id
-             AND ($1 OR u.customer_id = $3
-                  OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
-                                       WHERE ancestor_id = $2)
-                  OR u.customer_id IN (SELECT c.id FROM customer.customers c
-                                       JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
-                                       WHERE h.ancestor_id = $2))
-        WHERE ($1 OR a.customer_id = $3
-               OR a.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
-                                    WHERE ancestor_id = $2)
-               OR a.customer_id IN (SELECT c.id FROM customer.customers c
-                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
-                                    WHERE h.ancestor_id = $2))
-          AND ($4::text IS NULL OR a.action = $4)
-          AND ($5::uuid IS NULL OR a.actor_user_id = $5)
-          AND ($6::uuid IS NULL OR a.resource_id = $6)
-          AND ($7::timestamptz IS NULL OR a.created_at >= $7)
-          AND ($8::timestamptz IS NULL OR a.created_at < $8)
-          AND ($9::uuid IS NULL OR a.id < $9)
-        ORDER BY a.id DESC
-        LIMIT $10
+    let rows = if scope.all {
+        sqlx::query_as!(
+            Entry,
+            r#"
+        SELECT a.id AS "id!", a.created_at AS "created_at!", a.category AS "category!",
+               a.action AS "action!", a.actor_user_id AS "actor_user_id?",
+               u.email AS "actor_email?", a.resource_type AS "resource_type!",
+               a.resource_id AS "resource_id!", a.reseller_id AS "reseller_id?",
+               a.customer_id AS "customer_id?",
+               host(a.ip) AS "ip?",
+               a.request_id AS "request_id?",
+               a.detail AS "detail!"
+        FROM audit.audit_logs a LEFT JOIN identity.users u ON u.id = a.actor_user_id
+        WHERE ($1::text IS NULL OR a.action = $1)
+          AND ($2::uuid IS NULL OR a.actor_user_id = $2)
+          AND ($3::uuid IS NULL OR a.resource_id = $3)
+          AND ($4::timestamptz IS NULL OR a.created_at >= $4)
+          AND ($5::timestamptz IS NULL OR a.created_at < $5)
+          AND ($6::uuid IS NULL OR a.id < $6)
+        ORDER BY a.id DESC LIMIT $7
         "#,
-        scope.all,
-        scope.reseller,
-        scope.customer,
-        filter.action.as_deref(),
-        filter.actor,
-        filter.resource,
-        filter.from,
-        filter.to,
-        page.before,
-        page.limit + 1,
-    )
-    .fetch_all(tx.conn())
-    .await?;
+            filter.action.as_deref(),
+            filter.actor,
+            filter.resource,
+            filter.from,
+            filter.to,
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await?
+    } else {
+        // Takes the newest entries of each visible tenant through its index.
+        // One condition over all tenants would read the log of the whole
+        // platform. Address and IP of an actor outside the scope, such as
+        // platform staff, stay hidden.
+        sqlx::query_as!(
+            Entry,
+            r#"
+        WITH resellers AS MATERIALIZED (
+            SELECT descendant_id AS id FROM reseller.reseller_hierarchy WHERE ancestor_id = $1
+        ), customers AS MATERIALIZED (
+            SELECT id FROM customer.customers
+            WHERE id = $2 OR reseller_id IN (SELECT id FROM resellers)
+        ), entries AS (
+            SELECT a.* FROM resellers t CROSS JOIN LATERAL (
+                SELECT * FROM audit.audit_logs a WHERE a.reseller_id = t.id
+          AND ($3::text IS NULL OR a.action = $3)
+          AND ($4::uuid IS NULL OR a.actor_user_id = $4)
+          AND ($5::uuid IS NULL OR a.resource_id = $5)
+          AND ($6::timestamptz IS NULL OR a.created_at >= $6)
+          AND ($7::timestamptz IS NULL OR a.created_at < $7)
+          AND ($8::uuid IS NULL OR a.id < $8)
+                ORDER BY a.id DESC LIMIT $9) a
+            UNION ALL
+            SELECT a.* FROM customers t CROSS JOIN LATERAL (
+                SELECT * FROM audit.audit_logs a WHERE a.customer_id = t.id
+          AND ($3::text IS NULL OR a.action = $3)
+          AND ($4::uuid IS NULL OR a.actor_user_id = $4)
+          AND ($5::uuid IS NULL OR a.resource_id = $5)
+          AND ($6::timestamptz IS NULL OR a.created_at >= $6)
+          AND ($7::timestamptz IS NULL OR a.created_at < $7)
+          AND ($8::uuid IS NULL OR a.id < $8)
+                ORDER BY a.id DESC LIMIT $9) a
+        ), newest AS (
+            SELECT * FROM entries ORDER BY id DESC LIMIT $9
+        )
+        SELECT a.id AS "id!", a.created_at AS "created_at!", a.category AS "category!",
+               a.action AS "action!", a.actor_user_id AS "actor_user_id?",
+               u.email AS "actor_email?", a.resource_type AS "resource_type!",
+               a.resource_id AS "resource_id!", a.reseller_id AS "reseller_id?",
+               a.customer_id AS "customer_id?",
+               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN host(a.ip) END AS "ip?",
+               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.request_id END AS "request_id?",
+               a.detail AS "detail!"
+        FROM newest a LEFT JOIN identity.users u ON u.id = a.actor_user_id
+             AND (u.reseller_id IN (SELECT id FROM resellers)
+                  OR u.customer_id IN (SELECT id FROM customers))
+        ORDER BY a.id DESC LIMIT $9
+        "#,
+            scope.reseller,
+            scope.customer,
+            filter.action.as_deref(),
+            filter.actor,
+            filter.resource,
+            filter.from,
+            filter.to,
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await?
+    };
     Ok(Page::from_rows(rows, page.limit, |entry| entry.id))
 }

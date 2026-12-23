@@ -174,15 +174,15 @@ impl Auth {
         password: Option<&SecretString>,
         code: Option<&str>,
         client: &Client,
-    ) -> Result<(), AuthError> {
+    ) -> Result<String, AuthError> {
         let password = password.ok_or(AuthError::NotAllowed("Enter your password."))?;
-        self.confirm_password(identity.user_id, password).await?;
+        let verified = self.confirm_password(identity.user_id, password).await?;
         if identity.mfa_enabled {
             let code = code.ok_or(AuthError::NotAllowed("Enter a current code."))?;
             self.check_code(&UserRow::from(identity), code, client)
                 .await?;
         }
-        Ok(())
+        Ok(verified)
     }
 
     /// Creates a secret that counts once [`Auth::confirm_mfa_setup`] has seen a
@@ -200,7 +200,9 @@ impl Auth {
             Stage::MfaSetup if identity.mfa_enabled => return Err(AuthError::SessionEnded),
             // The password was entered a moment ago.
             Stage::MfaSetup => {}
-            Stage::Active => self.confirm_user(identity, password, code, client).await?,
+            Stage::Active => {
+                self.confirm_user(identity, password, code, client).await?;
+            }
         }
         let secret = random_bytes::<20>()?;
         let totp = totp(&secret, &identity.email)?;
@@ -228,14 +230,14 @@ impl Auth {
         })
     }
 
-    /// Turns two-step verification on. Returns the recovery codes and, if this
-    /// finishes a sign-in, the tokens.
+    /// Turns two-step verification on. Ends all sessions and returns
+    /// the recovery codes and the tokens of the session that goes on.
     pub async fn confirm_mfa_setup(
         &self,
         identity: &Identity,
         code: &str,
         client: &Client,
-    ) -> Result<(Vec<String>, Option<Tokens>), AuthError> {
+    ) -> Result<(Vec<String>, Tokens), AuthError> {
         if identity.stage == Stage::MfaPending {
             return Err(AuthError::NotAllowed("Finish signing in first."));
         }
@@ -244,12 +246,7 @@ impl Auth {
         delay::begin(&self.db, &key, delay::CODE).await?;
         let mut tx = self.db.begin_system().await?;
         // Sign-ins take the same lock: none can finish under the old rules.
-        sqlx::query!(
-            "SELECT id FROM identity.users WHERE id = $1 FOR UPDATE",
-            user.id.as_uuid()
-        )
-        .fetch_one(tx.conn())
-        .await?;
+        sessions::recheck(tx.conn(), identity, None).await?;
         let pending = sqlx::query_scalar!(
             r#"SELECT pending_secret AS "secret!" FROM identity.mfa_settings
                WHERE user_id = $1 AND pending_expires_at > now() FOR UPDATE"#,
@@ -283,24 +280,22 @@ impl Auth {
         .await?;
         self.notify(tx.conn(), user.id, &user.email, Notice::MfaEnabled)
             .await?;
-        sessions::end_all(tx.conn(), user.id, Some(identity.session_id), "mfa_changed").await?;
-        let refresh = if identity.stage == Stage::MfaSetup {
-            Some(
-                self.activate(&mut tx, identity.session_id, &user, client)
-                    .await?,
-            )
+        let tokens = if identity.stage == Stage::MfaSetup {
+            sessions::end_all(tx.conn(), user.id, Some(identity.session_id), "mfa_changed").await?;
+            let refresh = self
+                .activate(&mut tx, identity.session_id, &user, client)
+                .await?;
+            Tokens {
+                access: self.jwt.issue(user.id, identity.session_id)?,
+                refresh: Some(refresh),
+            }
         } else {
-            None
+            self.replace_sessions(tx.conn(), identity, "mfa_changed")
+                .await?
+                .0
         };
         tx.commit().await?;
         delay::succeeded(&self.db, &key).await?;
-        let tokens = match refresh {
-            Some(refresh) => Some(Tokens {
-                access: self.jwt.issue(user.id, identity.session_id)?,
-                refresh: Some(refresh),
-            }),
-            None => None,
-        };
         Ok((codes, tokens))
     }
 
@@ -321,10 +316,12 @@ impl Auth {
                 "Your role requires two-step verification.",
             ));
         }
-        self.confirm_user(identity, Some(password), Some(code), client)
+        let verified = self
+            .confirm_user(identity, Some(password), Some(code), client)
             .await?;
         let user = UserRow::from(identity);
         let mut tx = self.db.begin_system().await?;
+        sessions::recheck(tx.conn(), identity, Some(&verified)).await?;
         remove(tx.conn(), user.id).await?;
         record_own(
             tx.conn(),
@@ -350,10 +347,12 @@ impl Auth {
         if !identity.mfa_enabled {
             return Err(AuthError::NotAllowed("Two-step verification is off."));
         }
-        self.confirm_user(identity, Some(password), Some(code), client)
+        let verified = self
+            .confirm_user(identity, Some(password), Some(code), client)
             .await?;
         let user = UserRow::from(identity);
         let mut tx = self.db.begin_system().await?;
+        sessions::recheck(tx.conn(), identity, Some(&verified)).await?;
         let codes = replace_recovery_codes(&mut tx, user.id).await?;
         record_own(
             tx.conn(),

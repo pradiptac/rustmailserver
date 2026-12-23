@@ -21,7 +21,10 @@ pub enum DatabaseError {
 /// Creates a pool without connecting, so a process can start (and report
 /// itself as not ready) while the database is still unavailable.
 pub fn connect_lazy(url: &SecretString, max_connections: u32) -> Result<PgPool, DatabaseError> {
-    let options = PgConnectOptions::from_str(url.expose_secret())?;
+    // One slow query must not hold a connection that sign-ins wait for. Compiling
+    // costs more than it saves on queries this short.
+    let options = PgConnectOptions::from_str(url.expose_secret())?
+        .options([("statement_timeout", "5s"), ("jit", "off")]);
     Ok(PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(5))
@@ -35,7 +38,11 @@ pub async fn ping(pool: &PgPool) -> Result<(), DatabaseError> {
 
 /// Applies pending migrations. Must run as the schema owner.
 pub async fn migrate(url: &SecretString) -> Result<(), DatabaseError> {
-    let pool = connect_lazy(url, 1)?;
+    // Without the time limit: an index on a large table takes longer.
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(PgConnectOptions::from_str(url.expose_secret())?)
+        .await?;
     MIGRATOR.run(&pool).await?;
     pool.close().await;
     Ok(())

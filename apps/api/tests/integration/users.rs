@@ -319,3 +319,30 @@ async fn lists_are_paged_and_input_is_checked() {
         .await
         .expect_error(422, "VALIDATION_FAILED");
 }
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_block_from_above_is_not_lifted_from_below() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let support = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let (platform, reseller) = (
+        w.sign_in(&support).await,
+        w.sign_in(&tree.reseller_admin).await,
+    );
+    let act = async |token: &str, what: &str| {
+        let path = format!("/api/v1/users/{}/{what}", tree.customer_admin.id);
+        w.post(&path, json!({})).token(token).send().await
+    };
+    act(&platform, "block").await.expect(200);
+    act(&reseller, "restore")
+        .await
+        .expect_error(403, "FORBIDDEN");
+    w.login(&tree.customer_admin.email, PASSWORD)
+        .await
+        .expect(401);
+    act(&platform, "restore").await.expect(200);
+    // The next block counts on its own.
+    act(&reseller, "block").await.expect(200);
+    act(&reseller, "restore").await.expect(200);
+}

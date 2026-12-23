@@ -156,6 +156,8 @@ services:
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
+      # Reachable from this machine only, so the address can be believed.
+      BEHIND_PROXY: "true"
     networks: [edge]
     ports: ["127.0.0.1:${DEV_ADMIN_PORT:-3000}:3000"]
 

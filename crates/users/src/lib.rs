@@ -137,50 +137,104 @@ struct Target {
     tenant: Tenant,
 }
 
-/// `id` narrows the result to one user.
-async fn select(
-    tx: &mut ScopedTx,
-    id: Option<Uuid>,
-    status: Option<UserStatus>,
-    page: PageRequest,
-) -> Result<Vec<Row>, sqlx::Error> {
+/// One user, if the scope contains them.
+async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
         Row,
         r#"
-        SELECT u.id, u.email, u.display_name, u.status, ur.role, u.tenant_kind, u.reseller_id,
-               u.customer_id, u.created_at,
+        SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
+               u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
+               u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
+               u.created_at AS "created_at!",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
                        WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
-        WHERE ($1 OR u.customer_id = $3
+        WHERE u.id = $4 AND ($1 OR u.customer_id = $3
                OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                     WHERE ancestor_id = $2)
                OR u.customer_id IN (SELECT c.id FROM customer.customers c
                                     JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
                                     WHERE h.ancestor_id = $2))
-          AND ($4::uuid IS NULL OR u.id = $4)
-          AND ($5::text IS NULL OR u.status = $5)
-          AND ($6::uuid IS NULL OR u.id < $6)
-        ORDER BY u.id DESC
-        LIMIT $7
         "#,
         scope.all,
         scope.reseller,
         scope.customer,
         id,
-        status.map(UserStatus::as_str),
+    )
+    .fetch_optional(tx.conn())
+    .await
+}
+
+/// Newest first. Reads each visible tenant through its index, because one
+/// condition over all tenants would read the users of the whole platform.
+async fn select(
+    tx: &mut ScopedTx,
+    status: Option<UserStatus>,
+    page: PageRequest,
+) -> Result<Vec<Row>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    let status = status.map(UserStatus::as_str);
+    if scope.all {
+        return sqlx::query_as!(
+            Row,
+            r#"
+        SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
+               u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
+               u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
+               u.created_at AS "created_at!",
+               EXISTS (SELECT 1 FROM identity.mfa_settings m
+                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
+        WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)
+        ORDER BY u.id DESC LIMIT $3
+        "#,
+            status,
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await;
+    }
+    sqlx::query_as!(
+        Row,
+        r#"
+        WITH resellers AS MATERIALIZED (
+            SELECT descendant_id AS id FROM reseller.reseller_hierarchy WHERE ancestor_id = $1
+        ), customers AS MATERIALIZED (
+            SELECT id FROM customer.customers
+            WHERE id = $2 OR reseller_id IN (SELECT id FROM resellers)
+        ), users AS (
+            SELECT u.* FROM resellers t CROSS JOIN LATERAL (
+                SELECT * FROM identity.users u WHERE u.reseller_id = t.id
+                  AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)
+                ORDER BY u.id DESC LIMIT $5) u
+            UNION ALL
+            SELECT u.* FROM customers t CROSS JOIN LATERAL (
+                SELECT * FROM identity.users u WHERE u.customer_id = t.id
+                  AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)
+                ORDER BY u.id DESC LIMIT $5) u
+        ), newest AS (
+            SELECT * FROM users ORDER BY id DESC LIMIT $5
+        )
+        SELECT u.id AS "id!", u.email AS "email!", u.display_name AS "display_name!",
+               u.status AS "status!", ur.role AS "role!", u.tenant_kind AS "tenant_kind!",
+               u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
+               u.created_at AS "created_at!",
+               EXISTS (SELECT 1 FROM identity.mfa_settings m
+                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+        FROM newest u JOIN identity.user_roles ur ON ur.user_id = u.id
+        ORDER BY u.id DESC LIMIT $5
+        "#,
+        scope.reseller,
+        scope.customer,
+        status,
         page.before,
         page.limit + 1,
     )
     .fetch_all(tx.conn())
     .await
 }
-
-const ONE: PageRequest = PageRequest {
-    limit: 1,
-    before: None,
-};
 
 /// Finds and locks a user that `actor` may change.
 async fn target(tx: &mut ScopedTx, actor: &Identity, id: UserId) -> Result<Target, UserError> {
@@ -193,10 +247,7 @@ async fn target(tx: &mut ScopedTx, actor: &Identity, id: UserId) -> Result<Targe
     .fetch_optional(tx.conn())
     .await?
     .ok_or(UserError::NotFound)?;
-    let row = select(tx, Some(id.as_uuid()), None, ONE)
-        .await?
-        .pop()
-        .ok_or(UserError::NotFound)?;
+    let row = find(tx, id.as_uuid()).await?.ok_or(UserError::NotFound)?;
     let tenant = row.tenant()?;
     let user = User::try_from(row)?;
     if id == actor.user_id {
@@ -287,7 +338,7 @@ impl Users {
         page: PageRequest,
     ) -> Result<Page<User>, UserError> {
         let mut tx = self.begin(actor, Permission::UsersRead).await?;
-        let rows = select(&mut tx, None, status, page).await?;
+        let rows = select(&mut tx, status, page).await?;
         tx.commit().await?;
         let Page { items, next } = Page::from_rows(rows, page.limit, |row| row.id);
         Ok(Page {
@@ -301,7 +352,7 @@ impl Users {
 
     pub async fn get(&self, actor: &Identity, id: UserId) -> Result<User, UserError> {
         let mut tx = self.begin(actor, Permission::UsersRead).await?;
-        let row = select(&mut tx, Some(id.as_uuid()), None, ONE).await?.pop();
+        let row = find(&mut tx, id.as_uuid()).await?;
         tx.commit().await?;
         row.ok_or(UserError::NotFound)?.try_into()
     }
@@ -390,7 +441,7 @@ impl Users {
             json!({"email": email, "role": invitation.role}),
         )
         .await?;
-        let row = select(&mut tx, Some(id.as_uuid()), None, ONE).await?.pop();
+        let row = find(&mut tx, id.as_uuid()).await?;
         tx.commit().await?;
         row.ok_or(UserError::Data("new user"))?.try_into()
     }
@@ -510,7 +561,7 @@ impl Users {
             return Ok(target.user);
         }
         keep_one_super_admin(tx.conn(), &target.user).await?;
-        set_status(tx.conn(), id, UserStatus::Blocked).await?;
+        set_status(tx.conn(), id, UserStatus::Blocked, Some(actor.role)).await?;
         end_all_sessions(tx.conn(), id, None, "user_blocked").await?;
         // Open links must not work again after a later restore.
         sqlx::query!(
@@ -544,18 +595,27 @@ impl Users {
         if target.user.status != UserStatus::Blocked {
             return Ok(target.user);
         }
-        let has_password = sqlx::query_scalar!(
-            r#"SELECT password_hash IS NOT NULL AS "has!" FROM identity.users WHERE id = $1"#,
+        let row = sqlx::query!(
+            r#"SELECT password_hash IS NOT NULL AS "has_password!", blocked_rank
+               FROM identity.users WHERE id = $1"#,
             id.as_uuid()
         )
         .fetch_one(tx.conn())
         .await?;
-        let status = if has_password {
+        if row
+            .blocked_rank
+            .is_some_and(|rank| rank > actor.role.rank())
+        {
+            return Err(UserError::Forbidden(
+                "This user was blocked by someone above you. Ask them to restore the user.",
+            ));
+        }
+        let status = if row.has_password {
             UserStatus::Active
         } else {
             UserStatus::Invited
         };
-        set_status(tx.conn(), id, status).await?;
+        set_status(tx.conn(), id, status, None).await?;
         record(
             &mut tx,
             Action::UserRestored,
@@ -677,15 +737,18 @@ async fn insert_user(
     Ok(id)
 }
 
+/// `blocked_by`: role of whoever blocks the user.
 async fn set_status(
     conn: &mut PgConnection,
     id: UserId,
     status: UserStatus,
+    blocked_by: Option<Role>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE identity.users SET status = $2, updated_at = now() WHERE id = $1",
+        "UPDATE identity.users SET status = $2, blocked_rank = $3, updated_at = now() WHERE id = $1",
         id.as_uuid(),
-        status.as_str()
+        status.as_str(),
+        blocked_by.map(Role::rank)
     )
     .execute(conn)
     .await?;

@@ -35,6 +35,7 @@ WHERE c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy WH
 
 - IDs in paths, bodies and headers name a resource; they never grant access to it.
 - Nobody grants a role above their own, acts on someone above them, or changes their own role or status.
+- A block can be lifted only by someone of at least the rank of whoever set it.
 - One active super administrator always remains, also when two block each other at the same moment.
 - A suspended reseller blocks its whole subtree.
 - Abuse suspensions can be lifted only by platform staff.

@@ -179,6 +179,19 @@ try {
   await heading("Sign in", phone);
   step("another device is listed and ended");
 
+  await signIn(phone, FIRST, codes[1]);
+  await heading("My sessions", phone);
+  await page.reload();
+  await page.getByRole("button", { name: "End all others" }).click();
+  await page.getByText("Safari on iOS").waitFor({ state: "detached" });
+  // This tab continues with the new tokens, also after a reload.
+  await page.getByText("This device").waitFor();
+  await page.reload();
+  await heading("My sessions");
+  await phone.reload();
+  await heading("Sign in", phone);
+  step("ending all others keeps this device signed in");
+
   await phone.goto(`${PORTAL}/sign-in`);
   await phone.getByRole("link", { name: "Forgot your password?" }).click();
   await heading("Forgot your password?", phone);

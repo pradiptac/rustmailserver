@@ -384,7 +384,14 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
                 .iter()
                 .find(|e| e["action"] == "user.blocked")
                 .unwrap();
-            assert_eq!(block["actor_email"], Value::Null);
+            for hidden in ["actor_email", "ip", "request_id"] {
+                assert_eq!(block[hidden], Value::Null, "{hidden}");
+            }
+            let own = entries
+                .iter()
+                .find(|e| e["actor_email"] == a.reseller_admin.email.as_str())
+                .unwrap();
+            assert!(own["ip"].is_string());
         }
         // A filter for a foreign user finds nothing.
         let path = format!("/api/v1/audit-logs?resource={}", b.customer_staff.id);

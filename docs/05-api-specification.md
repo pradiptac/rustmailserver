@@ -18,6 +18,8 @@ Handlers are registered through their OpenAPI description, so an endpoint missin
 
 A sign-in returns `stage`: `active`, `mfa_pending` (send a code to `/auth/mfa/verify`) or `mfa_setup` (use `/me/mfa/setup` and `/me/mfa/confirm`). Until it is `active`, other endpoints answer `MFA_REQUIRED`.
 
+Changing the password, setting up MFA and ending all other sessions replace the current session as well. The response carries the new tokens (`sign_in`, or the whole answer for the password).
+
 ## Conventions
 
 - **Success:** `{"data": ...}`. Lists add `"page": {"next_cursor": "..."}`.

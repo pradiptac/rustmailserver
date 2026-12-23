@@ -59,22 +59,26 @@ fn set_cookie(value: &str, max_age: i64) -> AppendHeaders<[(header::HeaderName, 
     )])
 }
 
-/// Token response; sets the refresh cookie once the sign-in is complete.
-pub fn signed_in(tokens: Tokens, stage: Stage) -> axum::response::Response {
-    let cookie = tokens
-        .refresh_str()
-        .map(|token| set_cookie(token, i64::from(REFRESH_TOKEN_DAYS) * 86_400));
-    let body = ApiResponse {
-        data: SignIn {
+impl SignIn {
+    pub fn new(tokens: Tokens, stage: Stage) -> Self {
+        Self {
             access_token: tokens.access,
             expires_in: ACCESS_TOKEN_SECONDS,
             stage: stage.into(),
-        },
-    };
-    match cookie {
-        Some(cookie) => (cookie, body).into_response(),
-        None => body.into_response(),
+        }
     }
+}
+
+/// `None` while the sign-in is not complete.
+pub fn refresh_cookie(tokens: &Tokens) -> Option<AppendHeaders<[(header::HeaderName, String); 1]>> {
+    let token = tokens.refresh_str()?;
+    Some(set_cookie(token, i64::from(REFRESH_TOKEN_DAYS) * 86_400))
+}
+
+pub fn signed_in(tokens: Tokens, stage: Stage) -> axum::response::Response {
+    let cookie = refresh_cookie(&tokens);
+    let data = SignIn::new(tokens, stage);
+    (cookie, ApiResponse { data }).into_response()
 }
 
 #[derive(Deserialize, ToSchema)]

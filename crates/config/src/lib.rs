@@ -22,6 +22,7 @@ pub enum Environment {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Settings {
+    /// Without a default: forgetting it must not turn production checks off.
     pub environment: Environment,
     pub http: HttpSettings,
     pub database: DatabaseSettings,
@@ -112,7 +113,6 @@ impl Settings {
 
     fn from_source(source: config::Environment) -> Result<Self, ConfigError> {
         let settings: Self = config::Config::builder()
-            .set_default("environment", "development")?
             .set_default("http.bind", "0.0.0.0:8000")?
             .set_default("database.max_connections", 10)?
             // Values stay text: a password such as `1e5` must not become a number.
@@ -176,7 +176,8 @@ mod tests {
         )
     }
 
-    const BASE: [(&str, &str); 2] = [
+    const BASE: [(&str, &str); 3] = [
+        ("RM__ENVIRONMENT", "development"),
         ("RM__DATABASE__URL", "postgres://app:hunter2@db/platform"),
         ("RM__REDIS__URL", "redis://cache"),
     ];
@@ -184,14 +185,18 @@ mod tests {
     #[test]
     fn applies_defaults() {
         let settings = load(&BASE).unwrap();
-        assert_eq!(settings.environment, Environment::Development);
         assert_eq!(settings.database.max_connections, 10);
         assert!(settings.mail.is_none());
     }
 
     #[test]
     fn missing_required_value_is_an_error() {
-        assert!(load(&BASE[..1]).is_err());
+        // Without the environment, too: a default could turn checks off.
+        for (index, missing) in BASE.iter().enumerate() {
+            let mut vars = BASE.to_vec();
+            vars.remove(index);
+            assert!(load(&vars).is_err(), "{missing:?}");
+        }
     }
 
     #[test]
