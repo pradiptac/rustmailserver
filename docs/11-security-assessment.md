@@ -93,6 +93,10 @@ Two independent reviews, one of money and one of security, found no way into ano
 - **Privacy:** after a move, ended subscriptions still showed what the old reseller had asked for; the preview of a change revealed whether prices above the caller fall.
 - **Other:** closing a reseller and paying back could block each other in the database; an API key could end a paid subscription by closing the customer; four lists had no limit on requests.
 
+Then 34 rules about money were broken on purpose, one at a time. Four went unnoticed because a test was missing, although the code was right; each has its test now. Two cannot be noticed, because a second check behind them holds: a unique key on the payment, and a second look at who the customer belongs to. The rest was caught.
+
+The same work showed a flaw from Phase 1, which is fixed: of several sign-in attempts at the same moment, one could be asked to wait although it was among the free ones.
+
 Limits that remain: disputes are believed as reported, because Razorpay offers no confirmed way to ask. Someone with the webhook secret could take from a wallet what one payment brought in, but never add money.
 
 ## Accepted for now
