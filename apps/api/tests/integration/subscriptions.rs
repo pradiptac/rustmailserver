@@ -937,21 +937,25 @@ async fn everything_else_waits_for_the_next_period() {
         .await
         .expect(200);
     assert_eq!(more.data()["next"], Value::Null);
-    // More limits, but a price falls: not before the renewal, or somebody would
-    // have to pay back.
+    // More limits, but the lowest price or the one shown to the customer falls:
+    // not before the renewal, or somebody would have to pay back.
     s.change(&s.reseller, id, s.choice(s.big, 4))
         .await
         .expect(200);
     let big = json!({"name": "Core-XL", "mailboxes": 500, "storage_bytes": 9 * GIB, "domains": 9,
                      "forwarders": 9, "aliases": 9, "api_access": true});
     let huge = id_of(&send(&s.w, &s.boss, "POST", "/plans", big).await.expect(201));
-    set_price(&s.w, &s.boss, huge, "month", None, (5, 5)).await;
-    set_price(&s.w, &s.master, huge, "month", None, (900_000, 5)).await;
-    let quote = s
-        .quote(&s.reseller, id, s.choice(huge, 0))
-        .await
-        .expect(200);
-    assert_eq!(quote.data()["effect"], "renewal");
+    set_price(&s.w, &s.boss, huge, "month", None, (900_000, 5)).await;
+    for (own, sale, effect) in [
+        (5, 900_000, "renewal"),
+        (900_000, 5, "renewal"),
+        (900_000, 900_000, "now"),
+    ] {
+        set_price(&s.w, &s.master, huge, "month", None, (own, 5)).await;
+        set_price(&s.w, &s.reseller, huge, "month", None, (sale, 5)).await;
+        let quote = s.quote(&s.reseller, id, s.choice(huge, 0)).await;
+        assert_eq!(quote.expect(200).data()["effect"], effect, "{own} {sale}");
+    }
 }
 
 /// A renewal that was paid early begins in some days. What is added now works
@@ -975,6 +979,43 @@ async fn days_before_an_early_renewal_are_charged_as_well() {
         s.balances().await,
         (reseller - net, master - taxed(share(7_003, 37, 30)))
     );
+    books_are_right(&s.w).await;
+}
+
+/// Whether a change begins at once must not tell what a higher level pays.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_price_above_does_not_show_in_the_effect() {
+    let s = Shop::new().await;
+    let id = s.subscribed().await;
+    period(&s.w, id, 10, 20).await;
+    let before = s.quote(&s.reseller, id, s.choice(s.big, 0)).await;
+    let before = before.expect(200).body;
+    assert_eq!(before["data"]["effect"], "now");
+    // Now the master buys the larger plan for less than the smaller one.
+    set_price(&s.w, &s.boss, s.big, "month", None, (5, 7_003)).await;
+    let after = s.quote(&s.reseller, id, s.choice(s.big, 0)).await;
+    assert_eq!(after.expect(200).body, before);
+
+    let (reseller, master) = s.balances().await;
+    s.change(&s.reseller, id, s.choice(s.big, 0))
+        .await
+        .expect(200);
+    let net = share(210_100 - 100_100, 20, 30);
+    // Nothing to pay for the master, but nothing back either.
+    assert_eq!(s.balances().await, (reseller - net, master));
+    assert_eq!(
+        charges(&s.w, id).await[2..],
+        [
+            ("change".to_owned(), false, net),
+            ("change".to_owned(), true, 0)
+        ]
+    );
+    // What is added next costs the new price at every level.
+    s.change(&s.reseller, id, s.choice(s.big, 1))
+        .await
+        .expect(200);
+    assert_eq!(s.balances().await.1, master - taxed(share(7_003, 20, 30)));
     books_are_right(&s.w).await;
 }
 
