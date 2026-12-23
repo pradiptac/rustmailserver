@@ -76,6 +76,7 @@ const shot = async (name, target = page) => {
     assert.equal(overflow, 0, `${name} scrolls sideways at ${width}px`);
     await target.screenshot({ path: `${folder}/${name}-${mode}.png`, fullPage: true });
   }
+  await target.setViewportSize({ width: 1280, height: 844 });
 };
 const heading = (name, target = page) => target.getByRole("heading", { name }).waitFor();
 const button = (name, target = page) => target.getByRole("button", { name, exact: true });
@@ -128,8 +129,8 @@ try {
   assert.equal(codes.length, 10);
   for (const key of ["Tab", "Tab", "Space", "Tab", "Enter"]) await page.keyboard.press(key);
   await heading("Dashboard");
-  await page.locator("summary", { hasText: "Infrastructure" }).click();
-  await page.getByRole("link", { name: "Status" }).click();
+  await page.locator("aside summary", { hasText: "Infrastructure" }).click();
+  await page.locator("aside").getByRole("link", { name: "Status" }).click();
   await heading("System status");
   await page.getByText("All services are running").waitFor();
   await shot("status");

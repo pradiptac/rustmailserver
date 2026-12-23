@@ -1,0 +1,43 @@
+# 14. Portals
+
+Three Next.js applications for three kinds of people, all from the same parts.
+
+| Application | For | Development |
+|---|---|---|
+| `frontend/admin-portal` | Staff of the platform | `http://localhost:3000` |
+| `frontend/reseller-portal` | Masters and resellers | `http://localhost:3001` |
+| `frontend/customer-portal` | Customers | `http://localhost:3002` |
+| `frontend/packages/portal` | The shared parts, not an application | |
+
+Portals contain no rules. They show what the API allows and explain what it refuses. A hidden menu entry is convenience, never protection.
+
+## Rules for every screen
+
+1. **Real operations only.** Everything visible is connected to an endpoint. What does not exist yet is not shown, also not as "coming soon".
+2. **Calls** go through `api()`, `request()`, `useApi()` and `useList()`. Their types come from the API's own description, so a wrong path or field does not compile. After a change in the API run `scripts/api-types.sh`; CI refuses old types.
+3. **Money** is in paise and shown with `money()`. Typed amounts are read with `paise()`, never with floating point.
+4. **Orders and payments** send a key from `useAttempt()`: the same content keeps its key, so a second click does nothing twice. The exact amount comes from the preview of the API and is shown before the button.
+5. **Work in the background** is shown as such: `useApi` and `useList` read again while something is pending.
+6. **Dangerous actions** open a dialog that names what they affect. The button says what happens ("Close customer"), not "OK".
+7. **Secrets** such as new passwords and API keys are shown once, in a `SecretDialog`, and are kept nowhere.
+8. **Colours** come from the daisyUI theme only, because a brand replaces them. Status is never shown by colour alone.
+9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again"), done (`useNotice`).
+
+## Frame
+
+- **Menu on the left.** Sections open like an accordion, one at a time (`<details name>`). Every entry has an icon; the type demands it. On phones the menu is a dialog.
+- **Menu for one person:** `menuFor()` hides entries by permission and kind of tenant, and sections that would be empty.
+- **Footer at the bottom of the page body,** not in the menu: year, name of the product or brand, version, and "Developed by Altis Infonet Private Limited" with a link.
+- **Own account** (profile, security, sessions) is in the menu under the name, at the top right.
+- Accounts of another portal see a page that says so.
+
+## Version
+
+One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compares them. Raise it with every release and describe the change in `CHANGELOG.md`. The middle number is the development phase.
+
+## Security
+
+- The access token lives in memory only, the refresh token in a cookie that scripts cannot read. Tabs share a sign-in through `BroadcastChannel`.
+- The content security policy allows only scripts and styles with the nonce of the page (`server/security-policy.ts`).
+- The browser talks to its portal only. `server/forward.ts` passes API calls on, with a fixed list of headers. It adds no rights.
+- After the sign-in, only addresses of the same portal are possible (`lib/next-page.ts`).
