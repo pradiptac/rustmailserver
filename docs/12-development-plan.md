@@ -16,12 +16,15 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phase 2 is implemented, awaiting review.
+**Status:** Phases 0 to 2 are approved. Phase 3 is implemented, awaiting review.
 
 ## Notes for later phases
 
 | Phase | Note |
 |---|---|
+| 5 | Forwarding addresses need limits on destinations before customers get them, see [08](08-stalwart-integration.md#forwarding) |
+| 5 | Deleting a mailbox must also cancel mail that waits for it |
+| 7 | Webmail sends from one IP address and hits the server's limit of five messages per second |
 | 5, 6 | Define what a suspension does to mail. Today it stops sign-in to the platform only; its reason is stored |
 | 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
 | 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |

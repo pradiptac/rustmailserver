@@ -11,7 +11,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `health` | `x:Domain/query` with limit 1, which also proves the key works |
 | `create_domain`, `find_domain` | `x:Domain/query`, `/get`, `/set` create |
 | `get_domain_dns_records` | `x:Domain/get`, property `dnsZoneFile` |
-| `delete_domain` | set DKIM to manual, destroy `x:DkimSignature` objects, destroy the domain |
+| `delete_domain` | destroy the domain; if only `x:DkimSignature` objects are left, set DKIM to manual, destroy them and try again |
 | `create_account` | `x:Account/set` create, `@type: User` |
 | `update_account` | patch `description`, `quotas/maxDiskQuota` |
 | `set_aliases` | replace `aliases` |
@@ -19,6 +19,14 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `suspend_account`, `restore_account` | `permissions.disabledPermissions` |
 | `get_account_usage` | `usedDiskQuota` and `quotas` |
 | `delete_account` | `x:Account/set` destroy |
+| `create_forwarder`, `get_forwarder`, `set_forwarder_destinations`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses |
+
+| `MailQueue` method | Stalwart call |
+|---|---|
+| `queue_length` | `x:QueuedMessage/query` with `calculateTotal`; also the health check of the monitoring worker |
+| `queued_messages` | `x:QueuedMessage/query`, then `/get` without `blobId` |
+| `retry_message` | patch `nextRetry` to now |
+| `cancel_message` | `x:QueuedMessage/set` destroy |
 
 `verify_domain` from the blueprint is not here: proving that a customer owns a domain is our DNS logic (Phase 4), not a Stalwart operation.
 
@@ -26,20 +34,49 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 
 - **Errors come on three levels:** HTTP status, a method-level `error`, and per-object `notCreated`/`notUpdated`/`notDestroyed` inside HTTP 200. The client checks all three.
 - **Lists are objects** keyed by position (`{"0": ...}`). Arrays are refused.
-- **Creation is not idempotent**, but a duplicate returns `primaryKeyViolation` with the existing ID. The engine looks up, creates, and looks up again when the answer was lost.
-- **Ownership marker.** The domain's `description` holds `resellermail:<platform domain ID>`. A retry recognises its own domain; a domain with another marker is a conflict and is never touched.
+- **Creation is not idempotent**, but a duplicate returns `primaryKeyViolation` with the existing ID. The engine looks up, creates, and looks up again when the answer was lost. Forwarding addresses cannot be searched exactly, so there the engine uses the ID in the refusal.
+- **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched.
 - **Suspension has no flag.** `AccessBlocked` disables `authenticate` and `emailSend`. `FullyBlocked` also disables `emailReceive`. Other permission changes on the account are kept.
 - **A fully blocked mailbox bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
 - **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so Phase 4 must wait for both before showing records to a customer. Until the customer publishes them, receivers see failing signatures. Sending should stay blocked until DNS is verified.
 - **The proposed DMARC policy is `p=reject`.** That is harsh for a domain that also sends through other services. Phase 4 should propose `p=none` first.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
+- **Settings such as routes** take effect when the server restarts.
+- **Five messages per second** are accepted from one IP address; beyond that the server closes the connection. A webmail server (Phase 7) sends for everyone from one address and needs its own rule.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
 
-## Credential
+## Forwarding
 
-`scripts/stalwart_bootstrap.py` creates a service account and an API key in `Replace` mode with the User role's permissions plus `sysDomain*`, `sysAccount*` and `sysDkimSignature*`. Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the key **cannot create or change administrators, or read server settings**; `scripts/test-environment.sh` checks this.
+Administrators get **forwarding addresses**: an address without a mailbox that passes mail on to several others, here or outside. Forwarding from inside a mailbox, with or without a copy, is a rule of its owner (`x:MailRule`). Setting it for someone else needs `impersonate`, which opens every mailbox, so we do not do it: owners set it themselves after signing in (Phase 7).
 
-After a Stalwart upgrade that adds User permissions, the key must be reissued, or it can no longer manage mailboxes. Forwarding rules and app passwords act on behalf of a user and would need `impersonate`, which opens every mailbox. That needs its own decision in Phase 5.
+Shown by the live test:
+
+- The sender is not rewritten. SPF therefore fails at an outside destination. The sender's DKIM signature is still on the message (the test checks that it is there, not that it verifies). Without a valid one, strict receivers may refuse the mail.
+- Forwarded mail uses the reputation of our IP address. Customers get forwarding in Phase 5, together with limits.
+- An address belongs to one mailbox, alias or forwarding address; the server refuses a second use.
+
+## Queue
+
+- A message with several recipients is one queue entry. A retry delivers only to those still missing.
+- Cancelling is final, and the sender is **not** told.
+- While a message is being delivered it is locked; the engine reports `Busy`.
+- Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. Phase 5 must cancel it when it deletes a mailbox.
+
+## Credentials
+
+`scripts/stalwart_bootstrap.py` creates a service account with three API keys in `Replace` mode. `scripts/test-environment.sh` checks their limits.
+
+| Key | Permissions | Held by |
+|---|---|---|
+| `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*` | API |
+| `STALWART_QUEUE_KEY` | `sysQueuedMessage*` | API |
+| `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts, reads nothing | Monitoring worker |
+
+Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key.
+
+**Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
+
+After a Stalwart upgrade that adds User permissions, the key must be reissued, or it can no longer manage mailboxes. `dev-up.sh` issues all three together and renews them when one is missing. App passwords act on behalf of a user and would also need `impersonate`; they stay with the owner.
 
 ## Licence
 

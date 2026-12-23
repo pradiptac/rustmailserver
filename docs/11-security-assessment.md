@@ -7,7 +7,8 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Tenant reads another tenant's data | Scoped queries, matrix test over every route, row-level security | Done; each phase extends the matrix |
 | Domain hijack: adding a domain someone else hosts here | Unique domain name; ownership marker, refused by the engine | Marker done; ownership proof planned, 4 |
 | Control-plane key leaks | Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
-| Key holder manages every mailbox | Unavoidable for this role. Private network now; `allowedIps` on the key and rotation in production | Partly; 10 |
+| Queue key leaks | Would open the messages that are waiting at that moment, because Stalwart has no narrower permission. Only the API holds it; monitoring has a key that only counts | Accepted by decision |
+| Key holder manages every mailbox, and can reset its password | Unavoidable for this role. Private network now; `allowedIps` on the key and rotation in production | Partly; 10 |
 | Recovery administrator left active | Removed by `dev-up.sh` and checked | Done |
 | Passwords, tokens or links in logs | Bodies and query strings are never logged; links carry tokens in the fragment; log scan in the environment test | Done |
 | Internal errors reveal details | Generic message, details only in the log | Done |
@@ -51,7 +52,7 @@ Open: staff of a reseller can be given `users:manage` and in a master `resellers
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
 - A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs. Both stay in the same session until it is replaced or ended.
 - Someone who has the password of an account that must have MFA, but has not set it up yet, can set it up first. The invitation link is the protection until then.
-- Reads by staff are not audited, only changes. Support access to customer data gets its own rule in Phase 9.
+- Reads by staff are not audited, only changes and views of the mail queue. Support access to customer data gets its own rule in Phase 9.
 
 ## Order matters
 

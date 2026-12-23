@@ -8,16 +8,16 @@
 |---|---|---|
 | `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
-| `mail-admin` | API, Stalwart | no |
+| `mail-admin` | API, monitoring worker, Stalwart | no |
 | `edge` | API, portal, Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
 
-`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there. After pulling a new version, run it with `--build`.
+`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`.
 
-[Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, so none reaches a real person.
+[Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, and all mail that the mail node sends to outside addresses, so none reaches a real person. In production the mail node delivers directly.
 
 The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. Configuration refuses plain HTTP when it is `production`, as well as a portal address without HTTPS and SMTP without TLS.
 
-Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator → the script selects the PostgreSQL store → restart → it creates the restricted key → the container is recreated without the recovery administrator.
+Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator → the script selects the PostgreSQL store → restart → outside mail is routed to Mailpit → it creates the restricted keys → the container is recreated without the recovery administrator.
 
 ## Production (Phase 10)
 

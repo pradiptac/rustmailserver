@@ -8,15 +8,15 @@
 | Quota, aliases, password reset, suspension and usage work in Community | Yes, live test |
 | A restricted key is enough | Yes; it cannot create administrators |
 | Stored mail survives a suspension | Yes, live test |
+| Forwarding works without the `impersonate` permission | Yes for forwarding addresses, live test. Rules inside a mailbox need it; decided: only the owner sets them |
+| The queue can be watched, retried and cancelled | Yes, live test. A key that may read entries can also read the messages, so it is separate |
 | Depth of the hierarchy | Decided: platform → master → reseller → customer |
 
 ## To be verified
 
 | Assumption | How | Phase |
 |---|---|---|
-| Forwarding can be managed without the `impersonate` permission | Test `x:MailRule` and Sieve; otherwise a second key used only by that job | 3 |
 | Outbound limits per account work in Community | Test `x:MtaOutboundThrottle` and `x:MtaQueueQuota` | 5 |
-| The queue can be watched through `x:QueuedMessage` | Test with the restricted key plus read access | 3 |
 | A domain can move between nodes without losing mail | Trial with Stalwart's migration tooling | 8 |
 | PostgreSQL as mail store is fast enough | Load test with realistic mailboxes; compare RocksDB | before 8 |
 | An existing JMAP webmail works with this version | Trial of candidates | 7 |
