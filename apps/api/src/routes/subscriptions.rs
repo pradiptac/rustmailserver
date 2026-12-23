@@ -36,6 +36,8 @@ pub async fn list(
     Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Subscription>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = SubscriptionFilter {
         customer: params.customer,
