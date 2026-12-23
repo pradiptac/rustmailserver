@@ -150,9 +150,20 @@ export async function open(portal) {
 /** Removes the kept sessions, for example after a password was changed. */
 export const forget = () => rmSync(STATES, { recursive: true, force: true });
 
+/** Each opened page renews the sign-in, and the API allows 120 of that in a minute from one address. */
+export const tooOften = (response) => response.status() === 429 && response.url().endsWith("/auth/refresh");
+
 /** Waits until nothing is loading any more. */
 export async function settled(page) {
-  await page.locator("#content h1").first().waitFor();
+  const title = page.locator("#content h1").first();
+  const limited = page.getByText("Too many attempts.");
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await title.or(limited).first().waitFor();
+    if (!(await limited.isVisible())) break;
+    await page.waitForTimeout(6000);
+    await page.getByRole("button", { name: "Try again" }).click();
+  }
+  await title.waitFor();
   await page.waitForFunction(
     () => !document.querySelector("#content .loading"),
     undefined,
@@ -193,7 +204,7 @@ export async function walkMenu(page, portal) {
   for (const [name, address] of entries) {
     const refused = [];
     const listen = (response) => {
-      if (response.url().includes("/api/") && response.status() >= 400) {
+      if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) {
         refused.push(`${response.status()} ${response.url()}`);
       }
     };

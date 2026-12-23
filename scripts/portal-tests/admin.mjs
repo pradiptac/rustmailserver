@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, totp, unique, walkMenu, freshCode,
+  accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
@@ -85,7 +85,7 @@ async function menus() {
   );
   const wrong = [];
   support.page.on("response", (response) => {
-    if (response.url().includes("/api/") && response.status() >= 400) wrong.push(`${response.status()} ${response.url()}`);
+    if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) wrong.push(`${response.status()} ${response.url()}`);
   });
   for (const address of pages) {
     await support.page.goto(PORTAL + address);
@@ -379,8 +379,12 @@ const wanted = process.env.ONLY?.split(",") ?? Object.keys(parts);
 try {
   for (const name of wanted) await parts[name]();
 } catch (error) {
-  if (folder) await page.screenshot({ path: `${folder}/failure.png`, fullPage: true });
-  console.error(page.url(), test.problems.join("\n"));
+  const pages = test.browser.contexts().flatMap((one) => one.pages());
+  for (const [i, one] of pages.entries()) {
+    console.error(one.url());
+    if (folder) await one.screenshot({ path: `${folder}/failure-${i}.png`, fullPage: true });
+  }
+  console.error(test.problems.join("\n"));
   await test.browser.close();
   throw error;
 }
