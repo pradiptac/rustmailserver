@@ -10,6 +10,7 @@ scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
 scripts/test-live.sh         # mail engine against the running Stalwart
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
+python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cd frontend && pnpm lint && pnpm typecheck && pnpm build

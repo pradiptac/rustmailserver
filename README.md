@@ -46,6 +46,7 @@ scripts/test-integration.sh    # API with throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs   # sign-in in a real browser; needs Playwright
 scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
+python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker
 scripts/test-environment.sh    # restarts services briefly
 ```
 

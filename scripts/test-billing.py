@@ -75,6 +75,9 @@ def main(reseller, customer, other):
     make_domain(other, f"s{RUN}.example")
     make_mailbox(sender)
     make_domain(customer, f"b{RUN}.example")
+    # As if their DNS were right.
+    sql(f"""UPDATE mail.domains SET sending_since = now()
+            WHERE customer_id IN ('{customer}', '{other}')""")
     new = {"address": buyer, "password": PASSWORD}
     call("POST", "/mailboxes", new, 409)
     ok("no mailbox without a subscription")

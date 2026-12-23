@@ -44,6 +44,7 @@ jobs:
           test "$before" = "$($compose ps -q | sort)"
       - run: scripts/test-live.sh
       - run: python3 scripts/test-mailboxes.py
+      - run: python3 scripts/test-billing.py
       - run: scripts/test-environment.sh
       - if: failure()
         run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200
