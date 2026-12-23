@@ -24,6 +24,7 @@ resellermail-database.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
+resellermail-tenants.workspace = true
 resellermail-users.workspace = true
 secrecy.workspace = true
 serde.workspace = true

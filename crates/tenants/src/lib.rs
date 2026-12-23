@@ -1,0 +1,387 @@
+//! Resellers and customers inside a tenant scope.
+//!
+//! Every operation checks the permission first, then finds the tenant through
+//! the caller's scope. One outside it is "not found", never "forbidden".
+//!
+//! Locks are taken from the bottom up: the tenant itself, then its parent. A
+//! shared lock on the parent keeps it from being closed in the meantime.
+
+mod customers;
+mod resellers;
+
+use std::sync::Arc;
+
+pub use customers::{Customer, CustomerFilter, NewCustomer};
+pub use resellers::{NewReseller, Reseller, ResellerFilter, ResellerKind};
+
+use resellermail_auth::{Auth, normalize_email};
+use resellermail_core::{Client, CustomerId, Page, ResellerId};
+use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, TenantKind};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum TenantError {
+    #[error("not found")]
+    NotFound,
+    #[error("{0}")]
+    Forbidden(&'static str),
+    #[error("{0}")]
+    Conflict(&'static str),
+    #[error("{message}")]
+    Invalid {
+        field: &'static str,
+        message: &'static str,
+    },
+    #[error(transparent)]
+    Rbac(#[from] RbacError),
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("unexpected value in the database: {0}")]
+    Data(&'static str),
+}
+
+/// Names a tenant. In a request it says where to act; whether the caller may
+/// act there is decided by their scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TenantRef {
+    pub kind: TenantKind,
+    /// Reseller or customer ID; absent for the platform.
+    pub id: Option<Uuid>,
+}
+
+impl From<Tenant> for TenantRef {
+    fn from(tenant: Tenant) -> Self {
+        Self {
+            kind: tenant.kind(),
+            id: tenant.reseller_id().or(tenant.customer_id()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TenantStatus {
+    Active,
+    /// Nobody in this tenant or below it can sign in.
+    Suspended,
+    /// Like suspended, but final in intent. All data is kept.
+    Closed,
+}
+
+impl TenantStatus {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Suspended => "suspended",
+            Self::Closed => "closed",
+        }
+    }
+    fn parse(text: &str) -> Result<Self, TenantError> {
+        [Self::Active, Self::Suspended, Self::Closed]
+            .into_iter()
+            .find(|status| status.as_str() == text)
+            .ok_or(TenantError::Data("status"))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SuspensionReason {
+    Billing,
+    Abuse,
+    Admin,
+}
+
+impl SuspensionReason {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Billing => "billing",
+            Self::Abuse => "abuse",
+            Self::Admin => "admin",
+        }
+    }
+    fn parse(text: &str) -> Result<Self, TenantError> {
+        [Self::Billing, Self::Abuse, Self::Admin]
+            .into_iter()
+            .find(|reason| reason.as_str() == text)
+            .ok_or(TenantError::Data("suspension reason"))
+    }
+}
+
+/// Fields to change; `None` leaves one as it is and an empty contact removes it.
+#[derive(Clone, Debug, Default)]
+pub struct Changes {
+    pub name: Option<String>,
+    pub contact_email: Option<String>,
+    pub contact_phone: Option<String>,
+}
+
+impl Changes {
+    fn validate(self) -> Result<Self, TenantError> {
+        Ok(Self {
+            name: self.name.as_deref().map(valid_name).transpose()?,
+            contact_email: self.contact_email.as_deref().map(valid_email).transpose()?,
+            contact_phone: self.contact_phone.as_deref().map(valid_phone).transpose()?,
+        })
+    }
+}
+
+fn valid_name(name: &str) -> Result<String, TenantError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
+        return Err(TenantError::Invalid {
+            field: "name",
+            message: "Enter a name of up to 200 characters.",
+        });
+    }
+    Ok(name.to_owned())
+}
+
+fn valid_email(email: &str) -> Result<String, TenantError> {
+    if email.trim().is_empty() {
+        return Ok(String::new());
+    }
+    normalize_email(email).ok_or(TenantError::Invalid {
+        field: "contact_email",
+        message: "Enter a valid email address.",
+    })
+}
+
+fn valid_phone(phone: &str) -> Result<String, TenantError> {
+    let phone = phone.trim();
+    let digits = phone.chars().filter(char::is_ascii_digit).count();
+    let known = phone
+        .chars()
+        .all(|c| c.is_ascii_digit() || "+-() ./".contains(c));
+    if phone.is_empty() || (known && digits >= 5 && phone.len() <= 30) {
+        return Ok(phone.to_owned());
+    }
+    Err(TenantError::Invalid {
+        field: "contact_phone",
+        message: "Enter a phone number of up to 30 characters.",
+    })
+}
+
+/// Status of a tenant that is locked for a change.
+struct Current {
+    status: TenantStatus,
+    /// Authority of whoever suspended or closed it.
+    rank: Option<i16>,
+}
+
+impl Current {
+    /// Whether `actor` may replace this status.
+    fn may_change(&self, actor: &Identity) -> Result<(), TenantError> {
+        if self.rank.is_some_and(|rank| rank > actor.authority()) {
+            return Err(TenantError::Forbidden(
+                "This was suspended or closed by someone above you. Ask them to change it.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn may_suspend(&self, actor: &Identity) -> Result<(), TenantError> {
+        if self.status == TenantStatus::Closed {
+            return Err(TenantError::Conflict("This is closed. Restore it first."));
+        }
+        self.may_change(actor)
+    }
+}
+
+/// Checks that a tenant named in a request exists inside the scope.
+pub async fn resolve(tx: &mut ScopedTx, wanted: TenantRef) -> Result<Tenant, TenantError> {
+    let scope = tx.scope().filter();
+    match (wanted.kind, wanted.id) {
+        (TenantKind::Platform, None) if scope.all => Ok(Tenant::Platform),
+        (TenantKind::Platform, _) => Err(TenantError::NotFound),
+        (_, None) => Err(TenantError::Invalid {
+            field: "tenant",
+            message: "The tenant ID is missing.",
+        }),
+        (TenantKind::Customer, Some(id)) => resolve_customer(tx, id).await.map(Tenant::Customer),
+        (kind, Some(id)) => {
+            let tenant = resolve_reseller(tx, id).await?;
+            if tenant.kind() == kind {
+                Ok(tenant)
+            } else {
+                Err(TenantError::NotFound)
+            }
+        }
+    }
+}
+
+pub async fn resolve_customer(tx: &mut ScopedTx, id: Uuid) -> Result<CustomerId, TenantError> {
+    let scope = tx.scope().filter();
+    sqlx::query_scalar!(
+        "SELECT c.id FROM customer.customers c
+         WHERE c.id = $4 AND ($1 OR c.id = $3
+             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                  WHERE ancestor_id = $2))",
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .map(CustomerId::from_uuid)
+    .ok_or(TenantError::NotFound)
+}
+
+/// A master or a reseller.
+pub async fn resolve_reseller(tx: &mut ScopedTx, id: Uuid) -> Result<Tenant, TenantError> {
+    let scope = tx.scope().filter();
+    let kind = sqlx::query_scalar!(
+        "SELECT r.kind FROM reseller.resellers r
+         WHERE r.id = $3 AND ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                             WHERE ancestor_id = $2))",
+        scope.all,
+        scope.reseller,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(TenantError::NotFound)?;
+    let id = ResellerId::from_uuid(id);
+    match kind.as_str() {
+        "master" => Ok(Tenant::Master(id)),
+        "reseller" => Ok(Tenant::Reseller(id)),
+        _ => Err(TenantError::Data("reseller kind")),
+    }
+}
+
+/// Finds the reseller that something is put into and keeps it from being
+/// closed until the transaction ends. The statement after the lock sees the
+/// status that is valid now.
+async fn lock_parent(tx: &mut ScopedTx, id: Uuid) -> Result<Tenant, TenantError> {
+    sqlx::query!(
+        "SELECT id FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(TenantError::NotFound)?;
+    resolve_reseller(tx, id).await
+}
+
+/// New things go only below resellers that work, all the way up.
+async fn active_parent(tx: &mut ScopedTx, id: Uuid) -> Result<Tenant, TenantError> {
+    let tenant = lock_parent(tx, id).await?;
+    let active = sqlx::query_scalar!(
+        r#"SELECT identity.tenant_active($1, NULL) AS "active!""#,
+        id
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if active {
+        Ok(tenant)
+    } else {
+        Err(TenantError::Conflict(
+            "This reseller is suspended or closed.",
+        ))
+    }
+}
+
+/// Something can be reopened only below a reseller that is not closed.
+async fn open_parent(tx: &mut ScopedTx, id: Uuid) -> Result<(), TenantError> {
+    // The parent may be above the caller's scope, but then the caller could not
+    // be signed in if it were closed.
+    let status = sqlx::query_scalar!(
+        "SELECT status FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    if status.as_deref() == Some("closed") {
+        return Err(TenantError::Conflict(
+            "The reseller above is closed. Restore or change it first.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+pub struct Tenants {
+    auth: Arc<Auth>,
+}
+
+impl Tenants {
+    pub const fn new(auth: Arc<Auth>) -> Self {
+        Self { auth }
+    }
+
+    async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, TenantError> {
+        actor.require(needs)?;
+        Ok(self.auth.db().begin(actor.scope()).await?)
+    }
+}
+
+/// Everything an audit entry needs besides the action.
+struct Entry<'a> {
+    actor: &'a Identity,
+    resource: (&'static str, Uuid),
+    tenant: Tenant,
+    client: &'a Client,
+}
+
+impl Entry<'_> {
+    async fn record(
+        &self,
+        tx: &mut ScopedTx,
+        action: resellermail_audit::Action,
+        detail: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        resellermail_audit::record(
+            tx.conn(),
+            resellermail_audit::Event {
+                action,
+                actor: Some(self.actor.user_id),
+                resource: self.resource,
+                tenant: self.tenant,
+                client: Some(self.client),
+                detail,
+            },
+        )
+        .await
+    }
+}
+
+/// Converts the rows of a page.
+fn page_of<R, T>(page: Page<R>) -> Result<Page<T>, TenantError>
+where
+    T: TryFrom<R, Error = TenantError>,
+{
+    Ok(Page {
+        items: page
+            .items
+            .into_iter()
+            .map(T::try_from)
+            .collect::<Result<_, _>>()?,
+        next: page.next,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_names_and_contacts() {
+        assert_eq!(valid_name("  Acme  ").unwrap(), "Acme");
+        assert!(valid_name(" ").is_err());
+        assert!(valid_name("a\nb").is_err());
+        assert!(valid_name(&"ä".repeat(201)).is_err());
+        assert_eq!(valid_email(" ").unwrap(), "");
+        assert_eq!(valid_email("A@Example.com").unwrap(), "a@example.com");
+        assert!(valid_email("nonsense").is_err());
+        assert_eq!(valid_phone("").unwrap(), "");
+        assert_eq!(
+            valid_phone("+91 (22) 1234-5678").unwrap(),
+            "+91 (22) 1234-5678"
+        );
+        for bad in ["123", "call me", "+91<script>12345", &"1".repeat(31)] {
+            assert!(valid_phone(bad).is_err(), "{bad}");
+        }
+    }
+}

@@ -1867,6 +1867,7 @@ dependencies = [
  "resellermail-notifications",
  "resellermail-rbac",
  "resellermail-runtime",
+ "resellermail-tenants",
  "resellermail-users",
  "secrecy",
  "serde",
@@ -2088,6 +2089,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-tenants"
+version = "0.1.0"
+dependencies = [
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-core",
+ "resellermail-rbac",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-usage-worker"
 version = "0.1.0"
 dependencies = [
@@ -2105,6 +2123,7 @@ dependencies = [
  "resellermail-core",
  "resellermail-notifications",
  "resellermail-rbac",
+ "resellermail-tenants",
  "secrecy",
  "serde",
  "serde_json",

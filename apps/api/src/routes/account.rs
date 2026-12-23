@@ -3,7 +3,7 @@ use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_auth::{LoginRecord, SessionInfo, Tokens};
 use resellermail_core::SessionId;
 use resellermail_rbac::{Identity, Permission, Role, Stage};
-use resellermail_users::TenantRef;
+use resellermail_tenants::TenantRef;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -25,6 +25,8 @@ pub struct Me {
     role: Role,
     permissions: Vec<Permission>,
     tenant: TenantRef,
+    /// Absent for the platform.
+    tenant_name: Option<String>,
     mfa_enabled: bool,
     /// Whether the role requires two-step verification.
     mfa_required: bool,
@@ -47,6 +49,7 @@ pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
                 Vec::new()
             },
             tenant: identity.tenant.into(),
+            tenant_name: identity.tenant_name,
             mfa_enabled: identity.mfa_enabled,
             stage: identity.stage.into(),
             email: identity.email,

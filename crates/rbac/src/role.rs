@@ -36,6 +36,10 @@ text_enum!(Permission {
     UsersManage = "users:manage",
     UsersSupport = "users:support",
     AuditRead = "audit:read",
+    ResellersRead = "resellers:read",
+    ResellersManage = "resellers:manage",
+    CustomersRead = "customers:read",
+    CustomersManage = "customers:manage",
 });
 
 text_enum!(TenantKind {
@@ -44,6 +48,28 @@ text_enum!(TenantKind {
     Reseller = "reseller",
     Customer = "customer",
 });
+
+impl Permission {
+    /// Whether an administrator may give this to a single person with `role`,
+    /// on top of what the role includes.
+    pub const fn grantable(self, role: Role, tenant: TenantKind) -> bool {
+        match (role, tenant) {
+            (Role::ResellerStaff, TenantKind::Master) => matches!(
+                self,
+                Self::ResellersManage
+                    | Self::CustomersManage
+                    | Self::UsersManage
+                    | Self::UsersSupport
+                    | Self::AuditRead
+            ),
+            (Role::ResellerStaff, TenantKind::Reseller) => matches!(
+                self,
+                Self::CustomersManage | Self::UsersManage | Self::UsersSupport | Self::AuditRead
+            ),
+            _ => false,
+        }
+    }
+}
 
 impl Role {
     /// Higher ranks manage lower ones.
@@ -57,6 +83,11 @@ impl Role {
             Self::CustomerAdmin => 50,
             Self::CustomerStaff => 40,
         }
+    }
+
+    /// Staff get their rights from an administrator and never manage each other.
+    pub const fn is_staff(self) -> bool {
+        matches!(self, Self::ResellerStaff | Self::CustomerStaff)
     }
 
     pub const fn mfa_required(self) -> bool {

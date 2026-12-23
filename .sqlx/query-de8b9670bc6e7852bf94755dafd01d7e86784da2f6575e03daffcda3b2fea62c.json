@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO customer.customers (id, reseller_id, name, contact_email, contact_phone)\n             VALUES ($1, $2, $3, nullif($4, ''), nullif($5, ''))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "de8b9670bc6e7852bf94755dafd01d7e86784da2f6575e03daffcda3b2fea62c"
+}

@@ -1,0 +1,421 @@
+use resellermail_audit::Action;
+use resellermail_core::{Client, CustomerId, Page, PageRequest};
+use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant};
+use serde::Serialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{
+    Changes, Current, Entry, SuspensionReason, TenantError, TenantStatus, Tenants, active_parent,
+    open_parent, page_of, resolve_reseller, valid_name,
+};
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Customer {
+    pub id: Uuid,
+    /// Reseller or master reseller; absent for a direct customer of the platform.
+    pub reseller: Option<Uuid>,
+    pub name: String,
+    pub contact_email: Option<String>,
+    pub contact_phone: Option<String>,
+    pub status: TenantStatus,
+    pub suspension_reason: Option<SuspensionReason>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+}
+
+struct Row {
+    id: Uuid,
+    reseller_id: Option<Uuid>,
+    name: String,
+    contact_email: Option<String>,
+    contact_phone: Option<String>,
+    status: String,
+    suspension_reason: Option<String>,
+    created_at: time::OffsetDateTime,
+}
+
+impl TryFrom<Row> for Customer {
+    type Error = TenantError;
+    fn try_from(row: Row) -> Result<Self, TenantError> {
+        Ok(Self {
+            id: row.id,
+            reseller: row.reseller_id,
+            name: row.name,
+            contact_email: row.contact_email,
+            contact_phone: row.contact_phone,
+            status: TenantStatus::parse(&row.status)?,
+            suspension_reason: row
+                .suspension_reason
+                .as_deref()
+                .map(SuspensionReason::parse)
+                .transpose()?,
+            created_at: row.created_at,
+        })
+    }
+}
+
+pub struct NewCustomer {
+    /// The caller's own tenant if absent.
+    pub reseller: Option<Uuid>,
+    pub name: String,
+    pub contact_email: Option<String>,
+    pub contact_phone: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CustomerFilter {
+    pub status: Option<TenantStatus>,
+    /// Customers directly under this reseller.
+    pub reseller: Option<Uuid>,
+    /// Part of the name.
+    pub search: Option<String>,
+}
+
+async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Customer, TenantError> {
+    let scope = tx.scope().filter();
+    sqlx::query_as!(
+        Row,
+        "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
+                c.suspension_reason, c.created_at
+         FROM customer.customers c
+         WHERE c.id = $4 AND ($1 OR c.id = $3
+             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                  WHERE ancestor_id = $2))",
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(TenantError::NotFound)?
+    .try_into()
+}
+
+/// Newest first. Reads each visible reseller through its index, because one
+/// condition over all of them would read the customers of the whole platform.
+async fn select(
+    tx: &mut ScopedTx,
+    filter: &CustomerFilter,
+    page: PageRequest,
+) -> Result<Vec<Row>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    let status = filter.status.map(TenantStatus::as_str);
+    if scope.all && filter.reseller.is_none() {
+        return sqlx::query_as!(
+            Row,
+            "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
+                    c.suspension_reason, c.created_at
+             FROM customer.customers c
+             WHERE ($1::text IS NULL OR c.status = $1)
+               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)
+               AND ($3::uuid IS NULL OR c.id < $3)
+             ORDER BY c.id DESC LIMIT $4",
+            status,
+            filter.search.as_deref(),
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await;
+    }
+    sqlx::query_as!(
+        Row,
+        r#"
+        WITH resellers AS MATERIALIZED (
+            SELECT r.id FROM reseller.resellers r
+            WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                  WHERE ancestor_id = $2))
+              AND ($3::uuid IS NULL OR r.id = $3)
+        )
+        SELECT c.id AS "id!", c.reseller_id, c.name AS "name!", c.contact_email, c.contact_phone,
+               c.status AS "status!", c.suspension_reason, c.created_at AS "created_at!"
+        FROM resellers t CROSS JOIN LATERAL (
+            SELECT * FROM customer.customers c
+            WHERE c.reseller_id = t.id
+              AND ($4::text IS NULL OR c.status = $4)
+              AND ($5::text IS NULL OR strpos(lower(c.name), lower($5)) > 0)
+              AND ($6::uuid IS NULL OR c.id < $6)
+            ORDER BY c.id DESC LIMIT $7) c
+        ORDER BY c.id DESC LIMIT $7
+        "#,
+        scope.all,
+        scope.reseller,
+        filter.reseller,
+        status,
+        filter.search.as_deref(),
+        page.before,
+        page.limit + 1,
+    )
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// Finds and locks a customer.
+async fn target(tx: &mut ScopedTx, id: CustomerId) -> Result<(Customer, Current), TenantError> {
+    let id = id.as_uuid();
+    // Lock first: what is read afterwards is then current. Row-level security
+    // already limits this statement to the scope.
+    let row = sqlx::query!(
+        "SELECT status, status_rank FROM customer.customers WHERE id = $1 FOR UPDATE",
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(TenantError::NotFound)?;
+    let current = Current {
+        status: TenantStatus::parse(&row.status)?,
+        rank: row.status_rank,
+    };
+    Ok((find(tx, id).await?, current))
+}
+
+const fn entry<'a>(actor: &'a Identity, id: CustomerId, client: &'a Client) -> Entry<'a> {
+    Entry {
+        actor,
+        resource: ("customer", id.as_uuid()),
+        tenant: Tenant::Customer(id),
+        client,
+    }
+}
+
+impl Tenants {
+    pub async fn customers(
+        &self,
+        actor: &Identity,
+        filter: &CustomerFilter,
+        page: PageRequest,
+    ) -> Result<Page<Customer>, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersRead).await?;
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
+        }
+        let rows = select(&mut tx, filter, page).await?;
+        tx.commit().await?;
+        page_of(Page::from_rows(rows, page.limit, |row| row.id))
+    }
+
+    pub async fn customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersRead).await?;
+        let customer = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(customer)
+    }
+
+    pub async fn create_customer(
+        &self,
+        actor: &Identity,
+        new: NewCustomer,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let reseller = new.reseller.or(actor.tenant.reseller_id());
+        if let Some(reseller) = reseller {
+            active_parent(&mut tx, reseller).await?;
+        }
+        let name = valid_name(&new.name)?;
+        let contact = Changes {
+            name: None,
+            contact_email: new.contact_email,
+            contact_phone: new.contact_phone,
+        }
+        .validate()?;
+        let id = CustomerId::new();
+        sqlx::query!(
+            "INSERT INTO customer.customers (id, reseller_id, name, contact_email, contact_phone)
+             VALUES ($1, $2, $3, nullif($4, ''), nullif($5, ''))",
+            id.as_uuid(),
+            reseller,
+            name,
+            contact.contact_email,
+            contact.contact_phone
+        )
+        .execute(tx.conn())
+        .await?;
+        entry(actor, id, client)
+            .record(&mut tx, Action::CustomerCreated, json!({"name": name}))
+            .await?;
+        let customer = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(customer)
+    }
+
+    pub async fn change_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        changes: Changes,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        let changes = changes.validate()?;
+        sqlx::query!(
+            "UPDATE customer.customers SET
+                 name = coalesce($2, name),
+                 contact_email = nullif(coalesce($3, contact_email), ''),
+                 contact_phone = nullif(coalesce($4, contact_phone), ''),
+                 updated_at = now()
+             WHERE id = $1",
+            id.as_uuid(),
+            changes.name,
+            changes.contact_email,
+            changes.contact_phone
+        )
+        .execute(tx.conn())
+        .await?;
+        let after = find(&mut tx, id.as_uuid()).await?;
+        let detail = json!({
+            "from": {"name": before.name, "contact_email": before.contact_email,
+                     "contact_phone": before.contact_phone},
+            "to": {"name": after.name, "contact_email": after.contact_email,
+                   "contact_phone": after.contact_phone},
+        });
+        entry(actor, id, client)
+            .record(&mut tx, Action::CustomerChanged, detail)
+            .await?;
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    /// Stops sign-in for the customer's users. Suspending again replaces the
+    /// reason and, if the caller stands higher, who can lift it.
+    pub async fn suspend_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        reason: SuspensionReason,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let (_, current) = target(&mut tx, id).await?;
+        current.may_suspend(actor)?;
+        let status = (TenantStatus::Suspended, Some(reason));
+        let detail = json!({"reason": reason});
+        let entry = entry(actor, id, client);
+        set_status(tx, &entry, status, Action::CustomerSuspended, detail).await
+    }
+
+    pub async fn restore_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let (customer, current) = target(&mut tx, id).await?;
+        if current.status == TenantStatus::Active {
+            return Ok(customer);
+        }
+        current.may_change(actor)?;
+        if let Some(reseller) = customer.reseller {
+            open_parent(&mut tx, reseller).await?;
+        }
+        let status = (TenantStatus::Active, None);
+        let detail = json!({"from": current.status});
+        let entry = entry(actor, id, client);
+        set_status(tx, &entry, status, Action::CustomerRestored, detail).await
+    }
+
+    /// Keeps all data.
+    pub async fn close_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let (customer, current) = target(&mut tx, id).await?;
+        current.may_change(actor)?;
+        if current.status == TenantStatus::Closed && current.rank == Some(actor.authority()) {
+            return Ok(customer);
+        }
+        let status = (TenantStatus::Closed, None);
+        let entry = entry(actor, id, client);
+        set_status(tx, &entry, status, Action::CustomerClosed, json!({})).await
+    }
+
+    /// Gives the customer to another reseller, or with `None` to the platform.
+    /// Users and history move along. The previous owner keeps one audit entry.
+    pub async fn move_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        to: Option<Uuid>,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        match to {
+            Some(reseller) => {
+                active_parent(&mut tx, reseller).await?;
+            }
+            None if actor.tenant == Tenant::Platform => {}
+            None => {
+                return Err(TenantError::Forbidden(
+                    "Only the platform can take over a customer directly.",
+                ));
+            }
+        }
+        if before.reseller == to {
+            return Ok(before);
+        }
+        // Written first, while the customer still belongs to the previous owner.
+        // It does not say where the customer went, and the entry the new owner
+        // sees does not say where it came from.
+        if let Some(previous) = before.reseller {
+            let away = Entry {
+                tenant: resolve_reseller(&mut tx, previous).await?,
+                ..entry(actor, id, client)
+            };
+            let detail = json!({"name": before.name});
+            away.record(&mut tx, Action::CustomerMovedAway, detail)
+                .await?;
+        }
+        sqlx::query!(
+            "UPDATE customer.customers SET reseller_id = $2, updated_at = now() WHERE id = $1",
+            id.as_uuid(),
+            to
+        )
+        .execute(tx.conn())
+        .await?;
+        entry(actor, id, client)
+            .record(&mut tx, Action::CustomerMoved, json!({"to": to}))
+            .await?;
+        let customer = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(customer)
+    }
+}
+
+/// Stores the status with its audit entry and commits.
+async fn set_status(
+    mut tx: ScopedTx,
+    entry: &Entry<'_>,
+    (status, reason): (TenantStatus, Option<SuspensionReason>),
+    action: Action,
+    detail: serde_json::Value,
+) -> Result<Customer, TenantError> {
+    let id = entry.resource.1;
+    let rank = (status != TenantStatus::Active).then(|| entry.actor.authority());
+    sqlx::query!(
+        "UPDATE customer.customers
+         SET status = $2, suspension_reason = $3, status_rank = $4, updated_at = now()
+         WHERE id = $1",
+        id,
+        status.as_str(),
+        reason.map(SuspensionReason::as_str),
+        rank
+    )
+    .execute(tx.conn())
+    .await?;
+    entry.record(&mut tx, action, detail).await?;
+    let customer = find(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(customer)
+}

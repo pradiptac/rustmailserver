@@ -1,8 +1,9 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::UserId;
-use resellermail_rbac::Role;
-use resellermail_users::{Invitation, TenantRef, User, UserStatus};
+use resellermail_rbac::{Permission, Role};
+use resellermail_tenants::TenantRef;
+use resellermail_users::{Invitation, User, UserStatus};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -21,19 +22,28 @@ pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
     status: Option<UserStatus>,
+    /// Only users of this reseller, without those of its customers.
+    reseller: Option<Uuid>,
+    /// Only users of this customer.
+    customer: Option<Uuid>,
 }
 
 /// Users in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/users", tag = "users", params(ListParams),
     security(("access_token" = [])),
-    responses((status = 200, body = ListResponse<User>), (status = 403, body = ApiError)))]
+    responses((status = 200, body = ListResponse<User>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
     SignedIn(actor): SignedIn,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<User>> {
     let page = page_request(params.limit, params.cursor)?;
-    let page = state.users.list(&actor, params.status, page).await?;
+    let tenant = (params.reseller, params.customer);
+    let page = state
+        .users
+        .list(&actor, params.status, tenant, page)
+        .await?;
     Ok(ListResponse {
         data: page.items,
         page: PageInfo {
@@ -105,6 +115,50 @@ pub async fn rename(
     let user = state
         .users
         .rename(&actor, id, &body.display_name, &client)
+        .await?;
+    Ok(ApiResponse { data: user })
+}
+
+/// Cancel an invitation that was not accepted. Deletes the user, so that the
+/// address can be invited again.
+#[utoipa::path(delete, path = "/api/v1/users/{id}", tag = "users", params(("id" = Uuid, Path)),
+    security(("access_token" = [])),
+    responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn cancel_invitation(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<StatusCode> {
+    state
+        .users
+        .cancel_invitation(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SetPermissions {
+    /// Everything this person gets on top of the role. An empty list removes all.
+    permissions: Vec<Permission>,
+}
+
+/// Set the permissions of a staff member.
+#[utoipa::path(put, path = "/api/v1/users/{id}/permissions", tag = "users",
+    params(("id" = Uuid, Path)), request_body = SetPermissions, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_permissions(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetPermissions>,
+) -> Result<ApiResponse<User>> {
+    let id = UserId::from_uuid(id);
+    let user = state
+        .users
+        .set_permissions(&actor, id, &body.permissions, &client)
         .await?;
     Ok(ApiResponse { data: user })
 }

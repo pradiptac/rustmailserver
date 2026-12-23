@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)\n        ORDER BY u.id DESC LIMIT $3\n        ",
+  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\",\n               ARRAY(SELECT p.permission FROM identity.user_permissions p\n                     WHERE p.user_id = u.id ORDER BY 1) AS \"permissions!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE u.id = $4 AND ($1 OR u.customer_id = $3\n               OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n        ",
   "describe": {
     "columns": [
       {
@@ -107,13 +107,20 @@
         "name": "mfa_enabled!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "permissions!",
+        "type_info": "TextArray",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
+        "Bool",
         "Uuid",
-        "Int8"
+        "Uuid",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -126,8 +133,9 @@
       true,
       true,
       false,
+      null,
       null
     ]
   },
-  "hash": "0fed1d6eff7d046ef3c1ae6e871c33004a4fdfc598317f0a2f6aed5f3103bab6"
+  "hash": "38f9973c5be4f4029a53b9687e114bc2c1e2232d3273352ad1de24edbcdcc359"
 }

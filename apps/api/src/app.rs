@@ -12,6 +12,7 @@ use resellermail_api_common::{
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
+use resellermail_tenants::Tenants;
 use resellermail_users::Users;
 use tower_http::{
     limit::RequestBodyLimitLayer,
@@ -35,6 +36,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct AppState {
     pub auth: Arc<Auth>,
     pub users: Users,
+    pub tenants: Tenants,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -44,6 +46,7 @@ impl AppState {
         let auth = Arc::new(auth);
         Self {
             users: Users::new(Arc::clone(&auth)),
+            tenants: Tenants::new(Arc::clone(&auth)),
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),

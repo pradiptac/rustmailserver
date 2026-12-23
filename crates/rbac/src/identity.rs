@@ -23,6 +23,8 @@ pub struct Identity {
     pub role: Role,
     pub permissions: Vec<Permission>,
     pub tenant: Tenant,
+    /// Absent for the platform.
+    pub tenant_name: Option<String>,
     pub mfa_enabled: bool,
 }
 
@@ -40,8 +42,13 @@ impl Identity {
             r#"
             SELECT s.stage, u.email, u.display_name, u.tenant_kind, u.reseller_id, u.customer_id,
                    ur.role,
-                   ARRAY(SELECT permission FROM identity.role_permissions p WHERE p.role = ur.role)
+                   ARRAY(SELECT p.permission FROM identity.role_permissions p WHERE p.role = ur.role
+                         UNION
+                         SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)
                        AS "permissions!",
+                   coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
+                            (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
+                       AS tenant_name,
                    EXISTS (SELECT 1 FROM identity.mfa_settings m
                            WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
             FROM identity.user_sessions s
@@ -79,6 +86,7 @@ impl Identity {
                 .collect::<Result<_, _>>()?,
             tenant: Tenant::from_columns(&row.tenant_kind, row.reseller_id, row.customer_id)
                 .ok_or(RbacError::Data("tenant"))?,
+            tenant_name: row.tenant_name,
             mfa_enabled: row.mfa_enabled,
         }))
     }
@@ -100,10 +108,22 @@ impl Identity {
     }
 
     /// Whether this user may act on someone with `role`, or grant it. Equals
-    /// may do so only with the right to manage users: support staff cannot
-    /// touch each other.
+    /// may do so only as administrators: neither support agents nor staff can
+    /// touch each other, whatever permissions they have.
     pub fn outranks(&self, role: Role) -> bool {
         role.rank() < self.role.rank()
-            || (role.rank() == self.role.rank() && self.has(Permission::UsersManage))
+            || (role.rank() == self.role.rank()
+                && !role.is_staff()
+                && self.has(Permission::UsersManage))
+    }
+
+    /// Weight of a block or suspension: only someone with at least the same can
+    /// lift it. Like the rank of the role, except that staff of a master stand
+    /// above the resellers below that master.
+    pub const fn authority(&self) -> i16 {
+        match (self.role, self.tenant) {
+            (Role::ResellerStaff, Tenant::Master(_)) => Role::ResellerAdmin.rank() + 5,
+            (role, _) => role.rank(),
+        }
     }
 }

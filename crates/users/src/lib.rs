@@ -11,8 +11,9 @@ pub use admin::{AdminCommandError, create_admin, reset_admin_mfa};
 
 use resellermail_audit::{Action, Event};
 use resellermail_auth::{Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa};
-use resellermail_core::{Client, CustomerId, Page, PageRequest, ResellerId, UserId};
-use resellermail_rbac::{Identity, Permission, RbacError, Role, ScopedTx, Tenant, TenantKind};
+use resellermail_core::{Client, Page, PageRequest, UserId};
+use resellermail_rbac::{Identity, Permission, RbacError, Role, ScopedTx, Tenant};
+use resellermail_tenants::{TenantError, TenantRef, resolve, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -41,6 +42,20 @@ pub enum UserError {
     Data(&'static str),
 }
 
+impl From<TenantError> for UserError {
+    fn from(error: TenantError) -> Self {
+        match error {
+            TenantError::NotFound => Self::NotFound,
+            TenantError::Forbidden(message) => Self::Forbidden(message),
+            TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Invalid { field, message } => Self::Invalid { field, message },
+            TenantError::Rbac(error) => Self::Rbac(error),
+            TenantError::Database(error) => Self::Database(error),
+            TenantError::Data(what) => Self::Data(what),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum UserStatus {
@@ -64,24 +79,6 @@ impl UserStatus {
     }
 }
 
-/// Names a tenant. In a request it says where to act; whether the caller may
-/// act there is decided by their scope.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
-pub struct TenantRef {
-    pub kind: TenantKind,
-    /// Reseller or customer ID; absent for the platform.
-    pub id: Option<Uuid>,
-}
-
-impl From<Tenant> for TenantRef {
-    fn from(tenant: Tenant) -> Self {
-        Self {
-            kind: tenant.kind(),
-            id: tenant.reseller_id().or(tenant.customer_id()),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct User {
     pub id: Uuid,
@@ -89,6 +86,8 @@ pub struct User {
     pub display_name: String,
     pub status: UserStatus,
     pub role: Role,
+    /// Added for this person, on top of what the role includes.
+    pub permissions: Vec<Permission>,
     pub tenant: TenantRef,
     pub mfa_enabled: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -101,6 +100,7 @@ struct Row {
     display_name: String,
     status: String,
     role: String,
+    permissions: Vec<String>,
     tenant_kind: String,
     reseller_id: Option<Uuid>,
     customer_id: Option<Uuid>,
@@ -123,6 +123,11 @@ impl TryFrom<Row> for User {
             id: row.id,
             status: UserStatus::parse(&row.status).ok_or(UserError::Data("status"))?,
             role: Role::parse(&row.role).ok_or(UserError::Data("role"))?,
+            permissions: row
+                .permissions
+                .iter()
+                .map(|p| Permission::parse(p).ok_or(UserError::Data("permission")))
+                .collect::<Result<_, _>>()?,
             email: row.email,
             display_name: row.display_name,
             mfa_enabled: row.mfa_enabled,
@@ -148,7 +153,9 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
                u.created_at AS "created_at!",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
-                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
+               ARRAY(SELECT p.permission FROM identity.user_permissions p
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
         WHERE u.id = $4 AND ($1 OR u.customer_id = $3
                OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -171,10 +178,15 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Option<Row>, sqlx::Error> {
 async fn select(
     tx: &mut ScopedTx,
     status: Option<UserStatus>,
+    tenant: Option<Tenant>,
     page: PageRequest,
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     let status = status.map(UserStatus::as_str);
+    let (in_reseller, in_customer) = (
+        tenant.and_then(Tenant::reseller_id),
+        tenant.and_then(Tenant::customer_id),
+    );
     if scope.all {
         return sqlx::query_as!(
             Row,
@@ -184,14 +196,20 @@ async fn select(
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
                u.created_at AS "created_at!",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
-                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
+               ARRAY(SELECT p.permission FROM identity.user_permissions p
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id
         WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)
+          AND ($4::uuid IS NULL OR u.reseller_id = $4)
+          AND ($5::uuid IS NULL OR u.customer_id = $5)
         ORDER BY u.id DESC LIMIT $3
         "#,
             status,
             page.before,
             page.limit + 1,
+            in_reseller,
+            in_customer,
         )
         .fetch_all(tx.conn())
         .await;
@@ -203,9 +221,12 @@ async fn select(
             SELECT descendant_id AS id FROM reseller.reseller_hierarchy WHERE ancestor_id = $1
         ), customers AS MATERIALIZED (
             SELECT id FROM customer.customers
-            WHERE id = $2 OR reseller_id IN (SELECT id FROM resellers)
+            WHERE (id = $2 OR reseller_id IN (SELECT id FROM resellers))
+              AND $6::uuid IS NULL AND ($7::uuid IS NULL OR id = $7)
+        ), chosen AS MATERIALIZED (
+            SELECT id FROM resellers WHERE $7::uuid IS NULL AND ($6::uuid IS NULL OR id = $6)
         ), users AS (
-            SELECT u.* FROM resellers t CROSS JOIN LATERAL (
+            SELECT u.* FROM chosen t CROSS JOIN LATERAL (
                 SELECT * FROM identity.users u WHERE u.reseller_id = t.id
                   AND ($3::text IS NULL OR u.status = $3) AND ($4::uuid IS NULL OR u.id < $4)
                 ORDER BY u.id DESC LIMIT $5) u
@@ -222,7 +243,9 @@ async fn select(
                u.reseller_id AS "reseller_id?", u.customer_id AS "customer_id?",
                u.created_at AS "created_at!",
                EXISTS (SELECT 1 FROM identity.mfa_settings m
-                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
+                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!",
+               ARRAY(SELECT p.permission FROM identity.user_permissions p
+                     WHERE p.user_id = u.id ORDER BY 1) AS "permissions!"
         FROM newest u JOIN identity.user_roles ur ON ur.user_id = u.id
         ORDER BY u.id DESC LIMIT $5
         "#,
@@ -231,6 +254,8 @@ async fn select(
         status,
         page.before,
         page.limit + 1,
+        in_reseller,
+        in_customer,
     )
     .fetch_all(tx.conn())
     .await
@@ -256,7 +281,9 @@ async fn target(tx: &mut ScopedTx, actor: &Identity, id: UserId) -> Result<Targe
         ));
     }
     if !actor.outranks(user.role) {
-        return Err(UserError::Forbidden("This user's role is above yours."));
+        return Err(UserError::Forbidden(
+            "You cannot change users with this role.",
+        ));
     }
     Ok(Target { user, tenant })
 }
@@ -297,6 +324,8 @@ async fn one_at_a_time(tx: &mut ScopedTx, actor: &Identity) -> Result<(), sqlx::
     Ok(())
 }
 
+const BLOCKED_ABOVE: &str = "This user was blocked by someone above you. Ask them to do this.";
+
 fn valid_name(name: &str) -> Result<String, UserError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
@@ -335,10 +364,22 @@ impl Users {
         &self,
         actor: &Identity,
         status: Option<UserStatus>,
+        (reseller, customer): (Option<Uuid>, Option<Uuid>),
         page: PageRequest,
     ) -> Result<Page<User>, UserError> {
         let mut tx = self.begin(actor, Permission::UsersRead).await?;
-        let rows = select(&mut tx, status, page).await?;
+        let tenant = match (reseller, customer) {
+            (None, None) => None,
+            (Some(id), None) => Some(resolve_reseller(&mut tx, id).await?),
+            (None, Some(id)) => Some(Tenant::Customer(resolve_customer(&mut tx, id).await?)),
+            (Some(_), Some(_)) => {
+                return Err(UserError::Invalid {
+                    field: "customer",
+                    message: "Filter by reseller or by customer.",
+                });
+            }
+        };
+        let rows = select(&mut tx, status, tenant, page).await?;
         tx.commit().await?;
         let Page { items, next } = Page::from_rows(rows, page.limit, |row| row.id);
         Ok(Page {
@@ -357,54 +398,6 @@ impl Users {
         row.ok_or(UserError::NotFound)?.try_into()
     }
 
-    /// Checks that a tenant named in a request exists inside the scope.
-    async fn resolve_tenant(tx: &mut ScopedTx, wanted: TenantRef) -> Result<Tenant, UserError> {
-        let scope = tx.scope().filter();
-        match (wanted.kind, wanted.id) {
-            (TenantKind::Platform, None) if scope.all => Ok(Tenant::Platform),
-            (TenantKind::Platform, _) => Err(UserError::NotFound),
-            (_, None) => Err(UserError::Invalid {
-                field: "tenant",
-                message: "The tenant ID is missing.",
-            }),
-            (TenantKind::Customer, Some(id)) => sqlx::query_scalar!(
-                "SELECT c.id FROM customer.customers c
-                 WHERE c.id = $4 AND c.deleted_at IS NULL AND ($1 OR c.id = $3
-                     OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
-                                          WHERE ancestor_id = $2))",
-                scope.all,
-                scope.reseller,
-                scope.customer,
-                id
-            )
-            .fetch_optional(tx.conn())
-            .await?
-            .map(|id| Tenant::Customer(CustomerId::from_uuid(id)))
-            .ok_or(UserError::NotFound),
-            (kind @ (TenantKind::Master | TenantKind::Reseller), Some(id)) => sqlx::query_scalar!(
-                "SELECT r.id FROM reseller.resellers r
-                     WHERE r.id = $3 AND r.kind = $4 AND r.deleted_at IS NULL AND ($1
-                         OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
-                                     WHERE ancestor_id = $2))",
-                scope.all,
-                scope.reseller,
-                id,
-                kind.as_str()
-            )
-            .fetch_optional(tx.conn())
-            .await?
-            .map(|id| {
-                let id = ResellerId::from_uuid(id);
-                if kind == TenantKind::Master {
-                    Tenant::Master(id)
-                } else {
-                    Tenant::Reseller(id)
-                }
-            })
-            .ok_or(UserError::NotFound),
-        }
-    }
-
     pub async fn invite(
         &self,
         actor: &Identity,
@@ -418,7 +411,7 @@ impl Users {
         })?;
         let name = valid_name(&invitation.display_name)?;
         let tenant = match invitation.tenant {
-            Some(wanted) => Self::resolve_tenant(&mut tx, wanted).await?,
+            Some(wanted) => resolve(&mut tx, wanted).await?,
             None => actor.tenant,
         };
         check_role(actor, invitation.role, tenant)?;
@@ -474,6 +467,104 @@ impl Users {
         Ok(())
     }
 
+    /// Deletes a user who never accepted, which frees the address.
+    pub async fn cancel_invitation(
+        &self,
+        actor: &Identity,
+        id: UserId,
+        client: &Client,
+    ) -> Result<(), UserError> {
+        let mut tx = self.begin(actor, Permission::UsersManage).await?;
+        let target = target(&mut tx, actor, id).await?;
+        if has_password(tx.conn(), id).await? {
+            return Err(UserError::Conflict(
+                "This user has already accepted. Block them instead.",
+            ));
+        }
+        if blocked_rank(tx.conn(), id).await? > Some(actor.authority()) {
+            return Err(UserError::Forbidden(BLOCKED_ABOVE));
+        }
+        sqlx::query!(
+            "DELETE FROM identity.users WHERE id = $1 AND password_hash IS NULL",
+            id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
+        record(
+            &mut tx,
+            Action::UserInvitationCancelled,
+            actor,
+            (id, target.tenant),
+            client,
+            json!({"email": target.user.email}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Replaces the permissions of a staff member. Works at once.
+    pub async fn set_permissions(
+        &self,
+        actor: &Identity,
+        id: UserId,
+        permissions: &[Permission],
+        client: &Client,
+    ) -> Result<User, UserError> {
+        let mut tx = self.begin(actor, Permission::UsersManage).await?;
+        let mut target = target(&mut tx, actor, id).await?;
+        // `target` already refuses staff who want to change colleagues.
+        let mut wanted = permissions.to_vec();
+        wanted.sort_by_key(|p| p.as_str());
+        wanted.dedup();
+        if !wanted
+            .iter()
+            .all(|p| p.grantable(target.user.role, target.tenant.kind()))
+        {
+            return Err(UserError::Invalid {
+                field: "permissions",
+                message: "This permission cannot be given to a user with this role.",
+            });
+        }
+        let new = |p: &&Permission| !target.user.permissions.contains(p);
+        if !wanted.iter().filter(new).all(|p| actor.has(*p)) {
+            return Err(UserError::Forbidden(
+                "You can only give permissions that you have yourself.",
+            ));
+        }
+        if wanted == target.user.permissions {
+            return Ok(target.user);
+        }
+        clear_permissions(tx.conn(), id).await?;
+        for permission in &wanted {
+            sqlx::query!(
+                "INSERT INTO identity.user_permissions
+                     (user_id, role, tenant_kind, permission, granted_by)
+                 VALUES ($1, $2, $3, $4, $5)",
+                id.as_uuid(),
+                target.user.role.as_str(),
+                target.tenant.kind().as_str(),
+                permission.as_str(),
+                actor.user_id.as_uuid()
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        let detail = json!({"from": target.user.permissions, "to": wanted});
+        record(
+            &mut tx,
+            Action::UserPermissionsChanged,
+            actor,
+            (id, target.tenant),
+            client,
+            detail,
+        )
+        .await?;
+        tx.commit().await?;
+        target.user.permissions = wanted;
+        Ok(target.user)
+    }
+
     pub async fn rename(
         &self,
         actor: &Identity,
@@ -523,6 +614,8 @@ impl Users {
             return Ok(target.user);
         }
         keep_one_super_admin(tx.conn(), &target.user).await?;
+        // Permissions of one person belong to the old role.
+        clear_permissions(tx.conn(), id).await?;
         sqlx::query!(
             "UPDATE identity.user_roles SET role = $2, granted_by = $3, granted_at = now()
              WHERE user_id = $1",
@@ -545,6 +638,7 @@ impl Users {
         .await?;
         tx.commit().await?;
         target.user.role = role;
+        target.user.permissions.clear();
         Ok(target.user)
     }
 
@@ -557,11 +651,15 @@ impl Users {
         let mut tx = self.begin(actor, Permission::UsersManage).await?;
         one_at_a_time(&mut tx, actor).await?;
         let mut target = target(&mut tx, actor, id).await?;
-        if target.user.status == UserStatus::Blocked {
+        // Blocking again matters if the caller stands higher: nobody below them
+        // can lift the block afterwards.
+        if target.user.status == UserStatus::Blocked
+            && blocked_rank(tx.conn(), id).await? >= Some(actor.authority())
+        {
             return Ok(target.user);
         }
         keep_one_super_admin(tx.conn(), &target.user).await?;
-        set_status(tx.conn(), id, UserStatus::Blocked, Some(actor.role)).await?;
+        set_status(tx.conn(), id, UserStatus::Blocked, Some(actor.authority())).await?;
         end_all_sessions(tx.conn(), id, None, "user_blocked").await?;
         // Open links must not work again after a later restore.
         sqlx::query!(
@@ -595,22 +693,10 @@ impl Users {
         if target.user.status != UserStatus::Blocked {
             return Ok(target.user);
         }
-        let row = sqlx::query!(
-            r#"SELECT password_hash IS NOT NULL AS "has_password!", blocked_rank
-               FROM identity.users WHERE id = $1"#,
-            id.as_uuid()
-        )
-        .fetch_one(tx.conn())
-        .await?;
-        if row
-            .blocked_rank
-            .is_some_and(|rank| rank > actor.role.rank())
-        {
-            return Err(UserError::Forbidden(
-                "This user was blocked by someone above you. Ask them to restore the user.",
-            ));
+        if blocked_rank(tx.conn(), id).await? > Some(actor.authority()) {
+            return Err(UserError::Forbidden(BLOCKED_ABOVE));
         }
-        let status = if row.has_password {
+        let status = if has_password(tx.conn(), id).await? {
             UserStatus::Active
         } else {
             UserStatus::Invited
@@ -689,9 +775,7 @@ fn check_role(actor: &Identity, role: Role, tenant: Tenant) -> Result<(), UserEr
         });
     }
     if !actor.outranks(role) {
-        return Err(UserError::Forbidden(
-            "You cannot grant a role above your own.",
-        ));
+        return Err(UserError::Forbidden("You cannot grant this role."));
     }
     Ok(())
 }
@@ -737,18 +821,47 @@ async fn insert_user(
     Ok(id)
 }
 
-/// `blocked_by`: role of whoever blocks the user.
+async fn blocked_rank(conn: &mut PgConnection, id: UserId) -> Result<Option<i16>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT blocked_rank FROM identity.users WHERE id = $1",
+        id.as_uuid()
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// Whether the user ever accepted the invitation.
+async fn has_password(conn: &mut PgConnection, id: UserId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT password_hash IS NOT NULL AS "has!" FROM identity.users WHERE id = $1"#,
+        id.as_uuid()
+    )
+    .fetch_one(conn)
+    .await
+}
+
+async fn clear_permissions(conn: &mut PgConnection, id: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM identity.user_permissions WHERE user_id = $1",
+        id.as_uuid()
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// `blocked_rank`: authority of whoever blocks the user.
 async fn set_status(
     conn: &mut PgConnection,
     id: UserId,
     status: UserStatus,
-    blocked_by: Option<Role>,
+    blocked_rank: Option<i16>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE identity.users SET status = $2, blocked_rank = $3, updated_at = now() WHERE id = $1",
         id.as_uuid(),
         status.as_str(),
-        blocked_by.map(Role::rank)
+        blocked_rank
     )
     .execute(conn)
     .await?;

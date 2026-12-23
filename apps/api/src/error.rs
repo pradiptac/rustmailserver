@@ -1,6 +1,7 @@
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
 use resellermail_rbac::RbacError;
+use resellermail_tenants::TenantError;
 use resellermail_users::UserError;
 
 /// Handler error. Converts every domain error into the public envelope;
@@ -78,6 +79,12 @@ impl From<UserError> for Failure {
             UserError::Rbac(error) => return error.into(),
             other => ApiError::internal(other),
         })
+    }
+}
+
+impl From<TenantError> for Failure {
+    fn from(error: TenantError) -> Self {
+        UserError::from(error).into()
     }
 }
 

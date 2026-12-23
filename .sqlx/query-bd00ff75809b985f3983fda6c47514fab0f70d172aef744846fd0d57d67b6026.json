@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM customer.customers\n                              WHERE reseller_id = $1 AND status <> 'closed')\n                   OR EXISTS (SELECT 1 FROM reseller.resellers\n                              WHERE parent_id = $1 AND status <> 'closed') AS \"open!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bd00ff75809b985f3983fda6c47514fab0f70d172aef744846fd0d57d67b6026"
+}

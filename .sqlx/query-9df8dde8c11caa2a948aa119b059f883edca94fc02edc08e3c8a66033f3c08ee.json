@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reseller.resellers (id, kind, parent_id, name, contact_email, contact_phone)\n         VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9df8dde8c11caa2a948aa119b059f883edca94fc02edc08e3c8a66033f3c08ee"
+}

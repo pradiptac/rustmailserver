@@ -1,16 +1,10 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT password_hash IS NOT NULL AS \"has_password!\", blocked_rank\n               FROM identity.users WHERE id = $1",
+  "query": "SELECT blocked_rank FROM identity.users WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "has_password!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 1,
         "name": "blocked_rank",
         "type_info": "Int2",
         "origin": {
@@ -27,9 +21,8 @@
       ]
     },
     "nullable": [
-      null,
       true
     ]
   },
-  "hash": "b297d1c5391acfd96e848ae81e6f4a4ae52f4453da1a79bef3c270a71cc35bd8"
+  "hash": "1dbf4f5ee51b084986886528970ed09cf3272170dd895f1a22cb818aa49d13ca"
 }

@@ -4,6 +4,8 @@
 mod account;
 mod audit;
 mod auth;
+mod customers;
+mod resellers;
 mod users;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -29,12 +31,24 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(account::disable_mfa))
         .routes(routes!(account::new_recovery_codes))
         .routes(routes!(users::list, users::invite))
-        .routes(routes!(users::get, users::rename))
+        .routes(routes!(users::get, users::rename, users::cancel_invitation))
+        .routes(routes!(users::set_permissions))
         .routes(routes!(users::set_role))
         .routes(routes!(users::block))
         .routes(routes!(users::restore))
         .routes(routes!(users::invite_again))
         .routes(routes!(users::reset_mfa))
         .routes(routes!(users::end_sessions))
+        .routes(routes!(resellers::list, resellers::create))
+        .routes(routes!(resellers::get, resellers::change))
+        .routes(routes!(resellers::suspend))
+        .routes(routes!(resellers::restore))
+        .routes(routes!(resellers::close))
+        .routes(routes!(customers::list, customers::create))
+        .routes(routes!(customers::get, customers::change))
+        .routes(routes!(customers::suspend))
+        .routes(routes!(customers::restore))
+        .routes(routes!(customers::close))
+        .routes(routes!(customers::move_to))
         .routes(routes!(audit::search))
 }

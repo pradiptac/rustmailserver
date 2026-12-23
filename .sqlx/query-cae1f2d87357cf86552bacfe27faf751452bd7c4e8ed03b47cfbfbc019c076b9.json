@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE u.id = $4 AND ($1 OR u.customer_id = $3\n               OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2)\n               OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                    JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                    WHERE h.ancestor_id = $2))\n        ",
+  "query": "\n        SELECT u.id AS \"id!\", u.email AS \"email!\", u.display_name AS \"display_name!\",\n               u.status AS \"status!\", ur.role AS \"role!\", u.tenant_kind AS \"tenant_kind!\",\n               u.reseller_id AS \"reseller_id?\", u.customer_id AS \"customer_id?\",\n               u.created_at AS \"created_at!\",\n               EXISTS (SELECT 1 FROM identity.mfa_settings m\n                       WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\",\n               ARRAY(SELECT p.permission FROM identity.user_permissions p\n                     WHERE p.user_id = u.id ORDER BY 1) AS \"permissions!\"\n        FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n        WHERE ($1::text IS NULL OR u.status = $1) AND ($2::uuid IS NULL OR u.id < $2)\n          AND ($4::uuid IS NULL OR u.reseller_id = $4)\n          AND ($5::uuid IS NULL OR u.customer_id = $5)\n        ORDER BY u.id DESC LIMIT $3\n        ",
   "describe": {
     "columns": [
       {
@@ -107,12 +107,19 @@
         "name": "mfa_enabled!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "permissions!",
+        "type_info": "TextArray",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Bool",
+        "Text",
         "Uuid",
+        "Int8",
         "Uuid",
         "Uuid"
       ]
@@ -127,8 +134,9 @@
       true,
       true,
       false,
+      null,
       null
     ]
   },
-  "hash": "97d1a81b4c43c7214246adb6ee25945429b1a3616a6736f22a46112ee5a9c43a"
+  "hash": "cae1f2d87357cf86552bacfe27faf751452bd7c4e8ed03b47cfbfbc019c076b9"
 }

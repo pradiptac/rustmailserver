@@ -44,6 +44,20 @@ actions! {
     UserRestored = "user.restored", "admin";
     UserMfaReset = "user.mfa_reset", "admin";
     UserSessionsEnded = "user.sessions_ended", "admin";
+    UserPermissionsChanged = "user.permissions_changed", "admin";
+    UserInvitationCancelled = "user.invitation_cancelled", "admin";
+    ResellerCreated = "reseller.created", "admin";
+    ResellerChanged = "reseller.changed", "admin";
+    ResellerSuspended = "reseller.suspended", "admin";
+    ResellerRestored = "reseller.restored", "admin";
+    ResellerClosed = "reseller.closed", "admin";
+    CustomerCreated = "customer.created", "admin";
+    CustomerChanged = "customer.changed", "admin";
+    CustomerSuspended = "customer.suspended", "admin";
+    CustomerRestored = "customer.restored", "admin";
+    CustomerClosed = "customer.closed", "admin";
+    CustomerMoved = "customer.moved", "admin";
+    CustomerMovedAway = "customer.moved_away", "admin";
 }
 
 pub struct Event<'a> {

@@ -168,6 +168,17 @@ impl Auth {
         purpose: &str,
         status: &str,
     ) -> Result<UserRow, AuthError> {
+        // The user first, as everywhere else. Whoever blocks the user or
+        // cancels the invitation at the same moment is then either done or waits.
+        let hash = sha256(token.as_bytes());
+        sqlx::query!(
+            "SELECT id FROM identity.users
+             WHERE id = (SELECT user_id FROM identity.user_tokens WHERE token_hash = $1)
+             FOR UPDATE",
+            &hash[..]
+        )
+        .fetch_optional(tx.conn())
+        .await?;
         let row = sqlx::query!(
             r#"
             UPDATE identity.user_tokens t SET used_at = now()
@@ -176,7 +187,7 @@ impl Auth {
               AND t.expires_at > now() AND u.id = t.user_id AND u.status = $3
             RETURNING u.id, u.email, u.tenant_kind, u.reseller_id, u.customer_id, ur.role
             "#,
-            &sha256(token.as_bytes())[..],
+            &hash[..],
             purpose,
             status
         )

@@ -30,6 +30,8 @@ pub const CODE: Limit = limit("code", 30, 300);
 pub const LINK: Limit = limit("link", 20, 600);
 pub const FORGOT: Limit = limit("forgot", 10, 3600);
 pub const INVITE: Limit = limit("invite", 100, 3600);
+/// New resellers and customers per user.
+pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
 pub const SEARCH: Limit = Limit {

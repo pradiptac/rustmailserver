@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.kind FROM reseller.resellers r\n         WHERE r.id = $3 AND ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                             WHERE ancestor_id = $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2464d6ea1d1b214be1bc608093051c027372e9cfe0599b7811f1b7d34bbad552"
+}
