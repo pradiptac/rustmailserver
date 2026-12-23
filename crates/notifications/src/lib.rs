@@ -3,8 +3,10 @@
 //! Payloads contain links that sign a person in, so they are encrypted and
 //! erased as soon as they are handled.
 
+mod envelope;
 mod mailer;
 
+pub use envelope::{Envelope, PRODUCT};
 pub use mailer::{Mailer, MailerError};
 
 use resellermail_core::UserId;
@@ -31,6 +33,9 @@ pub struct Message {
     pub to: String,
     pub subject: String,
     pub text: String,
+    /// Shown as the sender instead of the configured name. The address stays.
+    #[serde(default)]
+    pub from_name: Option<String>,
 }
 
 /// Work for the notification worker.

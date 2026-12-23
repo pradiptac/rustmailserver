@@ -1,6 +1,10 @@
 //! Typed configuration, read from `RM__SECTION__KEY` environment variables.
 
+mod portals;
+
 use std::{net::SocketAddr, path::PathBuf};
+
+pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -29,6 +33,9 @@ pub struct Settings {
     pub redis: RedisSettings,
     /// Only processes that talk to the mail engine need this section.
     pub mail: Option<MailSettings>,
+    /// Whoever sends emails to users: the API, the notification worker and the
+    /// billing worker.
+    pub portals: Option<PortalSettings>,
     /// The API and the notification worker.
     pub auth: Option<AuthSettings>,
     /// The billing worker.
@@ -220,8 +227,8 @@ pub struct AuthSettings {
     pub previous_public_keys: String,
     /// `id:base64` pairs, comma-separated. The first encrypts; all decrypt.
     pub encryption_keys: SecretString,
-    /// Origin of the portal: used in links and to check the `Origin` header.
-    pub portal_url: String,
+    /// Replaced by `portals`. Only here to say so.
+    pub portal_url: Option<String>,
 }
 
 /// For a process that queues emails to users, but signs nobody in.
@@ -230,15 +237,8 @@ pub struct EmailSettings {
     /// The same as `auth.encryption_keys`: the notification worker has to read
     /// what this process writes.
     pub encryption_keys: SecretString,
-    /// Address of the portal, for the text.
-    pub portal_url: String,
-}
-
-impl AuthSettings {
-    pub fn portal_host(&self) -> Option<String> {
-        let url = url::Url::parse(&self.portal_url).ok()?;
-        url.host_str().map(str::to_owned)
-    }
+    /// Replaced by `portals`. Only here to say so.
+    pub portal_url: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -285,6 +285,16 @@ impl Settings {
         Ok(settings)
     }
 
+    pub fn portals(&self) -> Result<Portals, ConfigError> {
+        self.portals
+            .as_ref()
+            .ok_or(ConfigError::Invalid(
+                "set portals.admin_url, portals.reseller_url, portals.customer_url, \
+                 portals.brand_url, portals.webmail_url and portals.brand_webmail_url (docs/10-docker-deployment.md)",
+            ))?
+            .check(self.environment == Environment::Production)
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
         if self.database.max_connections == 0 {
             return Err(ConfigError::Invalid(
@@ -316,23 +326,20 @@ impl Settings {
                 "dns.resolvers and dns.cloudflare_url must use https in production",
             ));
         }
-        if let Some(auth) = &self.auth
-            && production
-            && !auth.portal_url.starts_with("https://")
+        let old = |url: Option<&Option<String>>| url.is_some_and(Option::is_some);
+        if old(self.auth.as_ref().map(|auth| &auth.portal_url))
+            || old(self.emails.as_ref().map(|emails| &emails.portal_url))
         {
             return Err(ConfigError::Invalid(
-                "auth.portal_url must use https in production",
+                "auth.portal_url and emails.portal_url no longer exist. Remove them and set \
+                 portals.admin_url, portals.reseller_url, portals.customer_url, \
+                 portals.brand_url, portals.webmail_url and portals.brand_webmail_url instead (docs/10-docker-deployment.md)",
             ));
+        }
+        if self.portals.is_some() || self.auth.is_some() || self.emails.is_some() {
+            self.portals()?;
         }
         self.razorpay.validate(production)?;
-        if let Some(emails) = &self.emails
-            && production
-            && !emails.portal_url.starts_with("https://")
-        {
-            return Err(ConfigError::Invalid(
-                "emails.portal_url must use https in production",
-            ));
-        }
         if let Some(smtp) = &self.smtp
             && production
             && smtp.tls == SmtpTls::None
@@ -501,15 +508,26 @@ mod tests {
         }
     }
 
+    const PORTALS: [(&str, &str); 6] = [
+        ("RM__PORTALS__ADMIN_URL", "https://admin.test"),
+        ("RM__PORTALS__RESELLER_URL", "https://reseller.test"),
+        ("RM__PORTALS__CUSTOMER_URL", "https://my.test"),
+        ("RM__PORTALS__BRAND_URL", "https://{brand}.brands.test"),
+        ("RM__PORTALS__WEBMAIL_URL", "https://webmail.brands.test"),
+        (
+            "RM__PORTALS__BRAND_WEBMAIL_URL",
+            "https://{brand}-mail.brands.test",
+        ),
+    ];
+
     #[test]
     fn emails_need_no_signing_key() {
-        let load_in = |environment, portal| {
+        let load_in = |environment, customer| {
             let mut vars = BASE.to_vec();
             vars[0].1 = environment;
-            vars.extend([
-                ("RM__EMAILS__ENCRYPTION_KEYS", "k1:hunter3"),
-                ("RM__EMAILS__PORTAL_URL", portal),
-            ]);
+            vars.push(("RM__EMAILS__ENCRYPTION_KEYS", "k1:hunter3"));
+            vars.extend(PORTALS);
+            vars.push(("RM__PORTALS__CUSTOMER_URL", customer));
             load(&vars)
         };
         let settings = load_in("production", "https://portal.test").unwrap();
@@ -517,6 +535,33 @@ mod tests {
         assert!(!format!("{settings:?}").contains("hunter3"));
         assert!(load_in("production", "http://portal.test").is_err());
         assert!(load_in("development", "http://portal.test").is_ok());
+    }
+
+    #[test]
+    fn whoever_upgrades_learns_what_to_set() {
+        for section in [
+            &[("RM__EMAILS__ENCRYPTION_KEYS", "k1:x")][..],
+            &[
+                ("RM__AUTH__ENCRYPTION_KEYS", "k1:x"),
+                ("RM__AUTH__SIGNING_KEY", "x"),
+            ],
+        ] {
+            let mut vars = BASE.to_vec();
+            vars.extend(section);
+            // The settings of the previous version, and then none at all.
+            let mut old = vars.clone();
+            let url = section[0].0.replace("ENCRYPTION_KEYS", "PORTAL_URL");
+            old.push((&url, "https://portal.test"));
+            let missing = load(&vars).unwrap_err().to_string();
+            assert!(missing.contains("portals.admin_url"), "{missing}");
+            let replaced = load(&old).unwrap_err().to_string();
+            assert!(replaced.contains("no longer exist"), "{replaced}");
+            // Also if only the old one was forgotten.
+            old.extend(PORTALS);
+            assert!(load(&old).is_err());
+            vars.extend(PORTALS);
+            assert!(load(&vars).is_ok());
+        }
     }
 
     #[test]

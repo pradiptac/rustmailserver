@@ -1882,6 +1882,7 @@ dependencies = [
  "resellermail-auth",
  "resellermail-billing",
  "resellermail-billing-worker",
+ "resellermail-brands",
  "resellermail-config",
  "resellermail-core",
  "resellermail-crypto",
@@ -1969,7 +1970,6 @@ dependencies = [
  "tokio",
  "totp-rs",
  "tracing",
- "url",
  "utoipa",
  "uuid",
  "zxcvbn",
@@ -1982,6 +1982,7 @@ dependencies = [
  "async-trait",
  "resellermail-audit",
  "resellermail-auth",
+ "resellermail-config",
  "resellermail-core",
  "resellermail-crypto",
  "resellermail-notifications",
@@ -2012,6 +2013,28 @@ dependencies = [
  "resellermail-runtime",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "resellermail-brands"
+version = "0.7.0"
+dependencies = [
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-config",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-notifications",
+ "resellermail-rbac",
+ "resellermail-tenants",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "url",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT email, phone, help_url, opening_hours FROM reseller.support_contacts\n             WHERE reseller_id IS NOT DISTINCT FROM $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.support_contacts",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "phone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.support_contacts",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "help_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.support_contacts",
+            "name": "help_url"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "opening_hours",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.support_contacts",
+            "name": "opening_hours"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "df4b4fb34fafc2e63989ded997a9d21f8cc5c571a646c6ab6c308c537643de07"
+}

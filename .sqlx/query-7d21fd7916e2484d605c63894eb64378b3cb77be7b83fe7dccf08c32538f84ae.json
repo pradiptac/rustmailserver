@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.logo_type AS \"kind!\", b.logo AS \"bytes!\" FROM reseller.brands b\n               WHERE b.logo_hash = decode($1, 'hex') AND NOT EXISTS (\n                   SELECT 1 FROM reseller.brand_blocks x WHERE x.reseller_id = b.reseller_id)\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "7d21fd7916e2484d605c63894eb64378b3cb77be7b83fe7dccf08c32538f84ae"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reseller.brands\n             SET logo = NULL, logo_type = NULL, logo_hash = NULL, updated_at = now()\n             WHERE reseller_id IS NOT DISTINCT FROM $1 AND logo IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40222b37f1c88e86074360e9cbb4b83397224850cdf3c98145d17ff758828400"
+}

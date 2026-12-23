@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
         let emails = settings
             .emails
             .as_ref()
-            .context("the worker needs emails.encryption_keys and emails.portal_url")?;
+            .context("the worker needs emails.encryption_keys")?;
         let sealer = || Sealer::new(&emails.encryption_keys);
         let payments = match settings.razorpay.key() {
             Some((id, secret)) => {
@@ -42,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
                 None => std::future::pending().await,
             }
         };
-        let worker = Worker::new(Db::new(pool), Emails::new(sealer()?, &emails.portal_url));
+        let worker = Worker::new(Db::new(pool), Emails::new(sealer()?, settings.portals()?));
         let check = Box::new(BooksCheck(worker.clone()));
         let jobs = async move {
             tokio::select! {

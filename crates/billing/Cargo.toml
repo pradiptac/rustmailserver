@@ -10,6 +10,7 @@ license.workspace = true
 async-trait.workspace = true
 resellermail-audit.workspace = true
 resellermail-auth.workspace = true
+resellermail-config.workspace = true
 resellermail-core.workspace = true
 resellermail-crypto.workspace = true
 resellermail-notifications.workspace = true

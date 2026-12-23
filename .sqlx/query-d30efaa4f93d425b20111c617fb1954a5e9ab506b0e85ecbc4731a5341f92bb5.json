@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reseller.subdomains (name, name_key, reseller_id, current)\n                 VALUES ($1, $2, $3, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d30efaa4f93d425b20111c617fb1954a5e9ab506b0e85ecbc4731a5341f92bb5"
+}

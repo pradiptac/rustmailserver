@@ -3,7 +3,7 @@
 use resellermail_audit::Action;
 use resellermail_core::{Client, UserId};
 use resellermail_crypto::{OpaqueToken, sha256};
-use resellermail_notifications::Job;
+use resellermail_notifications::{Envelope, Job};
 use resellermail_rbac::{Role, SystemTx, Tenant};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
@@ -101,7 +101,8 @@ impl Auth {
         user: UserId,
     ) -> Result<SecretString, AuthError> {
         let token = self.new_invitation(conn, user).await?;
-        Ok(emails::link(&self.portal_url, "accept-invitation", token.expose_secret()).into())
+        let portal = Envelope::of(conn, &self.portals, user).await?.portal;
+        Ok(emails::link(&portal, "accept-invitation", token.expose_secret()).into())
     }
 
     /// Takes a request for a reset email. The worker looks the address up, so
