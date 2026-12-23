@@ -404,6 +404,12 @@ impl World {
             return reply;
         }
         let secret = self.begin_mfa(&reply.token(), json!({})).await;
+        self.confirm_mfa(&reply.token(), &secret).await
+    }
+
+    /// Finishes the setup of a second factor and returns the new tokens, in
+    /// the shape of a sign-in. Later codes stay usable.
+    pub async fn confirm_mfa(&self, token: &str, secret: &str) -> Reply {
         // The previous code is used, so that later ones stay usable. It must
         // not expire on the way.
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
@@ -411,8 +417,8 @@ impl World {
             tokio::time::sleep(std::time::Duration::from_secs(30 - now.as_secs() % 30)).await;
         }
         let done = self
-            .post("/api/v1/me/mfa/confirm", json!({"code": code(&secret, -1)}))
-            .token(&reply.token())
+            .post("/api/v1/me/mfa/confirm", json!({"code": code(secret, -1)}))
+            .token(token)
             .send()
             .await
             .expect(200);
@@ -421,6 +427,13 @@ impl World {
             body: json!({"data": done.data()["sign_in"]}),
             headers: done.headers,
         }
+    }
+
+    /// A signed-in user turns on two-step verification. Returns the new access
+    /// token and the secret.
+    pub async fn enable_mfa(&self, token: &str) -> (String, String) {
+        let secret = self.begin_mfa(token, json!({"password": PASSWORD})).await;
+        (self.confirm_mfa(token, &secret).await.token(), secret)
     }
 
     pub async fn sign_in(&self, user: &User) -> String {

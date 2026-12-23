@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT s.stage, u.email, u.display_name, u.tenant_kind, u.reseller_id, u.customer_id,\n                   ur.role,\n                   ARRAY(SELECT p.permission FROM identity.role_permissions p WHERE p.role = ur.role\n                         UNION\n                         SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)\n                       AS \"permissions!\",\n                   coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                            (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                       AS tenant_name,\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n            FROM identity.user_sessions s\n            JOIN identity.users u ON u.id = s.user_id\n            JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE s.id = $1 AND u.id = $2\n              AND s.revoked_at IS NULL AND s.expires_at > now()\n              AND u.status = 'active'\n              AND identity.tenant_active(u.reseller_id, u.customer_id)\n            ",
+  "query": "\n            SELECT u.id, u.email, u.password_hash, u.tenant_kind, u.reseller_id, u.customer_id,\n                   ur.role,\n                   u.status = 'active' AND identity.tenant_active(u.reseller_id, u.customer_id)\n                       AS \"may_sign_in!\",\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa!\",\n                   EXISTS (SELECT 1 FROM identity.user_permissions p\n                           WHERE p.user_id = u.id) AS \"personal_permissions!\",\n                   EXISTS (SELECT 1 FROM identity.login_history h\n                           WHERE h.user_id = u.id AND h.ip = $2 AND h.outcome = 'success'\n                             AND h.created_at > now() - interval '30 days') AS \"known_ip!\"\n            FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE u.email = $1\n            ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "stage",
-        "type_info": "Text",
+        "name": "id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "identity.user_sessions",
-            "name": "stage"
+            "table": "identity.users",
+            "name": "id"
           }
         }
       },
@@ -27,12 +27,12 @@
       },
       {
         "ordinal": 2,
-        "name": "display_name",
+        "name": "password_hash",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "identity.users",
-            "name": "display_name"
+            "name": "password_hash"
           }
         }
       },
@@ -82,41 +82,48 @@
       },
       {
         "ordinal": 7,
-        "name": "permissions!",
-        "type_info": "TextArray",
+        "name": "may_sign_in!",
+        "type_info": "Bool",
         "origin": "Expression"
       },
       {
         "ordinal": 8,
-        "name": "tenant_name",
-        "type_info": "Text",
+        "name": "mfa!",
+        "type_info": "Bool",
         "origin": "Expression"
       },
       {
         "ordinal": 9,
-        "name": "mfa_enabled!",
+        "name": "personal_permissions!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "known_ip!",
         "type_info": "Bool",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid"
+        "Text",
+        "Inet"
       ]
     },
     "nullable": [
       false,
       false,
-      false,
+      true,
       false,
       true,
       true,
       false,
+      null,
       null,
       null,
       null
     ]
   },
-  "hash": "ae175f3468a1e12953d6bfdd09113e46285ea8d0e2a1ff43f90a190e373a4928"
+  "hash": "6e7609b6841b0d25dcd33fa6fb979f6f3710879ac1a9043569f3959f17136d6b"
 }

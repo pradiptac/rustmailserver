@@ -159,8 +159,8 @@ pub async fn refresh(
     let Some(token) = cookie(&headers) else {
         return Err(ApiError::new(ErrorCode::Unauthenticated, "Sign in first.").into());
     };
-    let tokens = state.auth.refresh(token, &client).await?;
-    Ok(signed_in(tokens, Stage::Active))
+    let result = state.auth.refresh(token, &client).await?;
+    Ok(signed_in(result.tokens, result.stage))
 }
 
 /// End the current session.

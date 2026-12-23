@@ -2,35 +2,52 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "@/components/form";
 import {
   ApiFailure,
+  call,
+  errorText,
   publicCall,
   restore,
   signedIn,
+  signOut,
   useSessionState,
   type SignIn,
 } from "@/lib/session";
-import { MfaSetup } from "./mfa-setup";
+import { MfaSetup, MfaSetupInSession } from "./mfa-setup";
 
-/** Password, then a code or the setup of two-step verification if needed. */
+const postInSession = <T,>(path: string, body: unknown) => call<T>("POST", path, body);
+
+/**
+ * Password, then a code or the setup of two-step verification if needed. The
+ * setup alone if it became necessary in a session that was already open.
+ */
 export function SignInFlow() {
   const router = useRouter();
   const session = useSessionState();
   const [half, setHalf] = useState<SignIn | null>(null);
+  // Setup in an open session. While it is open, another tab must not take the
+  // user away: the recovery codes are shown only once.
+  const [setup, setSetup] = useState<"open" | "done" | null>(null);
   const [ended, setEnded] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const access = half?.access_token;
+  const post = useCallback(
+    <T,>(path: string, body: unknown) => publicCall<T>(path, body, access),
+    [access],
+  );
 
   useEffect(() => {
     if (session === "unknown") {
       // Already signed in? If this fails, the form is there anyway.
       restore().catch(() => undefined);
     }
-    if (session !== "signed-in") return;
+    if (session !== "signed-in" || setup === "open") return;
     const next = new URLSearchParams(window.location.search).get("next");
     // A fixed list, so that a link cannot send people to another site.
     router.replace(next === "/account" ? next : "/");
-  }, [router, session]);
+  }, [router, session, setup]);
 
   function proceed(result: SignIn) {
     if (result.stage === "active") signedIn(result);
@@ -38,6 +55,7 @@ export function SignInFlow() {
   }
   function startAgain() {
     setHalf(null);
+    setSetup(null);
     setEnded(true);
   }
 
@@ -45,7 +63,24 @@ export function SignInFlow() {
     return <CodeStep access={half.access_token} done={proceed} expired={startAgain} />;
   }
   if (half?.stage === "mfa_setup") {
-    return <MfaSetup access={half.access_token} done={proceed} expired={startAgain} />;
+    return <MfaSetup post={post} done={proceed} expired={startAgain} />;
+  }
+  if (setup || session === "mfa-setup") {
+    return (
+      <>
+        {failed && <ErrorAlert>{failed}</ErrorAlert>}
+        <MfaSetupInSession
+          post={postInSession}
+          started={() => setSetup("open")}
+          done={(result) => {
+            setSetup("done");
+            signedIn(result);
+          }}
+          expired={startAgain}
+          leave={() => signOut().catch((error: unknown) => setFailed(errorText(error)))}
+        />
+      </>
+    );
   }
   return <PasswordStep done={proceed} ended={ended} />;
 }

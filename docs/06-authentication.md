@@ -8,13 +8,15 @@
 | Reuse detection | A used refresh token seen again ends the whole session. A 10-second grace window covers two tabs refreshing together. A session ends after 90 days in any case. A new password, new MFA or "end all others" also replaces the current session, so a copied token does not survive it. |
 | Browser storage | Refresh token in an `HttpOnly; Secure; SameSite=Strict` cookie limited to `/api/v1/auth`. Access token in memory. Tabs share it and take turns refreshing. |
 | CSRF | State-changing calls need the `Authorization` header, which another site cannot send. The refresh endpoint also checks `Origin`. |
-| MFA | TOTP with replay protection and ten single-use recovery codes. **Mandatory** for `SUPER_ADMIN`, `MASTER_RESELLER` and `SUPPORT_AGENT`: until it is set up, the session can do nothing else. Five wrong codes end the sign-in. |
+| MFA | TOTP with replay protection and ten single-use recovery codes. **Mandatory** for `SUPER_ADMIN`, `MASTER_RESELLER` and `SUPPORT_AGENT`, and for everyone who has a permission of their own ([07](07-authorization.md#permissions)): until it is set up, the session can do nothing else. Five wrong codes end the sign-in. |
 | Lockout | Growing delay per account in PostgreSQL: after 5 attempts, up to 60 seconds for passwords and 15 minutes for codes. Addresses the user signed in from in the last 30 days have their own counter, so an attacker elsewhere cannot keep the user out. No permanent lock. |
 | Rate limits | Per client address in Redis (IPv6: per /64). Without Redis nobody can sign in, and existing sessions continue. Password checks, searches (audit log, resellers, customers) and creating tenants (200 an hour) are limited per user. `X-Forwarded-For` counts only behind `RM__HTTP__TRUSTED_PROXIES`. |
 | Enumeration | Login gives the same answer and takes the same time for unknown addresses. The API only queues a reset request; the worker looks the address up. |
 | Revocation | Session, role and tenant status are read from PostgreSQL on every request, so blocking someone works at once. |
 | Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. A cancelled invitation deletes the user and frees the address. The token is in the URL fragment, which never reaches a server log. |
 | API keys | Phase 5 (**proposal**): `rm_live_<prefix>_<secret>`, hashed, scoped, optional network list. |
+
+**When MFA becomes mandatory in an open session.** The rule (`Identity::mfa_required`) is checked on every request. A session without a second factor then answers `MFA_REQUIRED` and `/me` reports the stage `mfa_setup`. The user enters the password, sets up MFA and goes on with new tokens. The password is needed because, unlike right after a sign-in, someone else may sit at the open browser. If the permissions are taken away first, the session works again.
 
 ## Keys
 

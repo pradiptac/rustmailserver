@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM identity.user_permissions\n                              WHERE user_id = $1) AS \"given!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "given!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e92b319615604020cd3167fa09c1efe578ab8be3f181f5b95c08b4d02084617d"
+}

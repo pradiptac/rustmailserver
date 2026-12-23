@@ -19,7 +19,11 @@ export async function GET(request: Request): Promise<Response> {
   // Without PostgreSQL the API cannot check the session, so it tells nothing.
   if (!me.ok) return Response.json({ data: { reachable: false } }, noStore);
   const { data } = (await me.json()) as { data: { stage: string; tenant: { kind: string } } };
-  if (data.stage !== "active" || data.tenant.kind !== "platform") {
+  if (data.stage !== "active") {
+    const error = { code: "MFA_REQUIRED", message: "Finish signing in first." };
+    return Response.json({ error }, { status: 403 });
+  }
+  if (data.tenant.kind !== "platform") {
     const error = { code: "FORBIDDEN", message: "Only platform staff can see this." };
     return Response.json({ error }, { status: 403 });
   }

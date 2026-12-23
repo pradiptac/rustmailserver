@@ -12,6 +12,8 @@ use crate::{Auth, AuthError, Notice, Tokens, UserRow, delay, record_own, session
 
 const SETUP_MINUTES: i32 = 15;
 const RECOVERY_CODES: usize = 10;
+const PERMISSIONS_REQUIRE_MFA: &str =
+    "You were given extra permissions, which require two-step verification.";
 
 pub struct MfaSetup {
     /// For typing into the app by hand.
@@ -199,8 +201,9 @@ impl Auth {
             // Someone finished the setup in another window.
             Stage::MfaSetup if identity.mfa_enabled => return Err(AuthError::SessionEnded),
             // The password was entered a moment ago.
-            Stage::MfaSetup => {}
-            Stage::Active => {
+            Stage::MfaSetup if !identity.sign_in_complete => {}
+            // In a session that was open before, it may be someone else.
+            Stage::MfaSetup | Stage::Active => {
                 self.confirm_user(identity, password, code, client).await?;
             }
         }
@@ -280,7 +283,7 @@ impl Auth {
         .await?;
         self.notify(tx.conn(), user.id, &user.email, Notice::MfaEnabled)
             .await?;
-        let tokens = if identity.stage == Stage::MfaSetup {
+        let tokens = if !identity.sign_in_complete {
             sessions::end_all(tx.conn(), user.id, Some(identity.session_id), "mfa_changed").await?;
             let refresh = self
                 .activate(&mut tx, identity.session_id, &user, client)
@@ -311,10 +314,12 @@ impl Auth {
                 "Two-step verification is already off.",
             ));
         }
-        if identity.role.mfa_required() {
-            return Err(AuthError::NotAllowed(
-                "Your role requires two-step verification.",
-            ));
+        if identity.mfa_required() {
+            return Err(AuthError::NotAllowed(if identity.role.mfa_required() {
+                "Your role requires two-step verification."
+            } else {
+                PERMISSIONS_REQUIRE_MFA
+            }));
         }
         let verified = self
             .confirm_user(identity, Some(password), Some(code), client)
@@ -322,6 +327,17 @@ impl Auth {
         let user = UserRow::from(identity);
         let mut tx = self.db.begin_system().await?;
         sessions::recheck(tx.conn(), identity, Some(&verified)).await?;
+        // Permissions given in the meantime. A new role ends the session.
+        let given = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM identity.user_permissions
+                              WHERE user_id = $1) AS "given!""#,
+            user.id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if given {
+            return Err(AuthError::NotAllowed(PERMISSIONS_REQUIRE_MFA));
+        }
         remove(tx.conn(), user.id).await?;
         record_own(
             tx.conn(),
