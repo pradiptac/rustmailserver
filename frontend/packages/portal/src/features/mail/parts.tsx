@@ -49,7 +49,7 @@ export function CopyValue({ label, value, hint }: { label: string; value: string
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
 
 /** 100 random bits without characters that look alike, as the API makes them for an import. */
-function newPassword() {
+export function newPassword() {
   const letters = Array.from(crypto.getRandomValues(new Uint8Array(20)), (byte) => LETTERS[byte % 32]);
   return letters.join("").replace(/.{5}(?=.)/g, "$&-");
 }
@@ -97,10 +97,14 @@ function OwnPassword({ error }: { error?: string }) {
   );
 }
 
-/** `generated` has to be shown afterwards: nobody has seen it yet. */
-export function chosenPassword(data: FormData) {
+/**
+ * `made` is from `newPassword` and stays the same while the dialog is open. If an
+ * answer got lost, the mailbox has the password of the first attempt.
+ */
+export function chosenPassword(data: FormData, made: string) {
   const generated = text(data, "how") === "new";
-  return { generated, password: generated ? newPassword() : text(data, "password") };
+  // A generated one has to be shown afterwards: nobody has seen it yet.
+  return { generated, password: generated ? made : text(data, "password") };
 }
 
 /** Domains that can take new addresses; none for people who may not see domains. */

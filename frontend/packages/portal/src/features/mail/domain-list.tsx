@@ -67,9 +67,7 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
         label="Domains"
         columns={[
           { header: "Domain", cell: (row) => <LinkTo to="domain" id={row.id}>{row.name}</LinkTo> },
-          ...(own || customer
-            ? []
-            : [{ header: "Customer", cell: (row: Domain) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> }]),
+          !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "Status", cell: (row) => <DomainBadge domain={row} /> },
           { header: "Mailboxes", right: true, cell: (row) => row.mailboxes },
           { header: "Added", cell: (row) => date(row.created_at) },
