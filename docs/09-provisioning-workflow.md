@@ -58,8 +58,9 @@ stateDiagram-v2
 A suspension is stored beside the status and survives a deletion that is taken back.
 
 - **No job table.** Each change raises `revision`; the worker brings the mail server to the latest state and stores it as `applied_revision`. A job per change would need an order, and old jobs could undo newer decisions. PostgreSQL is the only record; the worker asks it for due rows.
-- **Lease, repetition and failures** are as for domains. After a failed call the worker waits 10 seconds, then ever longer, at most an hour, and never gives up.
-- **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn.
+- **Lease, repetition and failures** are as for domains. After a failed call the worker waits 10 seconds, then ever longer, at most an hour, and never gives up. While the mail server is down, whoever has to be blocked is tried at least once a minute, so that nobody can send for an hour after an outage.
+- **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The other loops take rows in turn and do not prefer urgent ones: a customer that keeps asking for urgent work must not hold up everybody. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn.
+- **Exchanging aliases:** if a new alias still belongs to another mailbox on the mail server, the worker first removes the ones that are no longer wanted. Two mailboxes that swap names thus do not wait for each other.
 - **A lost answer to a creation:** the account carries our marker until its first settings, so the next attempt finds it. If the mailbox was deleted meanwhile, the worker looks for such an account too and removes it.
 - **Passwords** are checked and hashed (Argon2id) by the API at once and never stored. The hash is removed from the platform database once the mail server has it. A mailbox opens only after a waiting new password is set; blocking does not wait for one.
 
@@ -69,8 +70,8 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 
 | `access` | When | Sign-in | Sending | Incoming mail |
 |---|---|---|---|---|
-| `refused` | Mailbox deleted; mailbox or customer suspended for `abuse` | no | no | refused |
-| `blocked` | Mailbox or customer suspended for `billing` or `admin`; customer closed | no | no | stored |
+| `refused` | Mailbox deleted; mailbox or customer suspended for `abuse`, also if the customer was closed afterwards | no | no | refused |
+| `blocked` | Mailbox or customer suspended for `billing` or `admin`; customer closed without a suspension for `abuse` | no | no | stored |
 | `no_sending` | SPF and all DKIM keys of the domain were never right | yes | no | stored |
 | `full` | Otherwise | yes | yes | stored |
 
@@ -89,7 +90,7 @@ Not done: mail that waits in the queue for a deleted mailbox is not cancelled, s
 
 ## Forwarding addresses
 
-They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail.
+They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail. The mail server may refuse a destination, for example with an unknown top-level domain; then `last_error` is `invalid_input`, also for the customer, and the address can be corrected or deleted.
 
 ## Comparison
 

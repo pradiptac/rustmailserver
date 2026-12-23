@@ -36,10 +36,11 @@ Both `resellers` and `customers` have:
 
 ### Locks
 
-A change locks the tenant itself first (`FOR UPDATE`), then the reseller above it (`FOR SHARE`). A new tenant has no row yet, so only the reseller is locked.
+A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR NO KEY UPDATE`), then the reseller above it (`FOR SHARE`). A new tenant has no row yet, so only the reseller is locked.
 
 - **One order everywhere,** so that two changes cannot block each other.
 - **Closing a reseller** takes `FOR UPDATE` on its row before it looks for open customers and resellers. Creating, moving or restoring something below it needs the shared lock on the same row, so one waits for the other and then sees the result.
+- **Not `FOR UPDATE` on a customer:** whoever adds a row that refers to it would wait for that lock, perhaps while holding a mailbox that the change needs. Both would wait for ever.
 - **Shared,** so that several customers can be created under one reseller at the same time.
 
 ## Identity (Phase 1)
@@ -86,7 +87,7 @@ A change locks the tenant itself first (`FOR UPDATE`), then the reseller above i
 | `mail.mailbox_imports` | One row per CSV import, with the number of mailboxes. No passwords and no file. |
 | `mail.mailbox_usage_snapshots` | Used bytes and quota per mailbox and day, for 90 days. Removed with the mailbox. |
 
-- **`revision` and `applied_revision`** instead of a job table. Each change raises the first; the worker stores in the second what the mail server has. A new password shows as a filled `password_hash` instead. Only the latest state counts, so ten changes need one call, nothing can run in the wrong order, and a change during the work stays visible as a difference. `next_run_at`, `leased_until`, `failures` and `last_error` work as for domains; `urgent` puts blocking, deleting and new passwords first.
+- **`revision` and `applied_revision`** instead of a job table. Each change raises the first; the worker stores in the second what the mail server has. A new password shows as a filled `password_hash` instead. Only the latest state counts, so ten changes need one call, nothing can run in the wrong order, and a change during the work stays visible as a difference. `next_run_at`, `leased_until`, `failures` and `last_error` work as for domains; `urgent` marks blocking, deleting and new passwords, which have a job loop of their own.
 - **One function decides access:** `mail.mailbox_access` turns suspension, deletion, status of the customer and `sending_since` into `full`, `no_sending`, `blocked` or `refused`. The worker and the view `mail.mailbox_details`, which the API reads, both use it, so what is shown is what is applied. The rules are in [09](09-provisioning-workflow.md#access).
 - **Triggers pass changes on:** a new status or suspension reason of a customer raises the revision of its mailboxes and forwarding addresses, and `sending_since` that of the mailboxes of the domain. Whoever changes a customer, by whatever way, cannot forget its mail.
 - **Mailbox, address and domain belong to the same customer,** enforced by foreign keys that include `customer_id`.

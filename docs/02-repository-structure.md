@@ -3,10 +3,10 @@
 ```text
 apps/
   api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`
-  provisioning-worker/     domains now, mailboxes in Phase 5
+  provisioning-worker/     domains, mailboxes and forwarding addresses, with their usage
   billing-worker/          renewals, invoices, suspension schedule
   monitoring-worker/       node health and abuse signals
-  usage-worker/            mailbox usage snapshots
+  usage-worker/            usage per customer and reseller (Phase 6)
   notification-worker/     account emails and password reset requests
 crates/                    see 03-rust-workspace.md
 frontend/                  pnpm workspace; admin-portal now, others in Phase 7

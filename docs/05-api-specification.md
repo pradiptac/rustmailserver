@@ -80,8 +80,8 @@ Paths are below `/api/v1`.
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, 10 MiB to 10 GiB) and `aliases`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the customer has 200 mailboxes |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name` and `quota_bytes`, not below what the mailbox holds |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
-| `PUT /mailboxes/{id}/aliases` | Replaces the whole list, at most 20, in the domain of the mailbox |
-| `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds |
+| `PUT /mailboxes/{id}/aliases` | Replaces the whole list, at most 20, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
+| `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
 | `POST /mailboxes/import` | `202`. `{"csv": "..."}`, see below |
@@ -93,7 +93,7 @@ Paths are below `/api/v1`.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
 - **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer, because it can have no more mailboxes. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
-- **Limits per user:** 300 new mailboxes and forwarding addresses, 60 new passwords and 10 imports an hour. Lists share the limit of audit searches.
+- **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists share the limit of audit searches.
 - **Audit:** `mailbox.created`, `.changed`, `.password_reset`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
 
 ### Forwarding addresses

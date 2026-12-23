@@ -81,7 +81,7 @@ WHERE c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy WH
 | Restore, from suspended or closed | The reseller above is not closed |
 
 - While a tenant is suspended or closed, nobody in it or below it can sign in, and open sessions stop working. No data is deleted.
-- **Mail of a customer** follows its status at once: suspended for `billing` or `admin`, or closed, nobody can sign in to a mailbox or send, and incoming mail is stored. For `abuse` it is refused too, and forwarding addresses are removed from the mail server until the customer is restored. Closing replaces the reason, so mail to a customer that was suspended for abuse is stored again after closing.
+- **Mail of a customer** follows its status at once: suspended for `billing` or `admin`, or closed, nobody can sign in to a mailbox or send, and incoming mail is stored. For `abuse` it is refused too, and forwarding addresses are removed from the mail server until the customer is restored. Closing does not soften that: the reason is no longer shown, but kept for the mail.
 - **Mail of a suspended reseller's customers** keeps working, because the suspension is not about them. Nobody can create mailboxes for them meanwhile.
 - Nobody edits their own reseller or changes its status. A master manages the resellers below it, not itself.
 - No customer or reseller can be created under, and no customer moved to, a reseller that is suspended or closed, or whose master is.

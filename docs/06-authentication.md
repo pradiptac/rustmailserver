@@ -14,7 +14,7 @@
 | Enumeration | Login gives the same answer and takes the same time for unknown addresses. The API only queues a reset request; the worker looks the address up. |
 | Revocation | Session, role and tenant status are read from PostgreSQL on every request, so blocking someone works at once. |
 | Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. A cancelled invitation deletes the user and frees the address. The token is in the URL fragment, which never reaches a server log. |
-| API keys | Phase 5 (**proposal**): `rm_live_<prefix>_<secret>`, hashed, scoped, optional network list. |
+| API keys | Phase 6 (**proposal**): `rm_live_<prefix>_<secret>`, hashed, scoped, optional network list. |
 
 **When MFA becomes mandatory in an open session.** The rule (`Identity::mfa_required`) is checked on every request. A session without a second factor then answers `MFA_REQUIRED` and `/me` reports the stage `mfa_setup`. The user enters the password, sets up MFA and goes on with new tokens. The password is needed because, unlike right after a sign-in, someone else may sit at the open browser. If the permissions are taken away first, the session works again.
 
@@ -33,4 +33,4 @@ There is no default account. `resellermail-api create-admin <email>` prints a li
 
 `MAILBOX_USER` is not a platform login: mailbox users authenticate against Stalwart. Portal features for them use Stalwart's own sign-in rather than a second copy of the password.
 
-Mailbox passwords pass through the API to a worker exactly once. Because the job survives restarts, the password is stored encrypted in the job and erased when the job finishes. See [09](09-provisioning-workflow.md).
+The API hashes mailbox passwords (Argon2id) at once. The hash waits in the database until the worker has given it to the mail server, and is then removed. See [09](09-provisioning-workflow.md).
