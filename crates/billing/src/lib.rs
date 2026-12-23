@@ -13,7 +13,9 @@ pub mod charge;
 pub mod money;
 pub mod period;
 pub mod prices;
+pub mod quote;
 pub mod requests;
+pub mod subscriptions;
 pub mod tax;
 pub mod wallet;
 
