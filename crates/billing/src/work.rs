@@ -12,7 +12,7 @@ use resellermail_rbac::Db;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{BillingError, emails::Emails, renew};
+use crate::{BillingError, documents, emails::Emails, period::today, renew};
 
 /// Another worker takes over after this time. Longer than any step.
 const LEASE_SECONDS: f64 = 120.0;
@@ -109,6 +109,14 @@ impl Worker {
         .await?;
         tx.commit().await?;
         Ok(claimed)
+    }
+
+    /// Writes one missing invoice of an earlier month. `false` if there is none.
+    pub async fn invoice_once(&self) -> Result<bool, BillingError> {
+        let mut tx = self.db.begin_system().await?;
+        let day = today(tx.conn()).await?;
+        tx.commit().await?;
+        documents::monthly(&self.db, day).await
     }
 
     /// Compares every balance with the sum of its ledger.

@@ -48,7 +48,7 @@ pub struct WalletEntry {
     pub id: Uuid,
     /// Counts the entries of this wallet.
     pub sequence: i64,
-    /// `top_up`, `manual_credit`, `manual_debit`, `charge`, `refund`,
+    /// `top_up`, `manual_payment`, `manual_credit`, `manual_debit`, `charge`, `refund`,
     /// `refund_returned`, `dispute` or `dispute_returned`.
     pub kind: String,
     /// Either this or the debit is 0.
@@ -69,10 +69,21 @@ pub enum Direction {
     Debit,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AdjustmentKind {
+    /// Money arrived outside of the platform. Always a credit.
+    Payment,
+    /// No money moved.
+    Correction,
+}
+
 pub struct Adjustment {
+    pub kind: AdjustmentKind,
     pub direction: Direction,
     pub amount: i64,
-    /// For example the number of a bank transfer. Used once for each direction.
+    /// For example the number of a bank transfer. Used once for payments, for
+    /// credits and for debits.
     pub reference: String,
     pub description: Option<String>,
 }
@@ -274,10 +285,24 @@ impl Wallets {
             100,
             invalid("reference", "Enter a reference of up to 100 characters."),
         )?;
-        let (kind, name, usual) = match wanted.direction {
-            Direction::Credit => (EntryKind::ManualCredit, "manual_credit", "Payment received"),
-            Direction::Debit => (EntryKind::ManualDebit, "manual_debit", "Correction"),
+        let (kind, usual) = match (wanted.kind, wanted.direction) {
+            (AdjustmentKind::Payment, Direction::Credit) => {
+                (EntryKind::ManualPayment, "Payment received")
+            }
+            (AdjustmentKind::Payment, Direction::Debit) => {
+                return Err(invalid(
+                    "direction",
+                    "A payment is a credit. Use a correction to take money away.",
+                ));
+            }
+            (AdjustmentKind::Correction, Direction::Credit) => {
+                (EntryKind::ManualCredit, "Correction")
+            }
+            (AdjustmentKind::Correction, Direction::Debit) => {
+                (EntryKind::ManualDebit, "Correction")
+            }
         };
+        let name = kind.as_str();
         let description = valid_text(
             wanted.description.as_deref().unwrap_or(usual),
             500,

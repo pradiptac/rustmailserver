@@ -290,8 +290,8 @@ CREATE TABLE reseller.wallet_ledger (
     sequence bigint NOT NULL CHECK (sequence > 0),
     reseller_id uuid NOT NULL REFERENCES reseller.reseller_wallets,
     kind text NOT NULL CHECK (kind IN
-        ('top_up', 'manual_credit', 'manual_debit', 'charge', 'refund', 'refund_returned',
-         'dispute', 'dispute_returned')),
+        ('top_up', 'manual_payment', 'manual_credit', 'manual_debit', 'charge', 'refund',
+         'refund_returned', 'dispute', 'dispute_returned')),
     credit_minor bigint NOT NULL CHECK (credit_minor >= 0),
     debit_minor bigint NOT NULL CHECK (debit_minor >= 0),
     balance_before_minor bigint NOT NULL,
@@ -340,7 +340,8 @@ BEGIN
         RAISE EXCEPTION 'wallet entries need the system scope' USING ERRCODE = '42501';
     END IF;
     IF amount = 0 OR (amount > 0) <> (entry_kind IN
-            ('top_up', 'manual_credit', 'refund_returned', 'dispute_returned')) THEN
+            ('top_up', 'manual_payment', 'manual_credit', 'refund_returned',
+             'dispute_returned')) THEN
         RAISE EXCEPTION 'wrong sign for %', entry_kind USING ERRCODE = '22023';
     END IF;
     SELECT * INTO STRICT account FROM reseller.reseller_wallets

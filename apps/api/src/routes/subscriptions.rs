@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, Params, RequiredKey, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, RequiredKey, SignedIn, page_request},
     limits,
 };
 
@@ -28,12 +28,12 @@ pub struct ListParams {
 
 /// Subscriptions in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/subscriptions", tag = "billing", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Subscription>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Subscription>> {
     let page = page_request(params.limit, params.cursor)?;
@@ -51,11 +51,11 @@ pub async fn list(
 }
 
 #[utoipa::path(get, path = "/api/v1/subscriptions/{id}", tag = "billing",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Subscription>), (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Subscription>> {
     let data = state.billing.subscription(&actor, id).await?;

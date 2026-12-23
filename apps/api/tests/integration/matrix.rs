@@ -296,7 +296,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(
                 Reseller,
                 "wallets:manage",
-                json!({"direction": "credit", "amount_minor": 100, "reference": "{new}"}),
+                json!({"kind": "payment", "direction": "credit", "amount_minor": 100, "reference": "{new}"}),
             ),
         ),
         (
@@ -602,6 +602,9 @@ fn any_body(route: &str) -> Value {
            "api_access": false, "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
            "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
            "item": 1, "net_minor": 1, "expires_at": "2030-01-01T00:00:00Z"});
+    if route.ends_with("/adjustments") {
+        body["kind"] = json!("payment");
+    }
     // A number here, names elsewhere.
     if route.contains("/plans") {
         body["aliases"] = json!(1);
@@ -676,6 +679,11 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/payments/{id}",
     "GET /api/v1/payment-requests",
     "GET /api/v1/payment-requests/{id}",
+    "GET /api/v1/plans",
+    "GET /api/v1/plans/{id}",
+    "GET /api/v1/prices",
+    "GET /api/v1/subscriptions",
+    "GET /api/v1/subscriptions/{id}",
     "GET /api/v1/audit-logs",
     "GET /api/v1/customers",
     "POST /api/v1/customers",
@@ -717,6 +725,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/wallets/{id}",
+    "GET /api/v1/wallets/{id}/entries",
     "GET /api/v1/invoices",
     "GET /api/v1/invoices/{id}",
     "GET /api/v1/charges",
