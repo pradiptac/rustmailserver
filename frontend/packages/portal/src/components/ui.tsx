@@ -131,7 +131,7 @@ export function StatusBadge<T extends string>({ value, map }: {
 }
 
 /** Names and values, for example on the page of a customer. */
-export function Facts({ items }: { items: (readonly [label: string, value: ReactNode] | false | null | undefined)[] }) {
+export function Facts({ items }: { items: (readonly [label: string, value: ReactNode] | false | "" | null | undefined)[] }) {
   return (
     <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
       {items.map(

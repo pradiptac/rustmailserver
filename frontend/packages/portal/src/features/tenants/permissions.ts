@@ -1,0 +1,25 @@
+import type { Permission } from "../../lib/api-types";
+
+/** What a permission lets somebody do. */
+export const PERMISSIONS: Record<Permission, string> = {
+  "users:read": "See staff",
+  "users:manage": "Invite, change and block users of customers",
+  "users:support": "Help users who cannot sign in: reset two-step verification, end sessions",
+  "audit:read": "See the audit log",
+  "resellers:read": "See resellers",
+  "resellers:manage": "Create, change and suspend resellers",
+  "customers:read": "See customers",
+  "customers:manage": "Create, change, suspend and close customers",
+  "domains:read": "See domains",
+  "domains:manage": "Add, change and delete domains",
+  "mailboxes:read": "See mailboxes, aliases and forwarding",
+  "mailboxes:manage": "Create, change and delete mailboxes, aliases and forwarding, set passwords",
+  "mail-nodes:read": "See mail servers and their state",
+  "mail-queue:manage": "See and manage waiting messages",
+  "billing:read": "See prices, subscriptions, payments and invoices",
+  "billing:manage": "Order and change subscriptions",
+  "plans:manage": "Set prices",
+  "wallets:manage": "Enter payments and set credit limits",
+  "api-keys:manage": "Create and revoke API keys",
+  "branding:manage": "Change name, colour, logo and address of the brand",
+};

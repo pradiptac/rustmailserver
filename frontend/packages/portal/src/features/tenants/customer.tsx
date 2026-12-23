@@ -1,0 +1,126 @@
+"use client";
+
+import { useState } from "react";
+import { useMe } from "../../components/shell";
+import { Tabs } from "../../components/tabs";
+import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { date } from "../../lib/format";
+import { LinkTo, useLinks } from "../../lib/links";
+import { may } from "../../lib/roles";
+import { useApi } from "../../lib/use-api";
+import { BillingProfile } from "../billing/billing-profile";
+import { Invoices } from "../billing/invoices";
+import { Payments } from "../billing/payments";
+import { Prices } from "../billing/prices";
+import { Subscriptions } from "../billing/subscriptions";
+import { AliasList } from "../mail/alias-list";
+import { DomainList } from "../mail/domain-list";
+import { ForwarderList } from "../mail/forwarder-list";
+import { MailboxList } from "../mail/mailbox-list";
+import { AuditLog } from "../security/audit-log";
+import { StaffList } from "./staff";
+import { CloseTenant, EditTenant, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
+import { TenantState } from "./tenant-status";
+
+/** Everything about one customer, for whoever sells to it or stands above. */
+export function CustomerDetails({ id }: { id: string }) {
+  const me = useMe();
+  const links = useLinks();
+  const customer = useApi("/api/v1/customers/{id}", { path: { id } });
+  const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | null>(null);
+  const dialog = { close: () => setOpen(null), done: customer.reload };
+  const back = links.customers ? { href: links.customers, label: "Customers" } : undefined;
+  const manage = may(me, "customers:manage");
+  // A reseller cannot give a customer away: there is nobody in its reach.
+  const move = manage && (me.tenant.kind === "platform" || me.tenant.kind === "master");
+  if (!customer.data) {
+    return (
+      <>
+        <PageHeader title="Customer" back={back} />
+        <Loaded from={customer}>{() => null}</Loaded>
+      </>
+    );
+  }
+  const data = customer.data;
+  const of = { kind: "customer", data } as const;
+  const seller = data.reseller ? data.reseller === me.tenant.id : me.tenant.kind === "platform";
+  const billing = may(me, "billing:read");
+  return (
+    <>
+      <PageHeader title={data.name} back={back}>
+        {manage && (
+          <>
+            <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
+            {move && data.status !== "closed" && <button type="button" className="btn btn-sm" onClick={() => setOpen("move")}>Move</button>}
+            {data.status === "active" ? (
+              <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</button>
+            )}
+            {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
+          </>
+        )}
+      </PageHeader>
+      <Loaded from={customer}>{() => null}</Loaded>
+      <Tabs label={data.name} tabs={[
+        {
+          id: "overview",
+          label: "Overview",
+          content: (
+            <>
+              <Card>
+                <Facts items={[
+                  ["Status", <TenantState key="status" of={data} />],
+                  me.tenant.kind !== "reseller" && [
+                    "Reseller",
+                    data.reseller_name ? <LinkTo key="reseller" to="reseller" id={data.reseller}>{data.reseller_name}</LinkTo> : "Direct customer",
+                  ],
+                  ["Contact email", data.contact_email],
+                  ["Contact phone", data.contact_phone],
+                  ["Customer since", date(data.created_at)],
+                ]} />
+              </Card>
+              {billing && <Subscriptions customer={id} section />}
+            </>
+          ),
+        },
+        may(me, "domains:read") && { id: "domains", label: "Domains", content: <DomainList customer={id} section /> },
+        may(me, "mailboxes:read") && {
+          id: "mail",
+          label: "Mailboxes",
+          content: (
+            <>
+              <MailboxList customer={id} section />
+              <AliasList customer={id} section />
+              <ForwarderList customer={id} section />
+            </>
+          ),
+        },
+        may(me, "users:read") && { id: "staff", label: "Staff", content: <StaffList scope={{ kind: "customer", id }} section /> },
+        billing && (seller || !data.reseller) && {
+          id: "billing",
+          label: "Billing",
+          content: (
+            <>
+              {seller && <Prices customer={id} section />}
+              {/* Only what the platform sells itself has its tax documents and payments. */}
+              {!data.reseller && (
+                <>
+                  <BillingProfile id={id} />
+                  <Invoices customer={id} section />
+                  <Payments customer={id} section />
+                </>
+              )}
+            </>
+          ),
+        },
+        may(me, "audit:read") && { id: "history", label: "History", content: <AuditLog customer={id} section /> },
+      ]} />
+      {open === "edit" && <EditTenant of={of} {...dialog} />}
+      {open === "move" && <MoveCustomer customer={data} {...dialog} />}
+      {open === "suspend" && <SuspendTenant of={of} {...dialog} />}
+      {open === "restore" && <RestoreTenant of={of} {...dialog} />}
+      {open === "close" && <CloseTenant of={of} {...dialog} />}
+    </>
+  );
+}
