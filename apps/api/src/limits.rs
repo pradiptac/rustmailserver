@@ -75,6 +75,15 @@ pub fn reading(search: Option<&str>) -> Limit {
         LIST
     }
 }
+/// Looks and logos for pages without a sign-in, per address.
+pub const BRAND: Limit = Limit {
+    fail_open: true,
+    ..limit("brand", 600, 60)
+};
+/// Changes of brands and support contacts, per user.
+pub const BRANDING: Limit = limit("branding", 60, 3600);
+/// Asking whether an address is free, per user. Keeps people from listing all.
+pub const SUBDOMAIN: Limit = limit("subdomain", 60, 600);
 /// Notifications of the payment provider, per address. Each is signed, and
 /// refusing them for long would make the provider stop.
 pub const WEBHOOK: Limit = Limit {

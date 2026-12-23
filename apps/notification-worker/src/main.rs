@@ -22,7 +22,7 @@ async fn main() -> anyhow::Result<()> {
             .as_ref()
             .context("the worker needs smtp settings")?;
         let mailer = Mailer::new(smtp)?;
-        let auth = Auth::new(Db::new(pool), auth)?;
+        let auth = Auth::new(Db::new(pool), auth, settings.portals()?)?;
         Ok(work(auth, mailer))
     })
     .await

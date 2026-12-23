@@ -22,6 +22,8 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/wallets/...` | Balance, ledger, top-ups, corrections, credit limit |
 | `/api/v1/payments`, `/payment-requests` | Money that arrived or is asked for, refunds |
 | `/api/v1/invoices`, `/charges`, `/credit-notes`, `/billing-profiles`, `/tax-settings` | Tax documents and addresses |
+| `/api/v1/brands/...`, `/brand`, `/subdomains`, `/me/brand` | Look and address of the portals |
+| `/api/v1/me/support`, `/me/support-contact` | Whom to ask for help |
 | `/api/v1/api-keys` | Access for programs |
 | `POST /api/v1/webhooks/razorpay` | Notifications of the payment provider |
 | `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
@@ -140,6 +142,24 @@ What happens and why is in [13](13-billing.md).
 - **A payment link** exists a few seconds after the order: read the resource again until `url` is there.
 - **Errors about levels above you** say only that your provider cannot deliver at the moment.
 - **Webhook:** `403` for a wrong signature, `404` while online payment is not set up. Everything signed is answered with `2xx` at once, because processing comes later.
+
+### Brands and support
+
+`{id}` is a reseller, or `platform`. All changes are limited to 60 an hour per user. No endpoint accepts API keys.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /brand?host=` | Without sign-in. Name, `colors`, `logo_url`, `is_brand`, and `portal_url`: where this portal is now. An unknown host gets the look of the platform and `portal_url` `null`. May be cached for a minute under its full address |
+| `GET /brand/logo/{hash}` | Without sign-in. The address changes with the logo, so it may be cached for good |
+| `GET /me/brand` | The look for the caller, `portal_url` (where this account belongs) and `webmail_url` |
+| `GET`, `PUT /brands/{id}` | `name`, `color` (`#rrggbb`), `subdomain`. The answer has `own`, `applies` (what customers see), `blocked`, `subdomains` and `max_subdomains` |
+| `PUT`, `DELETE /brands/{id}/logo` | The body is the file, with its content type |
+| `POST`, `DELETE /brands/{id}/block` | Platform only. `reason`, which the reseller sees |
+| `GET /subdomains?name=` | `free`, and `reason` if not. For the caller's own reseller. 60 in ten minutes |
+| `GET /me/support` | Whoever sells to the caller: `name` and `contact`, which is `null` if nothing was entered. `null` for the platform |
+| `GET`, `PUT /me/support-contact` | What the caller's tenant shows: `email`, `phone`, `help_url`, `opening_hours` |
+
+**Colours.** `colors` has the chosen `color` with `text_color`, and `light` and `dark`: the same colour, made darker or lighter until it stands out from the page of that theme (3:1), each with a readable `text` (4.5:1). A colour on which neither black nor white can be read is refused.
 
 ### API keys
 

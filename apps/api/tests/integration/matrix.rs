@@ -77,6 +77,42 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("DELETE /api/v1/me/sessions", Own),
         ("DELETE /api/v1/me/sessions/{id}", OwnSession),
         ("GET /api/v1/me/login-history", Own),
+        ("GET /api/v1/me/brand", Own),
+        ("GET /api/v1/me/support", Own),
+        ("GET /api/v1/me/support-contact", Permission),
+        ("PUT /api/v1/me/support-contact", Permission),
+        ("GET /api/v1/subdomains", Permission),
+        ("GET /api/v1/brand", Public),
+        ("GET /api/v1/brand/logo/{hash}", Public),
+        (
+            "GET /api/v1/brands/{id}",
+            On(Reseller, "branding:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/brands/{id}",
+            On(
+                Reseller,
+                "branding:manage",
+                json!({"name": "B {new}", "color": "#123456", "subdomain": null}),
+            ),
+        ),
+        // Sent as a file.
+        (
+            "PUT /api/v1/brands/{id}/logo",
+            On(Reseller, "branding:manage", none.clone()),
+        ),
+        (
+            "DELETE /api/v1/brands/{id}/logo",
+            On(Reseller, "branding:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/brands/{id}/block",
+            On(Reseller, PLATFORM_BRANDS, json!({"reason": "R"})),
+        ),
+        (
+            "DELETE /api/v1/brands/{id}/block",
+            On(Reseller, PLATFORM_BRANDS, none.clone()),
+        ),
         ("POST /api/v1/me/password", Own),
         ("POST /api/v1/me/mfa/disable", Own),
         ("POST /api/v1/me/mfa/recovery-codes", Own),
@@ -583,6 +619,8 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
     }
     if !body.is_null() {
         call = call.json(serde_json::from_str(&fill(&body.to_string())).unwrap());
+    } else if method == "PUT" && path.ends_with("/logo") {
+        call = call.file("image/png", crate::brands::PNG);
     }
     call.send().await
 }
@@ -594,7 +632,7 @@ fn any_body(route: &str) -> Value {
     }
     let mut body = json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
-           "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
+           "permissions": [], "kind": "reseller", "name": "A", "color": "#123456", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
            "csv": "", "direction": "credit", "amount_minor": 100, "reference": "x",
            "credit_limit_minor": 0, "plan": Uuid::nil(), "interval": "month", "base_minor": 1,
@@ -817,6 +855,10 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'subscription ' || t::text FROM billing.subscriptions t
          UNION ALL SELECT 'sold ' || t::text FROM billing.subscription_prices t
          UNION ALL SELECT 'charge ' || t::text FROM billing.charges t
+         UNION ALL SELECT 'brand ' || t::text FROM reseller.brands t
+         UNION ALL SELECT 'subdomain ' || t::text FROM reseller.subdomains t
+         UNION ALL SELECT 'block ' || t::text FROM reseller.brand_blocks t
+         UNION ALL SELECT 'support ' || t::text FROM reseller.support_contacts t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -1221,6 +1263,8 @@ impl Caller<'_> {
 /// Not a permission: masters have `wallets:manage` as well, but only the
 /// platform can pay back.
 const PLATFORM_WALLETS: &str = "wallets:manage on the platform";
+/// The same for switching a brand off.
+const PLATFORM_BRANDS: &str = "branding:manage on the platform";
 /// Permissions by role, as the plans of Phases 2 to 6 have them.
 const SUPER: &[&str] = &[
     "users:read",
@@ -1241,11 +1285,14 @@ const SUPER: &[&str] = &[
     "billing:manage",
     "wallets:manage",
     PLATFORM_WALLETS,
+    "branding:manage",
+    PLATFORM_BRANDS,
     "plans:manage",
     CATALOGUE,
     SELLER,
 ];
 const MASTER: &[&str] = &[
+    "branding:manage",
     "users:read",
     "users:manage",
     "users:support",
@@ -1266,6 +1313,7 @@ const MASTER: &[&str] = &[
 ];
 /// Who was given everything that staff of a master can get.
 const MASTER_STAFF: &[&str] = &[
+    "branding:manage",
     "users:read",
     "users:manage",
     "users:support",
@@ -1283,6 +1331,7 @@ const MASTER_STAFF: &[&str] = &[
     SELLER,
 ];
 const RESELLER: &[&str] = &[
+    "branding:manage",
     "users:read",
     "users:manage",
     "users:support",
@@ -1301,6 +1350,7 @@ const RESELLER: &[&str] = &[
 ];
 /// Who was given everything that staff of a reseller can get.
 const FULL_STAFF: &[&str] = &[
+    "branding:manage",
     "users:read",
     "users:manage",
     "users:support",
@@ -1881,6 +1931,8 @@ async fn the_same_requests_work_inside_the_scope() {
                 }
                 Kind::TopUp => scene.top_up_of[&a.reseller],
                 Kind::Reseller if top_up => a.master,
+                // Each reseller changes only its own brand.
+                Kind::Reseller if route.contains("/brands/") => caller.home,
                 Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,
@@ -1918,6 +1970,13 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Domain, "restore") => Some(
                     "UPDATE mail.domains SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",
+                ),
+                (Kind::Reseller, "logo") => Some(
+                    "INSERT INTO reseller.brands
+                         (reseller_id, name, name_key, color, logo, logo_type, logo_hash)
+                     VALUES ($1, 'Old', $1::text, '#123456', 'x', 'image/png', sha256('x'))
+                     ON CONFLICT (reseller_id) DO UPDATE
+                     SET logo = 'x', logo_type = 'image/png', logo_hash = sha256('x')",
                 ),
                 (Kind::Subscription, "resume") => Some(
                     "UPDATE billing.subscriptions SET cancel_at_period_end = true WHERE id = $1",

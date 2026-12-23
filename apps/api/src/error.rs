@@ -1,6 +1,7 @@
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
 use resellermail_billing::BillingError;
+use resellermail_brands::{BrandError, LogoError};
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
@@ -120,6 +121,23 @@ impl From<MailboxError> for Failure {
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
             MailboxError::Rbac(error) => return error.into(),
             MailboxError::Auth(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<BrandError> for Failure {
+    fn from(error: BrandError) -> Self {
+        Self(match error {
+            BrandError::NotFound => not_found(),
+            BrandError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
+            BrandError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            BrandError::Invalid { field, message } => ApiError::invalid(field, message),
+            BrandError::Logo(error @ LogoError::WrongType) => {
+                ApiError::invalid("Content-Type", error.to_string())
+            }
+            BrandError::Logo(error) => ApiError::invalid("logo", error.to_string()),
+            BrandError::Rbac(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

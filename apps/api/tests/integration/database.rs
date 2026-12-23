@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::matrix::{active_domain, mail_in};
 use crate::world::{Home, User, World};
 
-async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
+pub async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
     let mut tx = w.app.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.scope', $1, true)")
         .bind(scope)

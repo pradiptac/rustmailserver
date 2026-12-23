@@ -13,6 +13,7 @@ use resellermail_api_common::{
 };
 use resellermail_auth::Auth;
 use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
+use resellermail_brands::{Brands, Reserved};
 use resellermail_domains::Domains;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
@@ -48,18 +49,22 @@ pub struct AppState {
     pub payments: Payments,
     pub wallets: Wallets,
     pub billing: Billing,
+    pub brands: Brands,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
 
 impl AppState {
-    pub fn new(
+    /// `platform_hosts`: names the platform uses, besides those of the portals.
+    pub fn new<'a>(
         auth: Auth,
         domains: Domains,
         nodes: Nodes,
         limits: Limits,
         trusted_proxies: Vec<IpNet>,
+        platform_hosts: impl IntoIterator<Item = &'a str>,
     ) -> Self {
+        let reserved = Reserved::new(auth.portals(), platform_hosts);
         let auth = Arc::new(auth);
         Self {
             users: Users::new(Arc::clone(&auth)),
@@ -68,6 +73,7 @@ impl AppState {
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
+            brands: Brands::new(Arc::clone(&auth), reserved),
             domains,
             nodes,
             auth,
@@ -162,8 +168,9 @@ pub fn router(state: AppState, checks: Vec<Box<dyn HealthCheck>>) -> Router {
         .merge(health::router(checks))
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
-        // Answers contain tokens and personal data.
-        .layer(SetResponseHeaderLayer::overriding(
+        // Answers contain tokens and personal data. Only what is public says
+        // otherwise itself.
+        .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))

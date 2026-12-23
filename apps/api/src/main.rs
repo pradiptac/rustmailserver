@@ -78,11 +78,11 @@ async fn main() -> anyhow::Result<()> {
 
 fn auth(settings: &Settings) -> anyhow::Result<Auth> {
     let pool = resellermail_runtime::database_pool(settings)?;
-    let settings = settings
+    let auth = settings
         .auth
         .as_ref()
         .context("the auth settings are missing")?;
-    Ok(Auth::new(Db::new(pool), settings)?)
+    Ok(Auth::new(Db::new(pool), auth, settings.portals()?)?)
 }
 
 async fn serve(settings: Settings) -> anyhow::Result<()> {
@@ -114,7 +114,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .auth
         .as_ref()
         .context("the API needs auth settings")?;
-    let auth = Auth::new(Db::new(pool.clone()), auth_settings)?;
+    let portals = settings.portals()?;
+    let auth = Auth::new(Db::new(pool.clone()), auth_settings, portals.clone())?;
     let nodes = Nodes::new(
         Db::new(pool.clone()),
         Arc::clone(&queue),
@@ -122,15 +123,17 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         QUEUE_TIMEOUT,
     );
     let node_host = mail.hostname()?;
-    let portal = auth_settings.portal_host();
-    let reserved = settings.dns.reserved_names.split(',');
+    let own_hosts = || {
+        let reserved = settings.dns.reserved_names.split(',');
+        reserved.chain([node_host.as_str()])
+    };
     let domains = Domains::new(
         Db::new(pool.clone()),
         Cloudflare::new(&settings.dns.cloudflare_url)?,
-        ReservedNames::new(reserved.chain([node_host.as_str(), portal.as_deref().unwrap_or("")]))?,
+        ReservedNames::new(own_hosts().chain(portals.hosts()))?,
     );
     let limits = Limits::new(redis.clone())?;
-    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies);
+    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts());
     if settings.razorpay.key_secret.is_some() {
         bail!(
             "razorpay.key_secret is only for the billing worker; this process faces the internet"

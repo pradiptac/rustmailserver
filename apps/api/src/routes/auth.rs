@@ -50,6 +50,8 @@ pub struct SignIn {
     pub stage: SignInStage,
 }
 
+/// Without `Domain`, so that it goes back only to the very host it came from: the
+/// portal of one brand never receives the session of another.
 fn set_cookie(value: &str, max_age: i64) -> AppendHeaders<[(header::HeaderName, String); 1]> {
     AppendHeaders([(
         header::SET_COOKIE,
@@ -142,20 +144,24 @@ fn cookie(headers: &HeaderMap) -> Option<&str> {
 /// Exchange the refresh cookie for a new access token.
 ///
 /// The only endpoint that trusts a cookie, so it also requires the portal's
-/// own `Origin`.
+/// own `Origin`: one of the three portals, or the address of a brand that is
+/// switched on.
 #[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth",
     responses((status = 200, body = ApiResponse<SignIn>), (status = 401, body = ApiError),
-              (status = 403, body = ApiError)))]
+              (status = 403, body = ApiError), (status = 429, body = ApiError)))]
 pub async fn refresh(
     State(state): State<AppState>,
     ClientInfo(client): ClientInfo,
     headers: HeaderMap,
 ) -> Result<axum::response::Response> {
+    let wrong = || ApiError::new(ErrorCode::Forbidden, "Wrong origin.");
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
-    if origin != Some(state.auth.portal_origin()) {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Wrong origin.").into());
-    }
+    let place = origin.and_then(|origin| state.auth.portals().by_origin(origin));
+    let place = place.ok_or_else(wrong)?;
     state.limits.check_ip(limits::REFRESH, client.ip).await?;
+    if !state.brands.is_portal(place).await? {
+        return Err(wrong().into());
+    }
     let Some(token) = cookie(&headers) else {
         return Err(ApiError::new(ErrorCode::Unauthenticated, "Sign in first.").into());
     };
