@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ur.role = $2 AND $3 = EXISTS (\n                   SELECT 1 FROM identity.mfa_settings m\n                   WHERE m.user_id = $1 AND m.confirmed_at IS NOT NULL)\n                   AND $4 = EXISTS (\n                   SELECT 1 FROM identity.user_permissions p WHERE p.user_id = $1) AS \"same!\"\n               FROM identity.user_roles ur WHERE ur.user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "same!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8a6579003d87cc7cd71c5342304f724ed0fcb1538a222fa709245e9eddac2f8c"
+}

@@ -40,7 +40,7 @@ The eleventh, an invitation that was never accepted and occupies its address, ca
 
 An independent review found no access across tenants, and five defects, all fixed: masters could not create resellers, because the row policy refused the insert; moving a customer out of a suspended reseller let its users sign in again; the audit entry of a move named the new reseller; the database alone would have let a customer's scope change its owner; a NUL character in a filter caused an internal error. The tests found one more: signing in while the invitation is cancelled caused an internal error.
 
-Open: staff of a reseller can be given `users:manage` and in a master `resellers:manage`, but two-step verification stays optional for them, unlike for administrators. **Proposal:** require it as soon as someone has a personal permission.
+It also found that staff with permissions such as `users:manage` or `resellers:manage` did not need two-step verification, unlike administrators. Now everyone with a permission of their own needs it. This applies at once, also to open sessions and to staff who had permissions before.
 
 ## Accepted for now
 

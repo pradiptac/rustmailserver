@@ -36,6 +36,7 @@ A permission opens a kind of action; scope and rank still limit it. `RESELLER_AD
 
 - Given by an administrator of the reseller or someone above, who can add only permissions they hold themselves.
 - They work from the next request on, and a change of role clears them.
+- Whoever has at least one needs two-step verification. Without it, open sessions can only set it up, and nobody can turn it off while they have a permission. See [06](06-authentication.md).
 - Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
 - Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 

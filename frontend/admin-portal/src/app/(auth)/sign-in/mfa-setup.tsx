@@ -3,32 +3,98 @@
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "@/components/form";
-import { errorText, publicCall, type SignIn } from "@/lib/session";
+import { ApiFailure, errorText, type SignIn } from "@/lib/session";
 import { isExpired } from "./sign-in-flow";
 
-type Props = { access: string; done: (result: SignIn) => void; expired: () => void };
 type Setup = { secret: string; otpauth_url: string };
 type Confirmed = { recovery_codes: string[]; sign_in: SignIn };
+type Props = {
+  post: <T>(path: string, body: unknown) => Promise<T>;
+  done: (result: SignIn) => void;
+  expired: () => void;
+};
 
-export function MfaSetup({ access, done, expired }: Props) {
+/** Right after the password was entered. */
+export function MfaSetup({ post, done, expired }: Props) {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
     // Once: a second request would replace the secret on the screen.
     if (started.current) return;
     started.current = true;
-    publicCall<Setup>("/api/v1/me/mfa/setup", {}, access).then(setSetup, (error: unknown) =>
+    post<Setup>("/api/v1/me/mfa/setup", {}).then(setSetup, (error: unknown) =>
       isExpired(error) ? expired() : setFailed(errorText(error)),
     );
-  }, [access, expired]);
+  }, [post, expired]);
 
+  return (
+    <ConfirmSetup
+      setup={setup}
+      failed={failed}
+      reason="Your account requires it."
+      post={post}
+      done={done}
+      expired={expired}
+    />
+  );
+}
+
+/** In a session that was open before: asks for the password first. */
+export function MfaSetupInSession(props: Props & { started: () => void; leave: () => void }) {
+  const { post, started, expired } = props;
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const { onSubmit, pending, message } = useSubmit(async (data) => {
+    try {
+      const body = { password: text(data, "password") };
+      setSetup(await post<Setup>("/api/v1/me/mfa/setup", body));
+      started();
+    } catch (error) {
+      if (error instanceof ApiFailure && error.code === "INVALID_CREDENTIALS") {
+        throw new ApiFailure(error.status, error.code, "The password is wrong.");
+      }
+      if (!isExpired(error)) throw error;
+      expired();
+    }
+  });
+  if (setup) return <ConfirmSetup {...props} setup={setup} failed={null} />;
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Set up two-step verification</h1>
+      <p>Your account now requires it. Enter your password to start. You stay signed in.</p>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <ErrorAlert>{message}</ErrorAlert>
+        <Field
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          autoFocus
+        />
+        <SubmitButton pending={pending}>Continue</SubmitButton>
+      </form>
+      <button type="button" className="link text-sm" onClick={props.leave}>
+        Sign out
+      </button>
+    </>
+  );
+}
+
+function ConfirmSetup({
+  setup,
+  failed,
+  reason,
+  post,
+  done,
+  expired,
+}: Props & { setup: Setup | null; failed: string | null; reason?: string }) {
+  const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const { onSubmit, pending, message } = useSubmit(async (data) => {
     try {
       const body = { code: text(data, "code") };
-      setConfirmed(await publicCall<Confirmed>("/api/v1/me/mfa/confirm", body, access));
+      setConfirmed(await post<Confirmed>("/api/v1/me/mfa/confirm", body));
     } catch (error) {
       if (!isExpired(error)) throw error;
       expired();
@@ -44,8 +110,7 @@ export function MfaSetup({ access, done, expired }: Props) {
     <>
       <h1 className="text-2xl font-semibold">Set up two-step verification</h1>
       <p>
-        Your role requires it. Scan the code with an authenticator app, then enter the six digits
-        it shows.
+        {reason} Scan the code with an authenticator app, then enter the six digits it shows.
       </p>
       <ErrorAlert>{failed ?? message}</ErrorAlert>
       {setup ? (

@@ -7,9 +7,15 @@ use crate::{Db, Permission, RbacError, Role, Scope, Tenant};
 pub enum Stage {
     /// Password accepted, second factor missing.
     MfaPending,
-    /// The role needs a second factor and the user has none yet.
+    /// The user needs a second factor and has none yet.
     MfaSetup,
     Active,
+}
+
+/// Two-step verification is mandatory for some roles, and for everyone who was
+/// given permissions of their own.
+pub const fn mfa_required(role: Role, personal_permissions: bool) -> bool {
+    role.mfa_required() || personal_permissions
 }
 
 /// The user behind a valid session, as the database knows them right now.
@@ -17,11 +23,17 @@ pub enum Stage {
 pub struct Identity {
     pub user_id: UserId,
     pub session_id: SessionId,
+    /// Falls back to [`Stage::MfaSetup`] while a required second factor is
+    /// missing, also long after the sign-in.
     pub stage: Stage,
+    /// Whether this session ever passed the sign-in, whatever `stage` is now.
+    pub sign_in_complete: bool,
     pub email: String,
     pub display_name: String,
     pub role: Role,
     pub permissions: Vec<Permission>,
+    /// Some of `permissions` were given to this user, not to the role.
+    pub personal_permissions: bool,
     pub tenant: Tenant,
     /// Absent for the platform.
     pub tenant_name: Option<String>,
@@ -46,6 +58,8 @@ impl Identity {
                          UNION
                          SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)
                        AS "permissions!",
+                   EXISTS (SELECT 1 FROM identity.user_permissions p WHERE p.user_id = u.id)
+                       AS "personal_permissions!",
                    coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
                             (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
                        AS tenant_name,
@@ -67,15 +81,17 @@ impl Identity {
         tx.commit().await?;
 
         let Some(row) = row else { return Ok(None) };
-        Ok(Some(Self {
+        let stage = match row.stage.as_str() {
+            "active" => Stage::Active,
+            "mfa_setup" => Stage::MfaSetup,
+            "mfa_pending" => Stage::MfaPending,
+            _ => return Err(RbacError::Data("session stage")),
+        };
+        let mut identity = Self {
             user_id: user,
             session_id: session,
-            stage: match row.stage.as_str() {
-                "active" => Stage::Active,
-                "mfa_setup" => Stage::MfaSetup,
-                "mfa_pending" => Stage::MfaPending,
-                _ => return Err(RbacError::Data("session stage")),
-            },
+            stage,
+            sign_in_complete: stage == Stage::Active,
             email: row.email,
             display_name: row.display_name,
             role: Role::parse(&row.role).ok_or(RbacError::Data("role"))?,
@@ -84,11 +100,20 @@ impl Identity {
                 .iter()
                 .map(|p| Permission::parse(p).ok_or(RbacError::Data("permission")))
                 .collect::<Result<_, _>>()?,
+            personal_permissions: row.personal_permissions,
             tenant: Tenant::from_columns(&row.tenant_kind, row.reseller_id, row.customer_id)
                 .ok_or(RbacError::Data("tenant"))?,
             tenant_name: row.tenant_name,
             mfa_enabled: row.mfa_enabled,
-        }))
+        };
+        if stage == Stage::Active && identity.mfa_required() && !identity.mfa_enabled {
+            identity.stage = Stage::MfaSetup;
+        }
+        Ok(Some(identity))
+    }
+
+    pub const fn mfa_required(&self) -> bool {
+        mfa_required(self.role, self.personal_permissions)
     }
 
     pub const fn scope(&self) -> Scope {

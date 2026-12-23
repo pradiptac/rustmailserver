@@ -2,7 +2,7 @@ use ipnetwork::IpNetwork;
 use resellermail_audit::Action;
 use resellermail_core::{Client, SessionId, UserId};
 use resellermail_crypto::{OpaqueToken, sha256};
-use resellermail_rbac::{Identity, Role, Stage, SystemTx, Tenant};
+use resellermail_rbac::{Identity, Role, Stage, SystemTx, Tenant, mfa_required};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -52,6 +52,8 @@ impl Auth {
                        AS "may_sign_in!",
                    EXISTS (SELECT 1 FROM identity.mfa_settings m
                            WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa!",
+                   EXISTS (SELECT 1 FROM identity.user_permissions p
+                           WHERE p.user_id = u.id) AS "personal_permissions!",
                    EXISTS (SELECT 1 FROM identity.login_history h
                            WHERE h.user_id = u.id AND h.ip = $2 AND h.outcome = 'success'
                              AND h.created_at > now() - interval '30 days') AS "known_ip!"
@@ -109,7 +111,7 @@ impl Auth {
         };
         let stage = if found.mfa {
             Stage::MfaPending
-        } else if user.role.mfa_required() {
+        } else if mfa_required(user.role, found.personal_permissions) {
             Stage::MfaSetup
         } else {
             Stage::Active
@@ -117,8 +119,9 @@ impl Auth {
 
         let mut tx = self.db.begin_system().await?;
         // Hashing took a while: make sure nothing changed, and keep it that
-        // way until the session exists. Blocking a user or changing the
-        // password waits for this lock and then ends the new session too.
+        // way until the session exists. Blocking a user, changing the password
+        // or giving permissions waits for this lock and then reaches the new
+        // session too.
         let locked = sqlx::query_scalar!(
             "SELECT 1 FROM identity.users
              WHERE id = $1 AND status = 'active' AND password_hash = $2 FOR UPDATE",
@@ -132,11 +135,14 @@ impl Auth {
         let same_rules = sqlx::query_scalar!(
             r#"SELECT ur.role = $2 AND $3 = EXISTS (
                    SELECT 1 FROM identity.mfa_settings m
-                   WHERE m.user_id = $1 AND m.confirmed_at IS NOT NULL) AS "same!"
+                   WHERE m.user_id = $1 AND m.confirmed_at IS NOT NULL)
+                   AND $4 = EXISTS (
+                   SELECT 1 FROM identity.user_permissions p WHERE p.user_id = $1) AS "same!"
                FROM identity.user_roles ur WHERE ur.user_id = $1"#,
             found.id,
             found.role,
-            found.mfa
+            found.mfa,
+            found.personal_permissions
         )
         .fetch_one(tx.conn())
         .await?;
@@ -286,8 +292,9 @@ impl Auth {
     }
 
     /// Exchanges a refresh token. Each works once; a second use after the grace
-    /// period means that someone copied it, so the whole session ends.
-    pub async fn refresh(&self, token: &str, client: &Client) -> Result<Tokens, AuthError> {
+    /// period means that someone copied it, so the whole session ends. The stage
+    /// tells whether a second factor became necessary since the sign-in.
+    pub async fn refresh(&self, token: &str, client: &Client) -> Result<LoginResult, AuthError> {
         let hash = sha256(token.as_bytes());
         let mut tx = self.db.begin_system().await?;
         let owner = sqlx::query_scalar!(
@@ -376,9 +383,15 @@ impl Auth {
         .await?;
         let refresh = new_refresh_token(tx.conn(), session).await?;
         tx.commit().await?;
-        Ok(Tokens {
-            access: self.jwt.issue(user.id, session)?,
-            refresh: Some(refresh),
+        let identity = Identity::load(&self.db, user.id, session)
+            .await?
+            .ok_or(AuthError::SessionEnded)?;
+        Ok(LoginResult {
+            tokens: Tokens {
+                access: self.jwt.issue(user.id, session)?,
+                refresh: Some(refresh),
+            },
+            stage: identity.stage,
         })
     }
 

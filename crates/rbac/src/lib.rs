@@ -9,7 +9,7 @@ mod identity;
 mod role;
 
 pub use db::{Db, Scope, ScopeFilter, ScopedTx, SystemTx};
-pub use identity::{Identity, Stage};
+pub use identity::{Identity, Stage, mfa_required};
 pub use role::{Permission, Role, Tenant, TenantKind};
 
 #[derive(Debug, thiserror::Error)]

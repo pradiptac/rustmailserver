@@ -28,7 +28,7 @@ pub struct Me {
     /// Absent for the platform.
     tenant_name: Option<String>,
     mfa_enabled: bool,
-    /// Whether the role requires two-step verification.
+    /// Whether the role or a personal permission requires two-step verification.
     mfa_required: bool,
     stage: SignInStage,
 }
@@ -41,7 +41,7 @@ pub async fn me(AnySession(identity): AnySession) -> ApiResponse<Me> {
     ApiResponse {
         data: Me {
             id: identity.user_id.as_uuid(),
-            mfa_required: identity.role.mfa_required(),
+            mfa_required: identity.mfa_required(),
             role: identity.role,
             permissions: if identity.stage == Stage::Active {
                 identity.permissions
@@ -177,7 +177,8 @@ pub async fn change_password(
 
 #[derive(Default, Deserialize, ToSchema)]
 pub struct BeginMfaSetup {
-    /// Not needed right after a sign-in that requires the setup.
+    /// Not needed right after a sign-in that requires the setup. Needed in a
+    /// session that was open before.
     #[schema(value_type = Option<String>, format = Password)]
     password: Option<SecretString>,
     /// Needed to replace an existing second factor.
@@ -274,7 +275,8 @@ pub struct PasswordAndCode {
     code: String,
 }
 
-/// Turn two-step verification off, unless the role requires it.
+/// Turn two-step verification off, unless the role or a personal permission
+/// requires it.
 #[utoipa::path(post, path = "/api/v1/me/mfa/disable", tag = "account",
     request_body = PasswordAndCode, security(("access_token" = [])),
     responses((status = 204), (status = 403, body = ApiError)))]

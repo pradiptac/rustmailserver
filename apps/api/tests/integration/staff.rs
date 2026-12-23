@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, time::Duration};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::world::{Home, PASSWORD, Reply, Tree, User, World, link_token};
+use crate::world::{Home, PASSWORD, Reply, Tree, User, World, code, link_token};
 
 const RESELLER_GRANTS: [&str; 4] = [
     "audit:read",
@@ -74,6 +74,42 @@ async fn staff(w: &World, admin: &str, home: Home, permissions: &[&str]) -> (Use
     grant(w, admin, user.id, permissions).await.expect(200);
     let token = w.sign_in(&user).await;
     (user, token)
+}
+
+/// Stops `request` at the counter of failed attempts, which comes after
+/// reading the user and before checking the password. Lets it go on after
+/// `meanwhile`.
+async fn held_at_the_counter(
+    w: &World,
+    request: impl Future<Output = Reply>,
+    meanwhile: impl Future<Output = ()>,
+) -> Reply {
+    let mut gate = w.root.begin().await.unwrap();
+    sqlx::query("LOCK TABLE identity.attempt_delays IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let between = async {
+        let waiting = "SELECT EXISTS (SELECT 1 FROM pg_locks
+             WHERE NOT granted AND relation = 'identity.attempt_delays'::regclass
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))";
+        let mut arrived = false;
+        for _ in 0..200 {
+            arrived = sqlx::query_scalar(waiting)
+                .fetch_one(&w.root)
+                .await
+                .unwrap();
+            if arrived {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(arrived, "the request never reached the counter");
+        meanwhile.await;
+        gate.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(request, between);
+    reply
 }
 
 /// A user who has not accepted yet.
@@ -554,8 +590,8 @@ async fn permissions_work_and_end_at_once() {
     let tree = w.tree().await;
     let admin = w.sign_in(&tree.reseller_admin).await;
     let staff = &tree.reseller_staff;
-    // One access token for the whole test.
-    let token = w.sign_in(staff).await;
+    // Permissions need a second factor. One access token for the whole test.
+    let (token, _) = w.enable_mfa(&w.sign_in(staff).await).await;
     let search = async || get(&w, &token, "/audit-logs").await;
     let listed = async || {
         let path = format!("/users/{}", staff.id);
@@ -681,6 +717,330 @@ async fn me_names_the_tenant() {
         let me = get(&w, &token, "/me").await.expect(200);
         assert_eq!(me.data()["tenant_name"], name, "{}", user.role);
     }
+}
+
+// Second factor ---------------------------------------------------------------
+
+/// The stage in `/me`, and whether a second factor is required.
+async fn own_stage(w: &World, token: &str) -> (String, bool) {
+    let me = get(w, token, "/me").await.expect(200);
+    let data = me.data();
+    if data["stage"] != "active" {
+        assert_eq!(data["permissions"], json!([]));
+    }
+    (
+        data["stage"].as_str().unwrap().to_owned(),
+        data["mfa_required"].as_bool().unwrap(),
+    )
+}
+
+/// The session can do nothing but set up a second factor.
+async fn assert_only_setup(w: &World, token: &str) {
+    assert_eq!(own_stage(w, token).await, ("mfa_setup".into(), true));
+    // By personal permission, by role, and without any.
+    for (method, path) in [
+        ("GET", "/audit-logs"),
+        ("GET", "/customers"),
+        ("GET", "/users"),
+        ("GET", "/me/sessions"),
+        ("DELETE", "/me/sessions?keep_current=true"),
+    ] {
+        send(w, token, method, path, Value::Null)
+            .await
+            .expect_error(403, "MFA_REQUIRED");
+    }
+    let change = json!({"current_password": PASSWORD, "password": "quartz-meadow-tangent-9"});
+    send(w, token, "POST", "/me/password", change)
+        .await
+        .expect_error(403, "MFA_REQUIRED");
+}
+
+async fn begin_setup(w: &World, token: &str, body: Value) -> Reply {
+    send(w, token, "POST", "/me/mfa/setup", body).await
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_grant_leaves_open_sessions_only_the_setup() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let staff = &tree.reseller_staff;
+    let colleague = w
+        .user(Home::Reseller(tree.reseller), "RESELLER_STAFF")
+        .await;
+    let colleague = w.sign_in(&colleague).await;
+    let first = w.sign_in_reply(staff).await;
+    let (token, other) = (first.token(), w.sign_in_reply(staff).await);
+    assert_eq!(own_stage(&w, &token).await, ("active".into(), false));
+    w.sql("UPDATE identity.user_sessions SET expires_at = now() + interval '1 day'")
+        .await;
+
+    grant(&w, &admin, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    assert_only_setup(&w, &token).await;
+    assert_only_setup(&w, &other.token()).await;
+    // A fresh access token does not help, and says what comes next.
+    let renewed = w.refresh(&first.cookie().unwrap()).await.expect(200);
+    assert_eq!(renewed.data()["stage"], "mfa_setup");
+    assert_only_setup(&w, &renewed.token()).await;
+    assert_eq!(own_stage(&w, &colleague).await, ("active".into(), false));
+
+    // Nobody typed the password a moment ago, so an open browser is not enough
+    // to register a phone.
+    begin_setup(&w, &token, json!({}))
+        .await
+        .expect_error(403, "FORBIDDEN");
+    begin_setup(&w, &token, json!({"password": "wrong-password-x"}))
+        .await
+        .expect_error(401, "INVALID_CREDENTIALS");
+    let secret = w.begin_mfa(&token, json!({"password": PASSWORD})).await;
+    assert_only_setup(&w, &token).await;
+    let done = w.confirm_mfa(&token, &secret).await;
+    assert_eq!(done.data()["stage"], "active");
+
+    // The session goes on with new tokens. Copies of the old ones are dead.
+    assert_eq!(own_stage(&w, &done.token()).await, ("active".into(), true));
+    for path in ["/audit-logs", "/customers", "/me/sessions"] {
+        get(&w, &done.token(), path).await.expect(200);
+    }
+    for old in [&token, &renewed.token(), &other.token()] {
+        get(&w, old, "/me").await.expect(401);
+    }
+    for old in [&renewed, &other] {
+        w.refresh(&old.cookie().unwrap()).await.expect(401);
+    }
+    let next = w.refresh(&done.cookie().unwrap()).await.expect(200);
+    assert_eq!(next.data()["stage"], "active");
+    // It is no new sign-in: neither its end nor the history moves.
+    let longer = "SELECT count(*) FROM identity.user_sessions
+         WHERE user_id = $1 AND expires_at > now() + interval '2 days'";
+    assert_eq!(w.count(longer, staff.id).await, 0);
+    let sign_ins = "SELECT count(*) FROM identity.login_history
+         WHERE user_id = $1 AND outcome = 'success'";
+    assert_eq!(w.count(sign_ins, staff.id).await, 2);
+    assert!(w.audited("mfa.enabled", staff.id).await);
+
+    // The next sign-in asks for the code.
+    let half = w.login(&staff.email, PASSWORD).await.expect(200);
+    assert_eq!(half.data()["stage"], "mfa_pending");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn without_permissions_the_session_works_again() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let staff = &tree.reseller_staff;
+    let signed_in = w.sign_in_reply(staff).await;
+    let token = signed_in.token();
+    for permissions in [&["audit:read", "users:manage"][..], &["users:manage"]] {
+        grant(&w, &admin, staff.id, permissions).await.expect(200);
+        assert_only_setup(&w, &token).await;
+    }
+    grant(&w, &admin, staff.id, &[]).await.expect(200);
+    assert_eq!(own_stage(&w, &token).await, ("active".into(), false));
+    get(&w, &token, "/customers").await.expect(200);
+    get(&w, &token, "/audit-logs")
+        .await
+        .expect_error(403, "FORBIDDEN");
+    let renewed = w.refresh(&signed_in.cookie().unwrap()).await.expect(200);
+    assert_eq!(renewed.data()["stage"], "active");
+
+    // Signing out works in between, too.
+    grant(&w, &admin, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    send(&w, &token, "POST", "/auth/logout", Value::Null)
+        .await
+        .expect(204);
+    grant(&w, &admin, staff.id, &[]).await.expect(200);
+    get(&w, &token, "/me").await.expect(401);
+}
+
+async fn disable(w: &World, token: &str, code: &str) -> Reply {
+    let body = json!({"password": PASSWORD, "code": code});
+    send(w, token, "POST", "/me/mfa/disable", body).await
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_second_factor_stays_as_long_as_there_are_permissions() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let staff = &tree.reseller_staff;
+    let (token, secret) = w.enable_mfa(&w.sign_in(staff).await).await;
+    grant(&w, &admin, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    get(&w, &token, "/audit-logs").await.expect(200);
+    let refused = disable(&w, &token, &code(&secret, 0)).await;
+    let refused = refused.expect_error(403, "FORBIDDEN");
+    let message = refused.body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("permissions"), "{message}");
+
+    grant(&w, &admin, staff.id, &[]).await.expect(200);
+    disable(&w, &token, &code(&secret, 0)).await.expect(204);
+    assert_eq!(own_stage(&w, &token).await, ("active".into(), false));
+    grant(&w, &admin, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    assert_only_setup(&w, &token).await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_grant_while_the_second_factor_is_turned_off_keeps_it() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let staff = &tree.reseller_staff;
+    let (token, secret) = w.enable_mfa(&w.sign_in(staff).await).await;
+    let current = code(&secret, 0);
+    held_at_the_counter(&w, disable(&w, &token, &current), async {
+        grant(&w, &admin, staff.id, &["audit:read"])
+            .await
+            .expect(200);
+    })
+    .await
+    .expect_error(403, "FORBIDDEN");
+    get(&w, &token, "/audit-logs").await.expect(200);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_grant_during_a_sign_in_does_not_slip_through() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let staff = &tree.reseller_staff;
+    held_at_the_counter(&w, w.login(&staff.email, PASSWORD), async {
+        grant(&w, &admin, staff.id, &["audit:read"])
+            .await
+            .expect(200);
+    })
+    .await
+    .expect_error(401, "INVALID_CREDENTIALS");
+    let sessions = "SELECT count(*) FROM identity.user_sessions WHERE user_id = $1";
+    assert_eq!(w.count(sessions, staff.id).await, 0);
+
+    let half = w.login(&staff.email, PASSWORD).await.expect(200);
+    assert_eq!(half.data()["stage"], "mfa_setup");
+    assert_eq!(half.cookie(), None);
+    assert_only_setup(&w, &half.token()).await;
+    // Here the password was typed a moment ago.
+    let secret = w.begin_mfa(&half.token(), json!({})).await;
+    let done = w.confirm_mfa(&half.token(), &secret).await;
+    get(&w, &done.token(), "/audit-logs").await.expect(200);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_a_reset_the_second_factor_is_set_up_again() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let platform = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let platform = w.sign_in(&platform).await;
+    let staff = &tree.reseller_staff;
+    grant(&w, &platform, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    // Required by a permission, and by the role.
+    for user in [staff, &tree.master_admin] {
+        let before = w.sign_in_reply(user).await;
+        act(&w, &platform, user.id, "mfa/reset").await.expect(204);
+        get(&w, &before.token(), "/me").await.expect(401);
+        w.refresh(&before.cookie().unwrap()).await.expect(401);
+        let half = w.login(&user.email, PASSWORD).await.expect(200);
+        assert_eq!(half.data()["stage"], "mfa_setup", "{}", user.role);
+        assert_only_setup(&w, &half.token()).await;
+        let token = w.sign_in(user).await;
+        get(&w, &token, "/audit-logs").await.expect(200);
+
+        // A session that outlives its second factor gets no further either.
+        for sql in [
+            "DELETE FROM identity.mfa_recovery_codes WHERE user_id = $1",
+            "DELETE FROM identity.mfa_settings WHERE user_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(user.id)
+                .execute(&w.root)
+                .await
+                .unwrap();
+        }
+        assert_only_setup(&w, &token).await;
+        let (token, _) = w.enable_mfa(&token).await;
+        get(&w, &token, "/audit-logs").await.expect(200);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_setup_is_no_way_in_for_blocked_or_foreign_users() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let master = w.sign_in(&tree.master_admin).await;
+    let admin = w.sign_in(&tree.reseller_admin).await;
+    let sibling = w.sign_in(&tree.sibling_admin).await;
+    let staff = &tree.reseller_staff;
+    let signed_in = w.sign_in_reply(staff).await;
+    let token = signed_in.token();
+
+    // A stranger can neither grant nor push the session into the setup.
+    grant(&w, &sibling, staff.id, &["audit:read"])
+        .await
+        .expect_error(404, "NOT_FOUND");
+    assert_eq!(own_stage(&w, &token).await, ("active".into(), false));
+
+    grant(&w, &admin, staff.id, &["audit:read"])
+        .await
+        .expect(200);
+    let secret = w.begin_mfa(&token, json!({"password": PASSWORD})).await;
+    // The secret counts only for its owner.
+    let confirm = async |token: &str| {
+        let body = json!({"code": code(&secret, 0)});
+        send(&w, token, "POST", "/me/mfa/confirm", body).await
+    };
+    confirm(&sibling).await.expect_error(403, "FORBIDDEN");
+
+    let nothing_works = async || {
+        for (method, path, body) in [
+            ("GET", "/me", Value::Null),
+            ("GET", "/customers", Value::Null),
+            ("POST", "/me/mfa/setup", json!({"password": PASSWORD})),
+        ] {
+            send(&w, &token, method, path, body)
+                .await
+                .expect_error(401, "UNAUTHENTICATED");
+        }
+        confirm(&token).await.expect_error(401, "UNAUTHENTICATED");
+        w.refresh(&signed_in.cookie().unwrap()).await.expect(401);
+        w.login(&staff.email, PASSWORD)
+            .await
+            .expect_error(401, "INVALID_CREDENTIALS");
+    };
+    let reseller = |what: &str| format!("/resellers/{}/{what}", tree.reseller);
+    let reason = json!({"reason": "admin"});
+    send(&w, &master, "POST", &reseller("suspend"), reason)
+        .await
+        .expect(200);
+    nothing_works().await;
+    send(&w, &master, "POST", &reseller("restore"), Value::Null)
+        .await
+        .expect(200);
+    assert_only_setup(&w, &token).await;
+
+    act(&w, &admin, staff.id, "block").await.expect(200);
+    nothing_works().await;
+    // The block ended the session for good.
+    act(&w, &admin, staff.id, "restore").await.expect(200);
+    get(&w, &token, "/me").await.expect(401);
+    let confirmed = "SELECT count(*) FROM identity.mfa_settings
+         WHERE user_id = $1 AND confirmed_at IS NOT NULL";
+    assert_eq!(w.count(confirmed, staff.id).await, 0);
 }
 
 // Reach -----------------------------------------------------------------------
@@ -1040,33 +1400,10 @@ async fn a_sign_in_while_the_invitation_is_cancelled_is_an_ordinary_failure() {
     let admin = w.sign_in(&tree.reseller_admin).await;
     let user = invited(&w, Home::Customer(tree.customer), "CUSTOMER_STAFF").await;
 
-    // Holds the sign-in at the counter of failed attempts, which comes after
-    // reading the user.
-    let mut gate = w.root.begin().await.unwrap();
-    sqlx::query("LOCK TABLE identity.attempt_delays IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *gate)
-        .await
-        .unwrap();
-    let between = async {
-        let waiting = "SELECT EXISTS (SELECT 1 FROM pg_locks
-             WHERE NOT granted AND relation = 'identity.attempt_delays'::regclass
-               AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))";
-        let mut arrived = false;
-        for _ in 0..200 {
-            arrived = sqlx::query_scalar(waiting)
-                .fetch_one(&w.root)
-                .await
-                .unwrap();
-            if arrived {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        assert!(arrived, "the sign-in never reached the counter");
+    let reply = held_at_the_counter(&w, w.login(&user.email, PASSWORD), async {
         cancel(&w, &admin, user.id).await.expect(204);
-        gate.commit().await.unwrap();
-    };
-    let (reply, ()) = tokio::join!(w.login(&user.email, PASSWORD), between);
+    })
+    .await;
     reply.expect_error(401, "INVALID_CREDENTIALS");
 }
 

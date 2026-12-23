@@ -14,6 +14,7 @@ export type Me = {
   display_name: string;
   role: string;
   tenant: { kind: "platform" | "master" | "reseller" | "customer"; id: string | null };
+  stage: SignIn["stage"];
 };
 
 /** An error answer of the API, with text that can be shown. */
@@ -28,8 +29,9 @@ export class ApiFailure extends Error {
   }
 }
 
-type State = "unknown" | "signed-in" | "signed-out";
-type Token = { value: string; expiresAt: number };
+/** `mfa-setup`: signed in, but first a second factor has to be set up. */
+type State = "unknown" | "signed-in" | "mfa-setup" | "signed-out";
+type Token = { value: string; expiresAt: number; mfaSetup: boolean };
 
 // The access token lives only in memory. The refresh token is in a cookie that
 // scripts cannot read.
@@ -41,7 +43,7 @@ const channel =
 
 function set(next: Token | null, share = true) {
   token = next;
-  state = next ? "signed-in" : "signed-out";
+  state = !next ? "signed-out" : next.mfaSetup ? "mfa-setup" : "signed-in";
   if (share) channel?.postMessage(next);
   for (const listener of listeners) listener();
 }
@@ -52,7 +54,16 @@ channel?.addEventListener("message", (event: MessageEvent<Token | null>) => {
 });
 
 export function signedIn(result: SignIn) {
-  set({ value: result.access_token, expiresAt: Date.now() + (result.expires_in - 30) * 1000 });
+  set({
+    value: result.access_token,
+    expiresAt: Date.now() + (result.expires_in - 30) * 1000,
+    mfaSetup: result.stage === "mfa_setup",
+  });
+}
+
+/** The API wants a second factor before this session may go on. */
+export function mfaSetupNeeded() {
+  if (token && !token.mfaSetup) set({ ...token, mfaSetup: true });
 }
 
 export function useSessionState(): State {
@@ -137,11 +148,24 @@ export async function call<T = undefined>(method: string, path: string, body?: u
   try {
     return (await send(method, path, body, access)) as T;
   } catch (error) {
-    if (!(error instanceof ApiFailure && error.code === "UNAUTHENTICATED")) throw error;
-    const renewed = await accessToken(access);
-    if (!renewed) throw expired();
-    return (await send(method, path, body, renewed)) as T;
+    if (!failedWith(error, "UNAUTHENTICATED")) throw noticed(error);
   }
+  const renewed = await accessToken(access);
+  if (!renewed) throw expired();
+  try {
+    return (await send(method, path, body, renewed)) as T;
+  } catch (error) {
+    throw noticed(error);
+  }
+}
+
+const failedWith = (error: unknown, code: string) =>
+  error instanceof ApiFailure && error.code === code;
+
+/** Someone got a permission that needs a second factor while they were signed in. */
+function noticed(error: unknown) {
+  if (failedWith(error, "MFA_REQUIRED")) mfaSetupNeeded();
+  return error;
 }
 
 export async function signOut() {

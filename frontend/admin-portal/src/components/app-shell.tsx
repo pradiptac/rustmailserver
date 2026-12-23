@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { call, errorText, restore, signOut, useSessionState, type Me } from "@/lib/session";
+import {
+  call,
+  errorText,
+  mfaSetupNeeded,
+  restore,
+  signOut,
+  useSessionState,
+  type Me,
+} from "@/lib/session";
 import { ErrorAlert } from "./form";
 
 const MeContext = createContext<Me | null>(null);
@@ -24,7 +32,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (session === "signed-out") {
+    // The sign-in page also has the setup of the second factor.
+    if (session === "signed-out" || session === "mfa-setup") {
       router.replace(pathname === "/" ? "/sign-in" : `/sign-in?next=${pathname}`);
       return;
     }
@@ -34,6 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     call<Me>("GET", "/api/v1/me").then(
       (result) => {
+        if (result.stage !== "active") return mfaSetupNeeded();
         setMe(result);
         setError(null);
       },
