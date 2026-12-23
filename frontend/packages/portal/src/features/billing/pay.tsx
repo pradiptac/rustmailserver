@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { OpenPayment } from "../../lib/api-types";
 import { dateTime, money } from "../../lib/format";
 import { Hint } from "./parts";
@@ -8,6 +9,27 @@ import { Hint } from "./parts";
 /** How often to look whether something was paid. Only the API's word counts, never the way back from the payment page. */
 export const awaiting = (payment: Pick<OpenPayment, "url"> | null | undefined) =>
   payment ? (payment.url ? 5000 : 2000) : null;
+
+/** Usually the page is there after a few seconds. If not, people should not stare at a spinner. */
+function Preparing() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 20_000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status">
+      {slow ? (
+        "The page to pay is taking longer than usual. You can leave and come back later: nothing is lost, and nothing was charged. If it is still missing tomorrow, please contact support."
+      ) : (
+        <span className="flex items-center gap-2">
+          <span className="loading loading-dots loading-sm" aria-hidden />
+          The page to pay is being prepared. This takes a few seconds.
+        </span>
+      )}
+    </p>
+  );
+}
 
 /** The way to the page of the payment provider. The screen around it reads again until it is paid. */
 export function PayBox({ payment, what }: {
@@ -31,10 +53,7 @@ export function PayBox({ payment, what }: {
           </a>
         </>
       ) : (
-        <p role="status" className="flex items-center gap-2">
-          <span className="loading loading-spinner loading-sm" aria-hidden />
-          The page to pay is being prepared. This takes a few seconds.
-        </p>
+        <Preparing />
       )}
     </Hint>
   );

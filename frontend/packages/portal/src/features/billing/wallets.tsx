@@ -102,7 +102,8 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
 export function Wallets() {
   const me = useMe();
   const filters = useFilters();
-  const below = { debt: 0, low: 1_000_00 }[filters.choice("balance", ["debt", "low"] as const) ?? ""];
+  const choice = filters.choice("balance", ["debt", "low"] as const);
+  const below = choice && { debt: 0, low: 1_000_00 }[choice];
   const list = useList("/api/v1/wallets", { search: filters.get("search"), below_minor: below });
   const rows = { ...list, rows: list.rows.map((row) => ({ ...row, id: row.reseller })) };
   const columns: Column<Wallet & { id: string }>[] = [
