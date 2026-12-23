@@ -42,6 +42,15 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - The browser talks to its portal only. `server/forward.ts` passes API calls on, with a fixed list of headers. It adds no rights.
 - After the sign-in, only addresses of the same portal are possible (`lib/next-page.ts`).
 
+## Admin portal
+
+- **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step verification.
+- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail nodes that are down.
+- **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
+- **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
+- **Shared parts:** `features/tenants` (resellers, customers, staff) and `features/security` (audit log, API keys) are used by all portals. They link to other pages through `lib/links.tsx`, because each portal has its own addresses.
+- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions.
+
 ## Reseller portal
 
 - **Three kinds of people**: a master (resellers below it, invoices, online top-up), a reseller below a master (its wallet is kept by the master, so it sees whom to pay instead of a button), and staff, who only see what their role allows.
