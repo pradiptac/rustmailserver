@@ -1,23 +1,111 @@
 "use client";
 
 import { Shell } from "@resellermail/portal/components/shell";
+import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
-import { Activity, LayoutDashboard, Server } from "lucide-react";
+import {
+  Activity, AtSign, Building2, Forward, Globe, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
+  Shield, Store, Tag, UserCog, Users, Wallet, CreditCard, LifeBuoy,
+} from "lucide-react";
 import type { ReactNode } from "react";
+
+const LINKS = {
+  reseller: (id: string) => `/resellers/${id}`,
+  customer: (id: string) => `/customers/${id}`,
+  user: (id: string) => `/staff/${id}`,
+  domain: (id: string) => `/domains/${id}`,
+  mailbox: (id: string) => `/mailboxes/${id}`,
+  subscription: (id: string) => `/subscriptions/${id}`,
+  invoice: (id: string) => `/invoices/${id}`,
+  wallet: (id: string) => `/wallets/${id}`,
+  order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
+  resellers: "/resellers",
+  customers: "/customers",
+  users: "/staff",
+  domains: "/domains",
+  mailboxes: "/mailboxes",
+  aliases: "/aliases",
+  forwarders: "/forwarding",
+  importMailboxes: "/mailboxes/import",
+} satisfies PortalLinks;
 
 const PORTAL: Portal = {
   badge: "Admin",
   tenants: ["platform"],
+  changes: "/changes",
+  search: {
+    resellers: LINKS.reseller,
+    customers: LINKS.customer,
+    domains: LINKS.domain,
+    mailboxes: LINKS.mailbox,
+  },
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     {
+      label: "Tenants",
+      icon: Building2,
+      items: [
+        { label: "Resellers", href: "/resellers", icon: Store, needs: ["resellers:read"] },
+        { label: "Customers", href: "/customers", icon: Users, needs: ["customers:read"] },
+        { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
+      ],
+    },
+    {
+      label: "Mail",
+      icon: Mail,
+      items: [
+        { label: "Domains", href: "/domains", icon: Globe, needs: ["domains:read"] },
+        { label: "Mailboxes", href: "/mailboxes", icon: Inbox, needs: ["mailboxes:read"] },
+        { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
+        { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
+      ],
+    },
+    {
+      label: "Billing",
+      icon: IndianRupee,
+      items: [
+        { label: "Plans", href: "/plans", icon: Package, needs: ["billing:read"] },
+        { label: "Prices", href: "/prices", icon: Tag, needs: ["billing:read"] },
+        { label: "Subscriptions", href: "/subscriptions", icon: Repeat, needs: ["billing:read"] },
+        { label: "Wallets", href: "/wallets", icon: Wallet, needs: ["billing:read"] },
+        { label: "Payments", href: "/payments", icon: CreditCard, needs: ["billing:read"] },
+        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"] },
+        { label: "Tax settings", href: "/tax-settings", icon: Percent, needs: ["billing:read"] },
+      ],
+    },
+    {
       label: "Infrastructure",
       icon: Server,
-      items: [{ label: "Status", href: "/status", icon: Activity }],
+      items: [
+        { label: "Mail nodes", href: "/mail-nodes", icon: HardDrive, needs: ["mail-nodes:read"] },
+        { label: "Mail queue", href: "/mail-queue", icon: ListOrdered, needs: ["mail-nodes:read", "mail-queue:manage"] },
+        { label: "Status", href: "/status", icon: Activity },
+      ],
+    },
+    {
+      label: "Security",
+      icon: Shield,
+      items: [
+        { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
+        { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
+      ],
+    },
+    {
+      label: "Settings",
+      icon: Settings,
+      items: [
+        { label: "Brand of the platform", href: "/brand", icon: Palette, needs: ["branding:manage"] },
+        { label: "Support contact", href: "/support-contact", icon: LifeBuoy, needs: ["branding:manage"] },
+      ],
     },
   ],
 };
 
 export function PortalShell({ children }: { children: ReactNode }) {
-  return <Shell portal={PORTAL}>{children}</Shell>;
+  return (
+    <LinksProvider links={LINKS}>
+      <Shell portal={PORTAL}>{children}</Shell>
+    </LinksProvider>
+  );
 }
