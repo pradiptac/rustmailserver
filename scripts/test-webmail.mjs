@@ -1,0 +1,333 @@
+// The webmail in a real browser against the running development environment, and
+// what its address lets through. Needs Playwright:
+//   node scripts/test-webmail.mjs [folder for screenshots]
+// Creates its own customer and administrator, and removes and blocks them.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { request } from "node:http";
+import { createRequire } from "node:module";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const folder = process.argv[2];
+const PASSWORD = "orbit-lantern-violet-42";
+const RUN = randomUUID().slice(0, 8);
+const ANNA = `anna@w${RUN}.example`;
+const BEN = `ben@w${RUN}.example`;
+const EVE = `eve@x${RUN}.example`;
+
+const docker = (...args) =>
+  execFileSync("docker", args, {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+const compose = (...args) =>
+  docker("compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml", ...args);
+const port = (service, inside) => compose("port", service, String(inside)).trim().split(":").pop();
+const sql = (text) =>
+  compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "resellermail_platform",
+    "-v", "ON_ERROR_STOP=1", "-tAc", text).trim();
+const step = (text) => console.log(`ok    ${text}`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(what, check, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(400)) {
+    const value = await check();
+    if (value) return value;
+  }
+  throw new Error(`no result in ${seconds} s: ${what}`);
+}
+
+const API = `http://127.0.0.1:${port("api", 8000)}/api/v1`;
+const PROXY = Number(port("proxy", 8080));
+const HOST = `webmail.localhost:${PROXY}`;
+const WEBMAIL = `http://${HOST}`;
+
+let token;
+async function call(method, path, body, status = 200) {
+  const reply = await fetch(API + path, {
+    method,
+    headers: {
+      ...(body && { "content-type": "application/json" }),
+      ...(token && { authorization: `Bearer ${token}` }),
+    },
+    body: body && JSON.stringify(body),
+  });
+  const text = await reply.text();
+  assert.equal(reply.status, status, `${method} ${path}: ${text}`);
+  return text ? JSON.parse(text).data : undefined;
+}
+
+function totp(secret) {
+  const bits = [...secret.replaceAll(" ", "")]
+    .map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0"))
+    .join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const hash = createHmac("sha1", key).update(counter).digest();
+  const number = hash.readUInt32BE(hash[19] & 15) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, "0");
+}
+
+const admin = `webmail-${RUN}@platform.test`;
+async function signIn() {
+  const output = compose("exec", "-T", "api", "resellermail-api", "create-admin", admin);
+  const link = output.match(/#token=(\S+)/)[1];
+  await call("POST", "/auth/invitation/accept", { token: link, password: PASSWORD }, 204);
+  token = (await call("POST", "/auth/login", { email: admin, password: PASSWORD })).access_token;
+  const { secret } = await call("POST", "/me/mfa/setup", {});
+  token = (await call("POST", "/me/mfa/confirm", { code: totp(secret) })).sign_in.access_token;
+}
+
+const settled = (id) =>
+  until("change on the server", async () => {
+    const mailbox = await call("GET", `/mailboxes/${id}`);
+    return !mailbox.pending && mailbox;
+  });
+
+async function makeMailbox(address) {
+  const name = address.split("@")[1];
+  if (sql(`SELECT count(*) FROM mail.domains WHERE name = '${name}'`) === "0") {
+    const { id } = await call("POST", "/domains", { customer, name }, 201);
+    // The domain does not exist, so nobody can prove or check anything.
+    sql(`UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(),
+         leased_until = NULL, sending_since = now(),
+         mail_node_id = (SELECT id FROM infrastructure.mail_nodes LIMIT 1) WHERE id = '${id}'`);
+    await until("domain", async () => (await call("GET", `/domains/${id}`)).status === "active");
+  }
+  const { id } = await call("POST", "/mailboxes", { address, password: PASSWORD }, 202);
+  await settled(id);
+  return id;
+}
+
+/** A request that no browser would send: any path and any host. */
+function raw(path, { user, password = PASSWORD, method = "GET", body, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const all = { host: HOST, ...headers };
+    if (user) all.authorization = `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
+    if (body) all["content-type"] ??= "application/json";
+    const sent = request({ host: "127.0.0.1", port: PROXY, path, method, headers: all }, (reply) => {
+      const parts = [];
+      reply.on("data", (part) => parts.push(part));
+      reply.on("end", () =>
+        resolve({
+          status: reply.statusCode,
+          headers: reply.headers,
+          text: Buffer.concat(parts).toString(),
+        }),
+      );
+    });
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
+const MAIL = "urn:ietf:params:jmap:mail";
+const accountOf = async (user) =>
+  JSON.parse((await raw("/jmap/session", { user })).text).primaryAccounts[MAIL];
+async function jmap(user, method, args) {
+  const using = [MAIL, "core", "submission", "vacationresponse", "principals"].map((name) =>
+    name.startsWith("urn:") ? name : `urn:ietf:params:jmap:${name}`,
+  );
+  const body = { using: [...using, "urn:stalwart:jmap"], methodCalls: [[method, args, "0"]] };
+  const { text } = await raw("/jmap/", { user, method: "POST", body: JSON.stringify(body) });
+  const [name, result] = JSON.parse(text).methodResponses[0];
+  return name === "error" ? { error: result.type } : result;
+}
+async function subjects(user) {
+  const accountId = await accountOf(user);
+  const { ids } = await jmap(user, "Email/query", { accountId });
+  const { list } = await jmap(user, "Email/get", { accountId, ids, properties: ["subject"] });
+  return list.map((email) => email.subject);
+}
+
+const browser = await chromium.launch({ args: ["--no-proxy-server"] });
+const hosts = new Set();
+async function open(address) {
+  const context = await browser.newContext({
+    viewport: { width: 1400, height: 1000 },
+    locale: "en-US",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  page.on("request", (sent) => hosts.add(new URL(sent.url()).host));
+  await page.goto(`${WEBMAIL}/en/login?login_hint=${address}`);
+  await page.locator("input[type=password]").fill(PASSWORD);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/mail\/folder/);
+  const hint = page.getByText("Got it");
+  await hint.click({ timeout: 4000 }).catch(() => {});
+  return page;
+}
+const shot = (page, name) => folder && page.screenshot({ path: `${folder}/webmail-${name}.png` });
+
+async function write(page, to, subject) {
+  await page.locator('button:has-text("Compose")').first().click();
+  await page.locator('input[placeholder^="Recipient"], input[aria-label^="Recipient"]').first().fill(to);
+  await page.keyboard.press("Enter");
+  await page.locator('input[placeholder="Subject"]').first().fill(subject);
+  await page.locator("[contenteditable=true]").first().click();
+  await page.keyboard.type("Written in the browser.");
+  await shot(page, "compose");
+  await page.locator('button:has-text("Send")').first().click();
+}
+
+async function people() {
+  const page = await open(ANNA);
+  await shot(page, "inbox");
+  await write(page, BEN, "From the browser");
+  await until("mail to Ben", async () => (await subjects(BEN)).includes("From the browser"));
+  step("sign in and send in the browser");
+
+  const other = await open(BEN);
+  await write(other, ANNA, "Back to Anna");
+  await page.getByText("Back to Anna").first().waitFor({ timeout: 60_000 });
+  step("new mail appears without reloading the page");
+  await page.getByText("Back to Anna").first().click();
+  await page.getByText("Written in the browser.").first().waitFor();
+  await shot(page, "read");
+
+  await page.goto(`${WEBMAIL}/en/settings/vacation`);
+  await page.locator("main button[role=switch]").first().click();
+  await page.locator('input[placeholder="Out of Office"]').fill("Away until Monday");
+  await page.locator("main [contenteditable=true], main textarea").first().click();
+  await page.keyboard.type("I am away.");
+  const accountId = await accountOf(ANNA);
+  await until("autoresponder", async () => {
+    const { list } = await jmap(ANNA, "VacationResponse/get", { accountId, ids: null });
+    return list[0]?.isEnabled && list[0].subject === "Away until Monday";
+  });
+  await write(other, ANNA, "Are you there?");
+  await until("the answer", async () =>
+    (await subjects(BEN)).some((subject) => subject.includes("Away until Monday")),
+  );
+  step("the autoresponder answers");
+  await page.getByText("About", { exact: true }).first().click();
+  await page.locator('a[href^="https://github.com/bulwarkmail/webmail/"]').waitFor();
+  await shot(page, "about");
+  step("the webmail links to its source code");
+  assert.deepEqual([...hosts], [HOST]);
+  step("the browser talks to the address of the webmail only");
+
+  // Sending off covers the webmail; the page itself stays usable.
+  await call("PATCH", `/mailboxes/${ids[ANNA]}`, { allowed: { sending: false, imap: false } });
+  await settled(ids[ANNA]);
+  const { list } = await jmap(ANNA, "Identity/get", { accountId, ids: null });
+  const refused = await jmap(ANNA, "EmailSubmission/set", {
+    accountId,
+    create: { a: { identityId: list?.[0]?.id ?? "a", emailId: "a" } },
+  });
+  assert.equal(refused.error, "forbidden", JSON.stringify(refused));
+  assert((await subjects(ANNA)).includes("Back to Anna"));
+  step("sending switched off covers the webmail, IMAP switched off does not");
+}
+
+async function borders() {
+  const [own, same, foreign] = [await accountOf(ANNA), await accountOf(BEN), await accountOf(EVE)];
+  for (const accountId of [same, foreign]) {
+    for (const method of ["Mailbox/get", "Email/get", "Identity/get", "VacationResponse/get",
+      "x:AppPassword/get", "x:MailRule/get", "x:AccountPassword/get"]) {
+      const { error } = await jmap(ANNA, method, { accountId, ids: null });
+      assert.equal(error, "accountNotFound", method);
+    }
+    const found = await jmap(ANNA, "Principal/get", { accountId: own, ids: [accountId] });
+    assert.deepEqual(found.list ?? [], [], "Principal/get");
+  }
+  assert.equal((await jmap(ANNA, "Principal/query", { accountId: own })).error, "forbidden");
+  step("other mailboxes are not reachable, nor their names");
+  for (const object of ["Account", "Domain", "Role", "QueuedMessage", "NetworkListener", "Security",
+    "BlockedIp", "AllowedIp", "Tracer", "Log", "SystemSettings", "MtaRoute", "DkimSignature", "Http"]) {
+    for (const [action, args] of [["get", { ids: null }], ["set", { create: { a: {} } }]]) {
+      const { error } = await jmap(ANNA, `x:${object}/${action}`, args);
+      assert(["forbidden", "unknownMethod"].includes(error), `x:${object}/${action}: ${error}`);
+    }
+  }
+  const more = { update: { [own]: { quotas: { maxDiskQuota: 1e12 } } } };
+  assert.equal((await jmap(ANNA, "x:Account/set", more)).error, "forbidden");
+  step("a mailbox password opens no management method");
+
+  for (const path of ["/admin", "//admin", "/%61dmin", "/ADMIN", "/setup", "/api/setup/status",
+    "/api/admin/config", "/api/%61dmin/config", "/api/admin/branding/../config", "/api/metrics",
+    "/api", "/api/schema", "/api/auth", "/auth/token", "/auth/register", "/account", "/metrics",
+    "/healthz/live", "/.well-known/openid-configuration", "/jmap/../api/schema",
+    "/jmap/%2e%2e/admin"]) {
+    const { status } = await raw(path, { user: ANNA });
+    assert.equal(status, 404, path);
+  }
+  for (const host of [`localhost:${PROXY}`, "127.0.0.1", "other.example", "unknown-mail.localhost"]) {
+    assert.equal((await raw("/api/config", { headers: { host } })).status, 404, host);
+  }
+  const config = await raw("/api/config", { headers: { "x-forwarded-host": "other.example" } });
+  const { jmapServers, sourceCodeUrl, allowCustomJmapEndpoint } = JSON.parse(config.text);
+  assert.deepEqual(jmapServers.map(({ url }) => url), [WEBMAIL]);
+  assert.equal(allowCustomJmapEndpoint, false);
+  assert.match(sourceCodeUrl, /^https:\/\/github\.com\/bulwarkmail\/webmail\//);
+  const wrong = await raw("/jmap/session", { user: ANNA, password: "wrong" });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers["www-authenticate"], undefined);
+  assert.match(wrong.headers["content-security-policy"], /sandbox/);
+  step("nothing else of the mail server and of Bulwark is reachable, no other host answers");
+
+  const size = 20 * 1024 * 1024;
+  const headers = { "content-type": "application/octet-stream", "content-length": size };
+  const sent = await raw(`/jmap/upload/${own}/`, {
+    user: ANNA, method: "POST", body: Buffer.alloc(size, 7), headers,
+  });
+  assert.equal(JSON.parse(sent.text).size, size);
+  step("an attachment of 20 MB passes");
+}
+
+/** Bans one address of the network of browsers and looks at all others. */
+async function bans() {
+  const name = compose("ps", "-q", "proxy").trim();
+  const networks = JSON.parse(docker("inspect", name))[0].NetworkSettings.Networks;
+  const [network, { Gateway, IPAddress }] = Object.entries(networks).find(([key]) => key.endsWith("_web"));
+  const near = Gateway.replace(/\d+$/, "");
+  const image = JSON.parse(docker("inspect", compose("ps", "-q", "api").trim()))[0].Config.Image;
+  const from = (address, script) =>
+    docker("run", "--rm", "--network", network, "--ip", address, "--entrypoint", "sh", image, "-c", script).trim();
+  const curl = `curl -s -o /dev/null -w '%{http_code} ' -H 'Host: ${HOST}'`;
+  const url = `http://${IPAddress}:8080/jmap/session`;
+  const first = randomInt(100, 170);
+  const [guesser, victim] = [`${near}${first}`, `${near}${first + 80}`];
+  // It pretends to be the victim, as an attacker would.
+  const guess = `for i in $(seq 105); do ${curl} -H "X-Forwarded-For: ${victim}" -u ${BEN}:wrong$i ${url}; done`;
+  const right = `${curl} -u ${ANNA}:${PASSWORD} ${url}`;
+  const codes = from(guesser, `${guess}; ${right}`).split(" ");
+  assert.equal(codes[0], "401");
+  assert.equal(codes.at(-1), "403", `never banned: ${codes}`);
+  assert.equal(from(victim, right), "200");
+  assert.equal((await raw("/jmap/session", { user: ANNA })).status, 200);
+  // Bulwark, the proxy and the workers share none of it.
+  await call("PATCH", `/mailboxes/${ids[ANNA]}`, { display_name: "After the ban" });
+  await settled(ids[ANNA]);
+  await (await open(BEN)).close();
+  step("guessing passwords bans the address of the guesser and nobody else");
+}
+
+let customer;
+const ids = {};
+await signIn();
+try {
+  ({ id: customer } = await call("POST", "/customers", { name: `Webmail ${RUN}` }, 201));
+  sql(`UPDATE customer.customers SET billing_exempt = true WHERE id = '${customer}'`);
+  for (const address of [ANNA, BEN, EVE]) ids[address] = await makeMailbox(address);
+  await people();
+  await borders();
+  await bans();
+} finally {
+  await browser.close();
+  for (const id of Object.values(ids)) {
+    await call("DELETE", `/mailboxes/${id}?permanent=true`, undefined, 202);
+  }
+  const left = `SELECT count(*) FROM mail.addresses WHERE customer_id = '${customer}'`;
+  await until("removed mailboxes", () => sql(left) === "0", 90);
+  for (const { id } of await call("GET", `/domains?customer=${customer}`)) {
+    await call("DELETE", `/domains/${id}`, undefined, 204);
+  }
+  await until("removed domains", async () => (await call("GET", `/domains?customer=${customer}`)).length === 0);
+  await call("POST", `/customers/${customer}/close`);
+  sql(`UPDATE identity.users SET status = 'blocked' WHERE email = '${admin}'`);
+}
+step("everything removed");

@@ -252,6 +252,8 @@ services:
       BULWARK_TELEMETRY: "off"
       BULWARK_UPDATE_CHECK: "off"
       CONNECTOR_ENABLED: "false"
+      # Under its licence, everybody who uses it can get exactly this source.
+      SOURCE_CODE_URL: https://github.com/bulwarkmail/webmail/tree/1.25.1
     volumes:
       - webmail-config:/config:ro
       - webmail-data:/app/data

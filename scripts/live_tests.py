@@ -117,6 +117,18 @@ def send(sender, to, subject, password=PASSWORD, login=None, size=0):
     return True
 
 
+def jmap(address, method, arguments, password=PASSWORD):
+    """What the mail server answers to the owner of a mailbox."""
+    using = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+    body = {"using": using, "methodCalls": [[method, arguments, "0"]]}
+    login = base64.b64encode(f"{address}:{password}".encode()).decode()
+    headers = {"authorization": f"Basic {login}", "content-type": "application/json"}
+    url = f"http://127.0.0.1:{port('stalwart', 8080)}/jmap/"
+    request = urllib.request.Request(url, json.dumps(body).encode(), headers)
+    with NO_PROXY.open(request, timeout=15) as reply:
+        return json.load(reply)["methodResponses"][0][1]
+
+
 def arrives(address, subject):
     until(f"{subject} at {address}", lambda: subject in (inbox(address) or []))
 
