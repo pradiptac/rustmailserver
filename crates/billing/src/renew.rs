@@ -221,6 +221,9 @@ impl Visit<'_> {
     async fn before_the_end(&mut self, conn: &mut PgConnection) -> Result<Next, BillingError> {
         let end = self.period.end;
         let left = (end - self.today).whole_days();
+        // Paying starts the new plan, so another one waits for the end of what is
+        // already paid.
+        let same = self.target.is_none_or(|target| target == self.open.is);
         // After a downtime only the message that is still right.
         let first = left <= PAY_BEFORE_DAYS && self.once(conn, "ending_7").await?;
         let last = left <= 1 && self.once(conn, "ending_1").await?;
@@ -228,12 +231,10 @@ impl Visit<'_> {
             let notice = Notice::Ending {
                 on: end,
                 cancelled: self.open.cancelled,
+                change: !same,
             };
             self.tell(conn, self.payer, &notice).await?;
         }
-        // Paying starts the new plan, so another one waits for the end of what is
-        // already paid.
-        let same = self.target.is_none_or(|target| target == self.open.is);
         let paying = left <= PAY_BEFORE_DAYS && self.is_direct() && !self.open.cancelled && same;
         let mut error = None;
         if paying {

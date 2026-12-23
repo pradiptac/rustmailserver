@@ -958,7 +958,8 @@ async fn another_plan_is_paid_for_once_the_period_is_over() {
         // A wish that is only for later, whatever its size.
         sqlx::query(
             "UPDATE billing.subscriptions SET next_plan_id = $2, next_interval = $3,
-                 next_extra_mailboxes = 0, version = version + 1 WHERE id = $1",
+                 next_extra_mailboxes = 0, version = version + 1, notices = '{}'
+             WHERE id = $1",
         )
         .bind(id)
         .bind(other)
@@ -968,10 +969,21 @@ async fn another_plan_is_paid_for_once_the_period_is_over() {
         .unwrap();
         w.sql("UPDATE billing.payment_requests SET status = 'cancelled'")
             .await;
+        w.deliver().await;
         for left in [6, 1] {
             ends_in(&w, id, left).await;
             run(&w).await;
             assert_eq!(open().await, 0, "{mailboxes} {left}");
+            // Nobody is asked to do what is not possible yet.
+            let sent = w.deliver().await;
+            assert_eq!(sent.len(), 1);
+            for message in sent {
+                assert!(
+                    message.text.contains("from that day on"),
+                    "{}",
+                    message.text
+                );
+            }
         }
         assert_eq!(limits().await, before);
     }

@@ -14,6 +14,7 @@ use crate::{
     gstin::Party,
     money::{Tax, share, sum},
     period::today,
+    renew,
     wallet::{self, EntryKind, Posted},
 };
 
@@ -184,6 +185,7 @@ pub async fn issue(
         if wallet::post(conn, reseller, &entry).await? != Posted::Done {
             return Err(BillingError::Data("the credit of a credit note"));
         }
+        renew::wake(conn, reseller).await?;
         note.ledger_entry = sqlx::query_scalar!(
             "SELECT id FROM reseller.wallet_ledger
              WHERE reseller_id = $1 AND kind = 'manual_credit' AND reference = $2",

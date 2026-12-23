@@ -42,6 +42,8 @@ pub enum Notice {
     Ending {
         on: Date,
         cancelled: bool,
+        /// Another plan begins then.
+        change: bool,
     },
     Failed {
         problem: Problem,
@@ -77,6 +79,7 @@ impl Notice {
             Self::Ending {
                 on,
                 cancelled: true,
+                ..
             } => (
                 "A mail subscription ends soon",
                 format!(
@@ -85,12 +88,17 @@ impl Notice {
                     date(*on)
                 ),
             ),
-            Self::Ending { on, .. } => (
+            Self::Ending { on, change, .. } => (
                 "A mail subscription is renewed soon",
                 match customer {
                     Some(_) => format!(
                         "{whose} is renewed on {}. Please make sure that the balance of your \
                          wallet covers it.",
+                        date(*on)
+                    ),
+                    None if *change => format!(
+                        "{whose} is paid until {}. Then the plan changes: sign in from that day on \
+                         to pay for it. Everything keeps working meanwhile.",
                         date(*on)
                     ),
                     None => format!("{whose} is paid until {}. Sign in to renew it.", date(*on)),

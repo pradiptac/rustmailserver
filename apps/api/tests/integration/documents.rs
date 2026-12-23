@@ -748,7 +748,18 @@ async fn credit_notes_never_exceed_the_item() {
     let body =
         |net: i64| json!({"invoice": invoice, "item": 2, "net_minor": net, "reason": "Outage"});
 
+    w.sql(
+        "UPDATE billing.subscriptions SET status = 'grace', next_run_at = now() + interval '1 hour'",
+    )
+    .await;
     let note = credit(&w, &token, "a", body(500)).await.expect(201);
+    // Money in the wallet, so what waits for some is tried again.
+    let waiting: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM billing.subscriptions WHERE next_run_at > now()")
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
+    assert_eq!(waiting, 0);
     let data = note.data();
     assert_eq!(data["kind"], "credit_note");
     assert_eq!(data["corrects"], invoice.to_string());
