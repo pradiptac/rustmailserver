@@ -9,7 +9,7 @@
 use resellermail_core::{Page, PageRequest, UserId};
 use resellermail_rbac::{Db, Identity, Permission, ScopeFilter};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, types::Json};
+use sqlx::{Connection, PgConnection, types::Json};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -427,6 +427,64 @@ pub async fn for_top_up(
     if let Some(known) = of_payment(conn, DocumentKind::ReceiptVoucher, payment).await? {
         return Ok(Some(known));
     }
+    receipt_voucher(conn, reseller, paid.amount_minor, (Some(payment), None)).await
+}
+
+/// Receipt voucher for money that a person entered in a wallet. `None` for any
+/// other entry, for a reseller that pays its master, and as in [`for_top_up`].
+pub async fn for_manual_payment(
+    conn: &mut PgConnection,
+    ledger_entry: Uuid,
+) -> Result<Option<Uuid>, BillingError> {
+    let paid = sqlx::query!(
+        "SELECT l.reseller_id, l.credit_minor, l.kind, r.parent_id FROM reseller.wallet_ledger l
+         JOIN reseller.resellers r ON r.id = l.reseller_id WHERE l.id = $1",
+        ledger_entry
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(BillingError::NotFound)?;
+    if paid.kind != "manual_payment" || paid.parent_id.is_some() {
+        return Ok(None);
+    }
+    lock_buyer(conn, Buyer::Reseller(paid.reseller_id)).await?;
+    let known = sqlx::query_scalar!(
+        "SELECT id FROM billing.documents WHERE ledger_entry_id = $1",
+        ledger_entry
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if known.is_some() {
+        return Ok(known);
+    }
+    let source = (None, Some(ledger_entry));
+    receipt_voucher(conn, paid.reseller_id, paid.credit_minor, source).await
+}
+
+/// The same in the transaction of the entry. If it fails, everything else in
+/// the transaction stays, and the worker tries again.
+pub(crate) async fn try_manual_payment(
+    conn: &mut PgConnection,
+    ledger_entry: Uuid,
+) -> Result<(), sqlx::Error> {
+    let mut inner = conn.begin().await?;
+    match for_manual_payment(&mut inner, ledger_entry).await {
+        Ok(_) => inner.commit().await,
+        Err(error) => {
+            tracing::error!(%ledger_entry, %error, "a receipt voucher could not be written");
+            inner.rollback().await
+        }
+    }
+}
+
+/// For money from a payment or an entry in the wallet.
+async fn receipt_voucher(
+    conn: &mut PgConnection,
+    reseller: Uuid,
+    amount: i64,
+    (payment, ledger_entry): (Option<Uuid>, Option<Uuid>),
+) -> Result<Option<Uuid>, BillingError> {
+    let buyer = Buyer::Reseller(reseller);
     let day = today(conn).await?;
     let settings = sqlx::query!(
         "SELECT legal_name, address, state_code, gstin, receipt_vouchers FROM billing.tax_settings
@@ -456,12 +514,13 @@ pub async fn for_top_up(
     .ok_or(BillingError::NoProfile(buyer))?;
     let items = [advance(
         "Advance for email services",
-        paid.amount_minor,
-        rule.within(paid.amount_minor)?,
+        amount,
+        rule.within(amount)?,
         rule.sac,
     )?];
     let voucher = NewDocument {
-        payment: Some(payment),
+        payment,
+        ledger_entry,
         ..NewDocument::new(
             DocumentKind::ReceiptVoucher,
             day,

@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{
     BillingError,
     charge::Buyer,
+    documents,
     period::today,
     renew, tax,
     wallet::{self, EntryKind, Posted},
@@ -353,6 +354,9 @@ impl Wallets {
         let entry = with_key(tx.conn(), reseller, key)
             .await?
             .ok_or(BillingError::Data("wallet entry"))?;
+        if kind == EntryKind::ManualPayment {
+            documents::try_manual_payment(tx.conn(), entry.id).await?;
+        }
         tx.commit().await?;
         Ok(entry)
     }

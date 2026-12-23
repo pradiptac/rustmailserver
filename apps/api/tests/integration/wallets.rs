@@ -445,3 +445,85 @@ async fn no_top_up_before_the_platform_can_issue_a_voucher() {
     let asked = "SELECT count(*) FROM billing.payment_requests WHERE buyer_reseller_id = $1";
     assert_eq!(w.count(asked, p.t.master).await, 0);
 }
+
+fn payment(amount: i64, reference: &str) -> Value {
+    json!({"kind": "payment", "direction": "credit", "amount_minor": amount,
+           "reference": reference})
+}
+
+/// Amount, half of the tax, and reference in the wallet of every voucher.
+async fn vouchers(w: &World) -> Vec<(i64, i64, String)> {
+    sqlx::query_as(
+        "SELECT d.total_minor, d.cgst_minor, l.reference FROM billing.documents d
+         JOIN reseller.wallet_ledger l ON l.id = d.ledger_entry_id
+             AND l.reseller_id = d.buyer_reseller_id
+         WHERE d.kind = 'receipt_voucher' ORDER BY d.id",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_bank_transfer_to_the_platform_gets_a_voucher() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    can_be_invoiced(&w, p.t.master).await;
+    can_be_invoiced(&w, p.t.reseller).await;
+    let same = (0..4).map(|_| adjust(&w, &p.platform, p.t.master, "a", payment(1180, "A")));
+    for reply in futures_join(same).await {
+        assert_eq!(reply.status, 201, "{}", reply.body);
+    }
+    // No money came, or it came to the master and not to the platform.
+    adjust(&w, &p.platform, p.t.master, "b", credit(1180, "B"))
+        .await
+        .expect(201);
+    adjust(&w, &p.master, p.t.reseller, "c", payment(1180, "C"))
+        .await
+        .expect(201);
+    let written = [(1180, 90, "A".to_owned())];
+    assert_eq!(vouchers(&w).await, written);
+
+    // While they are switched off, none is written, also not later.
+    w.sql("UPDATE billing.tax_settings SET receipt_vouchers = false")
+        .await;
+    adjust(&w, &p.platform, p.t.master, "d", payment(1180, "D"))
+        .await
+        .expect(201);
+    w.billing_worker().write_missing_vouchers().await.unwrap();
+    assert_eq!(vouchers(&w).await, written);
+    assert_eq!(balance(&w, p.t.master).await, 3540);
+}
+
+/// The money counts even if its voucher cannot be written yet.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_missing_voucher_is_written_later() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    platform_can_sell(&w).await;
+    for reference in ["A", "B"] {
+        adjust(
+            &w,
+            &p.platform,
+            p.t.master,
+            reference,
+            payment(1180, reference),
+        )
+        .await
+        .expect(201);
+    }
+    assert_eq!(balance(&w, p.t.master).await, 2360);
+    let worker = w.billing_worker();
+    worker.write_missing_vouchers().await.unwrap();
+    assert_eq!(vouchers(&w).await, []);
+    can_be_invoiced(&w, p.t.master).await;
+    futures_join((0..3).map(|_| async {
+        w.billing_worker().write_missing_vouchers().await.unwrap();
+    }))
+    .await;
+    let written = ["A", "B"].map(|reference| (1180, 90, reference.to_owned()));
+    assert_eq!(vouchers(&w).await, written);
+    books_are_right(&w).await;
+}
