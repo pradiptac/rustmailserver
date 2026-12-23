@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.buyer_reseller_id AS \"reseller!\", c.seller_state, c.buyer_state, c.tax_rate_bp,\n                  date_trunc('month', c.created_at AT TIME ZONE 'Asia/Kolkata')::date AS \"month!\"\n           FROM billing.charges c\n           WHERE c.seller_id IS NULL AND c.buyer_reseller_id IS NOT NULL AND c.total_minor > 0\n             AND num_nonnulls(c.sac, c.seller_state, c.buyer_state) = 3\n             AND c.created_at < $1::date::timestamp AT TIME ZONE 'Asia/Kolkata'\n             AND NOT EXISTS (SELECT 1 FROM billing.document_items i WHERE i.charge_id = c.id)\n           ORDER BY c.created_at, c.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "seller_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "seller_state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "buyer_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "buyer_state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tax_rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "tax_rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "month!",
+        "type_info": "Date",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "869b5eac0b88c8c870550a236082435a672b82283a0449ef0cda985ccc34a47f"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reseller_id FROM reseller.reseller_wallets WHERE reseller_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "reseller_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "16bb77328efdf331fac86bb905ca39261257e92c5ae13605868e3e90e9d5b3f3"
+}

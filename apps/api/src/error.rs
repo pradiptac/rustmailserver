@@ -1,5 +1,6 @@
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
+use resellermail_billing::BillingError;
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
@@ -117,6 +118,25 @@ impl From<MailboxError> for Failure {
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
             MailboxError::Rbac(error) => return error.into(),
             MailboxError::Auth(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<BillingError> for Failure {
+    fn from(error: BillingError) -> Self {
+        Self(match error {
+            BillingError::NotFound => not_found(),
+            BillingError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
+            BillingError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            BillingError::Invalid { field, message } => ApiError::invalid(field, message),
+            // Does not say whose, because that may be above the caller.
+            BillingError::NoProfile(_) => ApiError::new(
+                ErrorCode::Conflict,
+                "A billing address is missing. Enter yours, or ask your seller to complete theirs.",
+            ),
+            BillingError::Rbac(error) => return error.into(),
+            BillingError::Auth(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

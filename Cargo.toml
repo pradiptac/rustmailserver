@@ -51,7 +51,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "time", "json", "ipnetwork"] }
 thiserror = "2"
-time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+time = { version = "0.3", features = ["serde-human-readable", "formatting", "parsing"] }
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth"] }
 tower = { version = "0.5", features = ["util"] }

@@ -177,10 +177,11 @@ $$;
 
 -- Tax and addresses -------------------------------------------------------------
 
--- The platform as a seller. The newest row whose day has come is valid.
+-- The platform as a seller. Valid is the row with the latest day that has come,
+-- and of several for one day the last, so that a mistake can be corrected.
 CREATE TABLE billing.tax_settings (
     id uuid PRIMARY KEY,
-    valid_from date NOT NULL UNIQUE,
+    valid_from date NOT NULL,
     legal_name text NOT NULL CHECK (length(legal_name) BETWEEN 1 AND 200),
     address text NOT NULL CHECK (length(address) BETWEEN 1 AND 500),
     state_code text NOT NULL CHECK (state_code ~ '^[0-9]{2}$'),
@@ -208,6 +209,29 @@ CREATE TABLE billing.profiles (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (num_nonnulls(reseller_id, customer_id) = 1)
 );
+
+-- Every state a profile ever had. A buyer that moves to another state still gets
+-- an invoice with its earlier address for what it bought before.
+CREATE TABLE billing.profile_versions (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    profile_id uuid NOT NULL REFERENCES billing.profiles,
+    legal_name text NOT NULL,
+    address text NOT NULL,
+    state_code text NOT NULL,
+    gstin text,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ON billing.profile_versions (profile_id, id DESC);
+CREATE FUNCTION billing.keep_profile() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    INSERT INTO billing.profile_versions (profile_id, legal_name, address, state_code, gstin)
+    VALUES (NEW.id, NEW.legal_name, NEW.address, NEW.state_code, NEW.gstin);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER keep_profile AFTER INSERT OR UPDATE ON billing.profiles
+    FOR EACH ROW EXECUTE FUNCTION billing.keep_profile();
 
 -- Charges -----------------------------------------------------------------------
 
@@ -564,6 +588,7 @@ CREATE UNIQUE INDEX documents_ledger ON billing.documents (ledger_entry_id);
 
 CREATE TABLE billing.document_items (
     document_id uuid NOT NULL REFERENCES billing.documents,
+    -- In a credit note, the same as in the invoice.
     position smallint NOT NULL CHECK (position > 0),
     -- Each charge is on one invoice only.
     charge_id uuid UNIQUE REFERENCES billing.charges,
@@ -576,6 +601,16 @@ CREATE TABLE billing.document_items (
     igst_minor bigint NOT NULL CHECK (igst_minor >= 0),
     PRIMARY KEY (document_id, position)
 );
+
+-- How much of an advance an invoice uses up, with tax. The tax on that part was
+-- already due when the advance arrived.
+CREATE TABLE billing.document_advances (
+    document_id uuid NOT NULL REFERENCES billing.documents,
+    voucher_id uuid NOT NULL REFERENCES billing.documents,
+    amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+    PRIMARY KEY (document_id, voucher_id)
+);
+CREATE INDEX ON billing.document_advances (voucher_id);
 
 -- API keys ----------------------------------------------------------------------
 
@@ -607,7 +642,8 @@ CREATE POLICY scope ON identity.api_keys USING (
 REVOKE DELETE ON ALL TABLES IN SCHEMA billing FROM platform_app;
 GRANT DELETE ON billing.subscription_prices TO platform_app;
 REVOKE UPDATE ON billing.charges, billing.payments, billing.documents, billing.document_items,
-    billing.tax_settings FROM platform_app;
+    billing.document_advances, billing.tax_settings FROM platform_app;
+REVOKE INSERT, UPDATE ON billing.profile_versions FROM platform_app;
 REVOKE UPDATE ON billing.plans, billing.prices FROM platform_app;
 GRANT UPDATE (name, description, status, updated_at) ON billing.plans TO platform_app;
 GRANT UPDATE (ended_at) ON billing.prices TO platform_app;
@@ -668,6 +704,10 @@ BEGIN
         ('billing.document_items',
             $q$EXISTS (SELECT 1 FROM billing.documents d WHERE d.id = document_id)
             AND (SELECT identity.scope_kind()) IN ('reseller', 'customer')$q$),
+        ('billing.document_advances',
+            $q$EXISTS (SELECT 1 FROM billing.documents d WHERE d.id = document_id)
+            AND (SELECT identity.scope_kind()) IN ('reseller', 'customer')$q$),
+        ('billing.profile_versions', 'false'),
         ('billing.profiles', $q$reseller_id IN (SELECT reseller.visible_resellers())
             OR customer_id IN (SELECT customer.visible_customers())$q$),
         ('reseller.reseller_wallets', $q$reseller_id IN (SELECT reseller.visible_resellers())$q$),

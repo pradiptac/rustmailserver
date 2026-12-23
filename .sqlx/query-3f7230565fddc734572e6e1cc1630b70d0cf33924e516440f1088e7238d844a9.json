@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, buyer_reseller_id, buyer_customer_id, place_of_supply,\n                  seller AS \"seller: Json<Party>\", buyer AS \"buyer: Json<Party>\"\n           FROM billing.documents WHERE id = $1 AND kind = 'invoice' AND $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "buyer_reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "buyer_customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "buyer_customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "place_of_supply",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "place_of_supply"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "seller: Json<Party>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "seller"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "buyer: Json<Party>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "billing.documents",
+            "name": "buyer"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3f7230565fddc734572e6e1cc1630b70d0cf33924e516440f1088e7238d844a9"
+}

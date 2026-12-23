@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT legal_name, address, state_code, gstin, receipt_vouchers FROM billing.tax_settings\n         WHERE valid_from <= $1 ORDER BY valid_from DESC, id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legal_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "legal_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "state_code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gstin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "gstin"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "receipt_vouchers",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "billing.tax_settings",
+            "name": "receipt_vouchers"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "030eaf99c535f13b02e3ef0cc77aec48c427f43203787c5f251bdb0da5e14c85"
+}

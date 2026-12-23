@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.profiles (id, reseller_id, customer_id, legal_name, address,\n                 state_code, gstin)\n             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe4e36a1542d3dc7556c08e5f18f08e0fe1ef468f799d64dfd675ddaa9c9d59b"
+}
