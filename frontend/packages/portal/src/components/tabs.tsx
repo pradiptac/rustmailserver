@@ -24,7 +24,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: (Tab | false)[] }) 
             key={tab.id}
             href={tab === shown[0] ? pathname : `${pathname}?tab=${tab.id}`}
             scroll={false}
-            className={`tab ${tab === current ? "tab-active font-medium" : ""}`}
+            className={`tab ${tab === current ? "tab-active font-medium" : "text-base-content/75"}`}
             aria-current={tab === current ? "page" : undefined}
           >
             {tab.label}

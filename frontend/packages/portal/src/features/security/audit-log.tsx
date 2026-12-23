@@ -35,7 +35,8 @@ function About({ entry }: { entry: AuditEntry }) {
   const [word, page] = SUBJECTS[entry.resource_type] ?? [words(entry.resource_type)];
   const detail = entry.detail as Record<string, unknown>;
   const name = [detail.name, detail.address, detail.email].find((value) => typeof value === "string");
-  const text = name ?? word;
+  const own = entry.resource_id === entry.actor_user_id ? entry.actor_name : null;
+  const text = name ?? own ?? word;
   if (!page || NOBODY.test(entry.resource_id)) return <>{text}</>;
   return <LinkTo to={page satisfies keyof PortalLinks} id={entry.resource_id}>{text}</LinkTo>;
 }

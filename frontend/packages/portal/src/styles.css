@@ -71,3 +71,8 @@
   --depth: 0;
   --noise: 0;
 }
+
+/* A button without a colour of its own has that of the page, so it needs an edge. */
+.btn:where(:not(.btn-primary, .btn-error, .btn-outline, .btn-ghost, .btn-link)) {
+  --btn-border: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+}

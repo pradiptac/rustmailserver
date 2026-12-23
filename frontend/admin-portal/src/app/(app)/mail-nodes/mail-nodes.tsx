@@ -68,7 +68,8 @@ export function MailNodes() {
             header: "Waiting messages",
             right: true,
             cell: ({ id, last_check: check }) => {
-              const count = check?.queue_length == null ? "–" : number(check.queue_length);
+              if (check?.queue_length == null) return "–";
+              const count = number(check.queue_length);
               return queue ? <Link href={`/mail-queue?node=${id}`} className="link">{count}<span className="sr-only"> waiting messages, show them</span></Link> : count;
             },
           },

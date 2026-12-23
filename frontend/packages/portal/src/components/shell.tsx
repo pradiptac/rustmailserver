@@ -62,7 +62,7 @@ function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
     >
       <summary className="btn btn-ghost btn-sm max-w-full flex-nowrap">
         <CircleUser className="size-5 shrink-0" aria-hidden />
-        <span className="truncate">{me.display_name}</span>
+        <span className="truncate max-sm:sr-only">{me.display_name}</span>
         <ChevronDown className="size-4 shrink-0" aria-hidden />
       </summary>
       <div className="dropdown-content z-20 mt-2 w-64 rounded-box border border-base-300 bg-base-100 shadow-lg">
