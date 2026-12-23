@@ -1,0 +1,140 @@
+"use client";
+
+import { UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { FormDialog } from "../../components/dialog";
+import { Field, Select, text } from "../../components/form";
+import { useNotice } from "../../components/notice";
+import { useMe } from "../../components/shell";
+import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
+import { Badge, Loaded, Screen, StatusBadge } from "../../components/ui";
+import { api } from "../../lib/api";
+import type { GrantableRole, Role } from "../../lib/api-types";
+import { LinkTo, useLinks } from "../../lib/links";
+import { may, ROLES } from "../../lib/roles";
+import { useApi, useList } from "../../lib/use-api";
+import { useFilters } from "../../lib/use-filters";
+import { known, options, scopeQuery, USER_STATUS, type Scope } from "./labels";
+
+/** What each role is for, next to its name in a choice. */
+export const ROLE_HINTS: Record<Role, string> = {
+  SUPER_ADMIN: "Can do everything on the platform.",
+  SUPPORT_AGENT: "Sees everything and helps people who cannot sign in. Changes nothing else.",
+  MASTER_RESELLER: "Manages the customers, resellers, staff, prices and brand.",
+  RESELLER_ADMIN: "Manages the customers, staff, prices and brand.",
+  RESELLER_STAFF: "Sees customers, domains and mailboxes. You choose what else.",
+  CUSTOMER_ADMIN: "Manages domains, mailboxes, staff and the subscription.",
+  CUSTOMER_STAFF: "Sees nothing at first. You choose what this person may do.",
+};
+
+function Invite({ scope, close, done }: { scope?: Scope; close: () => void; done: () => unknown }) {
+  const me = useMe();
+  const notify = useNotice();
+  const router = useRouter();
+  const links = useLinks();
+  const roles = useApi("/api/v1/roles", { query: scopeQuery(scope) });
+  const [role, setRole] = useState<Role | "">("");
+  const chosen = role || roles.data?.[0]?.role;
+  const more = (all: GrantableRole[]) => (all.find((entry) => entry.role === chosen)?.permissions.length ?? 0) > 0;
+  return (
+    <FormDialog title="Invite someone" submit="Send invitation" close={close} action={async (data) => {
+      if (!chosen) return false;
+      const user = await api("post", "/api/v1/users", {
+        body: {
+          display_name: text(data, "display_name"),
+          email: text(data, "email").trim(),
+          role: chosen,
+          tenant: scope ? await tenantOf(scope) : { kind: me.tenant.kind, id: me.tenant.id },
+        },
+      });
+      const next = more(roles.data ?? []) && links.user;
+      notify(`${user.email} gets an email with a link to choose a password.${next ? " Now choose what this person may do." : ""}`);
+      if (next) router.push(next(user.id));
+      else await done();
+    }}>
+      {(fields) => (
+        <Loaded from={roles}>
+          {(all) =>
+            all.length === 0 ? (
+              <p>You cannot give any role here.</p>
+            ) : (
+              <>
+                <Field label="Name" name="display_name" error={fields.display_name} maxLength={100} autoComplete="off" required />
+                <Field label="Email" name="email" type="email" error={fields.email} maxLength={254} autoComplete="off" hint="The address to sign in with." required />
+                <Select label="Role" value={chosen} error={fields.role} hint={chosen && ROLE_HINTS[chosen]} onChange={(event) => setRole(event.target.value as Role)}>
+                  {all.map((entry) => <option key={entry.role} value={entry.role}>{ROLES[entry.role]}</option>)}
+                </Select>
+              </>
+            )
+          }
+        </Loaded>
+      )}
+    </FormDialog>
+  );
+}
+
+/** The API wants to know whether a reseller is a master. */
+async function tenantOf({ kind, id }: Scope) {
+  if (kind === "customer") return { kind, id };
+  return { kind: (await api("get", "/api/v1/resellers/{id}", { path: { id } })).kind, id };
+}
+
+const ROLE_NAMES = Object.entries(ROLES);
+
+/**
+ * People who can sign in: everybody in reach, or with `scope` those of one
+ * reseller or customer.
+ */
+export function StaffList({ scope, section }: { scope?: Scope; section?: boolean }) {
+  const me = useMe();
+  const filters = useFilters();
+  const [inviting, setInviting] = useState(false);
+  const prefix = section ? "staff-" : "";
+  const list = useList("/api/v1/users", {
+    ...scopeQuery(scope),
+    search: filters.get(`${prefix}search`),
+    status: filters.choice(`${prefix}status`, known(USER_STATUS)),
+    role: filters.choice(`${prefix}role`, known(ROLES)),
+  });
+  return (
+    <Screen
+      title="Staff"
+      section={section}
+      hint={scope ? undefined : "Everybody who can sign in to a portal. People of a customer or reseller are invited on its page."}
+      actions={may(me, "users:manage") && (
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => setInviting(true)}>
+          <UserPlus className="size-4" aria-hidden />
+          Invite someone
+        </button>
+      )}
+    >
+      <FilterBar>
+        <SearchFilter filters={filters} name={`${prefix}search`} label="Search name or address" />
+        {!scope && <SelectFilter filters={filters} name="role" label="Role" options={ROLE_NAMES} />}
+        <SelectFilter filters={filters} name={`${prefix}status`} label="Status" options={options(USER_STATUS)} />
+      </FilterBar>
+      <DataTable
+        list={list}
+        label="Staff"
+        empty="Nobody found. Invite the first person: they get an email with a link to choose a password."
+        columns={[
+          { header: "Name", cell: (row) => <LinkTo to="user" id={row.id}>{row.display_name}</LinkTo> },
+          { header: "Email", cell: (row) => <span className="break-all">{row.email}</span> },
+          !scope && {
+            header: "Belongs to",
+            cell: (row) => (
+              <LinkTo to={row.tenant.kind === "customer" ? "customer" : "reseller"} id={row.tenant.id}>
+                {row.tenant_name ?? "Platform"}
+              </LinkTo>
+            ),
+          },
+          { header: "Role", cell: (row) => ROLES[row.role] },
+          { header: "Two-step", cell: (row) => (row.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>) },
+          { header: "Status", cell: (row) => <StatusBadge value={row.status} map={USER_STATUS} /> },
+        ]}
+      />
+      {inviting && <Invite scope={scope} close={() => setInviting(false)} done={list.reload} />}
+    </Screen>
+  );
+}

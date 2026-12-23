@@ -1,0 +1,235 @@
+"use client";
+
+import { useState } from "react";
+import { useNotice } from "../../components/notice";
+import { useMe } from "../../components/shell";
+import { Card, Loaded, LoadError, Loading, PageHeader, Screen } from "../../components/ui";
+import type { PaymentPurpose, Subscription, Usage as Used } from "../../lib/api-types";
+import { ago, bytes, date, number } from "../../lib/format";
+import { may } from "../../lib/roles";
+import { useApi, useList } from "../../lib/use-api";
+import { BillingProfile } from "./billing-profile";
+import { OrderForm } from "./order";
+import { Hint } from "./parts";
+import { awaiting, PayBox } from "./pay";
+import { SubscriptionActions, SubscriptionFacts } from "./subscriptions";
+
+function Bar({ label, used, limit, show = number, note }: {
+  label: string;
+  used: number;
+  limit: number;
+  show?: (value: number) => string;
+  note?: string;
+}) {
+  const full = used >= limit;
+  return (
+    <div className="space-y-1">
+      <p className="flex flex-wrap justify-between gap-x-4">
+        <span className="font-medium">{label}</span>
+        <span className="tabular-nums">
+          {show(used)} of {show(limit)}
+          {full && limit > 0 && <span className="ml-2 badge badge-soft badge-warning">Full</span>}
+        </span>
+      </p>
+      <progress
+        className={`progress w-full ${full ? "progress-warning" : "progress-primary"}`}
+        value={Math.min(used, limit)}
+        max={Math.max(limit, 1)}
+        aria-label={label}
+      />
+      {note && <p className="text-sm text-base-content/75">{note}</p>}
+    </div>
+  );
+}
+
+const Bars = ({ usage }: { usage: Used }) => (
+  <div className="space-y-5">
+    <Bar label="Mailboxes" used={usage.mailboxes} limit={usage.mailboxes_included} note="Deleted mailboxes count for as long as they can be restored." />
+    <Bar
+      label="Storage"
+      used={usage.storage_used_bytes}
+      limit={usage.storage_allotted_bytes}
+      show={bytes}
+      note={`Of what your mailboxes may use together.${usage.storage_checked_at ? ` Measured ${ago(usage.storage_checked_at)}.` : ""}`}
+    />
+    <Bar label="Aliases" used={usage.aliases} limit={usage.aliases_included} note={`Up to ${number(usage.aliases_per_mailbox)} for each mailbox.`} />
+    <Bar label="Forwarding addresses" used={usage.forwarders} limit={usage.forwarders_included} note={`Up to ${number(usage.forwarders_per_domain)} for each domain.`} />
+  </div>
+);
+
+/** What the customer who is signed in uses of its plan. */
+export function Usage({ section }: { section?: boolean }) {
+  const found = useApi("/api/v1/summary");
+  return (
+    <Screen section={section} title="Usage" hint="What you use of your plan.">
+      <Card>
+        <Loaded from={found}>
+          {(summary) => (summary.usage ? <Bars usage={summary.usage} /> : <p>There is nothing to show yet.</p>)}
+        </Loaded>
+      </Card>
+    </Screen>
+  );
+}
+
+const BEGINS: Record<PaymentPurpose, string> = {
+  start: "Your subscription begins",
+  renewal: "The next period is paid",
+  change: "The change begins",
+  top_up: "The money is in your wallet",
+};
+
+/** Plan, period and payment, for those who buy from the platform and pay online. */
+function DirectSubscription({ current, reload }: {
+  current: Subscription | undefined;
+  reload: () => void;
+}) {
+  const me = useMe();
+  const tenant = me.tenant.id ?? "";
+  const manage = may(me, "billing:manage");
+  const profile = useApi("/api/v1/billing-profiles/{id}", { path: { id: tenant } });
+  const asked = current?.payment?.id;
+  const request = useApi("/api/v1/payment-requests/{id}", asked ? { path: { id: asked } } : null);
+  const [choosing, setChoosing] = useState(false);
+  const notify = useNotice();
+  const status = current?.status;
+  const fresh = !current || status === "blocked";
+  const form = (
+    <OrderForm
+      change={status === "active" ? current : undefined}
+      cancel={current && (() => setChoosing(false))}
+      done={(next) => {
+        setChoosing(false);
+        reload();
+        notify(
+          next.payment ? "Ordered. Pay now to begin." : next.next ? "The change begins with the next period." : "Done. Your subscription is up to date.",
+        );
+      }}
+    />
+  );
+  return (
+    <>
+      {current?.payment && (
+        <PayBox
+          payment={current.payment}
+          what={request.data ? BEGINS[request.data.purpose] : "It begins"}
+        />
+      )}
+      {status === "pending" && !current?.payment && (
+        <Hint tone="warning">
+          <p>The time to pay is over. Order again to get a new page to pay.</p>
+        </Hint>
+      )}
+      {status === "grace" && current?.period_end && (
+        <Hint tone="warning">
+          <p>
+            The next period is not paid. Everything still works for 7 days after {date(current.period_end)}. Then your mail is blocked
+            until it is paid.
+          </p>
+        </Hint>
+      )}
+      {status === "blocked" && (
+        <Hint tone="error">
+          <p>
+            Your mail is blocked because the subscription was not paid. New mail still arrives and is kept; nothing is deleted.
+            {current?.payment ? "" : " Order again to go on."}
+          </p>
+        </Hint>
+      )}
+      {current && (
+        <Card
+          title="Your plan"
+          action={
+            manage && !choosing && (
+              <span className="flex flex-wrap gap-2">
+                {(status === "pending" || status === "blocked") && (
+                  <button type="button" className="btn btn-sm" onClick={() => setChoosing(true)}>
+                    {current.payment ? "Choose another plan" : "Order again"}
+                  </button>
+                )}
+                <SubscriptionActions subscription={current} changed={reload} change={() => setChoosing(true)} />
+              </span>
+            )
+          }
+        >
+          <SubscriptionFacts subscription={current} />
+        </Card>
+      )}
+      {!manage && !current && (
+        <Hint>
+          <p>There is no subscription yet. An administrator of your organization can order one.</p>
+        </Hint>
+      )}
+      {manage &&
+        (choosing || fresh) &&
+        (profile.loading ? (
+          <Loading />
+        ) : profile.error ? (
+          <LoadError error={profile.error} retry={profile.reload} />
+        ) : !profile.data ? (
+          <>
+            <Hint>
+              <p>First enter the address for your invoices. Its state decides about the tax.</p>
+            </Hint>
+            <BillingProfile id={tenant} saved={() => void profile.reload()} />
+          </>
+        ) : (
+          (choosing || !current) && <Card title={current ? "Choose a plan" : "Order a subscription"}>{form}</Card>
+        ))}
+    </>
+  );
+}
+
+/** The subscription of the customer who is signed in. */
+export function MySubscription() {
+  const me = useMe();
+  const list = useList(
+    "/api/v1/subscriptions",
+    { limit: 20 },
+    { refresh: (rows) => awaiting(rows.find((row) => row.payment)?.payment) },
+  );
+  const current = list.rows.find((row) => row.status !== "ended");
+  const before = list.rows.filter((row) => row.status === "ended");
+  return (
+    <>
+      <PageHeader title="Subscription" hint={me.direct ? "Your plan, its period and how to pay." : "Your plan. Your provider manages it for you."} />
+      {list.loading ? (
+        <Loading />
+      ) : list.error && list.rows.length === 0 ? (
+        <LoadError error={list.error} retry={list.reload} />
+      ) : me.direct ? (
+        <DirectSubscription current={current} reload={() => void list.reload()} />
+      ) : (
+        <>
+          <Hint tone={current?.status === "blocked" ? "error" : "info"}>
+            <p>
+              {!current
+                ? "There is no subscription at the moment. "
+                : current.status === "blocked"
+                  ? "Your mail is blocked because the subscription was not renewed. New mail still arrives and is kept. "
+                  : ""}
+              To change something, please contact your provider.
+            </p>
+          </Hint>
+          {current && (
+            <Card title="Your plan">
+              <SubscriptionFacts subscription={current} />
+            </Card>
+          )}
+        </>
+      )}
+      {may(me, "mailboxes:read") && current && <Usage section />}
+      {before.length > 0 && (
+        <Card title="Earlier subscriptions">
+          <ul className="space-y-2">
+            {before.map((row) => (
+              <li key={row.id}>
+                {row.plan.name}
+                {row.ended_at && `, ended on ${date(row.ended_at)}`}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}

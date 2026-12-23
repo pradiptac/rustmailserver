@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { Me, Permission, TenantKind } from "./api-types";
+import type { Me, MyBrand, Permission, TenantKind } from "./api-types";
 
 export type MenuItem = {
   label: string;
@@ -11,6 +11,8 @@ export type MenuItem = {
   when?: (me: Me) => boolean;
   /** Leaves the portal. */
   external?: boolean;
+  /** Replaces `href`, where the brand decides about the address. */
+  at?: (home: MyBrand) => string;
 };
 export type MenuSection = { label: string; icon: LucideIcon; items: MenuItem[] };
 
@@ -39,12 +41,27 @@ const visible = (item: MenuItem, me: Me) =>
   (item.when?.(me) ?? true);
 
 /** The menu for one person, without sections that would be empty. */
-export function menuFor(portal: Portal, me: Me): (MenuItem | MenuSection)[] {
+export function menuFor(portal: Portal, me: Me, home: MyBrand): (MenuItem | MenuSection)[] {
+  const placed = (item: MenuItem) => (item.at ? { ...item, href: item.at(home) } : item);
   return portal.menu.flatMap<MenuItem | MenuSection>((entry) => {
-    if (!("items" in entry)) return visible(entry, me) ? [entry] : [];
-    const items = entry.items.filter((item) => visible(item, me));
+    if (!("items" in entry)) return visible(entry, me) ? [placed(entry)] : [];
+    const items = entry.items.filter((item) => visible(item, me)).map(placed);
     return items.length > 0 ? [{ ...entry, items }] : [];
   });
+}
+
+const SEARCHED = {
+  resellers: "resellers:read",
+  customers: "customers:read",
+  domains: "domains:read",
+  mailboxes: "mailboxes:read",
+} as const satisfies Record<keyof SearchPlaces, Permission>;
+
+/** What this person can search for, or undefined if there is nothing. */
+export function searchFor({ search = {} }: Portal, me: Me): SearchPlaces | undefined {
+  const kinds = Object.keys(SEARCHED) as (keyof SearchPlaces)[];
+  const found = kinds.filter((kind) => search[kind] && me.permissions.includes(SEARCHED[kind]));
+  return found.length > 0 ? Object.fromEntries(found.map((kind) => [kind, search[kind]])) : undefined;
 }
 
 /** The entry that a page belongs to: the longest address that contains it. */

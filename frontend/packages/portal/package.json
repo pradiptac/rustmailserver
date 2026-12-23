@@ -8,6 +8,8 @@
     "./styles.css": "./src/styles.css",
     "./components/*": "./src/components/*.tsx",
     "./pages/*": "./src/pages/*.tsx",
+    "./features/*": "./src/features/*.tsx",
+    "./lib/links": "./src/lib/links.tsx",
     "./lib/*": "./src/lib/*.ts",
     "./server/branded": "./src/server/branded.tsx",
     "./server/*": "./src/server/*.ts"

@@ -1,5 +1,5 @@
-import { PageHeader } from "@resellermail/portal/components/ui";
+import { Dashboard } from "./dashboard";
 
 export default function Page() {
-  return <PageHeader title="Dashboard" />;
+  return <Dashboard />;
 }

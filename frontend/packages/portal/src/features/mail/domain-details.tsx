@@ -1,0 +1,332 @@
+"use client";
+
+import { Cloud, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { FormDialog } from "../../components/dialog";
+import { useNotice } from "../../components/notice";
+import { useMe } from "../../components/shell";
+import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { api, type Data } from "../../lib/api";
+import { ago, date, number, words } from "../../lib/format";
+import { LinkTo, useLinks } from "../../lib/links";
+import { may } from "../../lib/roles";
+import { errorText } from "../../lib/session";
+import { useApi } from "../../lib/use-api";
+import { CloudflareDialog } from "./cloudflare";
+import { DnsRecord } from "./dns-records";
+import { useIsCustomer } from "./parts";
+import { DomainBadge, REASONS } from "./states";
+import { SuspendDialog } from "./suspend-dialog";
+
+type DomainDetail = Data<"/api/v1/domains/{id}">;
+
+const lastCheck = (domain: DomainDetail) =>
+  domain.records.flatMap((record) => record.checked_at ?? []).sort().at(-1) ?? "";
+
+/** Everything about one domain, first what its owner has to do next. */
+export function DomainDetails({ id }: { id: string }) {
+  // Time of the check before "Check again". A later one is the answer.
+  const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
+  const domain = useApi("/api/v1/domains/{id}", { path: { id } }, (data) => {
+    if (waitingFrom === lastCheck(data) || data.status === "verified" || data.status === "deleting") return 2000;
+    return data.records.every((record) => record.state === "verified") ? null : 15_000;
+  });
+  // A check can take long or fail; the page then goes on as usual.
+  useEffect(() => {
+    if (waitingFrom === null) return;
+    const timer = setTimeout(() => setWaitingFrom(null), 30_000);
+    return () => clearTimeout(timer);
+  }, [waitingFrom]);
+
+  return (
+    <Loaded from={domain}>
+      {(data) => (
+        <Details
+          domain={data}
+          checking={waitingFrom === lastCheck(data)}
+          changed={domain.set}
+          checkStarted={() => {
+            setWaitingFrom(lastCheck(data));
+            void domain.reload();
+          }}
+        />
+      )}
+    </Loaded>
+  );
+}
+
+type Open = "cloudflare" | "suspend" | "restore" | "delete" | null;
+
+function Details({ domain, checking, changed, checkStarted }: {
+  domain: DomainDetail;
+  checking: boolean;
+  changed: (domain: DomainDetail) => void;
+  checkStarted: () => void;
+}) {
+  const own = useIsCustomer();
+  const manage = may(useMe(), "domains:manage");
+  const links = useLinks();
+  const [open, setOpen] = useState<Open>(null);
+  const proof = domain.records.filter((record) => record.purpose === "ownership");
+  const mail = domain.records.filter((record) => record.purpose !== "ownership");
+  const pending = domain.status === "pending";
+  const inUse = domain.status === "active" || domain.status === "suspended";
+  const tools = manage && (
+    <Tools domain={domain} checking={checking} checkStarted={checkStarted} cloudflare={() => setOpen("cloudflare")} />
+  );
+
+  return (
+    <>
+      <PageHeader title={domain.name} hint={<DomainBadge domain={domain} />} back={links.domains ? { href: links.domains, label: "Domains" } : undefined}>
+        {manage && !own && domain.status === "active" && (
+          <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
+        )}
+        {manage && !own && domain.suspension_reason && (
+          <button type="button" className="btn btn-sm" onClick={() => setOpen("restore")}>Restore</button>
+        )}
+        {manage && domain.status !== "deleting" && (
+          <button type="button" className="btn btn-outline btn-error btn-sm" onClick={() => setOpen("delete")}>Delete</button>
+        )}
+      </PageHeader>
+
+      <Situation domain={domain} />
+      {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && <Steps domain={domain} />}
+
+      {pending && !domain.name_taken && (
+        <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"}>
+          <div className="space-y-5">
+            <HowTo />
+            {proof.map((record) => <DnsRecord key={record.value} record={record} domain={domain.name} />)}
+            <p className="text-base-content/75">
+              After the record is saved, nothing more is to do for the moment. We look for it every minute at first, later less often.
+              {domain.expires_at && ` There is time until ${date(domain.expires_at)}; without the record, the domain then disappears from here.`}
+            </p>
+            {tools}
+          </div>
+        </Card>
+      )}
+
+      {inUse && mail.length > 0 && (
+        <Card title={domain.sending_since ? "DNS records" : "Step 2: Set the DNS records for mail"}>
+          <div className="space-y-5">
+            {!domain.sending_since && (
+              <>
+                <p>
+                  These records connect the domain with our mail server. Set them at the same place as the first one. Is email with this
+                  domain in use elsewhere already? Then create the mailboxes here first, and change the record for receiving mail last: from
+                  then on new mail arrives here.
+                </p>
+                <HowTo />
+              </>
+            )}
+            {mail.map((record) => <DnsRecord key={`${record.name} ${record.value}`} record={record} domain={domain.name} />)}
+            {tools}
+          </div>
+        </Card>
+      )}
+
+      <Card title="About this domain">
+        <Facts
+          items={[
+            !own && ["Customer", <LinkTo key="customer" to="customer" id={domain.customer}>{domain.customer_name}</LinkTo>],
+            ["Mailboxes", links.mailboxes ? <Link key="boxes" className="link" href={`${links.mailboxes}?domain=${domain.id}`}>{number(domain.mailboxes)}</Link> : number(domain.mailboxes)],
+            ["Added", date(domain.created_at)],
+            Boolean(domain.verified_at) && ["Ownership proven", date(domain.verified_at ?? "")],
+            ["Sending", domain.sending_since ? `Possible since ${date(domain.sending_since)}` : "Not possible yet"],
+            Boolean(domain.last_error) && ["Last error on the mail server", `${words(domain.last_error ?? "")}. It is tried again.`],
+            Boolean(domain.unknown_mailboxes) && ["Mailboxes that only the mail server knows", number(domain.unknown_mailboxes ?? 0)],
+          ]}
+        />
+      </Card>
+
+      {open === "cloudflare" && <CloudflareDialog domain={domain} close={() => setOpen(null)} done={checkStarted} />}
+      {open === "delete" && <DeleteDomain domain={domain} close={() => setOpen(null)} />}
+      {open === "suspend" && (
+        <SuspendDialog
+          title={`Suspend ${domain.name}?`}
+          submit="Suspend domain"
+          choices={[
+            ["admin", REASONS.admin, "For example at the request of the customer."],
+            ["billing", REASONS.billing, "The customer owes money."],
+            ["abuse", REASONS.abuse, "Spam or fraud is sent from this domain."],
+          ]}
+          close={() => setOpen(null)}
+          action={async (reason) => changed(await api("post", "/api/v1/domains/{id}/suspend", { path: { id: domain.id }, body: { reason } }))}
+        >
+          <p>
+            Nobody can sign in to its mailboxes ({number(domain.mailboxes)}) or send, and mail to all its addresses is refused: senders get
+            an error. Mail that is there is kept. This is the same for every reason.
+          </p>
+        </SuspendDialog>
+      )}
+      {open === "restore" && (
+        <FormDialog
+          title={`Restore ${domain.name}?`}
+          submit="Restore domain"
+          close={() => setOpen(null)}
+          action={async () => changed(await api("post", "/api/v1/domains/{id}/restore", { path: { id: domain.id } }))}
+        >
+          <p>Its mailboxes work again, except those that are suspended themselves. Mail that was refused meanwhile does not come back.</p>
+        </FormDialog>
+      )}
+    </>
+  );
+}
+
+/** Where to enter the records, for people who have never done it. */
+function HowTo() {
+  return (
+    <details className="collapse-arrow collapse rounded-box bg-base-200">
+      <summary className="collapse-title font-medium">Where do I enter this?</summary>
+      <div className="collapse-content">
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>
+            Sign in where the domain was bought, for example at GoDaddy, Hostinger or BigRock. If somebody else set up the website, they
+            may have the access: send them these values.
+          </li>
+          <li>Open the settings of the domain and look for “DNS”, “DNS records” or “Zone”.</li>
+          <li>Choose “Add record”, then the type, and copy name and value from here with the buttons next to them.</li>
+          <li>Leave a field called “TTL” as it is, and save.</li>
+        </ol>
+      </div>
+    </details>
+  );
+}
+
+function Tools({ domain, checking, checkStarted, cloudflare }: {
+  domain: DomainDetail;
+  checking: boolean;
+  checkStarted: () => void;
+  cloudflare: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const checked = lastCheck(domain);
+  const check = () => {
+    setError(null);
+    api("post", "/api/v1/domains/{id}/check", { path: { id: domain.id } }).then(
+      checkStarted,
+      (failure: unknown) => setError(errorText(failure)),
+    );
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-primary btn-sm" aria-disabled={checking} onClick={() => !checking && check()}>
+          {checking ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
+          Check again
+        </button>
+        <button type="button" className="btn btn-sm" onClick={cloudflare}>
+          <Cloud className="size-4" aria-hidden />
+          Set them at Cloudflare
+        </button>
+      </div>
+      <p role="status" className="text-sm text-base-content/75">
+        {checking ? "Looking up the records…" : checked ? `Last checked ${ago(checked)}.` : "Not checked yet."}
+      </p>
+      <p className="text-sm text-base-content/75">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+    </div>
+  );
+}
+
+/** What is special about the domain now, in plain words. */
+function Situation({ domain }: { domain: DomainDetail }) {
+  const own = useIsCustomer();
+  if (domain.status === "deleting") {
+    return <p role="status" className="alert alert-soft">The domain is being removed from the mail server. You can leave this page.</p>;
+  }
+  if (domain.status === "suspended") {
+    return (
+      <p className="alert alert-soft alert-error block">
+        This domain is suspended{domain.suspension_reason && ` (${REASONS[domain.suspension_reason].toLowerCase()})`}. Nobody can sign in or
+        send, and mail to it is refused. Mail that is there is kept.{own && " Your support can tell you more."}
+      </p>
+    );
+  }
+  if (domain.name_taken) {
+    return (
+      <p className="alert alert-soft alert-warning block">
+        The ownership is proven, but another customer uses this domain here already. The operator has to decide
+        {own ? ": please ask your support." : "."} Leave the record of the proof in place.
+      </p>
+    );
+  }
+  if (domain.status === "verified") {
+    return (
+      <p role="status" className="alert alert-soft alert-info block">
+        The ownership is proven. We are setting up the mail server; this usually takes less than a minute, and the page goes on by itself.
+      </p>
+    );
+  }
+  if (domain.status !== "active") return null;
+  if (!domain.sending_since) {
+    return (
+      <p className="alert alert-soft alert-info block">
+        Mailboxes can be created already. They can send as soon as the records for allowed senders (SPF) and signature (DKIM) are right: mail
+        sent without them would land in the spam folder.
+      </p>
+    );
+  }
+  if (domain.dns_ok === false) {
+    const wrong = domain.records.some((record) => record.state === "missing" || record.state === "incorrect");
+    if (!wrong) {
+      return (
+        <p className="alert alert-soft alert-warning block">
+          The DNS records could not be looked up for a while. Sending still works. If this stays, ask where the DNS is managed whether
+          something is wrong there.
+        </p>
+      );
+    }
+    return (
+      <p className="alert alert-soft alert-warning block">
+        A DNS record has changed or is missing. Sending still works, but mail may get lost or land in the spam folder. See below what to correct.
+      </p>
+    );
+  }
+  return null;
+}
+
+function Steps({ domain }: { domain: DomainDetail }) {
+  const at = domain.status === "pending" ? 1 : 2;
+  const steps = ["Prove ownership", "Set DNS records", "Send and receive"];
+  return (
+    <ol className="steps w-full" aria-label="Setup of the domain">
+      {steps.map((name, index) => (
+        <li key={name} className={`step text-sm ${index < at ? "step-primary" : ""}`} aria-current={index + 1 === at ? "step" : undefined}>
+          {name}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function DeleteDomain({ domain, close }: { domain: DomainDetail; close: () => void }) {
+  const links = useLinks();
+  const router = useRouter();
+  const notify = useNotice();
+  return (
+    <FormDialog
+      title={`Delete ${domain.name}?`}
+      submit="Delete domain"
+      danger
+      close={close}
+      action={async () => {
+        await api("delete", "/api/v1/domains/{id}", { path: { id: domain.id } });
+        notify(`${domain.name} was deleted.`);
+        if (links.domains) router.push(links.domains);
+      }}
+    >
+      {domain.mailboxes > 0 ? (
+        <p>
+          This is only possible without mailboxes, and this domain has {number(domain.mailboxes)}. Delete them first, and its forwarding
+          addresses too. Deleted mailboxes count until they are destroyed: choose “Destroy now” if you do not need their mail.
+        </p>
+      ) : (
+        <p>Mail to it is no longer accepted here. You can add it again later, with a new proof of ownership.</p>
+      )}
+      <p>The DNS records stay as they are. Remove them where the DNS is managed.</p>
+    </FormDialog>
+  );
+}

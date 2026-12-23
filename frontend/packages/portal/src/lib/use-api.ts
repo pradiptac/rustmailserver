@@ -71,6 +71,9 @@ export function useApi<P extends PathOf<"get">>(
   };
 }
 
+/** Rows of a page if no limit is given. */
+const PAGE = 50;
+
 type ListState<R> = { key: string; rows: R[]; next: string | null; error?: unknown };
 
 /** Reads a list page by page: `more()` adds the next page below. */
@@ -84,7 +87,10 @@ export function useList<P extends PathOf<"get">>(
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController | null>(null);
 
-  /** `known` rows are read again in one go, so that a refresh does not fold the list. */
+  /**
+   * `known` rows are read again in one go, so that a refresh does not fold the
+   * list. Up to one page nothing is asked for: a new row must not push out an old one.
+   */
   const read = useCallback(
     async (cursor: string | null, known: number) => {
       if (key === null) return;
@@ -93,7 +99,7 @@ export function useList<P extends PathOf<"get">>(
       running.current = control;
       const extra = new URLSearchParams();
       if (cursor) extra.set("cursor", cursor);
-      if (known > 0) extra.set("limit", String(Math.min(known, 100)));
+      if (known > PAGE) extra.set("limit", String(Math.min(known, 100)));
       const url = extra.size > 0 ? `${key}${key.includes("?") ? "&" : "?"}${extra}` : key;
       try {
         const answer = await answerOf("GET", url, undefined, { signal: control.signal });

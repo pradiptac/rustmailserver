@@ -1,17 +1,89 @@
 "use client";
 
 import { Shell } from "@resellermail/portal/components/shell";
+import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
-import { LayoutDashboard } from "lucide-react";
+import {
+  AtSign,
+  BriefcaseBusiness,
+  ChartPie,
+  CircleUser,
+  ExternalLink,
+  FileUp,
+  Forward,
+  Globe,
+  Inbox,
+  IndianRupee,
+  KeyRound,
+  LayoutDashboard,
+  LifeBuoy,
+  Mail,
+  ReceiptIndianRupee,
+  Repeat,
+  ScrollText,
+  UserCog,
+} from "lucide-react";
 import type { ReactNode } from "react";
+
+const LINKS = {
+  domain: (id: string) => `/domains/${id}`,
+  mailbox: (id: string) => `/mailboxes/${id}`,
+  user: (id: string) => `/staff/${id}`,
+  invoice: (id: string) => `/invoices/${id}`,
+  domains: "/domains",
+  mailboxes: "/mailboxes",
+  aliases: "/aliases",
+  forwarders: "/forwarding",
+  importMailboxes: "/mailboxes/import",
+  users: "/staff",
+  invoices: "/invoices",
+} satisfies PortalLinks;
 
 const PORTAL: Portal = {
   tenants: ["customer"],
+  search: { domains: LINKS.domain, mailboxes: LINKS.mailbox },
   menu: [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
+    {
+      label: "Email",
+      icon: Mail,
+      items: [
+        { label: "Mailboxes", href: "/mailboxes", icon: Inbox, needs: ["mailboxes:read"] },
+        { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
+        { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
+        { label: "Import", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
+      ],
+    },
+    { label: "Domains", href: "/domains", icon: Globe, needs: ["domains:read"] },
+    {
+      label: "Billing",
+      icon: IndianRupee,
+      items: [
+        { label: "Subscription", href: "/subscription", icon: Repeat, needs: ["billing:read"] },
+        // Customers of a reseller get their invoices from it.
+        { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"], when: (me) => me.direct === true },
+        { label: "Usage", href: "/usage", icon: ChartPie, needs: ["mailboxes:read"] },
+      ],
+    },
+    {
+      label: "Account",
+      icon: CircleUser,
+      items: [
+        { label: "Company", href: "/company", icon: BriefcaseBusiness, when: (me) => me.role === "CUSTOMER_ADMIN" },
+        { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
+        { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
+        { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
+      ],
+    },
+    { label: "Support", href: "/support", icon: LifeBuoy },
+    { label: "Open webmail", href: "", at: (home) => home.webmail_url, icon: ExternalLink, external: true },
   ],
 };
 
 export function PortalShell({ children }: { children: ReactNode }) {
-  return <Shell portal={PORTAL}>{children}</Shell>;
+  return (
+    <Shell portal={PORTAL}>
+      <LinksProvider links={LINKS}>{children}</LinksProvider>
+    </Shell>
+  );
 }

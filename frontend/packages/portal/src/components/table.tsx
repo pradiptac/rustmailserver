@@ -18,7 +18,7 @@ export type Column<R> = {
  * A list from `useList`. On phones each row becomes a card with the headers in
  * front of the values. The roles keep it a table for screen readers there.
  */
-export function DataTable<R extends { id: string }>({ list, columns, label, empty }: {
+export function DataTable<R extends { id: string }>({ list, columns: wanted, label, empty }: {
   list: {
     rows: R[];
     error: unknown;
@@ -27,12 +27,14 @@ export function DataTable<R extends { id: string }>({ list, columns, label, empt
     loadingMore: boolean;
     reload: () => unknown;
   };
-  columns: Column<R>[];
+  /** `false` leaves a column out, for example without the permission for it. */
+  columns: (Column<R> | false)[];
   /** Says what the table contains. */
   label: string;
   /** Shown if there are no rows: what this is and how to get the first one. */
   empty: ReactNode;
 }) {
+  const columns = wanted.filter((column) => column !== false);
   if (list.loading) return <Loading />;
   if (list.error && list.rows.length === 0) return <LoadError error={list.error} retry={list.reload} />;
   if (list.rows.length === 0) {

@@ -31,7 +31,36 @@ export function PageHeader({ title, hint, back, children }: {
   );
 }
 
-/** A part of a page. */
+/** A page of its own, or with `section` a part of the page of something else. */
+export function Screen({ title, hint, back, section, actions, children }: {
+  title: ReactNode;
+  /** Only for a page of its own. */
+  hint?: ReactNode;
+  back?: { href: string; label: string };
+  section?: boolean;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  if (!section) {
+    return (
+      <>
+        <PageHeader title={title} hint={hint} back={back}>{actions}</PageHeader>
+        {children}
+      </>
+    );
+  }
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A part of a page in a box. */
 export function Card({ title, action, children }: {
   title?: string;
   action?: ReactNode;
@@ -102,7 +131,7 @@ export function StatusBadge<T extends string>({ value, map }: {
 }
 
 /** Names and values, for example on the page of a customer. */
-export function Facts({ items }: { items: (readonly [label: string, value: ReactNode] | false | null | undefined)[] }) {
+export function Facts({ items }: { items: (readonly [label: string, value: ReactNode] | false | "" | null | undefined)[] }) {
   return (
     <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
       {items.map(

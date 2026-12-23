@@ -41,3 +41,28 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - The content security policy allows only scripts and styles with the nonce of the page (`server/security-policy.ts`).
 - The browser talks to its portal only. `server/forward.ts` passes API calls on, with a fixed list of headers. It adds no rights.
 - After the sign-in, only addresses of the same portal are possible (`lib/next-page.ts`).
+
+## Admin portal
+
+- **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step verification.
+- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail nodes that are down.
+- **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
+- **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
+- **Shared parts:** `features/tenants` (resellers, customers, staff) and `features/security` (audit log, API keys) are used by all portals. They link to other pages through `lib/links.tsx`, because each portal has its own addresses.
+- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions.
+
+## Reseller portal
+
+- **Three kinds of people**: a master (resellers below it, invoices, online top-up), a reseller below a master (its wallet is kept by the master, so it sees whom to pay instead of a button), and staff, who only see what their role allows.
+- **Prices:** "Plans" shows what a plan costs the reseller, "My prices" what it takes, with the margin. A reseller never sees what its master pays.
+- **Dashboard:** the API counts the renewals of the next 7 days but does not say what they cost. So the portal only warns when the wallet is empty.
+- **Preview of the brand colour:** `lib/brand-colors.ts` repeats the calculation of `crates/brands/src/color.rs`. The browser test compares both.
+
+## Customer portal
+
+- **Three kinds of people:** an administrator, staff with chosen permissions (without any, only the dashboard and support), and customers who buy from the platform itself. Only the last see invoices; the others get them from their reseller.
+- **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. The name of the platform appears in one place only, the DNS record that proves a domain (`_resellermail`), because the API gives it.
+- **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
+- **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
+- **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
+- **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.

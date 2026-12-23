@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
-import { menuFor, type Portal } from "../lib/portal";
+import { menuFor, searchFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
 import { BrandMark } from "./brand";
@@ -62,7 +62,7 @@ function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
     >
       <summary className="btn btn-ghost btn-sm max-w-full flex-nowrap">
         <CircleUser className="size-5 shrink-0" aria-hidden />
-        <span className="truncate">{me.display_name}</span>
+        <span className="truncate max-sm:sr-only">{me.display_name}</span>
         <ChevronDown className="size-4 shrink-0" aria-hidden />
       </summary>
       <div className="dropdown-content z-20 mt-2 w-64 rounded-box border border-base-300 bg-base-100 shadow-lg">
@@ -179,7 +179,8 @@ export function Shell({
     );
   }
 
-  const entries = menuFor(portal, me);
+  const entries = menuFor(portal, me, home);
+  const places = searchFor(portal, me);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
@@ -217,7 +218,7 @@ export function Shell({
             >
               <MenuIcon className="size-5" aria-hidden />
             </button>
-            {portal.search && <SearchBox places={portal.search} />}
+            {places && <SearchBox places={places} />}
             <AccountMenu me={me} leave={leave} />
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">
