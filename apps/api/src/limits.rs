@@ -55,6 +55,8 @@ pub const CLOUDFLARE: Limit = limit("cloudflare", 20, 600);
 pub const BILLING: Limit = limit("billing", 300, 3600);
 /// Reading and changing the mail queue, per user.
 pub const QUEUE: Limit = limit("queue", 60, 60);
+/// Entries, credit limits and top-ups of wallets, per user.
+pub const WALLET: Limit = limit("wallet", 120, 3600);
 pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)

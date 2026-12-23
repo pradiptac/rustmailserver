@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH unpaid AS (\n             SELECT s.id FROM billing.subscriptions s\n             JOIN customer.customers c ON c.id = s.customer_id\n             JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n             WHERE h.ancestor_id = $1 AND s.status IN ('grace', 'blocked')\n             FOR UPDATE OF s SKIP LOCKED\n         )\n         UPDATE billing.subscriptions s SET next_run_at = now()\n         FROM unpaid WHERE s.id = unpaid.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05e01a1bae2dcf34aa09e70ebf83a99e5f4b5003bb530cc11e50e9362e49be1e"
+}

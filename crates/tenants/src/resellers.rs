@@ -316,7 +316,10 @@ impl Tenants {
             client,
         };
         let detail = json!({"reason": reason});
-        set_status(tx, &entry, status, Action::ResellerSuspended, detail).await
+        let (tx, reseller) =
+            set_status(tx, &entry, status, Action::ResellerSuspended, detail).await?;
+        tx.commit().await?;
+        Ok(reseller)
     }
 
     pub async fn restore_reseller(
@@ -342,10 +345,14 @@ impl Tenants {
         };
         let status = (TenantStatus::Active, None);
         let detail = json!({"from": current.status});
-        set_status(tx, &entry, status, Action::ResellerRestored, detail).await
+        let (tx, reseller) =
+            set_status(tx, &entry, status, Action::ResellerRestored, detail).await?;
+        tx.commit().await?;
+        Ok(reseller)
     }
 
-    /// Needs all customers and resellers below to be closed or moved first.
+    /// Needs all customers and resellers below to be closed or moved first, and
+    /// an empty wallet.
     pub async fn close_reseller(
         &self,
         actor: &Identity,
@@ -381,7 +388,14 @@ impl Tenants {
             client,
         };
         let status = (TenantStatus::Closed, None);
-        set_status(tx, &entry, status, Action::ResellerClosed, json!({})).await
+        let (tx, reseller) =
+            set_status(tx, &entry, status, Action::ResellerClosed, json!({})).await?;
+        let mut tx = tx.into_system().await?;
+        self.billing
+            .reseller_closed(tx.conn(), id.as_uuid())
+            .await?;
+        tx.commit().await?;
+        Ok(reseller)
     }
 }
 
@@ -408,14 +422,14 @@ async fn insert(
     Ok(())
 }
 
-/// Stores the status with its audit entry and commits.
+/// Stores the status with its audit entry.
 async fn set_status(
     mut tx: ScopedTx,
     entry: &Entry<'_>,
     (status, reason): (TenantStatus, Option<SuspensionReason>),
     action: Action,
     detail: serde_json::Value,
-) -> Result<Reseller, TenantError> {
+) -> Result<(ScopedTx, Reseller), TenantError> {
     let id = entry.resource.1;
     let rank = (status != TenantStatus::Active).then(|| entry.actor.authority());
     sqlx::query!(
@@ -431,6 +445,5 @@ async fn set_status(
     .await?;
     entry.record(&mut tx, action, detail).await?;
     let reseller = find(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(reseller)
+    Ok((tx, reseller))
 }

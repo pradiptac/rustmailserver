@@ -11,5 +11,10 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
+resellermail-api-common.workspace = true
+resellermail-billing.workspace = true
+resellermail-crypto.workspace = true
+resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 tokio.workspace = true

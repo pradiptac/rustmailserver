@@ -69,6 +69,16 @@ pub async fn post(
     reseller: Uuid,
     entry: &Entry<'_>,
 ) -> Result<Posted, BillingError> {
+    post_with_key(conn, reseller, entry, None).await
+}
+
+/// The same for something a person enters. `key` names the request.
+pub async fn post_with_key(
+    conn: &mut PgConnection,
+    reseller: Uuid,
+    entry: &Entry<'_>,
+    key: Option<&str>,
+) -> Result<Posted, BillingError> {
     if entry.amount <= 0 {
         return Err(BillingError::Data("amount of a wallet entry"));
     }
@@ -78,14 +88,15 @@ pub async fn post(
         -entry.amount
     };
     let result = sqlx::query_scalar!(
-        r#"SELECT reseller.post_wallet_entry($1, $2, $3, $4, $5, $6, $7) AS "result!""#,
+        r#"SELECT reseller.post_wallet_entry($1, $2, $3, $4, $5, $6, $7, $8) AS "result!""#,
         Uuid::now_v7(),
         reseller,
         entry.kind.as_str(),
         amount,
         entry.reference,
         entry.description,
-        entry.actor.map(UserId::as_uuid)
+        entry.actor.map(UserId::as_uuid),
+        key
     )
     .fetch_one(conn)
     .await?;

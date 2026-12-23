@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (plan_id, interval) plan_id, interval, base_minor,\n                    extra_mailbox_minor, plan_name\n             FROM billing.prices\n             WHERE plan_id = ANY($1) AND ended_at IS NULL\n               AND seller_id IS NOT DISTINCT FROM $2\n               AND (buyer_reseller_id IS NULL OR buyer_reseller_id = $3)\n               AND (buyer_customer_id IS NULL OR buyer_customer_id = $4)\n             ORDER BY plan_id, interval, num_nonnulls(buyer_reseller_id, buyer_customer_id) DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "base_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "base_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "extra_mailbox_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "extra_mailbox_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "plan_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "plan_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d07121cabe0b9c8d699a1f64627a9484dfd8f505c7a62002827396dcffd16f3d"
+}

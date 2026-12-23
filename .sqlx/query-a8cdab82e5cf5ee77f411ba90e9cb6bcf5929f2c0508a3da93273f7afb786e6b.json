@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT base_minor AS base, extra_mailbox_minor AS extra_mailbox, plan_name\n         FROM billing.prices\n         WHERE plan_id = $1 AND interval = $2 AND ended_at IS NULL\n           AND seller_id IS NOT DISTINCT FROM $3\n           AND (buyer_reseller_id IS NULL OR buyer_reseller_id = $4)\n           AND (buyer_customer_id IS NULL OR buyer_customer_id = $5)\n         ORDER BY num_nonnulls(buyer_reseller_id, buyer_customer_id) DESC LIMIT 1",
+  "query": "SELECT base_minor AS base, extra_mailbox_minor AS extra_mailbox, plan_name\n         FROM billing.prices\n         WHERE plan_id = $1 AND interval = $2\n           AND ($6::timestamptz IS NULL OR created_at <= $6)\n           AND (ended_at IS NULL OR ended_at > $6)\n           AND seller_id IS NOT DISTINCT FROM $3\n           AND (buyer_reseller_id IS NULL OR buyer_reseller_id = $4)\n           AND (buyer_customer_id IS NULL OR buyer_customer_id = $5)\n         ORDER BY num_nonnulls(buyer_reseller_id, buyer_customer_id) DESC, created_at DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -43,7 +43,8 @@
         "Text",
         "Uuid",
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Timestamptz"
       ]
     },
     "nullable": [
@@ -52,5 +53,5 @@
       true
     ]
   },
-  "hash": "263303be45e0a13bda5b9753bc7035ea241efcf5f287af7c5fbbd55597c11c8e"
+  "hash": "a8cdab82e5cf5ee77f411ba90e9cb6bcf5929f2c0508a3da93273f7afb786e6b"
 }

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT notices, next_plan_id, next_interval, next_extra_mailboxes\n         FROM billing.subscriptions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "notices",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "notices"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "next_plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "next_interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_interval"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "next_extra_mailboxes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_extra_mailboxes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "cf4563626f948718d7d69ef1dd3df3abde6076d17005f61de87905e8890fed25"
+}

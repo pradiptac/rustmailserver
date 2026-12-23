@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.plans\n             SET name = coalesce($2, name), status = coalesce($4, status), updated_at = now(),\n                 description = nullif(coalesce($3, description), '')\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f7f9984ff6e368a2d43a76c982669632b4411709c5f7bf9b2bab302752d32035"
+}

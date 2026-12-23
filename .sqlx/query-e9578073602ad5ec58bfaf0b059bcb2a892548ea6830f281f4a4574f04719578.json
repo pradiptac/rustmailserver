@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n         SET status = 'active', plan_id = $2, interval = $3, extra_mailboxes = $4,\n             period_start = $5, period_end = $6, anchor_day = $7, sale_base_minor = $8,\n             sale_extra_mailbox_minor = $9, next_plan_id = NULL, next_interval = NULL,\n             next_extra_mailboxes = NULL, cancel_at_period_end = false, notices = '{}',\n             version = version + 1, next_run_at = now(), failures = 0, last_error = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Date",
+        "Date",
+        "Int2",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9578073602ad5ec58bfaf0b059bcb2a892548ea6830f281f4a4574f04719578"
+}

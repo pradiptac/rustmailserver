@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT balance_minor FROM reseller.reseller_wallets WHERE reseller_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "balance_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "balance_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b07f032fdc82db5e48cae7e5f91e97aa1eb7d9ee4f09dc12291ec982d9b4c007"
+}

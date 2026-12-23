@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce((\n               SELECT coalesce(s.plan_name, p.name) FROM billing.prices s\n               WHERE s.plan_id = p.id AND s.seller_id IS NOT DISTINCT FROM $2\n                 AND (s.buyer_reseller_id IS NULL OR s.buyer_reseller_id = $3)\n                 AND (s.buyer_customer_id IS NULL OR s.buyer_customer_id = $4)\n               ORDER BY s.ended_at IS NULL DESC,\n                        num_nonnulls(s.buyer_reseller_id, s.buyer_customer_id) DESC, s.id DESC\n               LIMIT 1), p.name) AS \"name!\"\n           FROM billing.plans p WHERE p.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "60701d8b6965b541ecbf0eaf3cd702dfa9d02b767062bd0079b08ea0270cba3d"
+}

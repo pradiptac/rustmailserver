@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.reseller_id, w.balance_minor, coalesce(l.total, 0)::bigint AS \"ledger!\"\n               FROM reseller.reseller_wallets w\n               LEFT JOIN (SELECT reseller_id, sum(credit_minor - debit_minor) AS total\n                          FROM reseller.wallet_ledger GROUP BY reseller_id) l USING (reseller_id)\n               WHERE w.balance_minor <> coalesce(l.total, 0)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "balance_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "balance_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ledger!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "0fd8ad45e09d0a7e49683870c2d4cc54047f40973ff5f9ea933335d4e62b66e7"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_requests SET status = 'paid', paid_at = coalesce(paid_at, now())\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df940190a105fd5cfcb1a85051980025912847ef96f068216215ec300038428c"
+}

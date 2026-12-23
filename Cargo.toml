@@ -28,6 +28,7 @@ resellermail-domains = { path = "crates/domains" }
 resellermail-mailboxes = { path = "crates/mailboxes" }
 resellermail-billing = { path = "crates/billing" }
 resellermail-nodes = { path = "crates/nodes" }
+resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
 

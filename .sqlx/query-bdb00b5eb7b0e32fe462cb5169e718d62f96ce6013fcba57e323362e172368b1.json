@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.mailboxes + $4 >= o.mailboxes + $3 AND n.storage_bytes >= o.storage_bytes\n                  AND n.domains >= o.domains AND n.forwarders >= o.forwarders\n                  AND n.aliases >= o.aliases AND n.api_access >= o.api_access AS \"covers!\"\n           FROM billing.plans o, billing.plans n WHERE o.id = $1 AND n.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "covers!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bdb00b5eb7b0e32fe462cb5169e718d62f96ce6013fcba57e323362e172368b1"
+}

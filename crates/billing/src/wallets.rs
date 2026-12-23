@@ -1,0 +1,524 @@
+//! What signed-in users see of wallets and do with them. Each wallet is kept by
+//! whoever is right above the reseller: the platform or its master.
+
+use std::sync::Arc;
+
+use resellermail_audit::{Action, Event};
+use resellermail_auth::Auth;
+use resellermail_core::{Client, Page, PageRequest, ResellerId};
+use resellermail_rbac::{Identity, Permission, ScopedTx, SystemTx, Tenant};
+use resellermail_tenants::resolve_reseller;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    BillingError,
+    charge::Buyer,
+    period::today,
+    renew, tax,
+    wallet::{self, EntryKind, Posted},
+};
+
+const MAX_AMOUNT: i64 = 100_000_000_000;
+/// The provider does not accept less.
+const MIN_TOP_UP: i64 = 100;
+/// How long a payment link for a top-up can be used.
+const TOP_UP_DAYS: i32 = 7;
+const KEY_USED: BillingError = BillingError::Conflict(
+    "This Idempotency-Key was already used for something else. Use a new one.",
+);
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Wallet {
+    pub reseller: Uuid,
+    pub currency: String,
+    /// In paise. Below zero if credit is used.
+    pub balance_minor: i64,
+    /// How far the balance may fall below zero.
+    pub credit_limit_minor: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct WalletEntry {
+    pub id: Uuid,
+    /// Counts the entries of this wallet.
+    pub sequence: i64,
+    /// `top_up`, `manual_credit`, `manual_debit`, `charge`, `refund`,
+    /// `refund_returned`, `dispute` or `dispute_returned`.
+    pub kind: String,
+    /// Either this or the debit is 0.
+    pub credit_minor: i64,
+    pub debit_minor: i64,
+    pub balance_after_minor: i64,
+    /// The charge, the payment, or what a person entered.
+    pub reference: String,
+    pub description: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Credit,
+    Debit,
+}
+
+pub struct Adjustment {
+    pub direction: Direction,
+    pub amount: i64,
+    /// For example the number of a bank transfer. Used once for each direction.
+    pub reference: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct TopUp {
+    pub id: Uuid,
+    pub reseller: Uuid,
+    pub amount_minor: i64,
+    pub currency: String,
+    /// `creating`, `open`, `paid`, `cancelling`, `cancelled`, `expired` or
+    /// `failed`.
+    pub status: String,
+    /// Where to pay, while the status is `open`.
+    pub url: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub paid_at: Option<OffsetDateTime>,
+}
+
+const fn invalid(field: &'static str, message: &'static str) -> BillingError {
+    BillingError::Invalid { field, message }
+}
+
+fn valid_key(key: Option<&str>) -> Result<&str, BillingError> {
+    key.filter(|key| (1..=100).contains(&key.len()))
+        .ok_or(invalid(
+            "Idempotency-Key",
+            "This header is needed here, with 1 to 100 characters.",
+        ))
+}
+
+fn valid_text(text: &str, longest: usize, error: BillingError) -> Result<String, BillingError> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > longest || text.chars().any(char::is_control) {
+        return Err(error);
+    }
+    Ok(text.to_owned())
+}
+
+/// A reseller inside the scope, and who is right above it.
+struct Owner {
+    tenant: Tenant,
+    parent: Option<Uuid>,
+}
+
+async fn owner(tx: &mut ScopedTx, reseller: Uuid) -> Result<Owner, BillingError> {
+    let tenant = resolve_reseller(tx, reseller).await?;
+    let parent = sqlx::query_scalar!(
+        "SELECT parent_id FROM reseller.resellers WHERE id = $1",
+        reseller
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(Owner { tenant, parent })
+}
+
+/// Keeps the reseller from being closed until the transaction ends.
+async fn lock_open(tx: &mut ScopedTx, reseller: Uuid) -> Result<(), BillingError> {
+    let status = sqlx::query_scalar!(
+        "SELECT status FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        reseller
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(BillingError::NotFound)?;
+    if status == "closed" {
+        return Err(BillingError::Conflict(
+            "This reseller is closed. Restore it first.",
+        ));
+    }
+    Ok(())
+}
+
+async fn find(conn: &mut PgConnection, reseller: Uuid) -> Result<Wallet, BillingError> {
+    Ok(sqlx::query_as!(
+        Wallet,
+        "SELECT reseller_id AS reseller, currency, balance_minor, credit_limit_minor, updated_at
+         FROM reseller.reseller_wallets WHERE reseller_id = $1",
+        reseller
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn lock(conn: &mut PgConnection, reseller: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT reseller_id FROM reseller.reseller_wallets WHERE reseller_id = $1 FOR UPDATE",
+        reseller
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone)]
+pub struct Wallets {
+    auth: Arc<Auth>,
+}
+
+impl Wallets {
+    pub const fn new(auth: Arc<Auth>) -> Self {
+        Self { auth }
+    }
+
+    async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, BillingError> {
+        actor.require(needs)?;
+        Ok(self.auth.db().begin(actor.scope()).await?)
+    }
+
+    pub async fn get(
+        &self,
+        actor: &Identity,
+        reseller: ResellerId,
+    ) -> Result<Wallet, BillingError> {
+        let mut tx = self.begin(actor, Permission::BillingRead).await?;
+        owner(&mut tx, reseller.as_uuid()).await?;
+        let wallet = find(tx.conn(), reseller.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(wallet)
+    }
+
+    /// Newest first.
+    pub async fn entries(
+        &self,
+        actor: &Identity,
+        reseller: ResellerId,
+        page: PageRequest,
+    ) -> Result<Page<WalletEntry>, BillingError> {
+        let mut tx = self.begin(actor, Permission::BillingRead).await?;
+        owner(&mut tx, reseller.as_uuid()).await?;
+        let rows = sqlx::query_as!(
+            WalletEntry,
+            "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,
+                    description, created_at
+             FROM reseller.wallet_ledger
+             WHERE reseller_id = $1
+               AND ($2::uuid IS NULL OR sequence < (SELECT l.sequence FROM reseller.wallet_ledger l
+                                                    WHERE l.reseller_id = $1 AND l.id = $2))
+             ORDER BY sequence DESC LIMIT $3",
+            reseller.as_uuid(),
+            page.before,
+            page.limit + 1
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(Page::from_rows(rows, page.limit, |row| row.id))
+    }
+
+    /// For a change that only the seller right above the reseller may make.
+    async fn begin_as_keeper(
+        &self,
+        actor: &Identity,
+        reseller: Uuid,
+    ) -> Result<(SystemTx, Tenant), BillingError> {
+        let mut tx = self.begin(actor, Permission::WalletsManage).await?;
+        let owner = owner(&mut tx, reseller).await?;
+        if actor.tenant.reseller_id() == Some(reseller) {
+            return Err(BillingError::Forbidden(
+                "You cannot change your own wallet. Ask whoever is above you.",
+            ));
+        }
+        if actor.tenant.reseller_id() != owner.parent {
+            return Err(BillingError::Forbidden(
+                "This wallet is kept by the master reseller above it.",
+            ));
+        }
+        lock_open(&mut tx, reseller).await?;
+        let mut tx = tx.into_system().await?;
+        lock(tx.conn(), reseller).await?;
+        Ok((tx, owner.tenant))
+    }
+
+    /// Enters money that was paid outside of the platform, or a correction. The
+    /// same request is booked once.
+    pub async fn adjust(
+        &self,
+        actor: &Identity,
+        reseller: ResellerId,
+        wanted: Adjustment,
+        key: Option<&str>,
+        client: &Client,
+    ) -> Result<WalletEntry, BillingError> {
+        let reseller = reseller.as_uuid();
+        let (mut tx, tenant) = self.begin_as_keeper(actor, reseller).await?;
+        let key = valid_key(key)?;
+        if !(1..=MAX_AMOUNT).contains(&wanted.amount) {
+            return Err(invalid(
+                "amount_minor",
+                "Enter an amount in paise, more than 0 and at most 100000000000.",
+            ));
+        }
+        let reference = valid_text(
+            &wanted.reference,
+            100,
+            invalid("reference", "Enter a reference of up to 100 characters."),
+        )?;
+        let (kind, name, usual) = match wanted.direction {
+            Direction::Credit => (EntryKind::ManualCredit, "manual_credit", "Payment received"),
+            Direction::Debit => (EntryKind::ManualDebit, "manual_debit", "Correction"),
+        };
+        let description = valid_text(
+            wanted.description.as_deref().unwrap_or(usual),
+            500,
+            invalid(
+                "description",
+                "Enter a description of up to 500 characters.",
+            ),
+        )?;
+        if let Some(known) = with_key(tx.conn(), reseller, key).await? {
+            let same = known.kind == name
+                && known.credit_minor + known.debit_minor == wanted.amount
+                && known.reference == reference;
+            return if same { Ok(known) } else { Err(KEY_USED) };
+        }
+        let entry = wallet::Entry {
+            kind,
+            amount: wanted.amount,
+            reference: &reference,
+            description: &description,
+            actor: Some(actor.user_id),
+        };
+        match wallet::post_with_key(tx.conn(), reseller, &entry, Some(key)).await? {
+            Posted::Done => {}
+            Posted::Repeated => {
+                return Err(BillingError::Conflict(
+                    "This reference was already entered in this wallet.",
+                ));
+            }
+            Posted::Insufficient => {
+                return Err(BillingError::Conflict(
+                    "The balance and the credit limit do not cover this amount.",
+                ));
+            }
+        }
+        if wanted.direction == Direction::Credit {
+            renew::wake(tx.conn(), reseller).await?;
+        }
+        let detail = json!({"kind": name, "amount_minor": wanted.amount, "reference": reference});
+        self.record(
+            &mut tx,
+            actor,
+            (reseller, tenant),
+            Action::WalletAdjusted,
+            detail,
+            client,
+        )
+        .await?;
+        let entry = with_key(tx.conn(), reseller, key)
+            .await?
+            .ok_or(BillingError::Data("wallet entry"))?;
+        tx.commit().await?;
+        Ok(entry)
+    }
+
+    /// A lower limit than what is already used only stops further charges.
+    pub async fn set_credit_limit(
+        &self,
+        actor: &Identity,
+        reseller: ResellerId,
+        limit: i64,
+        client: &Client,
+    ) -> Result<Wallet, BillingError> {
+        let reseller = reseller.as_uuid();
+        let (mut tx, tenant) = self.begin_as_keeper(actor, reseller).await?;
+        if !(0..=MAX_AMOUNT).contains(&limit) {
+            return Err(invalid(
+                "credit_limit_minor",
+                "Enter an amount in paise from 0 to 100000000000.",
+            ));
+        }
+        let before = find(tx.conn(), reseller).await?;
+        if before.credit_limit_minor == limit {
+            return Ok(before);
+        }
+        sqlx::query!(
+            "UPDATE reseller.reseller_wallets SET credit_limit_minor = $2, updated_at = now()
+             WHERE reseller_id = $1",
+            reseller,
+            limit
+        )
+        .execute(tx.conn())
+        .await?;
+        if limit > before.credit_limit_minor {
+            renew::wake(tx.conn(), reseller).await?;
+        }
+        let detail = json!({"from_minor": before.credit_limit_minor, "to_minor": limit});
+        let action = Action::WalletCreditLimitChanged;
+        self.record(&mut tx, actor, (reseller, tenant), action, detail, client)
+            .await?;
+        let wallet = find(tx.conn(), reseller).await?;
+        tx.commit().await?;
+        Ok(wallet)
+    }
+
+    /// Asks for money online. The billing worker makes the payment link.
+    pub async fn top_up(
+        &self,
+        actor: &Identity,
+        reseller: ResellerId,
+        amount: i64,
+        key: Option<&str>,
+        client: &Client,
+    ) -> Result<TopUp, BillingError> {
+        let reseller = reseller.as_uuid();
+        let mut tx = self.begin(actor, Permission::BillingManage).await?;
+        let owner = owner(&mut tx, reseller).await?;
+        if owner.parent.is_some() {
+            return Err(BillingError::Forbidden(
+                "This wallet cannot be topped up online. The master reseller above it enters \
+                 payments.",
+            ));
+        }
+        let key = valid_key(key)?;
+        if !(MIN_TOP_UP..=MAX_AMOUNT).contains(&amount) {
+            return Err(invalid(
+                "amount_minor",
+                "Enter an amount in paise from 100 to 100000000000.",
+            ));
+        }
+        lock_open(&mut tx, reseller).await?;
+        let mut tx = tx.into_system().await?;
+        let day = today(tx.conn()).await?;
+        // The state decides about the tax, so it is needed before any payment.
+        tax::rule(tx.conn(), Buyer::Reseller(reseller), day)
+            .await
+            .map_err(|error| match error {
+                BillingError::NoProfile(_) => {
+                    BillingError::Conflict("Enter the billing address of this reseller first.")
+                }
+                other => other,
+            })?;
+        let id = Uuid::now_v7();
+        let added = sqlx::query!(
+            "INSERT INTO billing.payment_requests (id, buyer_reseller_id, purpose, description,
+                 amount_minor, expires_at, request_key, created_by)
+             VALUES ($1, $2, 'top_up', 'Wallet top-up', $3, now() + make_interval(days => $4), $5,
+                 $6)
+             ON CONFLICT (buyer_reseller_id, request_key) WHERE request_key IS NOT NULL
+                 DO NOTHING",
+            id,
+            reseller,
+            amount,
+            TOP_UP_DAYS,
+            key,
+            actor.user_id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if added == 0 {
+            let known = sqlx::query_scalar!(
+                "SELECT id FROM billing.payment_requests
+                 WHERE buyer_reseller_id = $1 AND request_key = $2",
+                reseller,
+                key
+            )
+            .fetch_one(tx.conn())
+            .await?;
+            let known = find_top_up(tx.conn(), known)
+                .await?
+                .filter(|known| known.amount_minor == amount);
+            return known.ok_or(KEY_USED);
+        }
+        let detail = json!({"amount_minor": amount});
+        let action = Action::WalletTopUpRequested;
+        self.record(
+            &mut tx,
+            actor,
+            (reseller, owner.tenant),
+            action,
+            detail,
+            client,
+        )
+        .await?;
+        let top_up = find_top_up(tx.conn(), id)
+            .await?
+            .ok_or(BillingError::Data("payment request"))?;
+        tx.commit().await?;
+        Ok(top_up)
+    }
+
+    pub async fn top_up_state(&self, actor: &Identity, id: Uuid) -> Result<TopUp, BillingError> {
+        let mut tx = self.begin(actor, Permission::BillingRead).await?;
+        let top_up = find_top_up(tx.conn(), id)
+            .await?
+            .ok_or(BillingError::NotFound)?;
+        // Also without the row policies nobody sees a foreign one.
+        resolve_reseller(&mut tx, top_up.reseller).await?;
+        tx.commit().await?;
+        Ok(top_up)
+    }
+
+    async fn record(
+        &self,
+        tx: &mut SystemTx,
+        actor: &Identity,
+        (reseller, tenant): (Uuid, Tenant),
+        action: Action,
+        detail: serde_json::Value,
+        client: &Client,
+    ) -> Result<(), sqlx::Error> {
+        resellermail_audit::record(
+            tx.conn(),
+            Event {
+                action,
+                actor: Some(actor.user_id),
+                resource: ("wallet", reseller),
+                tenant,
+                client: Some(client),
+                detail,
+            },
+        )
+        .await
+    }
+}
+
+async fn with_key(
+    conn: &mut PgConnection,
+    reseller: Uuid,
+    key: &str,
+) -> Result<Option<WalletEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        WalletEntry,
+        "SELECT id, sequence, kind, credit_minor, debit_minor, balance_after_minor, reference,
+                description, created_at
+         FROM reseller.wallet_ledger WHERE reseller_id = $1 AND request_key = $2",
+        reseller,
+        key
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+async fn find_top_up(conn: &mut PgConnection, id: Uuid) -> Result<Option<TopUp>, sqlx::Error> {
+    sqlx::query_as!(
+        TopUp,
+        r#"SELECT id, buyer_reseller_id AS "reseller!", amount_minor, currency, status,
+                  CASE WHEN status = 'open' THEN url END AS url, expires_at, created_at, paid_at
+           FROM billing.payment_requests WHERE id = $1 AND purpose = 'top_up'"#,
+        id
+    )
+    .fetch_optional(conn)
+    .await
+}

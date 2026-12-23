@@ -1,7 +1,7 @@
 //! Process lifecycle shared by the API and the workers: logging, dependency
 //! health checks, graceful shutdown.
 
-use std::net::SocketAddr;
+use std::{fmt::Display, net::SocketAddr, time::Duration};
 
 use anyhow::Context;
 use axum::Router;
@@ -105,6 +105,28 @@ pub async fn serve(settings: &Settings, router: Router) -> anyhow::Result<()> {
     Ok(())
 }
 
+const AFTER_ERROR: Duration = Duration::from_secs(10);
+
+/// A job loop: repeats `step` while it finds something to do. Never ends.
+pub async fn repeat<F, R, T, E>(idle: Duration, step: F) -> T
+where
+    F: Fn() -> R,
+    R: Future<Output = Result<bool, E>>,
+    E: Display,
+{
+    loop {
+        let pause = match step().await {
+            Ok(true) => continue,
+            Ok(false) => idle,
+            Err(error) => {
+                tracing::error!(%error, "cannot read or update the work");
+                AFTER_ERROR
+            }
+        };
+        tokio::time::sleep(pause).await;
+    }
+}
+
 /// Entry point of a background worker without jobs.
 pub async fn run_worker(name: &'static str) -> anyhow::Result<()> {
     run_worker_with(name, |_, _| Ok(std::future::pending())).await
@@ -119,12 +141,26 @@ pub async fn run_worker_with<F>(
 where
     F: Future<Output = anyhow::Result<()>>,
 {
+    let start = |settings: &Settings, pool| Ok((start(settings, pool)?, Vec::new()));
+    run_worker_with_checks(name, start).await
+}
+
+/// The same with readiness checks of its own.
+pub async fn run_worker_with_checks<F>(
+    name: &'static str,
+    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<(F, Vec<Box<dyn HealthCheck>>)>,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = anyhow::Result<()>>,
+{
     let settings = Settings::load()?;
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
     let pool = database_pool(&settings)?;
-    let jobs = start(&settings, pool.clone())?;
-    let router = health::router(base_checks(pool, redis_client(&settings)?));
+    let (jobs, own) = start(&settings, pool.clone())?;
+    let mut checks = base_checks(pool, redis_client(&settings)?);
+    checks.extend(own);
+    let router = health::router(checks);
     tokio::select! {
         served = serve(&settings, router) => served,
         stopped = jobs => stopped.and_then(|()| anyhow::bail!("the job loop ended")),

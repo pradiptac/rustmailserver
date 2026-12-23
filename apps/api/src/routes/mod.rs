@@ -14,6 +14,7 @@ mod prices;
 mod resellers;
 mod subscriptions;
 mod users;
+mod wallets;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -99,4 +100,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))
+        .routes(routes!(wallets::get))
+        .routes(routes!(wallets::entries))
+        .routes(routes!(wallets::adjust))
+        .routes(routes!(wallets::set_credit_limit))
+        .routes(routes!(wallets::top_up))
+        .routes(routes!(wallets::top_up_state))
 }

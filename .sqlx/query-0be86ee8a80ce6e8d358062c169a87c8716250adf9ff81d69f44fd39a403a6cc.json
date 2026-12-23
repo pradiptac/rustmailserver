@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT identity.tenant_active(NULL, $1) AS \"active!\",\n                      (SELECT count(*) FROM mail.domains\n                       WHERE customer_id = $1 AND status = 'pending') AS \"claims!\",\n                      (SELECT count(*) FROM mail.domains\n                       WHERE customer_id = $1 AND status <> 'deleted') AS \"count!\",\n                      l.state AS \"limits!\", l.domains AS \"most!\"\n               FROM billing.limits($1) l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "claims!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "limits!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "most!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0be86ee8a80ce6e8d358062c169a87c8716250adf9ff81d69f44fd39a403a6cc"
+}

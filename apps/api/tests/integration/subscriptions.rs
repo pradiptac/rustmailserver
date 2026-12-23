@@ -1284,19 +1284,14 @@ async fn the_plan_limits_everything() {
     )
     .await;
     active_domain(&m.s.w, customer, node).await;
-    run(
-        &m.s.w,
-        "UPDATE mail.mailboxes SET status = 'deleted' WHERE customer_id = $1
-        AND local_part = 'cara'",
-        customer,
-    )
-    .await;
-    run(
-        &m.s.w,
-        "DELETE FROM mail.addresses WHERE local_part = 'cara' AND customer_id = $1",
-        customer,
-    )
-    .await;
+    for table in [
+        "mail.addresses WHERE mailbox_id IN (SELECT id FROM mail.mailboxes
+             WHERE local_part = 'cara') AND",
+        "mail.mailboxes WHERE local_part = 'cara' AND",
+    ] {
+        let sql = format!("DELETE FROM {table} customer_id = $1");
+        run(&m.s.w, &sql, customer).await;
+    }
     patch(json!({"quota_bytes": GIB / 2})).await.expect(200);
     put(&["b"]).await.expect(200);
     for reply in [
