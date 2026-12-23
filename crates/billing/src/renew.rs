@@ -24,8 +24,9 @@ use crate::{
 
 /// From when on a direct customer can pay for the next period.
 const PAY_BEFORE_DAYS: i64 = 7;
-/// The provider does not accept less.
-const MIN_PAYMENT: i64 = 100;
+/// What can be asked for online.
+const PAYABLE: std::ops::RangeInclusive<i64> = 100..=100_000_000_000;
+const NOT_PAYABLE: BillingError = BillingError::Conflict("This amount cannot be paid online.");
 /// Notice of the message before the block, followed by its day.
 const LAST_DAY: &str = "last_day:";
 /// Notice that a payment link was still open when the block was due, with the day.
@@ -243,7 +244,9 @@ impl Visit<'_> {
                     return Ok(self.next_before_the_end(paying, error));
                 }
             };
-            self.ask(conn, &wanted, &lines).await?;
+            if let Err(failure) = self.ask(conn, &wanted, &lines).await {
+                error = Some(Unpaid::from(failure)?.as_str());
+            }
         }
         Ok(self.next_before_the_end(paying, error))
     }
@@ -420,6 +423,9 @@ impl Visit<'_> {
             Err(error) => return Unpaid::from(error).map(Some),
         };
         if self.is_direct() && total(&lines)? > 0 {
+            if !PAYABLE.contains(&total(&lines)?) {
+                return Unpaid::from(NOT_PAYABLE).map(Some);
+            }
             // After the block the customer orders again by itself.
             if may_ask && self.open.status != Status::Blocked {
                 self.ask(conn, &wanted, &lines).await?;
@@ -521,10 +527,8 @@ impl Visit<'_> {
         if amount == 0 {
             return Ok(());
         }
-        if amount < MIN_PAYMENT {
-            tracing::error!(subscription_id = %self.open.id,
-                "the price of a subscription is too low to be paid online");
-            return Ok(());
+        if !PAYABLE.contains(&amount) {
+            return Err(NOT_PAYABLE);
         }
         let known = sqlx::query!(
             r#"SELECT purpose, subscription_version AS "version!", plan_id AS "plan!",

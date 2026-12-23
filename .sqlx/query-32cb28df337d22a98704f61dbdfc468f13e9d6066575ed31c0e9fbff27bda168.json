@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id FROM reseller.wallet_ledger l\n                 JOIN reseller.resellers r ON r.id = l.reseller_id\n                 WHERE l.kind = 'manual_payment' AND r.parent_id IS NULL AND l.id > $1\n                   AND NOT EXISTS (SELECT 1 FROM billing.documents d WHERE d.ledger_entry_id = l.id)\n                   AND (SELECT t.receipt_vouchers AND t.gstin IS NOT NULL\n                        FROM billing.tax_settings t\n                        WHERE t.valid_from <= (l.created_at AT TIME ZONE 'Asia/Kolkata')::date\n                        ORDER BY t.valid_from DESC, t.id DESC LIMIT 1)\n                 ORDER BY l.id LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.wallet_ledger",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "32cb28df337d22a98704f61dbdfc468f13e9d6066575ed31c0e9fbff27bda168"
+}
