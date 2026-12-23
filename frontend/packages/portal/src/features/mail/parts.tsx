@@ -152,16 +152,18 @@ export function AddressField({ label, domains, fixed, error }: {
             autoFocus
             className={`${look} min-w-32 flex-1`}
           />
-          <span aria-hidden>@</span>
           {rows.length === 1 ? (
             <>
-              <span className="min-w-0 break-all">{first.name}</span>
+              <span className="min-w-0 break-all">@{first.name}</span>
               <input type="hidden" name="at" value={first.name} />
             </>
           ) : (
-            <select name="at" aria-label="Domain" className="select min-w-32 flex-1">
-              {rows.map((row) => <option key={row.id}>{row.name}</option>)}
-            </select>
+            <span className="flex min-w-40 flex-1 items-center gap-2">
+              <span aria-hidden>@</span>
+              <select name="at" aria-label="Domain" className="select min-w-0 flex-1">
+                {rows.map((row) => <option key={row.id}>{row.name}</option>)}
+              </select>
+            </span>
           )}
         </div>
       )}

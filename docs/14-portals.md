@@ -57,3 +57,12 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Prices:** "Plans" shows what a plan costs the reseller, "My prices" what it takes, with the margin. A reseller never sees what its master pays.
 - **Dashboard:** the API counts the renewals of the next 7 days but does not say what they cost. So the portal only warns when the wallet is empty.
 - **Preview of the brand colour:** `lib/brand-colors.ts` repeats the calculation of `crates/brands/src/color.rs`. The browser test compares both.
+
+## Customer portal
+
+- **Three kinds of people:** an administrator, staff with chosen permissions (without any, only the dashboard and support), and customers who buy from the platform itself. Only the last see invoices; the others get them from their reseller.
+- **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. The name of the platform appears in one place only, the DNS record that proves a domain (`_resellermail`), because the API gives it.
+- **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
+- **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
+- **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
+- **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.

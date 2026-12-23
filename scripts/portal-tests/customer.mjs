@@ -200,6 +200,33 @@ await dialog.waitFor({ state: "hidden" });
 await until("sign-in with the new password", () => opens(address, own));
 assert.equal(await opens(address, password), false, "the old password has to end");
 password = own;
+const made = await fetch(`${MAIL}/jmap/`, {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    authorization: `Basic ${Buffer.from(`${address}:${password}`).toString("base64")}`,
+  },
+  body: JSON.stringify({
+    using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+    methodCalls: [["x:AppPassword/set", { create: { n: { description: "Portal phone" } } }, "0"]],
+  }),
+});
+const app = (await made.json()).methodResponses[0][1].created.n.secret;
+assert(await opens(address, app));
+// The API asks the mail server once a minute at most.
+for (let i = 0; i < 10 && !(await page.getByText("Portal phone").isVisible()); i++) {
+  await page.waitForTimeout(10_000);
+  await page.reload();
+  await settled(page);
+}
+await page.getByText("Portal phone").waitFor();
+await button("Revoke all").click();
+await button("Revoke all", dialog).click();
+await until("a revoked app password is refused", async () => !(await opens(address, app)));
+await page.getByText("Portal phone").waitFor({ state: "hidden", timeout: 60_000 });
+assert(await opens(address, password), "the password of the mailbox stays");
+step("app passwords of the owner are listed and revoked");
+
 await button("Suspend").click();
 await button("Suspend mailbox", dialog).click();
 await page.getByText("This mailbox is suspended").waitFor();
