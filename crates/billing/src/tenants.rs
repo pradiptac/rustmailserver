@@ -74,6 +74,8 @@ async fn close(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingErr
 /// The paid period stays. The next one is charged to the new chain, so that has
 /// to sell the plan.
 async fn moved(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingError> {
+    // Also of subscriptions that have ended.
+    forget_sale_price(conn, customer).await?;
     let Some(open) = lock_open(conn, customer).await? else {
         return Ok(());
     };
@@ -125,7 +127,6 @@ async fn moved(conn: &mut PgConnection, customer: Uuid) -> Result<(), BillingErr
     )
     .execute(&mut *conn)
     .await?;
-    forget_sale_price(conn, customer).await?;
     withdraw(conn, open.id).await?;
     if target_gone {
         let action = Action::SubscriptionChanged;

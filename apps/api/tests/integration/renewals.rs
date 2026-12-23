@@ -1204,6 +1204,44 @@ async fn t_plan(w: &World, subscription: Uuid) -> Uuid {
     state(w, subscription).await.plan_id
 }
 
+/// What the old reseller asked for is none of the new one's business.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_moved_customer_forgets_the_price_of_the_old_reseller() {
+    let Shop { w, t, plan, boss } = shop().await;
+    let platform = w.sign_in(&boss).await;
+    for pending in [false, true] {
+        let customer = w.customer(Some(t.reseller)).await;
+        let id = subscribe(&w, customer, plan, 5).await;
+        sqlx::query(
+            "UPDATE billing.subscriptions SET sale_base_minor = 77,
+                 sale_extra_mailbox_minor = 7, status = 'ended', ended_at = now() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        if pending {
+            let next = subscribe(&w, customer, plan, 5).await;
+            sqlx::query(
+                "UPDATE billing.subscriptions SET status = 'pending', period_start = NULL,
+                     period_end = NULL, anchor_day = NULL, sale_base_minor = 77 WHERE id = $1",
+            )
+            .bind(next)
+            .execute(&w.root)
+            .await
+            .unwrap();
+        }
+        let path = format!("customers/{customer}/move");
+        post(&w, &platform, &path, json!({"reseller": t.sibling}))
+            .await
+            .expect(200);
+        let known = "SELECT count(*) FROM billing.subscriptions WHERE customer_id = $1
+                     AND num_nonnulls(sale_base_minor, sale_extra_mailbox_minor) > 0";
+        assert_eq!(w.count(known, customer).await, 0, "{pending}");
+    }
+}
+
 /// Moving on every day must not put the block off.
 #[tokio::test]
 #[ignore = "needs services"]
