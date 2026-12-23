@@ -998,15 +998,18 @@ async fn blocking_does_not_wait_behind_an_import() {
     mailbox(&w, &token, &id, "suspend", because("abuse"))
         .await
         .expect(200);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let access = w.engine.access(ANNA);
+    // Overtaking shows in the number of imported mailboxes, not in the time, which
+    // depends on how busy this machine is.
+    let refused = async {
+        while w.engine.access(ANNA) != Some(AccountAccess::Refused) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let blocked = tokio::time::timeout(Duration::from_secs(30), refused).await;
     let imported = w.engine.accounts.lock().unwrap().len();
     running.abort();
-    assert_eq!(access, Some(AccountAccess::Refused));
-    assert!(
-        imported < 30,
-        "the import was too fast to prove anything: {imported}"
-    );
+    blocked.expect("the mailbox was not blocked");
+    assert!(imported < 30, "blocked only after {imported} imports");
 }
 
 // Comparison ------------------------------------------------------------------------
