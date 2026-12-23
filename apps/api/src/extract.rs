@@ -168,6 +168,25 @@ impl FromRequestParts<AppState> for IdempotencyKey {
     }
 }
 
+/// The `Idempotency-Key` header where money moves: an answer that got lost must
+/// not lead to a second payment.
+pub struct RequiredKey(pub String);
+
+impl FromRequestParts<AppState> for RequiredKey {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        let IdempotencyKey(key) = IdempotencyKey::from_request_parts(parts, state).await?;
+        key.map(Self).ok_or_else(|| {
+            ApiError::invalid(
+                "Idempotency-Key",
+                "Send this header with a new random value for each request.",
+            )
+            .into()
+        })
+    }
+}
+
 pub struct Params<T>(pub T);
 
 impl<T: DeserializeOwned> FromRequestParts<AppState> for Params<T> {
