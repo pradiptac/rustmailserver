@@ -894,6 +894,31 @@ async fn a_change_during_the_work_is_not_lost() {
     assert_eq!(account.settings.access, AccountAccess::Refused);
     assert_ne!(account.password, before);
     assert_eq!(show(&w, &token, &id).await["pending"], false);
+
+    // Each of the two on its own stays urgent as well.
+    for action in ["restore", "password", "suspend"] {
+        let change = json!({"display_name": action});
+        call(&w, &token, "PATCH", &path, change).await.expect(200);
+        *w.engine.slow.lock().unwrap() = Some(Duration::from_millis(400));
+        let worker = w.mailbox_worker();
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let body = match action {
+                "password" => json!({"password": PASSWORD}),
+                "suspend" => because("admin"),
+                _ => Value::Null,
+            };
+            let reply = mailbox(&w, &token, &id, action, body).await;
+            assert!(reply.status.is_success());
+        };
+        let (done, ()) = tokio::join!(worker.run_once(Lane::Mailboxes), meanwhile);
+        assert!(done.unwrap());
+        *w.engine.slow.lock().unwrap() = None;
+        let urgent = w.mailbox_worker().run_once(Lane::Urgent).await.unwrap();
+        assert_eq!(urgent, action != "restore", "{action}");
+        w.provision().await;
+        assert_eq!(show(&w, &token, &id).await["pending"], false);
+    }
 }
 
 #[tokio::test]
@@ -1478,4 +1503,91 @@ async fn an_import_for_two_customers_locks_neither() {
     let reply = tokio::time::timeout(Duration::from_secs(3), import).await;
     let reply = reply.expect("waits for a lock").expect(422);
     assert!(reply.body["error"]["fields"]["csv"].is_string());
+}
+
+/// Without the row policies of the database, which would otherwise hide a
+/// missing filter in a query.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn queries_alone_separate_the_mail_of_tenants() {
+    let w = World::new().await;
+    let t = w.tree().await;
+    w.check_node().await;
+    let owner = w.sign_in(&t.customer_admin).await;
+    let domain = active(&w, &owner, "example.com").await;
+    let anna = id_of(create(&w, &owner, ANNA).await.expect(202).data());
+    let to = ["x@example.org"];
+    let team = forward(&w, &owner, "team@example.com", &to)
+        .await
+        .expect(202);
+    let team = id_of(team.data());
+    let csv = json!({"csv": "address\nben@example.com\n"});
+    let import = call(&w, &owner, "POST", "/mailboxes/import", csv.clone())
+        .await
+        .expect(202);
+    let import = id_of(import.data());
+    w.sql(
+        "DO $$ DECLARE t regclass; BEGIN
+           FOREACH t IN ARRAY ARRAY['mail.mailboxes', 'mail.addresses', 'mail.mail_forwarders',
+               'mail.mailbox_imports', 'mail.mailbox_usage_snapshots', 'mail.domains',
+               'customer.customers', 'reseller.resellers']::regclass[] LOOP
+             EXECUTE format('ALTER TABLE %s DISABLE ROW LEVEL SECURITY', t);
+           END LOOP; END $$",
+    )
+    .await;
+    for user in [
+        &t.sibling_admin,
+        &t.sibling_customer_admin,
+        &t.master_customer_admin,
+    ] {
+        let token = w.sign_in(user).await;
+        let (one, other) = (format!("/mailboxes/{anna}"), format!("/forwarders/{team}"));
+        for (method, path, body) in [
+            ("GET", one.clone(), Value::Null),
+            ("PATCH", one.clone(), json!({"display_name": "x"})),
+            ("DELETE", one.clone(), Value::Null),
+            ("PUT", format!("{one}/aliases"), json!({"aliases": []})),
+            (
+                "POST",
+                format!("{one}/password"),
+                json!({"password": PASSWORD}),
+            ),
+            ("POST", format!("{one}/suspend"), because("abuse")),
+            ("POST", format!("{one}/restore"), Value::Null),
+            ("GET", format!("/mailboxes/imports/{import}"), Value::Null),
+            ("GET", other.clone(), Value::Null),
+            ("PATCH", other.clone(), json!({"destinations": to})),
+            ("DELETE", other, Value::Null),
+            (
+                "GET",
+                format!("/mailboxes?customer={}", t.customer),
+                Value::Null,
+            ),
+            (
+                "GET",
+                format!("/forwarders?customer={}", t.customer),
+                Value::Null,
+            ),
+        ] {
+            let reply = call(&w, &token, method, &path, body).await;
+            assert_eq!(reply.status, 404, "{method} {path}");
+        }
+        for path in [
+            "/mailboxes".to_owned(),
+            "/forwarders".into(),
+            format!("/mailboxes?domain={domain}"),
+            format!("/mailboxes?import={import}"),
+            format!("/forwarders?domain={domain}"),
+        ] {
+            let list = call(&w, &token, "GET", &path, Value::Null).await;
+            assert_eq!(list.expect(200).data(), &json!([]), "{path}");
+        }
+        create(&w, &token, "new@example.com").await.expect(422);
+        forward(&w, &token, "new@example.com", &to)
+            .await
+            .expect(422);
+        let reply = call(&w, &token, "POST", "/mailboxes/import", csv.clone()).await;
+        assert!(reply.expect(422).body["error"]["fields"]["2.address"].is_string());
+    }
+    assert_eq!(show(&w, &owner, &anna).await["status"], "provisioning");
 }
