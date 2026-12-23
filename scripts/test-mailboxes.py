@@ -305,6 +305,8 @@ admin = f"mailboxes-{RUN}@platform.test"
 sign_in(admin)
 try:
     customer = call("POST", "/customers", {"name": f"Mailboxes {RUN}"}, 201)["id"]
+    # This is not about subscriptions.
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
     try:
         main(customer)
     finally:

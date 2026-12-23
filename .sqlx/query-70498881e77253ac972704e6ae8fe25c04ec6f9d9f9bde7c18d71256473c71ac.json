@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n         SET status = 'ended', ended_at = now(), next_plan_id = NULL, next_interval = NULL,\n             next_extra_mailboxes = NULL, version = version + 1\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70498881e77253ac972704e6ae8fe25c04ec6f9d9f9bde7c18d71256473c71ac"
+}

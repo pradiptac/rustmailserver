@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.plans (id, name, description, mailboxes, storage_bytes, domains,\n                 forwarders, aliases, api_access)\n             VALUES ($1, $2, nullif($3, ''), $4, $5, $6, $7, $8, $9)\n             ON CONFLICT (lower(name)) WHERE status = 'active' DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63947d7cea28793aad9deecf896ecbfde978cfd7c9d17024917e615809852b57"
+}

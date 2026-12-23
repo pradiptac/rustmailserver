@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.prices SET ended_at = now()\n             WHERE plan_id = $1 AND interval = $2 AND ended_at IS NULL\n               AND seller_id IS NOT DISTINCT FROM $3\n               AND buyer_reseller_id IS NOT DISTINCT FROM $4\n               AND buyer_customer_id IS NOT DISTINCT FROM $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "39944b5edf2b885626f3b5e847e216d9f720ad4d7c9d11912363425f189ac405"
+}

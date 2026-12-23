@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT purpose, subscription_id, subscription_version AS \"version!\",\n                  plan_id AS \"plan!\", interval AS \"interval!\",\n                  extra_mailboxes AS \"extra_mailboxes!\", charges, created_at\n           FROM billing.payment_requests WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "subscription_version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plan!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "interval!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "extra_mailboxes!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "extra_mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "charges",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "charges"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "89e9e056a6c1869bcfc43a2ace3f2e151c4872490ed233172a69ca7d7c9ce1bb"
+}
