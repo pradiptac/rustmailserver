@@ -127,7 +127,9 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     let limits = Limits::new(redis.clone())?;
     let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies);
     if settings.razorpay.key_secret.is_some() {
-        bail!("razorpay.key_secret is only for the billing worker; this process faces the internet");
+        bail!(
+            "razorpay.key_secret is only for the billing worker; this process faces the internet"
+        );
     }
     match settings.razorpay.webhook_secret.clone() {
         Some(current) => {
