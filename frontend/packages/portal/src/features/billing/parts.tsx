@@ -52,7 +52,7 @@ export function lastDay(end: string) {
 export const period = (start: string, end: string) => `${date(start)} – ${date(lastDay(end))}`;
 
 export type Includes = Pick<Plan, "aliases" | "api_access" | "domains" | "forwarders" | "mailboxes" | "storage_bytes">;
-const plural = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
+export const plural = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
 export const includes = (plan: Includes) =>
   `${plural(plan.mailboxes, "mailbox", "mailboxes")} with ${bytes(plan.storage_bytes)} each, ${plural(plan.domains, "domain", "domains")}`;

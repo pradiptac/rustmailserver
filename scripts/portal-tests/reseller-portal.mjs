@@ -116,14 +116,22 @@ await buy.waitFor();
 await shoot(page, SHOTS, "50-order");
 const amount = paise(await buy.innerText());
 assert(amount >= 299_00, "a month costs at least its price without tax");
-await buy.evaluate((element) => { element.click(); element.click(); });
+// The answer to the first attempt gets lost, after the API has carried it out.
+const orders = (url) => url.pathname === "/api/v1/subscriptions";
+await page.route(orders, async (route) => {
+  await route.fetch();
+  await route.abort();
+}, { times: 1 });
+await buy.click();
+await dialog(page).getByRole("alert").filter({ hasText: /\S/ }).waitFor();
+await buy.click();
 await page.getByRole("heading", { name: `Subscription of ${customer}` }).waitFor();
 await settled(page);
 const subscription = new URL(page.url()).pathname;
 assert.equal(await fact(page, "Status"), "Active");
 assert.match(await fact(page, "Your customer pays you"), /₹598\.00 per month/);
 assert.equal(before - (await balance(page, "/wallet")), amount);
-step("order: two clicks charge the shown amount once");
+step("order: another attempt after a lost answer charges the shown amount once");
 
 // More counts at once, less from the next period.
 const change = async (plan, submit) => {
@@ -166,6 +174,8 @@ await page.getByRole("heading", { name: "Wallet of Coastal Web Studio" }).waitFo
 await settled(page);
 const wallet = new URL(page.url()).pathname;
 const first = await balance(page, wallet);
+const rows = page.locator("#content tbody tr");
+const entries = await rows.count();
 const pay = async () => {
   await button(page, "Enter a payment").click();
   await dialog(page).getByLabel("Amount (₹)").fill("1,250.75");
@@ -175,6 +185,7 @@ const pay = async () => {
 await pay();
 await gone(page);
 await page.getByText(`NEFT ${id}`).first().waitFor();
+assert.equal(await rows.count(), Math.min(entries + 1, 50), "an older entry has left the list");
 assert.equal((await balance(page, wallet)) - first, 1250_75);
 await pay();
 await dialog(page).getByText("already entered").waitFor();
@@ -189,7 +200,7 @@ await shoot(seller, SHOTS, "53-wallet-kept-by-master");
 await button(page, `Take back the payment NEFT ${id}`).click();
 await button(dialog(page), "Take back payment").click();
 await gone(page);
-await page.getByText("taken back later").waitFor();
+await page.getByText(`NEFT ${id} · taken back later`).waitFor();
 assert.equal(await button(page, `Take back the payment NEFT ${id}`).count(), 0);
 assert.equal(await balance(page, wallet), first);
 step("payment of a reseller: entered once, seen there, taken back; nobody tops it up online");
@@ -215,7 +226,8 @@ step(`top-up: ${(await refused.count()) ? "refused, because online payment is no
 // Brand: the preview shows what the API makes of a colour.
 await go(page, "/brand");
 const color = page.getByLabel("Main colour", { exact: true });
-const usual = await color.inputValue();
+// Of scripts/demo-data.py, not what is there: an interrupted run may have left another one.
+const usual = "#1d4ed8";
 const shown = async () =>
   page.locator("[data-theme]").evaluateAll((boxes) =>
     boxes.slice(0, 4).map((box) => [box.style.getPropertyValue("--color-primary"), box.style.getPropertyValue("--color-primary-content")]),

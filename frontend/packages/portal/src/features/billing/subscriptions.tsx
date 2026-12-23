@@ -16,7 +16,7 @@ import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { OrderForm } from "./order";
-import { Hint, includes, includesMore, known, lastDay, mailboxesOf, options, PAID, per, period, STATUS, total } from "./parts";
+import { Hint, includes, includesMore, known, lastDay, mailboxesOf, options, PAID, per, period, plural, STATUS, total } from "./parts";
 
 /** What happens next, in a few words. */
 export function outlook(row: Subscription) {
@@ -51,7 +51,7 @@ export function Subscriptions({ customer, reseller, section }: {
       cell: (row) => (
         <>
           <LinkTo to="subscription" id={row.id}>{row.plan.name}</LinkTo>
-          <span className="block text-sm font-normal text-base-content/75">{number(mailboxesOf(row))} mailboxes</span>
+          <span className="block text-sm font-normal text-base-content/75">{plural(mailboxesOf(row), "mailbox", "mailboxes")}</span>
         </>
       ),
     },

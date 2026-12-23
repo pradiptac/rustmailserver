@@ -49,7 +49,7 @@ function Offers({ offers, chosen }: { offers: Offer[]; chosen: Interval }) {
   const offer = offers.find((one) => one.interval === chosen);
   if (!offer) return <span className="text-sm text-base-content/75">Not sold {per(chosen)}</span>;
   return (
-    <span className="text-right tabular-nums">
+    <span className="sm:text-right tabular-nums">
       {price(offer)}
       <span className="block text-sm text-base-content/75">{per(chosen)}, without tax</span>
     </span>
