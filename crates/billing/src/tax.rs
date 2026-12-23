@@ -32,7 +32,7 @@ impl Rule {
 pub async fn rule(conn: &mut PgConnection, buyer: Buyer, day: Date) -> Result<Rule, BillingError> {
     let seller = sqlx::query!(
         "SELECT rate_bp, sac, state_code FROM billing.tax_settings
-         WHERE valid_from <= $1 ORDER BY valid_from DESC LIMIT 1",
+         WHERE valid_from <= $1 ORDER BY valid_from DESC, id DESC LIMIT 1",
         day
     )
     .fetch_optional(&mut *conn)

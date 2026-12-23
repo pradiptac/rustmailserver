@@ -133,10 +133,10 @@ impl From<BillingError> for Failure {
             BillingError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             BillingError::Conflict(message) => conflict(message),
             BillingError::Invalid { field, message } => ApiError::invalid(field, message),
-            // Without saying whose.
-            BillingError::NoProfile(_) => {
-                conflict("A billing address is missing. It has to be entered first.")
-            }
+            // Does not say whose, because that may be above the caller.
+            BillingError::NoProfile(_) => conflict(
+                "A billing address is missing. Enter yours, or ask your seller to complete theirs.",
+            ),
             BillingError::NoPrice(_) => conflict("This is not for sale."),
             BillingError::Rbac(error) => return error.into(),
             BillingError::Auth(error) => return error.into(),

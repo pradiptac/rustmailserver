@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.number_series AS s (kind, fiscal_year, last_number)\n             VALUES ($1, $2, 1)\n             ON CONFLICT (kind, fiscal_year) DO UPDATE SET last_number = s.last_number + 1\n             RETURNING last_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.number_series",
+            "name": "last_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1f2a83e19566242836b846649b6035a2ce3a29ee5f7c170688346306d4111058"
+}

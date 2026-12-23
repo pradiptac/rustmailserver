@@ -8,6 +8,7 @@ mod abuse;
 mod api_keys;
 mod charging;
 mod database;
+mod documents;
 mod domains;
 mod internet;
 mod mail_nodes;

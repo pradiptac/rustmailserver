@@ -5,15 +5,19 @@ mod account;
 mod api_keys;
 mod audit;
 mod auth;
+mod billing_profiles;
+mod credit_notes;
 mod customers;
 mod domains;
 mod forwarders;
+mod invoices;
 mod mail_nodes;
 mod mailboxes;
 mod plans;
 mod prices;
 mod resellers;
 mod subscriptions;
+mod tax_settings;
 mod users;
 mod wallets;
 
@@ -109,4 +113,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(wallets::set_credit_limit))
         .routes(routes!(wallets::top_up))
         .routes(routes!(wallets::top_up_state))
+        .routes(routes!(tax_settings::list, tax_settings::add))
+        .routes(routes!(billing_profiles::get, billing_profiles::put))
+        .routes(routes!(invoices::list))
+        .routes(routes!(invoices::get))
+        .routes(routes!(invoices::charges))
+        .routes(routes!(credit_notes::issue))
 }

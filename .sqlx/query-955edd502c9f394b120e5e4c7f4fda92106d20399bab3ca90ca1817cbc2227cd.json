@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.position, i.charge_id AS charge, i.description,\n                  c.period_start AS \"period_start?\", c.period_end AS \"period_end?\", i.sac,\n                  i.tax_rate_bp, i.net_minor, i.cgst_minor, i.sgst_minor, i.igst_minor\n           FROM billing.document_items i LEFT JOIN billing.charges c ON c.id = i.charge_id\n           WHERE i.document_id = $1 ORDER BY i.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "position",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "charge",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "charge_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "period_start?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "period_end?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sac",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "sac"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tax_rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "tax_rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "net_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "net_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "cgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "sgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "sgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "igst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "igst_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "955edd502c9f394b120e5e4c7f4fda92106d20399bab3ca90ca1817cbc2227cd"
+}

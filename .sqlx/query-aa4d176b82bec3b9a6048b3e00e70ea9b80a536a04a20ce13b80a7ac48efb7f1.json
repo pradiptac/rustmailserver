@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rate_bp, sac, state_code FROM billing.tax_settings\n         WHERE valid_from <= $1 ORDER BY valid_from DESC LIMIT 1",
+  "query": "SELECT rate_bp, sac, state_code FROM billing.tax_settings\n         WHERE valid_from <= $1 ORDER BY valid_from DESC, id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "bf845f53efcc8e7ef9ea0b900565dae05b25964a55589a08449c8ef4e6497dd3"
+  "hash": "aa4d176b82bec3b9a6048b3e00e70ea9b80a536a04a20ce13b80a7ac48efb7f1"
 }

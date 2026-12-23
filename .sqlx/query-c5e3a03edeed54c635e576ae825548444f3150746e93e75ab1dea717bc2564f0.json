@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM billing.charges c\n                   WHERE c.seller_id IS NULL AND c.buyer_reseller_id IS NOT NULL\n                     AND c.total_minor > 0\n                     AND num_nonnulls(c.sac, c.seller_state, c.buyer_state) < 3\n                     AND c.created_at < $1::date::timestamp AT TIME ZONE 'Asia/Kolkata')\n               AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c5e3a03edeed54c635e576ae825548444f3150746e93e75ab1dea717bc2564f0"
+}
