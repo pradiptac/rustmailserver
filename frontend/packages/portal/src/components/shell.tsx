@@ -179,7 +179,7 @@ export function Shell({
     );
   }
 
-  const entries = menuFor(portal, me);
+  const entries = menuFor(portal, me, home);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
