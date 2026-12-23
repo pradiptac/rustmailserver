@@ -86,6 +86,7 @@ impl MailQueue for FakeQueue {
         Ok(QueuePage {
             total: messages.len() as u64,
             messages,
+            complete: true,
         })
     }
     async fn retry_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {

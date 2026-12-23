@@ -5,7 +5,8 @@ init        completes bootstrap mode: PostgreSQL store, host name, log output
 relay       development only: sends all outside mail to the host given as
             HOST:PORT, so that test mail never leaves the machine
 create-keys creates the control-plane service account and its API keys, and
-            prints them as NAME=secret lines; earlier keys stop working
+            prints them as NAME=secret lines; everything that gave access to
+            the account before stops working
 
 All can be repeated. Reads STALWART_URL and STALWART_RECOVERY_PASSWORD.
 """
@@ -171,18 +172,21 @@ def create_keys():
                 **permissions(("QueuedMessage",), ("Get", "Query", "Update", "Destroy")),
             },
         ),
-        # Can count waiting messages and nothing else.
+        # Can count waiting messages, also by sender or recipient, but not read
+        # them. Stalwart has no narrower permission.
         "STALWART_MONITOR_KEY": (
             "ResellerMail monitoring",
             {"authenticate": True, **permissions(("QueuedMessage",), ("Query",))},
         ),
     }
-    # Secrets are shown only once, so keys of an earlier run are replaced.
-    descriptions = [description for description, _ in keys.values()]
-    existing = call("x:ApiKey/get", {"accountId": account, "ids": None})["list"]
-    stale = [k["id"] for k in existing if k["description"] in descriptions]
-    if stale:
-        call("x:ApiKey/set", {"accountId": account, "destroy": stale})
+    # Secrets are shown only once, so new keys are needed each time. All old
+    # access goes, not only our own keys: whoever stole the provisioning key may
+    # have made further ones with it.
+    for kind in ("ApiKey", "AppPassword"):
+        old = call(f"x:{kind}/get", {"accountId": account, "ids": None})["list"]
+        if old:
+            stale = [entry["id"] for entry in old]
+            call(f"x:{kind}/set", {"accountId": account, "destroy": stale})
     for name, (description, allowed) in keys.items():
         created = call(
             "x:ApiKey/set",

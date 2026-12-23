@@ -150,6 +150,52 @@ async fn a_node_that_nobody_checks_is_unknown() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn a_node_that_never_answered_is_not_up() {
+    let w = World::new().await;
+    let token = admin(&w).await;
+    *w.queue.fails.lock().unwrap() = Some(unavailable());
+    for state in ["unknown", "unknown", "down"] {
+        age(&w, 20).await;
+        let id = w.check_node().await;
+        assert_eq!(shown(&w, &token, id).await["state"], state);
+    }
+}
+
+/// What happened while nobody looked is not known.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn failures_before_a_gap_do_not_count() {
+    let w = World::new().await;
+    let token = admin(&w).await;
+    let id = w.check_node().await;
+    age(&w, 20).await;
+    *w.queue.fails.lock().unwrap() = Some(unavailable());
+    w.check_node().await;
+    age(&w, 20).await;
+    w.check_node().await;
+    assert_eq!(shown(&w, &token, id).await["state"], "up");
+    age(&w, 5 * 86400).await;
+    for state in ["unknown", "unknown", "down"] {
+        age(&w, 20).await;
+        w.check_node().await;
+        assert_eq!(shown(&w, &token, id).await["state"], state);
+    }
+    let since = shown(&w, &token, id).await["down_since"].clone();
+    let format = &time::format_description::well_known::Rfc3339;
+    let since = time::OffsetDateTime::parse(since.as_str().unwrap(), format).unwrap();
+    assert!(time::OffsetDateTime::now_utc() - since < time::Duration::minutes(2));
+
+    // The gap may also follow a success.
+    *w.queue.fails.lock().unwrap() = None;
+    w.check_node().await;
+    age(&w, 600).await;
+    *w.queue.fails.lock().unwrap() = Some(unavailable());
+    w.check_node().await;
+    assert_eq!(shown(&w, &token, id).await["state"], "unknown");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn registering_again_changes_only_the_host_name() {
     let w = World::new().await;
     let token = admin(&w).await;
@@ -400,7 +446,7 @@ async fn the_queue_is_shown_and_the_look_is_recorded() {
     let reply = w.get(&path).token(&token).send().await.expect(200);
     assert_eq!(
         reply.data(),
-        &json!({"total": 1, "messages": [{
+        &json!({"total": 1, "complete": true, "messages": [{
             "id": "a1", "sender": "a@example.com", "size": 1234,
             "created_at": "2026-01-02T03:04:05Z", "next_attempt_at": "2026-01-02T04:00:00Z",
             "recipients": [

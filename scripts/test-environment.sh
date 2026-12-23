@@ -44,7 +44,7 @@ refused API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evi
 pass "no mail key reads settings, provisioning cannot create administrators"
 
 # Whoever may "get" queued messages can also download their content, so only
-# one key may, and it can do nothing else.
+# one key may, and it can do nothing else. The monitoring key may count.
 allowed QUEUE x:QueuedMessage/get '{"ids":[]}'
 allowed MONITOR x:QueuedMessage/query '{}'
 for key in API MONITOR; do refused "$key" x:QueuedMessage/get '{"ids":[]}'; done
@@ -53,7 +53,7 @@ for key in QUEUE MONITOR; do
   for object in Domain Account MailingList MailRule ApiKey; do refused "$key" "x:$object/query" '{}'; done
   refused "$key" Mailbox/get '{"ids":null}'
 done
-pass "queue and monitoring keys reach only the queue; monitoring only counts"
+pass "queue and monitoring keys reach only the queue; monitoring cannot read an entry"
 
 name="probe$RANDOM"
 jmap API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"}}}}" >/dev/null

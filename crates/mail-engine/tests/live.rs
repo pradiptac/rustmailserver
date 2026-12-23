@@ -553,10 +553,13 @@ async fn queue_is_watched_retried_and_cancelled() {
     )
     .unwrap();
     let outside = |name: &str| format!("{name}-{}@outside.example", Uuid::new_v4().simple());
-    let (kept, cancelled) = (outside("kept"), outside("cancelled"));
+    // Capital letters stay in the queue, but must not matter for a search.
+    let (kept, cancelled) = (outside("Kept"), outside("cancelled"));
     refuse_outside_mail(true).await;
     // One recipient here, one outside: only the second has to wait.
     send(&alice, PASSWORD, &format!("{bob}, {kept}"), "kept".into()).unwrap();
+    // Due times have whole seconds.
+    tokio::time::sleep(Duration::from_secs(2)).await;
     send(&alice, PASSWORD, &cancelled, "cancelled".into()).unwrap();
     wait_for_inbox(&bob, PASSWORD, 1);
 
@@ -577,6 +580,12 @@ async fn queue_is_watched_retried_and_cancelled() {
     .await;
     assert_eq!(page.total, 2);
     assert!(page.messages.iter().all(|m| m.sender == alice));
+    // The next attempt first, also when not everything fits.
+    let due = |page: &QueuePage| page.messages[0].next_attempt_at.unwrap();
+    assert!(due(&page) <= page.messages[1].next_attempt_at.unwrap());
+    let shorter = queue.queued_messages(Some(&sender), 1).await.unwrap();
+    assert_eq!((shorter.messages.len(), shorter.total), (1, 2));
+    assert_eq!(due(&shorter), due(&page));
     // Other tests use the queue too, so there may be more.
     assert!(monitor.queue_length().await.unwrap() >= 2);
     assert!(
@@ -591,6 +600,9 @@ async fn queue_is_watched_retried_and_cancelled() {
         let queue = &queue;
         async move { queue.queued_messages(Some(&address), 50).await.unwrap() }
     };
+    for spelling in [kept.to_lowercase(), kept.to_uppercase()] {
+        assert_eq!(find(spelling).await.total, 1);
+    }
     let waiting = find(kept.clone()).await;
     let kept_id = waiting.messages[0].id.clone();
     let recipient = waiting.messages[0].recipients.iter();
@@ -602,11 +614,12 @@ async fn queue_is_watched_retried_and_cancelled() {
 
     let cancelled_id = find(cancelled.clone()).await.messages[0].id.clone();
     queue.cancel_message(&cancelled_id).await.unwrap();
-    queue.cancel_message(&cancelled_id).await.unwrap();
-    assert_eq!(
+    for again in [
+        queue.cancel_message(&cancelled_id).await,
         queue.retry_message(&cancelled_id).await,
-        Err(MailError::NotFound)
-    );
+    ] {
+        assert_eq!(again, Err(MailError::NotFound));
+    }
 
     // The next attempt would be minutes away, so an early arrival is the retry.
     refuse_outside_mail(false).await;

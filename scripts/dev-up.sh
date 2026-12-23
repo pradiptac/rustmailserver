@@ -42,6 +42,14 @@ fi
 mail_keys="$(grep -cE '^STALWART_(API|QUEUE|MONITOR)_KEY=.' .env || true)"
 if [[ "$mail_keys" != 3 ]]; then
   echo "==> Setting up the mail node"
+  # Without the variable the container is recreated and the administrator gone.
+  # Must also happen when a step fails; if it cannot, the server is stopped.
+  end_recovery() {
+    unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_PASSWORD
+    rm -f .env.new
+    compose up -d --wait stalwart || { compose stop stalwart; return 1; }
+  }
+  trap end_recovery EXIT
   recovery_password="$(secret)"
   export STALWART_RECOVERY_ADMIN="recovery:$recovery_password"
   compose up -d --wait postgres stalwart
@@ -61,8 +69,8 @@ if [[ "$mail_keys" != 3 ]]; then
     { grep -vE '^STALWART_(API|QUEUE|MONITOR)_KEY=' .env; echo "$keys"; } > .env.new
   )
   mv .env.new .env
-  # The next `up` recreates the container without the recovery administrator.
-  unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_PASSWORD
+  trap - EXIT
+  end_recovery
 fi
 
 echo "==> Starting services"

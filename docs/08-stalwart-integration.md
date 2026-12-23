@@ -24,7 +24,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `MailQueue` method | Stalwart call |
 |---|---|
 | `queue_length` | `x:QueuedMessage/query` with `calculateTotal`; also the health check of the monitoring worker |
-| `queued_messages` | `x:QueuedMessage/query`, then `/get` without `blobId` |
+| `queued_messages` | `x:QueuedMessage/query` sorted by `due`, then `/get` without `blobId`. The server's filter compares the case, so it only finds the domain and the engine compares the rest |
 | `retry_message` | patch `nextRetry` to now |
 | `cancel_message` | `x:QueuedMessage/set` destroy |
 
@@ -70,11 +70,15 @@ Shown by the live test:
 |---|---|---|
 | `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*` | API |
 | `STALWART_QUEUE_KEY` | `sysQueuedMessage*` | API |
-| `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts, reads nothing | Monitoring worker |
+| `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient | Monitoring worker |
 
 Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
+
+**The monitoring key cannot read an entry, but whoever holds it can guess addresses.** The server counts messages that contain a given text in an address, so repeated questions reveal who writes to whom. Stalwart has no narrower permission, and the Community edition does not report the queue length in its metrics.
+
+**The provisioning key can create further keys** with at most its own rights. It cannot do without that permission: the server then refuses to create mailboxes. `create-keys` therefore removes every key and app password of the service account, not only its own three, so that nothing made with a stolen key survives.
 
 After a Stalwart upgrade that adds User permissions, the key must be reissued, or it can no longer manage mailboxes. `dev-up.sh` issues all three together and renews them when one is missing. App passwords act on behalf of a user and would also need `impersonate`; they stay with the owner.
 

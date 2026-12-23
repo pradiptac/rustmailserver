@@ -332,15 +332,21 @@ async fn queued_messages_are_read_in_order_without_content() {
         DeliveryStatus::Waiting
     );
 
-    // The blob ID would give access to the content.
+    // By itself the server returns the latest attempt first.
     let requests = server.received_requests().await.unwrap();
+    let query: Value = requests[0].body_json().unwrap();
+    assert_eq!(
+        query["methodCalls"][0][1]["sort"],
+        json!([{"property": "due", "isAscending": true}])
+    );
+    // The blob ID would give access to the content.
     let get: Value = requests[1].body_json().unwrap();
     let properties = get["methodCalls"][0][1]["properties"].to_string();
     assert!(!properties.contains("blob"), "{properties}");
 }
 
 #[tokio::test]
-async fn cancelling_a_message_that_is_gone_succeeds_but_retrying_does_not() {
+async fn retrying_or_cancelling_a_message_that_is_gone_is_not_a_success() {
     let id = QueuedMessageId::parse("m1").unwrap();
     let gone = json!({"type": "notFound"});
     let answer = |key: &str| reply("x:QueuedMessage/set", json!({key: {"m1": gone}}));
@@ -349,11 +355,89 @@ async fn cancelling_a_message_that_is_gone_succeeds_but_retrying_does_not() {
         ("x:QueuedMessage/set", answer("notUpdated")),
     ])
     .await;
-    queue(&server).cancel_message(&id).await.unwrap();
+    assert_eq!(
+        queue(&server).cancel_message(&id).await,
+        Err(MailError::NotFound)
+    );
     assert_eq!(
         queue(&server).retry_message(&id).await,
         Err(MailError::NotFound)
     );
+}
+
+/// Stalwart compares the case, and keeps it in the part before the `@`.
+#[tokio::test]
+async fn queue_is_searched_whatever_the_case() {
+    let message = |id: &str, sender: &str, recipient: &str| {
+        json!({"id": id, "createdAt": "2026-12-23T06:34:33Z", "nextRetry": null,
+            "returnPath": sender, "size": 84,
+            "recipients": {recipient: {"retryCount": 0, "status": {"@type": "Scheduled"}}}})
+    };
+    for (text, server_filter, expected) in [
+        (
+            "john.doe@EXAMPLE.org",
+            json!({"text": "@example.org"}),
+            vec!["m1"],
+        ),
+        ("BOB", json!({}), vec!["m2", "m3"]),
+    ] {
+        let server = server(vec![
+            (
+                "x:QueuedMessage/query",
+                reply(
+                    "x:QueuedMessage/query",
+                    json!({"ids": ["m1", "m2", "m3"], "total": 3}),
+                ),
+            ),
+            (
+                "x:QueuedMessage/get",
+                reply(
+                    "x:QueuedMessage/get",
+                    json!({"list": [
+                        message("m1", "a@cust.test", "John.Doe@example.org"),
+                        message("m2", "Bob@cust.test", "jane@example.org"),
+                        message("m3", "a@cust.test", "bob@example.org"),
+                    ], "notFound": []}),
+                ),
+            ),
+        ])
+        .await;
+        let page = queue(&server).queued_messages(Some(text), 1).await.unwrap();
+        // One is shown, all are counted.
+        assert_eq!(page.total, expected.len() as u64, "{text}");
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(page.messages[0].id.as_str(), expected[0]);
+        assert!(page.complete);
+        let requests = server.received_requests().await.unwrap();
+        let query: Value = requests[0].body_json().unwrap();
+        assert_eq!(query["methodCalls"][0][1]["filter"], server_filter);
+    }
+}
+
+#[tokio::test]
+async fn a_search_that_did_not_reach_the_end_of_the_queue_says_so() {
+    let server = server(vec![
+        (
+            "x:QueuedMessage/query",
+            reply(
+                "x:QueuedMessage/query",
+                json!({"ids": ["m1"], "total": 5000}),
+            ),
+        ),
+        (
+            "x:QueuedMessage/get",
+            reply(
+                "x:QueuedMessage/get",
+                json!({"list": [], "notFound": ["m1"]}),
+            ),
+        ),
+    ])
+    .await;
+    let page = queue(&server)
+        .queued_messages(Some("bob"), 50)
+        .await
+        .unwrap();
+    assert_eq!((page.total, page.complete), (0, false));
 }
 
 #[tokio::test]

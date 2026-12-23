@@ -23,6 +23,9 @@ pub struct Queue {
     pub messages: Vec<QueuedMessage>,
     /// Number of all matching messages.
     pub total: u64,
+    /// False if the queue was too long to search as a whole. There may then be
+    /// further matches; the domain in `address` narrows the search.
+    pub complete: bool,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -63,6 +66,7 @@ impl From<engine::QueuePage> for Queue {
         Self {
             messages: page.messages.into_iter().map(Into::into).collect(),
             total: page.total,
+            complete: page.complete,
         }
     }
 }

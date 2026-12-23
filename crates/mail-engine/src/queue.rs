@@ -5,13 +5,17 @@ use serde::Deserialize;
 use serde_json::json;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::{
-    MailError,
-    client::{JmapClient, ignore_missing},
-};
+use crate::{MailError, client::JmapClient};
 
 /// Without the blob ID, which gives access to the content.
 const PROPERTIES: [&str; 5] = ["createdAt", "nextRetry", "returnPath", "size", "recipients"];
+
+/// Time of the next attempt.
+const DUE: &str = "due";
+/// Most messages that a search looks at.
+const SEARCHED: u32 = 1000;
+/// Most objects that Stalwart returns at once.
+const BATCH: usize = 500;
 
 /// Identifier assigned by the mail server to a message waiting for delivery.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +72,9 @@ pub struct QueuePage {
     pub messages: Vec<QueuedMessage>,
     /// Number of all matching messages.
     pub total: u64,
+    /// False if the queue was too long to search as a whole. There may then be
+    /// further matches.
+    pub complete: bool,
 }
 
 /// The queue of messages that a mail server still has to deliver.
@@ -79,7 +86,8 @@ pub struct QueuePage {
 pub trait MailQueue: Send + Sync {
     /// Also proves that the server answers and accepts the credential.
     async fn queue_length(&self) -> Result<u64, MailError>;
-    /// `address` matches parts of the sender or of any recipient.
+    /// `address` matches parts of the sender or of any recipient, whatever the
+    /// case.
     async fn queued_messages(
         &self,
         address: Option<&str>,
@@ -88,7 +96,9 @@ pub trait MailQueue: Send + Sync {
     /// Moves the next delivery attempt to now. Fails with
     /// [`MailError::NotFound`] when the message has left the queue.
     async fn retry_message(&self, id: &QueuedMessageId) -> Result<(), MailError>;
-    /// Removes the message for good, without notice to its sender.
+    /// Removes the message for good, without notice to its sender. Fails with
+    /// [`MailError::NotFound`] when it has left the queue, because then it may
+    /// have been delivered.
     async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError>;
 }
 
@@ -106,6 +116,31 @@ impl StalwartQueue {
         Ok(Self {
             client: JmapClient::new(base_url, api_key, ca_certificate)?,
         })
+    }
+
+    /// In the order of `ids`. Messages that left the queue are simply missing.
+    async fn read(&self, ids: &[String]) -> Result<Vec<QueuedMessage>, MailError> {
+        let mut messages = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(BATCH) {
+            let mut found: BTreeMap<String, RawMessage> = self
+                .client
+                .get_many::<RawMessage>("QueuedMessage", ids, &PROPERTIES)
+                .await?
+                .into_iter()
+                .map(|message| (message.id.clone(), message))
+                .collect();
+            messages.extend(ids.iter().filter_map(|id| found.remove(id)).map(Into::into));
+        }
+        Ok(messages)
+    }
+}
+
+impl QueuedMessage {
+    /// `text` must be in lower case.
+    fn mentions(&self, text: &str) -> bool {
+        let mut addresses = self.recipients.iter().map(|r| &r.address);
+        self.sender.to_lowercase().contains(text)
+            || addresses.any(|address| address.to_lowercase().contains(text))
     }
 }
 
@@ -191,7 +226,7 @@ impl From<RawMessage> for QueuedMessage {
 impl MailQueue for StalwartQueue {
     async fn queue_length(&self) -> Result<u64, MailError> {
         self.client
-            .query_total("QueuedMessage", json!({}), 1)
+            .query_total("QueuedMessage", json!({}), DUE, 1)
             .await
             .map(|(_, total)| total)
     }
@@ -201,35 +236,36 @@ impl MailQueue for StalwartQueue {
         address: Option<&str>,
         limit: u32,
     ) -> Result<QueuePage, MailError> {
-        let filter = match address.map(str::trim).filter(|text| !text.is_empty()) {
-            Some(text) => json!({"text": text.to_lowercase()}),
+        let Some(text) = address.map(str::trim).filter(|text| !text.is_empty()) else {
+            let (ids, total) = self
+                .client
+                .query_total("QueuedMessage", json!({}), DUE, limit)
+                .await?;
+            return Ok(QueuePage {
+                messages: self.read(&ids).await?,
+                total,
+                complete: true,
+            });
+        };
+        // Stalwart compares the case, and keeps it in the part before the `@`.
+        // So it finds the domain, and the rest is compared here.
+        let text = text.to_lowercase();
+        let filter = match text.rfind('@') {
+            Some(at) => json!({"text": &text[at..]}),
             None => json!({}),
         };
-        let (ids, total) = self
+        let (ids, candidates) = self
             .client
-            .query_total("QueuedMessage", filter, limit)
+            .query_total("QueuedMessage", filter, DUE, SEARCHED)
             .await?;
-        if ids.is_empty() {
-            return Ok(QueuePage {
-                messages: Vec::new(),
-                total,
-            });
-        }
-        // Messages delivered since the query are simply missing here.
-        let mut found: BTreeMap<String, RawMessage> = self
-            .client
-            .get_many::<RawMessage>("QueuedMessage", &ids, &PROPERTIES)
-            .await?
-            .into_iter()
-            .map(|message| (message.id.clone(), message))
-            .collect();
+        let mut messages = self.read(&ids).await?;
+        messages.retain(|message| message.mentions(&text));
+        let total = messages.len() as u64;
+        messages.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
         Ok(QueuePage {
-            messages: ids
-                .iter()
-                .filter_map(|id| found.remove(id))
-                .map(Into::into)
-                .collect(),
+            messages,
             total,
+            complete: candidates <= u64::from(SEARCHED),
         })
     }
 
@@ -245,6 +281,6 @@ impl MailQueue for StalwartQueue {
     }
 
     async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
-        ignore_missing(self.client.destroy("QueuedMessage", &id.0).await)
+        self.client.destroy("QueuedMessage", &id.0).await
     }
 }

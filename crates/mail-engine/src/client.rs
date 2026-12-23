@@ -210,17 +210,24 @@ impl JmapClient {
         Ok(response.ids)
     }
 
-    /// Like [`Self::query`], with the number of all matches.
+    /// Like [`Self::query`], lowest `sort` first and with the number of all
+    /// matches.
     pub async fn query_total(
         &self,
         object: &str,
         filter: Value,
+        sort: &str,
         limit: u32,
     ) -> Result<(Vec<String>, u64), MailError> {
         let response: QueryResponse = self
             .call(
                 &format!("x:{object}/query"),
-                json!({"filter": filter, "limit": limit, "calculateTotal": true}),
+                json!({
+                    "filter": filter,
+                    "sort": [{"property": sort, "isAscending": true}],
+                    "limit": limit,
+                    "calculateTotal": true,
+                }),
             )
             .await?;
         let total = response

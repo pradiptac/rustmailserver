@@ -7,9 +7,11 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Tenant reads another tenant's data | Scoped queries, matrix test over every route, row-level security | Done; each phase extends the matrix |
 | Domain hijack: adding a domain someone else hosts here | Unique domain name; ownership marker, refused by the engine | Marker done; ownership proof planned, 4 |
 | Control-plane key leaks | Cannot create administrators, read settings or act as another user; `SecretString`; no redirects, no proxies | Done |
-| Queue key leaks | Would open the messages that are waiting at that moment, because Stalwart has no narrower permission. Only the API holds it; monitoring has a key that only counts | Accepted by decision |
+| Queue key leaks | Would open the messages that are waiting at that moment, because Stalwart has no narrower permission. Only the API holds it; monitoring has a key that cannot | Accepted by decision |
+| Monitoring key leaks | Counts messages by address, which lets a patient holder guess who writes to whom. No content. Stalwart has no narrower permission | Accepted for now |
+| Stolen provisioning key is used to make another key | Issuing new keys removes every key of the service account | Done |
 | Key holder manages every mailbox, and can reset its password | Unavoidable for this role. Private network now; `allowedIps` on the key and rotation in production | Partly; 10 |
-| Recovery administrator left active | Removed by `dev-up.sh` and checked | Done |
+| Recovery administrator left active | Removed by `dev-up.sh`, also when a step fails, and checked | Done |
 | Passwords, tokens or links in logs | Bodies and query strings are never logged; links carry tokens in the fragment; log scan in the environment test | Done |
 | Internal errors reveal details | Generic message, details only in the log | Done |
 | Database takeover through the API | Runtime role without DDL; separate databases | Done |
@@ -42,6 +44,12 @@ The eleventh, an invitation that was never accepted and occupies its address, ca
 An independent review found no access across tenants, and five defects, all fixed: masters could not create resellers, because the row policy refused the insert; moving a customer out of a suspended reseller let its users sign in again; the audit entry of a move named the new reseller; the database alone would have let a customer's scope change its owner; a NUL character in a filter caused an internal error. The tests found one more: signing in while the invitation is cancelled caused an internal error.
 
 It also found that staff with permissions such as `users:manage` or `resellers:manage` did not need two-step verification, unlike administrators. Now everyone with a permission of their own needs it. This applies at once, also to open sessions and to staff who had permissions before.
+
+## Review of Phase 3
+
+An independent review found no way around the two-step rule and no access across tenants or roles, and seven defects. Six are fixed: the queue listed the latest attempt first instead of the next; the search missed addresses with capital letters; a key made with a stolen provisioning key survived the issue of new keys; cancelling a message that had already left the queue looked like a success; a node that never answered was shown as `up`, and failures from before a gap in monitoring counted; a failed `dev-up.sh` left the recovery administrator active. The seventh cannot be fixed, only documented: the monitoring key can count by address, see above.
+
+Our own tests found two more: deleting a domain that is in use removed its DKIM keys before the server refused, and a build could leave out a new migration.
 
 ## Accepted for now
 

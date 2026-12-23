@@ -54,12 +54,12 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /mail-nodes`, `GET /mail-nodes/{id}` | `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
-| `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient; `limit` as usual. Returns `messages` and `total`. No cursor: the messages whose next attempt comes first. Never subject or content |
+| `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient in any case; `limit` as usual. Returns `messages`, `total` and `complete`. No cursor: the messages whose next attempt comes first. A search looks at 1,000 messages at most; `complete` is `false` if there were more, and a domain (`@example.org`) narrows it. Never subject or content |
 | `POST /mail-nodes/{id}/queue/{message}/retry` | `204`. Next attempt now |
 | `DELETE /mail-nodes/{id}/queue/{message}` | `204`. Removes the message for good; its sender is not told |
 
-- **State:** `down` after three failed checks in a row, `unknown` without a check for two minutes, for example when the worker stopped, otherwise `up`.
-- **Errors of the queue:** `404` message gone, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
+- **State:** `down` after three failed checks in a row, otherwise `up`. `unknown` without a check for two minutes, for example when the worker stopped, and until there is a success or a third failure after that. `down_since` reaches back 30 days at most.
+- **Errors of the queue:** `404` message gone, also when it is to be cancelled, because then it may have been delivered, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
 - **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
 - **Limit:** 60 requests to the queue a minute per user.
 

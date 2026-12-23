@@ -10,7 +10,8 @@ use uuid::Uuid;
 use crate::{NodeError, Nodes, within};
 
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(30);
-/// Four intervals without a check: the worker does not run.
+/// Four intervals without a check: the worker does not run. What happened in
+/// such a gap is unknown, so a series of failures starts anew after it.
 const STALE_SECONDS: f64 = 120.0;
 /// As many failed checks in a row make a node `down`.
 const FAILURES: i64 = 3;
@@ -27,10 +28,11 @@ pub struct Node {
 #[serde(rename_all = "lowercase")]
 #[schema(as = MailNodeState)]
 pub enum NodeState {
+    /// The latest check succeeded, or it failed at most twice since then.
     Up,
     /// At least three checks in a row failed.
     Down,
-    /// Not checked for two minutes, so nothing is known.
+    /// Not checked for two minutes, or no success yet to judge by.
     Unknown,
 }
 
@@ -112,7 +114,8 @@ pub struct MailNode {
     pub name: String,
     pub hostname: String,
     pub state: NodeState,
-    /// First of the failed checks in a row, only while the state is `down`.
+    /// First of the failed checks in a row, only while the state is `down`. At
+    /// most 30 days back, because older checks are deleted.
     #[serde(with = "time::serde::rfc3339::option")]
     pub down_since: Option<OffsetDateTime>,
     /// Absent until the first check.
@@ -143,16 +146,22 @@ struct Row {
     queue_length: Option<i64>,
     error: Option<String>,
     fresh: bool,
+    failures: i64,
     failing_since: Option<OffsetDateTime>,
+    was_up: bool,
 }
 
 impl TryFrom<Row> for MailNode {
     type Error = NodeError;
     fn try_from(row: Row) -> Result<Self, NodeError> {
-        let state = match (row.fresh, row.failing_since) {
-            (false, _) => NodeState::Unknown,
-            (true, Some(_)) => NodeState::Down,
-            (true, None) => NodeState::Up,
+        let state = if !row.fresh {
+            NodeState::Unknown
+        } else if row.failures >= FAILURES {
+            NodeState::Down
+        } else if row.was_up {
+            NodeState::Up
+        } else {
+            NodeState::Unknown
         };
         let last_check = match (row.checked_at, row.reachable) {
             (Some(checked_at), Some(reachable)) => Some(LastCheck {
@@ -185,28 +194,39 @@ async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, No
                latest.checked_at AS "checked_at?", latest.reachable AS "reachable?",
                latest.response_ms, latest.queue_length, latest.error,
                coalesce(latest.checked_at > now() - make_interval(secs => $3), false) AS "fresh!",
-               -- Everything after the last success, once enough checks failed.
-               CASE WHEN recent.failed = $4 THEN (
-                   SELECT min(c.checked_at) FROM monitoring.mail_node_checks c
-                   WHERE c.mail_node_id = n.id AND c.checked_at > coalesce(
-                       (SELECT max(s.checked_at) FROM monitoring.mail_node_checks s
-                        WHERE s.mail_node_id = n.id AND s.reachable), '-infinity')
-               ) END AS failing_since
+               series.failures AS "failures!", series.since AS failing_since,
+               series.was_up AS "was_up!"
         FROM infrastructure.mail_nodes n
         LEFT JOIN LATERAL (
             SELECT * FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id
             ORDER BY c.checked_at DESC LIMIT 1) latest ON true
+        LEFT JOIN LATERAL (
+            SELECT max(c.checked_at) AS at FROM monitoring.mail_node_checks c
+            WHERE c.mail_node_id = n.id AND c.reachable) success ON true
+        -- Failures since the last success, or since the last gap after it.
         CROSS JOIN LATERAL (
-            SELECT count(*) FILTER (WHERE NOT l.reachable) AS failed FROM (
-                SELECT c.reachable FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id
-                ORDER BY c.checked_at DESC LIMIT $4) l) recent
+            SELECT count(*) FILTER (WHERE f.gaps = 0) AS failures,
+                   min(f.checked_at) FILTER (WHERE f.gaps = 0) AS since,
+                   success.at IS NOT NULL AND coalesce(max(f.all_gaps), 0) = 0 AS was_up
+            FROM (
+                SELECT g.checked_at,
+                       count(*) FILTER (WHERE g.after_gap) OVER (
+                           ORDER BY g.checked_at DESC
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS gaps,
+                       count(*) FILTER (WHERE g.after_gap) OVER () AS all_gaps
+                FROM (
+                    SELECT c.checked_at,
+                           c.checked_at - lag(c.checked_at, 1, success.at) OVER (ORDER BY c.checked_at)
+                               > make_interval(secs => $3) AS after_gap
+                    FROM monitoring.mail_node_checks c
+                    WHERE c.mail_node_id = n.id
+                      AND c.checked_at > coalesce(success.at, '-infinity')) g) f) series
         WHERE $1 AND ($2::uuid IS NULL OR n.id = $2)
         ORDER BY n.name
         "#,
         scope.all,
         id,
         STALE_SECONDS,
-        FAILURES,
     )
     .fetch_all(tx.conn())
     .await?
