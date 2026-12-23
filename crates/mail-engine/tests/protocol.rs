@@ -210,6 +210,49 @@ async fn deleting_a_domain_removes_its_dkim_keys() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn a_domain_is_switched_and_names_its_owner() {
+    let owner = uuid::Uuid::new_v4();
+    let id = EngineDomainId("c".into());
+    let done = || reply("x:Domain/set", json!({"updated": {"c": null}}));
+    let gone = json!({"notUpdated": {"c": {"type": "notFound"}}});
+    let server = server(vec![
+        ("x:Domain/set", done()),
+        ("x:Domain/set", done()),
+        ("x:Domain/set", reply("x:Domain/set", gone)),
+        (
+            "x:Domain/query",
+            reply("x:Domain/query", json!({"ids": ["c"]})),
+        ),
+        ("x:Domain/get", found(owner)),
+    ])
+    .await;
+    let engine = engine(&server);
+    engine.set_domain_enabled(&id, false).await.unwrap();
+    engine.set_domain_enabled(&id, true).await.unwrap();
+    assert_eq!(
+        engine.set_domain_enabled(&id, true).await,
+        Err(MailError::NotFound)
+    );
+    let found = engine.find_domain("example.test").await.unwrap().unwrap();
+    assert_eq!(found.owner_ref, Some(owner));
+
+    let sent: Vec<Value> = server.received_requests().await.unwrap()[..2]
+        .iter()
+        .map(|request| {
+            let body: Value = request.body_json().unwrap();
+            body["methodCalls"][0][1]["update"].clone()
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({"c": {"enable": false}}),
+            json!({"c": {"enable": true}})
+        ]
+    );
+}
+
 fn forwarder(owner_ref: uuid::Uuid) -> CreateForwarderRequest {
     CreateForwarderRequest {
         domain_id: EngineDomainId("c".into()),

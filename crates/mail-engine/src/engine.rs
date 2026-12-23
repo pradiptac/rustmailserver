@@ -32,6 +32,9 @@ pub struct EngineDomain {
     pub id: EngineDomainId,
     pub name: String,
     pub enabled: bool,
+    /// The marker of [`CreateDomainRequest`]. `None` for a domain that the
+    /// platform did not create.
+    pub owner_ref: Option<Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -131,6 +134,11 @@ pub trait MailEngine: Send + Sync {
         &self,
         id: &EngineDomainId,
     ) -> Result<Vec<DnsRecord>, MailError>;
+    /// A disabled domain keeps its mailboxes and their mail, but nobody can sign
+    /// in or send. Mail from outside is refused for good. Mail from other
+    /// domains of this server goes to the public MX of the domain instead.
+    async fn set_domain_enabled(&self, id: &EngineDomainId, enabled: bool)
+    -> Result<(), MailError>;
     /// Fails with [`MailError::InUse`] while the domain still has accounts or
     /// forwarding addresses, and then changes nothing.
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError>;

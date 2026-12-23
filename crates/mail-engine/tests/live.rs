@@ -262,6 +262,18 @@ async fn domain_and_mailbox_lifecycle() {
     send(&alice, PASSWORD, &bob, "four".into()).unwrap();
     wait_for_inbox(&bob, PASSWORD, 4);
 
+    // A disabled domain: no sign-in, no sending, nothing arrives; stored mail
+    // is back afterwards.
+    engine.set_domain_enabled(&domain.id, false).await.unwrap();
+    engine.set_domain_enabled(&domain.id, false).await.unwrap();
+    let state = engine.find_domain(&domain_name).await.unwrap().unwrap();
+    assert!(!state.enabled);
+    assert_eq!(state.owner_ref, Some(owner_ref));
+    assert!(inbox(&bob, PASSWORD).is_err());
+    assert!(send(&alice, PASSWORD, &bob, "blocked".into()).is_err());
+    engine.set_domain_enabled(&domain.id, true).await.unwrap();
+    wait_for_inbox(&bob, PASSWORD, 4);
+
     // Quota is enforced on delivery.
     let used = engine.get_account_usage(&bob_id).await.unwrap().used_bytes;
     engine

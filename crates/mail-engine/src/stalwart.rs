@@ -184,6 +184,10 @@ impl Permissions {
 impl From<RawDomain> for EngineDomain {
     fn from(raw: RawDomain) -> Self {
         Self {
+            owner_ref: raw
+                .description
+                .as_deref()
+                .and_then(|text| text.strip_prefix(OWNER_MARKER)?.parse().ok()),
             id: EngineDomainId(raw.id),
             name: raw.name,
             enabled: raw.enable,
@@ -256,8 +260,10 @@ fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
     Ok(quota_bytes)
 }
 
+const OWNER_MARKER: &str = "resellermail:";
+
 fn owner_marker(owner_ref: Uuid) -> String {
-    format!("resellermail:{owner_ref}")
+    format!("{OWNER_MARKER}{owner_ref}")
 }
 
 /// Stalwart encodes sets as objects whose values are `true`.
@@ -422,6 +428,7 @@ impl MailEngine for StalwartEngine {
                     id: EngineDomainId(id),
                     name,
                     enabled: true,
+                    owner_ref: Some(request.owner_ref),
                 },
                 created: true,
             }),
@@ -449,6 +456,16 @@ impl MailEngine for StalwartEngine {
         }
         let zone: Zone = self.client.get("Domain", &id.0, &["dnsZoneFile"]).await?;
         dns::parse_zone(&zone.dns_zone_file)
+    }
+
+    async fn set_domain_enabled(
+        &self,
+        id: &EngineDomainId,
+        enabled: bool,
+    ) -> Result<(), MailError> {
+        self.client
+            .update("Domain", &id.0, json!({"enable": enabled}))
+            .await
     }
 
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {
