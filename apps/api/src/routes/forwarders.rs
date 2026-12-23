@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, page_request},
     limits,
 };
 
@@ -25,12 +25,12 @@ pub struct ListParams {
 
 /// Forwarding addresses in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/forwarders", tag = "forwarders", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Forwarder>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Forwarder>> {
     let who = actor.user_id.to_string();
@@ -64,12 +64,12 @@ pub struct CreateForwarder {
 /// `Idempotency-Key` works as for mailboxes.
 #[utoipa::path(post, path = "/api/v1/forwarders", tag = "forwarders",
     params(("Idempotency-Key" = Option<String>, Header)), request_body = CreateForwarder,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 202, body = ApiResponse<Forwarder>), (status = 403, body = ApiError),
               (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn create(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     IdempotencyKey(key): IdempotencyKey,
     Body(body): Body<CreateForwarder>,
@@ -88,11 +88,11 @@ pub async fn create(
 }
 
 #[utoipa::path(get, path = "/api/v1/forwarders/{id}", tag = "forwarders",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Forwarder>), (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Forwarder>> {
     let data = state.mailboxes.forwarder(&actor, id).await?;
@@ -107,13 +107,13 @@ pub struct ChangeForwarder {
 
 /// Change where a forwarding address sends mail.
 #[utoipa::path(patch, path = "/api/v1/forwarders/{id}", tag = "forwarders",
-    params(("id" = Uuid, Path)), request_body = ChangeForwarder, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = ChangeForwarder, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Forwarder>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn change(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<ChangeForwarder>,
@@ -131,11 +131,11 @@ pub async fn change(
 ///
 /// It is `deleting` until the mail server has removed it.
 #[utoipa::path(delete, path = "/api/v1/forwarders/{id}", tag = "forwarders",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
 pub async fn delete(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<StatusCode> {

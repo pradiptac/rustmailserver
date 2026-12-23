@@ -1,23 +1,23 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT set_config('app.scope', $1, true)",
+  "query": "SELECT api_access AS \"included!\" FROM billing.limits($1)",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "set_config",
-        "type_info": "Text",
+        "name": "included!",
+        "type_info": "Bool",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "6b8511ddba741c58ef99481f025cb0c7b7d17b24cefdb506533d8f9ba0e70b72"
+  "hash": "e6a98e8566a912ecf4758b5fd35df7af91615098db76cf7717ead91c73de4aef"
 }

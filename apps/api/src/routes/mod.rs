@@ -2,6 +2,7 @@
 //! endpoint that is missing from the contract cannot exist.
 
 mod account;
+mod api_keys;
 mod audit;
 mod auth;
 mod billing_profiles;
@@ -107,6 +108,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(subscriptions::cancel))
         .routes(routes!(subscriptions::resume))
         .routes(routes!(audit::search))
+        .routes(routes!(api_keys::list, api_keys::create))
+        .routes(routes!(api_keys::revoke))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))
         .routes(routes!(mail_nodes::queue))

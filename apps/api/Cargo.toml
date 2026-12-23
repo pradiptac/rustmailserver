@@ -54,6 +54,7 @@ resellermail-notifications.workspace = true
 resellermail-provisioning-worker.workspace = true
 sqlx.workspace = true
 tower.workspace = true
+tracing-subscriber.workspace = true
 
 # Needs PostgreSQL and Redis: scripts/test-integration.sh
 [[test]]

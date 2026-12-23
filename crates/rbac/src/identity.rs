@@ -1,4 +1,7 @@
-use resellermail_core::{SessionId, UserId};
+use std::net::IpAddr;
+
+use resellermail_core::{ApiKeyId, SessionId, UserId};
+use sqlx::{PgConnection, types::ipnetwork::IpNetwork};
 
 use crate::{Db, Permission, RbacError, Role, Scope, Tenant};
 
@@ -12,17 +15,40 @@ pub enum Stage {
     Active,
 }
 
+/// How the caller proved who they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Credential {
+    Session(SessionId),
+    ApiKey(ApiKeyId),
+}
+
+impl Credential {
+    const fn session(self) -> Option<SessionId> {
+        match self {
+            Self::Session(id) => Some(id),
+            Self::ApiKey(_) => None,
+        }
+    }
+    const fn api_key(self) -> Option<ApiKeyId> {
+        match self {
+            Self::ApiKey(id) => Some(id),
+            Self::Session(_) => None,
+        }
+    }
+}
+
 /// Two-step verification is mandatory for some roles, and for everyone who was
 /// given permissions of their own.
 pub const fn mfa_required(role: Role, personal_permissions: bool) -> bool {
     role.mfa_required() || personal_permissions
 }
 
-/// The user behind a valid session, as the database knows them right now.
+/// The user behind a valid session or API key, as the database knows them right
+/// now.
 #[derive(Clone, Debug)]
 pub struct Identity {
     pub user_id: UserId,
-    pub session_id: SessionId,
+    pub credential: Credential,
     /// Falls back to [`Stage::MfaSetup`] while a required second factor is
     /// missing, also long after the sign-in.
     pub stage: Stage,
@@ -31,6 +57,7 @@ pub struct Identity {
     pub email: String,
     pub display_name: String,
     pub role: Role,
+    /// With an API key, only what the key may do as well.
     pub permissions: Vec<Permission>,
     /// Some of `permissions` were given to this user, not to the role.
     pub personal_permissions: bool,
@@ -50,10 +77,80 @@ impl Identity {
         session: SessionId,
     ) -> Result<Option<Self>, RbacError> {
         let mut tx = db.begin_system().await?;
+        let identity = Self::read(tx.conn(), user, Credential::Session(session)).await?;
+        tx.commit().await?;
+        Ok(identity)
+    }
+
+    /// Reads an API key by the hash of its secret, with its user as they are
+    /// now. `None` if there is no such key; without an identity if it must not
+    /// be used, or not from this address.
+    pub async fn load_by_key(
+        db: &Db,
+        secret_hash: &[u8; 32],
+        ip: IpAddr,
+    ) -> Result<Option<(ApiKeyId, Option<Self>)>, RbacError> {
+        let mut tx = db.begin_system().await?;
+        let key = sqlx::query!(
+            r#"
+            SELECT k.id, k.user_id, k.permissions,
+                   k.revoked_at IS NULL AND k.expires_at > now()
+                       AND (cardinality(k.networks) = 0 OR $2 <<= ANY(k.networks))
+                       AND (u.customer_id IS NULL
+                            OR (SELECT l.api_access FROM billing.limits(u.customer_id) l))
+                       AS "usable!",
+                   coalesce(k.last_used_at < now() - interval '1 minute', true) AS "note_use!"
+            FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id
+            WHERE k.secret_hash = $1
+            "#,
+            &secret_hash[..],
+            IpNetwork::from(ip)
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some(key) = key else { return Ok(None) };
+        let id = ApiKeyId::from_uuid(key.id);
+        if !key.usable {
+            return Ok(Some((id, None)));
+        }
+        let user = UserId::from_uuid(key.user_id);
+        let credential = Credential::ApiKey(id);
+        // Also refuses a user who still has to set up a second factor, and one
+        // who could not revoke the key any more.
+        let identity = Self::read(tx.conn(), user, credential)
+            .await?
+            .filter(|identity| identity.has(Permission::ApiKeysManage));
+        let Some(mut identity) = identity else {
+            return Ok(Some((id, None)));
+        };
+        identity.permissions.retain(|permission| {
+            permission.for_api_keys() && key.permissions.iter().any(|p| p == permission.as_str())
+        });
+        if key.note_use {
+            // Checked again, because many requests may arrive at the same time.
+            sqlx::query!(
+                "UPDATE identity.api_keys SET last_used_at = now()
+                 WHERE id = $1 AND coalesce(last_used_at < now() - interval '1 minute', true)",
+                key.id
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Some((id, Some(identity))))
+    }
+
+    /// The user, unless blocked, and for a session only while it is valid.
+    async fn read(
+        conn: &mut PgConnection,
+        user: UserId,
+        credential: Credential,
+    ) -> Result<Option<Self>, RbacError> {
+        let session = credential.session();
         let row = sqlx::query!(
             r#"
-            SELECT s.stage, u.email, u.display_name, u.tenant_kind, u.reseller_id, u.customer_id,
-                   ur.role,
+            SELECT coalesce(s.stage, 'active') AS "stage!", u.email, u.display_name,
+                   u.tenant_kind, u.reseller_id, u.customer_id, ur.role,
                    ARRAY(SELECT p.permission FROM identity.role_permissions p WHERE p.role = ur.role
                          UNION
                          SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)
@@ -65,21 +162,19 @@ impl Identity {
                        AS tenant_name,
                    EXISTS (SELECT 1 FROM identity.mfa_settings m
                            WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
-            FROM identity.user_sessions s
-            JOIN identity.users u ON u.id = s.user_id
+            FROM identity.users u
             JOIN identity.user_roles ur ON ur.user_id = u.id
-            WHERE s.id = $1 AND u.id = $2
-              AND s.revoked_at IS NULL AND s.expires_at > now()
+            LEFT JOIN identity.user_sessions s ON s.id = $1 AND s.user_id = u.id
+                AND s.revoked_at IS NULL AND s.expires_at > now()
+            WHERE u.id = $2 AND ($1::uuid IS NULL OR s.id IS NOT NULL)
               AND u.status = 'active'
               AND identity.tenant_active(u.reseller_id, u.customer_id)
             "#,
-            session.as_uuid(),
+            session.map(SessionId::as_uuid),
             user.as_uuid(),
         )
-        .fetch_optional(tx.conn())
+        .fetch_optional(conn)
         .await?;
-        tx.commit().await?;
-
         let Some(row) = row else { return Ok(None) };
         let stage = match row.stage.as_str() {
             "active" => Stage::Active,
@@ -89,7 +184,7 @@ impl Identity {
         };
         let mut identity = Self {
             user_id: user,
-            session_id: session,
+            credential,
             stage,
             sign_in_complete: stage == Stage::Active,
             email: row.email,
@@ -112,12 +207,17 @@ impl Identity {
         Ok(Some(identity))
     }
 
+    /// `None` with an API key, which can do nothing that concerns a session.
+    pub const fn session(&self) -> Option<SessionId> {
+        self.credential.session()
+    }
+
     pub const fn mfa_required(&self) -> bool {
         mfa_required(self.role, self.personal_permissions)
     }
 
     pub const fn scope(&self) -> Scope {
-        Scope::of(self.tenant)
+        Scope::of(self.tenant, self.credential.api_key())
     }
 
     pub fn has(&self, permission: Permission) -> bool {

@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.tenant_kind, u.reseller_id, u.customer_id, ur.role\n         FROM identity.users u JOIN identity.user_roles ur ON ur.user_id = u.id\n         WHERE u.id = $4 AND ($1 OR u.customer_id = $3\n                OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                     WHERE ancestor_id = $2)\n                OR u.customer_id IN (SELECT c.id FROM customer.customers c\n                                     JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                                     WHERE h.ancestor_id = $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "tenant_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.user_roles",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "04bcbc9a563e2013a902268f5d9beeecb88917639042f75139e5357f616da221"
+}

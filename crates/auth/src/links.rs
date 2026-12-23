@@ -9,7 +9,9 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use sqlx::PgConnection;
 
-use crate::{Auth, AuthError, Notice, UserRow, emails, normalize_email, record_own, sessions};
+use crate::{
+    Auth, AuthError, Notice, UserRow, emails, keys, normalize_email, record_own, sessions,
+};
 
 const INVITATION_DAYS: i32 = 3;
 const RESET_MINUTES: i32 = 30;
@@ -203,7 +205,8 @@ impl Auth {
         })
     }
 
-    /// Sets a new password and ends all sessions. The second factor stays.
+    /// Sets a new password, ends all sessions and revokes all API keys. The
+    /// second factor stays.
     pub async fn reset_password(
         &self,
         token: &str,
@@ -221,12 +224,13 @@ impl Auth {
             .await?;
         store_password(tx.conn(), user.id, &hash).await?;
         sessions::end_all(tx.conn(), user.id, None, "password_reset").await?;
+        let keys = keys::revoke_all(tx.conn(), user.id).await?;
         record_own(
             tx.conn(),
             Action::PasswordReset,
             &user,
             Some(client),
-            json!({}),
+            json!({"api_keys_revoked": keys}),
         )
         .await?;
         self.notify(tx.conn(), user.id, &user.email, Notice::PasswordChanged)

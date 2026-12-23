@@ -1,7 +1,7 @@
 //! Roles, permissions and tenant scopes.
 //!
 //! Handlers cannot build a [`Scope`]: it comes from an [`Identity`], which is
-//! read from the session in the database. Repositories take a [`ScopedTx`], so
+//! read from the session or API key in the database. Repositories take a [`ScopedTx`], so
 //! a query without a scope does not compile.
 
 mod db;
@@ -9,7 +9,7 @@ mod identity;
 mod role;
 
 pub use db::{Db, Scope, ScopeFilter, ScopedTx, SystemTx};
-pub use identity::{Identity, Stage, mfa_required};
+pub use identity::{Credential, Identity, Stage, mfa_required};
 pub use role::{Permission, Role, Tenant, TenantKind};
 
 #[derive(Debug, thiserror::Error)]

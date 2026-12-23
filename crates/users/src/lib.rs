@@ -10,7 +10,9 @@ use std::sync::Arc;
 pub use admin::{AdminCommandError, create_admin, reset_admin_mfa};
 
 use resellermail_audit::{Action, Event};
-use resellermail_auth::{Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa};
+use resellermail_auth::{
+    Auth, AuthError, Notice, end_all_sessions, normalize_email, remove_mfa, revoke_all_api_keys,
+};
 use resellermail_core::{Client, Page, PageRequest, UserId};
 use resellermail_rbac::{Identity, Permission, RbacError, Role, ScopedTx, Tenant};
 use resellermail_tenants::{TenantError, TenantRef, resolve, resolve_customer, resolve_reseller};
@@ -661,6 +663,7 @@ impl Users {
         keep_one_super_admin(tx.conn(), &target.user).await?;
         set_status(tx.conn(), id, UserStatus::Blocked, Some(actor.authority())).await?;
         end_all_sessions(tx.conn(), id, None, "user_blocked").await?;
+        let keys = revoke_all_api_keys(tx.conn(), id).await?;
         // Open links must not work again after a later restore.
         sqlx::query!(
             "UPDATE identity.user_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL",
@@ -674,7 +677,7 @@ impl Users {
             actor,
             (id, target.tenant),
             client,
-            json!({}),
+            json!({"api_keys_revoked": keys}),
         )
         .await?;
         tx.commit().await?;
@@ -716,7 +719,8 @@ impl Users {
         Ok(target.user)
     }
 
-    /// For a lost phone. Also ends all sessions and tells the user.
+    /// For a lost phone. Also ends all sessions, revokes all API keys and tells
+    /// the user.
     pub async fn reset_mfa(
         &self,
         actor: &Identity,
@@ -727,6 +731,7 @@ impl Users {
         let target = target(&mut tx, actor, id).await?;
         remove_mfa(tx.conn(), id).await?;
         end_all_sessions(tx.conn(), id, None, "mfa_reset").await?;
+        let keys = revoke_all_api_keys(tx.conn(), id).await?;
         self.auth
             .notify(tx.conn(), id, &target.user.email, Notice::MfaReset)
             .await?;
@@ -736,7 +741,7 @@ impl Users {
             actor,
             (id, target.tenant),
             client,
-            json!({}),
+            json!({"api_keys_revoked": keys}),
         )
         .await?;
         tx.commit().await?;

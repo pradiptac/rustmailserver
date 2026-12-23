@@ -1,18 +1,13 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT s.stage, u.email, u.display_name, u.tenant_kind, u.reseller_id, u.customer_id,\n                   ur.role,\n                   ARRAY(SELECT p.permission FROM identity.role_permissions p WHERE p.role = ur.role\n                         UNION\n                         SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)\n                       AS \"permissions!\",\n                   EXISTS (SELECT 1 FROM identity.user_permissions p WHERE p.user_id = u.id)\n                       AS \"personal_permissions!\",\n                   coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                            (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                       AS tenant_name,\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n            FROM identity.user_sessions s\n            JOIN identity.users u ON u.id = s.user_id\n            JOIN identity.user_roles ur ON ur.user_id = u.id\n            WHERE s.id = $1 AND u.id = $2\n              AND s.revoked_at IS NULL AND s.expires_at > now()\n              AND u.status = 'active'\n              AND identity.tenant_active(u.reseller_id, u.customer_id)\n            ",
+  "query": "\n            SELECT coalesce(s.stage, 'active') AS \"stage!\", u.email, u.display_name,\n                   u.tenant_kind, u.reseller_id, u.customer_id, ur.role,\n                   ARRAY(SELECT p.permission FROM identity.role_permissions p WHERE p.role = ur.role\n                         UNION\n                         SELECT p.permission FROM identity.user_permissions p WHERE p.user_id = u.id)\n                       AS \"permissions!\",\n                   EXISTS (SELECT 1 FROM identity.user_permissions p WHERE p.user_id = u.id)\n                       AS \"personal_permissions!\",\n                   coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),\n                            (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))\n                       AS tenant_name,\n                   EXISTS (SELECT 1 FROM identity.mfa_settings m\n                           WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS \"mfa_enabled!\"\n            FROM identity.users u\n            JOIN identity.user_roles ur ON ur.user_id = u.id\n            LEFT JOIN identity.user_sessions s ON s.id = $1 AND s.user_id = u.id\n                AND s.revoked_at IS NULL AND s.expires_at > now()\n            WHERE u.id = $2 AND ($1::uuid IS NULL OR s.id IS NOT NULL)\n              AND u.status = 'active'\n              AND identity.tenant_active(u.reseller_id, u.customer_id)\n            ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "stage",
+        "name": "stage!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "identity.user_sessions",
-            "name": "stage"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 1,
@@ -112,7 +107,7 @@
       ]
     },
     "nullable": [
-      false,
+      null,
       false,
       false,
       false,
@@ -125,5 +120,5 @@
       null
     ]
   },
-  "hash": "63ca687bec6106b680c74b6de4807e785c78d7ebc8eb69e1693df130d0d052c7"
+  "hash": "14b0e527fe175ce661330f0b82f01d781e6b3f60a1d2e3a1cff790d8049c8f9a"
 }
