@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.reseller_id, s.plan_id, s.interval, s.sale_base_minor, s.sale_extra_mailbox_minor\n         FROM billing.subscriptions s JOIN customer.customers c ON c.id = s.customer_id\n         WHERE s.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sale_base_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "sale_base_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sale_extra_mailbox_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "sale_extra_mailbox_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "7c5b188f56e9e01136eadbc6befe26d1671a48900c82d57060e3cdf583a620b7"
+}

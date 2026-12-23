@@ -66,9 +66,10 @@ impl Period {
         (self.end - self.start).whole_days()
     }
 
-    /// Days from `day` to the end, that day included.
+    /// Days from `day` to the end, that day included. More than the period has if
+    /// it was paid early and begins later than `day`.
     pub fn days_left(&self, day: Date) -> i64 {
-        (self.end - day).whole_days().clamp(0, self.days())
+        (self.end - day).whole_days().max(0)
     }
 }
 

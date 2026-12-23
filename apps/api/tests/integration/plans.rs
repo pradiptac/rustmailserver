@@ -252,3 +252,21 @@ async fn a_new_price_ends_the_old_one() {
             .is_some_and(|name| name.starts_with("Shop"))
     }));
 }
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn lists_are_limited_like_every_search() {
+    let s = Shop::new().await;
+    let entries = format!("/wallets/{}/entries", s.t.master);
+    for path in ["/plans", "/prices", "/subscriptions", &entries] {
+        s.w.reset_limits(s.t.master_admin.id).await;
+        for _ in 0..60 {
+            send(&s.w, &s.master, "GET", path, Value::Null)
+                .await
+                .expect(200);
+        }
+        send(&s.w, &s.master, "GET", path, Value::Null)
+            .await
+            .expect_error(429, "RATE_LIMITED");
+    }
+}

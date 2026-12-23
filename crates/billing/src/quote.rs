@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{
     BillingError,
     charge::{Buyer, ChargeKind, Line, Link, chain},
-    money::{Tax, price, share as share_of},
+    money::{Tax, price, share as share_of, sum},
     period::{GRACE_DAYS, Interval, Period, today},
     prices::{self, Price},
     tax,
@@ -32,13 +32,15 @@ impl Wanted {
 }
 
 /// One line for each link of the chain above the customer, from the bottom up,
-/// with tax. `share`: only so many `days` `of` the period are charged.
+/// with tax. `share`: so many `days` `of` a period are charged, which can be more
+/// than it has.
 ///
 /// - `Start` and `Renewal`: `wanted` at the prices of today.
 /// - `Grace`: `wanted` at the prices that `subscription` was sold at, if they
 ///   are known for this chain and plan, or else those of today.
-/// - `Change`: the difference between what `subscription` is and `wanted`. An
-///   error if it is negative for a link: see [`is_more`].
+/// - `Change`: the difference between what `subscription` is and `wanted`. If it
+///   is negative, an error for the lowest link ([`is_more`] excludes that) and
+///   nothing to pay for those above.
 ///
 /// [`BillingError::NoPrice`] and [`BillingError::NoProfile`] may name a buyer
 /// above the user. Needs the system scope.
@@ -55,7 +57,7 @@ pub async fn lines(
 ) -> Result<Vec<Line>, BillingError> {
     let today = today(conn).await?;
     let mut lines = Vec::new();
-    for link in chain(conn, customer).await? {
+    for (level, link) in chain(conn, customer).await?.into_iter().enumerate() {
         let whole = match kind {
             ChargeKind::Start | ChargeKind::Renewal => {
                 let price = prices::find(conn, &link, wanted.plan, wanted.interval).await?;
@@ -69,11 +71,21 @@ pub async fn lines(
                 let old = current(conn, subscription).await?;
                 let before = kept(conn, subscription, &link, &old).await?;
                 let after = kept(conn, subscription, &link, wanted).await?;
-                cost(wanted, after.as_ref(), &link)? - cost(&old, before.as_ref(), &link)?
+                let more =
+                    cost(wanted, after.as_ref(), &link)? - cost(&old, before.as_ref(), &link)?;
+                if level == 0 { more } else { more.max(0) }
             }
         };
         let net = match share {
-            Some((days, of)) => share_of(whole, days, of)?,
+            Some((days, of)) => {
+                let bad = BillingError::Data("days of a period");
+                let (Some(periods), Some(rest)) = (days.checked_div(of), days.checked_rem(of))
+                else {
+                    return Err(bad);
+                };
+                let periods = whole.checked_mul(periods).ok_or(bad)?;
+                sum([periods, share_of(whole, rest, of)?])?
+            }
             // Refuses a negative amount as well.
             None => share_of(whole, 1, 1)?,
         };
@@ -194,9 +206,51 @@ pub(crate) async fn kept(
     })
 }
 
-/// Whether `wanted` takes nothing away from what `subscription` is, neither
-/// from its limits nor from what any seller gets. Only that can start before
-/// the next period.
+/// What the customer's own reseller asks for `wanted`, as far as it is known.
+/// The one of the running period counts for the same plan.
+async fn sale(
+    conn: &mut PgConnection,
+    customer: Uuid,
+    subscription: Uuid,
+    wanted: &Wanted,
+) -> Result<Option<i64>, BillingError> {
+    let row = sqlx::query!(
+        "SELECT c.reseller_id, s.plan_id, s.interval, s.sale_base_minor, s.sale_extra_mailbox_minor
+         FROM billing.subscriptions s JOIN customer.customers c ON c.id = s.customer_id
+         WHERE s.id = $1",
+        subscription
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let Some(reseller) = row.reseller_id else {
+        return Ok(None);
+    };
+    let link = Link {
+        seller: Some(reseller),
+        buyer: Buyer::Customer(customer),
+    };
+    let now = prices::find(conn, &link, wanted.plan, wanted.interval).await?;
+    let same = row.plan_id == wanted.plan && row.interval == wanted.interval.as_str();
+    let price = match row.sale_base_minor.filter(|_| same) {
+        Some(base) => Some(Price {
+            base,
+            extra_mailbox: row
+                .sale_extra_mailbox_minor
+                .or(now.and_then(|now| now.extra_mailbox)),
+            plan_name: None,
+        }),
+        None => now,
+    };
+    Ok(price
+        .map(|price| wanted.costs(&price))
+        .transpose()?
+        .flatten())
+}
+
+/// Whether `wanted` can start before the next period: no limit falls, nor what
+/// the lowest reseller or the direct customer pays, nor what that reseller asks
+/// from its customer. Prices further above do not count, because the answer
+/// would tell the user about them.
 pub async fn is_more(
     conn: &mut PgConnection,
     customer: Uuid,
@@ -207,17 +261,21 @@ pub async fn is_more(
     if old.interval != wanted.interval || !covers(conn, &old, wanted).await? {
         return Ok(false);
     }
-    for link in chain(conn, customer).await? {
-        let before = kept(conn, subscription, &link, &old).await?;
-        let after = kept(conn, subscription, &link, wanted).await?;
-        let Some(before) = before.map(|price| old.costs(&price)).transpose()?.flatten() else {
-            return Ok(false);
-        };
-        if cost(wanted, after.as_ref(), &link)? < before {
-            return Ok(false);
-        }
+    let chain = chain(conn, customer).await?;
+    let link = chain.first().ok_or(BillingError::Data("chain"))?;
+    let before = kept(conn, subscription, link, &old).await?;
+    let after = kept(conn, subscription, link, wanted).await?;
+    let Some(before) = before.map(|price| old.costs(&price)).transpose()?.flatten() else {
+        return Ok(false);
+    };
+    if cost(wanted, after.as_ref(), link)? < before {
+        return Ok(false);
     }
-    Ok(true)
+    let before = sale(conn, customer, subscription, &old).await?;
+    let after = sale(conn, customer, subscription, wanted).await?;
+    Ok(before
+        .zip(after)
+        .is_none_or(|(before, after)| after >= before))
 }
 
 /// Whether no limit of `new` is below that of `old`.

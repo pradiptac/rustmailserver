@@ -36,6 +36,8 @@ pub async fn list(
     Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Subscription>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = SubscriptionFilter {
         customer: params.customer,
@@ -179,11 +181,11 @@ pub struct Change {
 
 /// Change a subscription.
 ///
-/// If no limit and no price falls and the interval stays, the change begins at
+/// If neither a limit nor the price falls and the interval stays, it begins at
 /// once and is charged by day until the period ends; who pays online gets it
 /// once it is paid. Everything else begins with the next period, if the use
 /// fits by then. Naming what the subscription is already takes a waiting change
-/// back.
+/// back. An unpaid subscription cannot be changed.
 #[utoipa::path(post, path = "/api/v1/subscriptions/{id}/change", tag = "billing",
     params(("id" = Uuid, Path), ("Idempotency-Key" = String, Header)), request_body = Change,
     security(("access_token" = [])),
