@@ -27,17 +27,44 @@ out="$(try_db platform_app "$app" resellermail_platform 'CREATE TABLE identity.x
 grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
 pass "application role has no DDL rights"
 
-jmap() { # method arguments
-  curl -s --noproxy '*' -H "Authorization: Bearer $(value STALWART_API_KEY)" \
+jmap() { # key method arguments
+  curl -s --noproxy '*' -H "Authorization: Bearer $(value "STALWART_$1_KEY")" \
     -H 'Content-Type: application/json' "$mail/jmap/" \
-    -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"$1\",$2,\"0\"]]}"
+    -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:ietf:params:jmap:mail\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"$2\",$3,\"0\"]]}"
 }
-jmap x:Domain/query '{}' | grep -q '"ids"' || fail "control-plane key does not work"
-jmap x:SystemSettings/get '{"ids":["singleton"]}' | grep -q '"forbidden"' || fail "key can read system settings"
-domain="$(jmap x:Domain/query '{"filter":{"name":"platform.test"}}' | sed 's/.*"ids":\["\([^"]*\)".*/\1/')"
-jmap x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evil\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"Admin\"}}}}" |
-  grep -q '"forbidden"' || fail "key can create administrators"
-pass "control-plane key cannot read settings or create administrators"
+allowed() { jmap "$1" "$2" "$3" | grep -q "\[\[\"$2\"" || fail "$1 key cannot call $2"; }
+refused() { jmap "$1" "$2" "$3" | grep -q '"forbidden"' || fail "$1 key can call $2"; }
+first_id() { sed 's/.*"ids":\["\([^"]*\)".*/\1/'; }
+
+allowed API x:Domain/query '{}'
+allowed API x:MailingList/query '{}'
+for key in API QUEUE MONITOR; do refused "$key" x:SystemSettings/get '{"ids":["singleton"]}'; done
+domain="$(jmap API x:Domain/query '{"filter":{"name":"platform.test"}}' | first_id)"
+refused API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evil\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"Admin\"}}}}"
+pass "no mail key reads settings, provisioning cannot create administrators"
+
+# Whoever may "get" queued messages can also download their content, so only
+# one key may, and it can do nothing else.
+allowed QUEUE x:QueuedMessage/get '{"ids":[]}'
+allowed MONITOR x:QueuedMessage/query '{}'
+for key in API MONITOR; do refused "$key" x:QueuedMessage/get '{"ids":[]}'; done
+refused MONITOR x:QueuedMessage/set '{"destroy":["a"]}'
+for key in QUEUE MONITOR; do
+  for object in Domain Account MailingList MailRule ApiKey; do refused "$key" "x:$object/query" '{}'; done
+  refused "$key" Mailbox/get '{"ids":null}'
+done
+pass "queue and monitoring keys reach only the queue; monitoring only counts"
+
+name="probe$RANDOM"
+jmap API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"}}}}" >/dev/null
+account="$(jmap API x:Account/query "{\"filter\":{\"name\":\"$name\",\"domainId\":\"$domain\"}}" | first_id)"
+mailbox="$(jmap API Mailbox/get "{\"accountId\":\"$account\",\"ids\":null}")"
+rules="$(jmap API x:MailRule/get "{\"accountId\":\"$account\",\"ids\":null}")"
+jmap API x:Account/set "{\"destroy\":[\"$account\"]}" | grep -q '"destroyed"' || fail "probe account not removed"
+for answer in "$mailbox" "$rules"; do
+  grep -qE '"(forbidden|accountNotFound)"' <<<"$answer" || fail "provisioning key opens a mailbox: $answer"
+done
+pass "provisioning key cannot open a customer's mailbox or its rules"
 [[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
 pass "recovery administrator is gone"
 
