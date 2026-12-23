@@ -50,11 +50,18 @@ pub(crate) fn seller_of_wallet(reseller: Uuid) -> Tenant {
 }
 
 /// Holds the wallet until the end of the transaction. What comes afterwards is
-/// done by one worker or request at a time.
+/// done by one worker or request at a time. The reseller comes first, as when it
+/// is closed: later entries refer to it, which would wait for the closing.
 pub(crate) async fn lock_wallet(
     conn: &mut PgConnection,
     reseller: Uuid,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT id FROM reseller.resellers WHERE id = $1 FOR SHARE",
+        reseller
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     sqlx::query!(
         "SELECT reseller_id FROM reseller.reseller_wallets WHERE reseller_id = $1 FOR UPDATE",
         reseller

@@ -17,7 +17,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{
-    charging::{balance, books_are_right, futures_join, subscription},
+    charging::{balance, books_are_right, deadlocks, futures_join, nothing_below, subscription},
     razorpay::{Fault, OLD_WEBHOOK_SECRET, WEBHOOK_SECRET, sign},
     wallets::can_be_invoiced,
     world::{Home, Reply, Tree, World},
@@ -26,6 +26,7 @@ use crate::{
 struct Shop {
     w: World,
     t: Tree,
+    boss: Uuid,
     platform: String,
     master: String,
 }
@@ -39,6 +40,7 @@ async fn shop() -> Shop {
     // Mails about signing in.
     w.deliver().await;
     Shop {
+        boss: boss.id,
         platform,
         master,
         t,
@@ -1025,6 +1027,55 @@ async fn a_refund_that_was_already_made_by_hand_is_noticed() {
         .collect();
     assert_eq!(states, [("external", "done"), ("request", "refused")]);
     assert_eq!(s.balance().await, 0);
+    books_are_right(&s.w).await;
+}
+
+/// Both need the reseller and its wallet.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn closing_a_reseller_and_moving_its_money_never_block_each_other() {
+    let s = shop().await;
+    let (payment, id) = s.paid(100_000).await;
+    nothing_below(&s.w, s.t.master).await;
+    let path = format!("/api/v1/resellers/{}/close", s.t.master);
+    let close = async || {
+        // Comes as far as the wallet, which is not empty.
+        s.w.post(&path, json!({}))
+            .token(&s.platform)
+            .send()
+            .await
+            .expect_error(409, "CONFLICT");
+    };
+    for round in 0..40 {
+        s.w.reset_limits(s.boss).await;
+        let by_hand = s.w.razorpay.refund_by_hand(&payment, 100);
+        let mut events = vec![s.w.razorpay.refund_event("refund.processed", &by_hand)];
+        if round % 4 == 0 {
+            let dispute = format!("disp_{round}");
+            let lost = s.w.razorpay.dispute_event("lost", &dispute, &payment, 100);
+            events.push(lost);
+        }
+        for event in &events {
+            notify(&s.w, event).await;
+        }
+        let key = format!("r{round}");
+        let refund = async {
+            let body = json!({"amount_minor": 100});
+            s.refund(id, &key, body).await.expect(202);
+        };
+        let closing = futures_join((0..4).map(|_| close()));
+        tokio::join!(closing, refund, s.w.work_on_payments());
+    }
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 100_000 - 40 * 200 - 10 * 100);
+    let failed: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM billing.payment_webhooks WHERE failures > 0)
+              + (SELECT count(*) FROM billing.refunds WHERE failures > 0)",
+    )
+    .fetch_one(&s.w.root)
+    .await
+    .unwrap();
+    assert_eq!((failed, deadlocks(&s.w).await), (0, 0));
     books_are_right(&s.w).await;
 }
 
