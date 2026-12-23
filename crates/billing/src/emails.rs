@@ -2,9 +2,10 @@
 //! them contains an amount, and a reseller only learns that something above it
 //! is missing, not what.
 
+use resellermail_config::Portals;
 use resellermail_core::UserId;
 use resellermail_crypto::Sealer;
-use resellermail_notifications::{Job, Message};
+use resellermail_notifications::{Envelope, Job, Message};
 use sqlx::PgConnection;
 use time::Date;
 
@@ -70,7 +71,7 @@ fn date(day: Date) -> String {
 
 impl Notice {
     /// `customer` is `None` if the receiver is the customer.
-    fn message(&self, to: &str, customer: Option<&str>, portal: &str) -> Message {
+    fn message(&self, to: &str, customer: Option<&str>, envelope: &Envelope) -> Message {
         let whose = customer.map_or_else(
             || "Your mail subscription".to_owned(),
             |name| format!("The mail subscription of {name}"),
@@ -145,26 +146,19 @@ impl Notice {
                 ),
             ),
         };
-        Message {
-            to: to.to_owned(),
-            subject: subject.to_owned(),
-            text: format!("{text}\n\n{portal}\n"),
-        }
+        envelope.message(to, subject, format!("{text}\n\n{}\n", envelope.portal))
     }
 }
 
 /// Queues messages in the transaction of what they are about.
 pub struct Emails {
     sealer: Sealer,
-    portal_url: String,
+    portals: Portals,
 }
 
 impl Emails {
-    pub fn new(sealer: Sealer, portal_url: &str) -> Self {
-        Self {
-            sealer,
-            portal_url: portal_url.trim_end_matches('/').to_owned(),
-        }
+    pub const fn new(sealer: Sealer, portals: Portals) -> Self {
+        Self { sealer, portals }
     }
 
     /// `customer` is the name of the customer that the subscription is for.
@@ -188,10 +182,10 @@ impl Emails {
         .await?;
         let customer = payer.reseller().map(|_| customer);
         for admin in admins {
-            let message = notice.message(&admin.email, customer, &self.portal_url);
-            let user = Some(UserId::from_uuid(admin.id));
-            resellermail_notifications::enqueue(conn, &self.sealer, user, &Job::Message(message))
-                .await?;
+            let user = UserId::from_uuid(admin.id);
+            let envelope = Envelope::of(conn, &self.portals, user).await?;
+            let job = Job::Message(notice.message(&admin.email, customer, &envelope));
+            resellermail_notifications::enqueue(conn, &self.sealer, Some(user), &job).await?;
         }
         Ok(())
     }

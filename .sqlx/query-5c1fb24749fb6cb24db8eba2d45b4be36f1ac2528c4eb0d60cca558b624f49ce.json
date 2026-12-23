@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reseller.subdomains SET current = false\n                     WHERE reseller_id = $1 AND current",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c1fb24749fb6cb24db8eba2d45b4be36f1ac2528c4eb0d60cca558b624f49ce"
+}

@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.reseller_id, b.name, b.color, b.logo, b.logo_type, b.logo_hash,\n                  (SELECT s.name FROM reseller.subdomains s\n                   WHERE s.reseller_id = b.reseller_id AND s.current) AS subdomain,\n                  ARRAY(SELECT s.name FROM reseller.subdomains s\n                        WHERE s.reseller_id = b.reseller_id AND NOT s.current\n                        ORDER BY s.name) AS \"old_subdomains!\"\n           FROM reseller.brands b\n           WHERE NOT EXISTS (\n               SELECT 1 FROM reseller.brand_blocks x WHERE x.reseller_id = b.reseller_id)\n           ORDER BY b.reseller_id NULLS FIRST",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "color",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "logo",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "logo_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "logo_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "subdomain",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "old_subdomains!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "678d45231651c8a78f42817da7f30271d1063c82c865027fc87298e8d544549c"
+}

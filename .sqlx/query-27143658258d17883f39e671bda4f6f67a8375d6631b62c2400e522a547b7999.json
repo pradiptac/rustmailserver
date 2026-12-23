@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, color, logo_hash FROM reseller.brands\n             WHERE reseller_id IS NOT DISTINCT FROM $1\n               AND ($2 OR reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                          WHERE ancestor_id = $3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "color",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "logo_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "reseller.brands",
+            "name": "logo_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "27143658258d17883f39e671bda4f6f67a8375d6631b62c2400e522a547b7999"
+}

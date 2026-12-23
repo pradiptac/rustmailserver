@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, current FROM reseller.subdomains\n             WHERE reseller_id = $1\n               AND ($2 OR reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                          WHERE ancestor_id = $3))\n             ORDER BY current DESC, name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.subdomains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "current",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "reseller.subdomains",
+            "name": "current"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "68a6bdd604dc60b0f78cc709230d1bce633f3313cefb102f47104588caf60a2d"
+}

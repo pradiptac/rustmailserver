@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM reseller.subdomains s\n                   JOIN reseller.brands b ON b.reseller_id = s.reseller_id\n                   WHERE s.name = $1 AND NOT EXISTS (\n                       SELECT 1 FROM reseller.brand_blocks x WHERE x.reseller_id = s.reseller_id)\n               ) AS \"live!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "live!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ea3e450a406ba8a342fe6875836dc4f14f7c15c143947e714e99df4f70503066"
+}

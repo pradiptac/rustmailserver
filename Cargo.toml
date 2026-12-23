@@ -26,6 +26,7 @@ resellermail-tenants = { path = "crates/tenants" }
 resellermail-dns = { path = "crates/dns" }
 resellermail-domains = { path = "crates/domains" }
 resellermail-mailboxes = { path = "crates/mailboxes" }
+resellermail-brands = { path = "crates/brands" }
 resellermail-billing = { path = "crates/billing" }
 resellermail-payments = { path = "crates/payments" }
 resellermail-nodes = { path = "crates/nodes" }
