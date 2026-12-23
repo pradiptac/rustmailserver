@@ -150,6 +150,7 @@ pub enum Home {
 pub struct Reply {
     pub status: StatusCode,
     pub headers: HeaderMap,
+    /// `Null` if it is not JSON.
     pub body: Value,
     pub bytes: Vec<u8>,
 }

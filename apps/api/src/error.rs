@@ -11,6 +11,9 @@ use resellermail_rbac::RbacError;
 use resellermail_tenants::TenantError;
 use resellermail_users::UserError;
 
+/// How soon to ask again for a file that is being written.
+const FILE_SECONDS: u64 = 30;
+
 /// Handler error. Converts every domain error into the public envelope;
 /// anything unexpected is logged and answered without details.
 pub struct Failure(pub ApiError);
@@ -159,6 +162,13 @@ impl From<BillingError> for Failure {
                 ErrorCode::Conflict,
                 "This plan is not for sale here at the moment.",
             ),
+            BillingError::NotWritten => ApiError {
+                retry_after: Some(FILE_SECONDS),
+                ..ApiError::new(
+                    ErrorCode::ServiceUnavailable,
+                    "The PDF file of this document is not ready yet. Try again in a minute.",
+                )
+            },
             BillingError::Rbac(error) => return error.into(),
             BillingError::Auth(error) => return error.into(),
             other => ApiError::internal(other),

@@ -141,6 +141,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(billing_profiles::get, billing_profiles::put))
         .routes(routes!(invoices::list))
         .routes(routes!(invoices::get))
+        .routes(routes!(invoices::pdf))
         .routes(routes!(invoices::charges))
         .routes(routes!(credit_notes::issue))
 }

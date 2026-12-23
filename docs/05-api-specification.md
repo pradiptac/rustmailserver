@@ -163,11 +163,12 @@ What happens and why is in [13](13-billing.md).
 | `GET /wallets` | Your own and those below you. Filters `below_minor` (0 finds those in debt), `search` |
 | `GET /wallets/{reseller}`, `/entries` | Balance, credit limit, ledger |
 | `POST /wallets/{reseller}/top-ups` | Online, for wallets kept by the platform. `GET /wallets/top-ups/{id}` returns the address to pay at |
-| `POST /wallets/{reseller}/adjustments` | `kind` is `payment` (money arrived outside) or `correction`. By whoever is right above |
+| `POST /wallets/{reseller}/adjustments` | `kind` is `payment` (money arrived outside) or `correction`. By whoever is right above. `reverses`: ID of the payment entry that a debit takes back; entries show `reverses` and `reversed_by` |
 | `PUT /wallets/{reseller}/credit-limit` | The same |
 | `GET /payments`, `/payment-requests` | `outcome`: `applied`, `unapplied` (paid back), `unmatched` (the platform looks into it). Payments also filter by payer (`reseller`, `customer`) and time (`from`, `to`), requests by `status` |
 | `POST /payments/{id}/refund` | Platform only; what is left of a top-up |
 | `GET /invoices`, `/invoices/{id}`, `/charges` | Documents of the platform. `/invoices` filters by `kind`, buyer (`reseller`, `customer`) and day of issue (`from`, `to`, both included). `/charges` is also the statement for resellers of a master |
+| `GET /invoices/{id}/pdf` | The file. `503` with `Retry-After` until it is written; `pdf_ready` in the document says so. 120 a minute per user |
 | `POST /credit-notes` | Platform only |
 | `GET`, `PUT /billing-profiles/{tenant}` | Address, state, GSTIN |
 | `GET`, `POST /tax-settings` | Platform only; valid from a day |

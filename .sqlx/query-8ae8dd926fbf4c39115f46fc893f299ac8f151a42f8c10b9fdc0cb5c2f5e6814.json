@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.payment_entry_id, l.reseller_id, l.debit_minor\n         FROM billing.payment_reversals r JOIN reseller.wallet_ledger l ON l.id = r.entry_id\n         WHERE r.entry_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payment_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_reversals",
+            "name": "payment_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.wallet_ledger",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "debit_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.wallet_ledger",
+            "name": "debit_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8ae8dd926fbf4c39115f46fc893f299ac8f151a42f8c10b9fdc0cb5c2f5e6814"
+}

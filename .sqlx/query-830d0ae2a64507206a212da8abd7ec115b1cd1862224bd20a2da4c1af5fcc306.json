@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.document_file_work\n             SET done_at = coalesce(done_at, now()), last_error = NULL WHERE document_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "830d0ae2a64507206a212da8abd7ec115b1cd1862224bd20a2da4c1af5fcc306"
+}

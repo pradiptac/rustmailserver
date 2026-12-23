@@ -64,6 +64,11 @@ pub const LIST: Limit = Limit {
     fail_open: true,
     ..limit("list", 300, 60)
 };
+/// Files of documents, per user.
+pub const DOWNLOAD: Limit = Limit {
+    fail_open: true,
+    ..limit("download", 120, 60)
+};
 /// Searching by a part of a name, per user: reads whole tables.
 pub const SEARCH: Limit = Limit {
     fail_open: true,

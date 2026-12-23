@@ -12,7 +12,7 @@ use resellermail_rbac::Db;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{BillingError, documents, emails::Emails, period::today, renew};
+use crate::{BillingError, documents, emails::Emails, period::today, renew, summaries};
 
 /// Another worker takes over after this time. Longer than any step.
 const LEASE_SECONDS: f64 = 120.0;
@@ -48,6 +48,21 @@ impl Worker {
             emails: Arc::new(emails),
             books_right: Arc::new(AtomicBool::new(true)),
         }
+    }
+
+    pub(crate) const fn db(&self) -> &Db {
+        &self.db
+    }
+
+    /// Sends one summary to the administrators of a reseller. `false` if none is
+    /// due.
+    pub async fn summary_once(&self) -> Result<bool, BillingError> {
+        summaries::send(&self.db, &self.emails).await
+    }
+
+    /// Ends one first order that was never paid. `false` if there is none.
+    pub async fn forget_once(&self) -> Result<bool, BillingError> {
+        renew::forget_unpaid_order(&self.db).await
     }
 
     /// Looks after the subscription that is due first. `false` if there is none.
@@ -120,8 +135,27 @@ impl Worker {
     }
 
     /// Writes the receipt vouchers that could not be written when a person entered
-    /// the money.
+    /// the money, or took it back.
     pub async fn write_missing_vouchers(&self) -> Result<(), sqlx::Error> {
+        let mut after = Uuid::nil();
+        loop {
+            let mut tx = self.db.begin_system().await?;
+            let open = sqlx::query_scalar!(
+                "SELECT entry_id FROM billing.payment_reversals
+                 WHERE settled_at IS NULL AND entry_id > $1 ORDER BY entry_id LIMIT 100",
+                after
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            tx.commit().await?;
+            let Some(last) = open.last() else { break };
+            after = *last;
+            for entry in open {
+                let mut tx = self.db.begin_system().await?;
+                documents::try_reversal(tx.conn(), entry).await?;
+                tx.commit().await?;
+            }
+        }
         let mut after = Uuid::nil();
         loop {
             let mut tx = self.db.begin_system().await?;

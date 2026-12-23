@@ -20,6 +20,7 @@ use crate::{
     quote::{self, Wanted},
     requests::{self, ForSubscription, Purpose},
     subscriptions::{Open, Status, begin_period, detail, end, lock_open, use_fits},
+    summaries,
 };
 
 /// From when on a direct customer can pay for the next period.
@@ -27,6 +28,9 @@ const PAY_BEFORE_DAYS: i64 = 7;
 /// What can be asked for online.
 const PAYABLE: std::ops::RangeInclusive<i64> = 100..=100_000_000_000;
 const NOT_PAYABLE: BillingError = BillingError::Conflict("This amount cannot be paid online.");
+/// A first order that is not paid ends after this time. Its payment link ends
+/// after 7 days.
+const FORGET_AFTER_DAYS: i32 = 14;
 /// Notice of the message before the block, followed by its day.
 const LAST_DAY: &str = "last_day:";
 /// Notice that a payment link was still open when the block was due, with the day.
@@ -232,6 +236,7 @@ impl Visit<'_> {
                 on: end,
                 cancelled: self.open.cancelled,
                 change: !same,
+                tomorrow: last,
             };
             self.tell(conn, self.payer, &notice).await?;
         }
@@ -664,13 +669,19 @@ impl Visit<'_> {
         Ok(true)
     }
 
+    /// A reseller hears of it in a summary.
     async fn tell(
         &self,
         conn: &mut PgConnection,
         receiver: Buyer,
         notice: &Notice,
     ) -> Result<(), BillingError> {
-        self.emails.tell(conn, receiver, &self.name, notice).await
+        match receiver {
+            Buyer::Reseller(id) => {
+                summaries::note(conn, id, self.open.id, &self.name, notice).await
+            }
+            Buyer::Customer(_) => self.emails.tell(conn, receiver, &self.name, notice).await,
+        }
     }
 
     /// Moves along with the customer, so it never says who pays or how much.
@@ -689,6 +700,66 @@ fn total(lines: &[Line]) -> Result<i64, BillingError> {
         .iter()
         .map(Line::total)
         .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Ends one first order that nobody paid within [`FORGET_AFTER_DAYS`]. `false` if
+/// there is none.
+///
+/// Not while a link may still be paid, nor before the provider has said that it
+/// ended unpaid. Money that arrives even later finds a subscription that has
+/// ended, gives nothing and goes back.
+pub(crate) async fn forget_unpaid_order(db: &Db) -> Result<bool, BillingError> {
+    let mut tx = db.begin_system().await?;
+    let conn = tx.conn();
+    let Some(old) = unpaid_order(conn, None).await? else {
+        return Ok(false);
+    };
+    sqlx::query!(
+        "SELECT id FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
+        old.customer_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    lock_open(conn, old.customer_id).await?;
+    // Paid, ordered again or ended meanwhile: then there may be others.
+    if unpaid_order(conn, Some(old.id)).await?.is_none() {
+        return Ok(true);
+    }
+    let today = today(conn).await?;
+    end(conn, old.id, today).await?;
+    let detail = json!({"reason": "never_paid"});
+    let action = Action::SubscriptionEnded;
+    record(conn, old.customer_id, old.id, action, detail).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+struct UnpaidOrder {
+    id: Uuid,
+    customer_id: Uuid,
+}
+
+/// The oldest one, or this one if it still is one.
+async fn unpaid_order(
+    conn: &mut PgConnection,
+    id: Option<Uuid>,
+) -> Result<Option<UnpaidOrder>, sqlx::Error> {
+    sqlx::query_as!(
+        UnpaidOrder,
+        "SELECT s.id, s.customer_id FROM billing.subscriptions s
+         WHERE s.status = 'pending' AND ($1::uuid IS NULL OR s.id = $1)
+           AND s.created_at < now() - make_interval(days => $2)
+           AND NOT EXISTS (
+               SELECT 1 FROM billing.payment_requests r
+               WHERE r.subscription_id = s.id
+                 AND (r.status IN ('creating', 'open', 'cancelling')
+                      OR r.created_at >= now() - make_interval(days => $2)))
+         ORDER BY s.id LIMIT 1",
+        id,
+        FORGET_AFTER_DAYS
+    )
+    .fetch_optional(conn)
+    .await
 }
 
 pub(crate) async fn record(

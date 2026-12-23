@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    charging::{balance, books_are_right, futures_join},
+    charging::{balance, books_are_right, futures_join, subscription},
     world::{Home, Reply, Tree, World},
 };
 
@@ -558,4 +558,227 @@ async fn a_late_voucher_has_the_tax_of_the_day_of_the_money() {
     .await
     .unwrap();
     assert!(today);
+}
+
+// Payments that are taken back ---------------------------------------------------
+
+fn reversal(amount: i64, reference: &str, payment: &Value) -> Value {
+    let mut body = debit(amount, reference);
+    body["reverses"] = payment.clone();
+    body
+}
+
+/// Total, tax, and reference in the wallet of every refund voucher.
+async fn refund_vouchers(w: &World) -> Vec<(i64, i64, String)> {
+    sqlx::query_as(
+        "SELECT d.total_minor, d.cgst_minor, l.reference FROM billing.documents d
+         JOIN reseller.wallet_ledger l ON l.id = d.ledger_entry_id
+         JOIN billing.payment_reversals r ON r.entry_id = l.id AND r.settled_at IS NOT NULL
+         JOIN billing.documents v ON v.id = d.corrects_id AND v.kind = 'receipt_voucher'
+             AND v.ledger_entry_id = r.payment_entry_id
+         WHERE d.kind = 'refund_voucher' ORDER BY d.id",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_payment_that_is_taken_back_gets_one_refund_voucher() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    can_be_invoiced(&w, p.t.master).await;
+    let paid = adjust(&w, &p.platform, p.t.master, "a", payment(1180, "A"))
+        .await
+        .expect(201);
+    let id = &paid.data()["id"];
+    let same = (0..4).map(|_| adjust(&w, &p.platform, p.t.master, "b", reversal(1180, "B", id)));
+    for reply in futures_join(same).await {
+        let reply = reply.expect(201);
+        assert_eq!(&reply.data()["reverses"], id);
+    }
+    assert_eq!(refund_vouchers(&w).await, [(1180, 90, "B".to_owned())]);
+    assert_eq!(balance(&w, p.t.master).await, 0);
+    // The list shows both sides.
+    let list = read(&w, &p.platform, &format!("{}/entries", p.t.master)).await;
+    let list = list.expect(200);
+    let [back, paid] = [0, 1].map(|at| &list.data()[at]);
+    assert_eq!(
+        (&back["reverses"], &back["reversed_by"]),
+        (id, &Value::Null)
+    );
+    assert_eq!(
+        (&paid["reverses"], &paid["reversed_by"]),
+        (&Value::Null, &back["id"])
+    );
+    // Only once, also with another key.
+    adjust(&w, &p.platform, p.t.master, "c", credit(5000, "C"))
+        .await
+        .expect(201);
+    adjust(&w, &p.platform, p.t.master, "d", reversal(1, "D", id))
+        .await
+        .expect_error(409, "CONFLICT");
+    // The same key for something else.
+    adjust(&w, &p.platform, p.t.master, "b", debit(1180, "B"))
+        .await
+        .expect_error(409, "CONFLICT");
+    w.billing_worker().write_missing_vouchers().await.unwrap();
+    assert_eq!(refund_vouchers(&w).await.len(), 1);
+    books_are_right(&w).await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn only_an_own_payment_can_be_taken_back() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    can_be_invoiced(&w, p.t.master).await;
+    let paid = adjust(&w, &p.platform, p.t.master, "a", payment(1180, "A"))
+        .await
+        .expect(201);
+    let id = &paid.data()["id"];
+    let corrected = adjust(&w, &p.platform, p.t.master, "b", credit(9000, "B"))
+        .await
+        .expect(201);
+    adjust(&w, &p.master, p.t.reseller, "c", credit(9000, "C"))
+        .await
+        .expect(201);
+    let mut credited = credit(10, "X");
+    credited["reverses"] = id.clone();
+    let mut again = payment(10, "X");
+    again["reverses"] = id.clone();
+    for (key, body) in [
+        ("d", credited),
+        ("e", again),
+        ("f", reversal(10, "X", &corrected.data()["id"])),
+        ("g", reversal(10, "X", &json!(Uuid::now_v7()))),
+    ] {
+        adjust(&w, &p.platform, p.t.master, key, body)
+            .await
+            .expect_error(422, "VALIDATION_FAILED");
+    }
+    // The payment of another wallet is as unknown as one that does not exist.
+    adjust(&w, &p.master, p.t.reseller, "h", reversal(10, "X", id))
+        .await
+        .expect_error(422, "VALIDATION_FAILED");
+    adjust(&w, &p.platform, p.t.master, "i", reversal(1181, "X", id))
+        .await
+        .expect_error(409, "CONFLICT");
+    // Money between resellers has no documents, but can be taken back as well.
+    let between = adjust(&w, &p.master, p.t.reseller, "j", payment(500, "J"))
+        .await
+        .expect(201);
+    let back = reversal(500, "K", &between.data()["id"]);
+    adjust(&w, &p.master, p.t.reseller, "k", back)
+        .await
+        .expect(201);
+    assert_eq!(refund_vouchers(&w).await, []);
+    books_are_right(&w).await;
+}
+
+/// The money moves even if the voucher cannot be written yet.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_missing_refund_voucher_is_written_later() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    platform_can_sell(&w).await;
+    let paid = adjust(&w, &p.platform, p.t.master, "a", payment(1180, "A"))
+        .await
+        .expect(201);
+    let back = reversal(590, "B", &paid.data()["id"]);
+    adjust(&w, &p.platform, p.t.master, "b", back)
+        .await
+        .expect(201);
+    assert_eq!(balance(&w, p.t.master).await, 590);
+    w.billing_worker().write_missing_vouchers().await.unwrap();
+    assert_eq!(refund_vouchers(&w).await, []);
+    can_be_invoiced(&w, p.t.master).await;
+    futures_join((0..3).map(|_| async {
+        w.billing_worker().write_missing_vouchers().await.unwrap();
+    }))
+    .await;
+    assert_eq!(vouchers(&w).await, [(1180, 90, "A".to_owned())]);
+    assert_eq!(refund_vouchers(&w).await, [(590, 45, "B".to_owned())]);
+}
+
+/// Invoices and the refund voucher take from the same advance at the same time.
+/// Together they never take more than there was.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_advance_is_used_or_taken_back_but_never_both() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    can_be_invoiced(&w, p.t.master).await;
+    let subscription = subscription(&w, p.t.customer).await;
+    let mut orders = [false; 2];
+    for round in 0..8 {
+        let key = format!("a{round}");
+        let paid = adjust(&w, &p.platform, p.t.master, &key, payment(1180, &key))
+            .await
+            .expect(201);
+        // An invoice over 590 for a month of its own.
+        sqlx::query(
+            "INSERT INTO billing.charges (id, created_at, subscription_id, buyer_reseller_id, kind,
+                 reference, description, period_start, period_end, net_minor, tax_rate_bp,
+                 cgst_minor, sgst_minor, igst_minor, total_minor, sac, seller_state, buyer_state)
+             VALUES ($1, '2025-01-10'::timestamptz + make_interval(months => $4), $2, $3,
+                 'renewal', $1::text, 'Plan', '2025-01-01', '2025-02-01', 500, 1800, 45, 45, 0,
+                 590, '998315', '27', '27')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(subscription)
+        .bind(p.t.master)
+        .bind(round)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        let back = reversal(1180, &format!("b{round}"), &paid.data()["id"]);
+        let key = format!("b{round}");
+        let db = resellermail_rbac::Db::new(w.app.clone());
+        let invoices = async {
+            tokio::time::sleep(std::time::Duration::from_millis(if round % 2 == 0 {
+                0
+            } else {
+                400
+            }))
+            .await;
+            let mut tx = db.begin_system().await.unwrap();
+            let today = sqlx::query_scalar("SELECT billing.today()")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+            drop(tx);
+            while resellermail_billing::documents::monthly(&db, today)
+                .await
+                .unwrap()
+            {}
+        };
+        let (reply, ()) = tokio::join!(adjust(&w, &p.platform, p.t.master, &key, back), invoices);
+        reply.expect(201);
+        let (used, refunded): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT coalesce(sum(amount_minor), 0)::bigint FROM billing.document_advances),
+                    (SELECT coalesce(sum(total_minor), 0)::bigint FROM billing.documents
+                     WHERE kind = 'refund_voucher')",
+        )
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+        assert_eq!(
+            used + refunded,
+            1180 * i64::from(round + 1),
+            "round {round}"
+        );
+        orders[usize::from(used % 1180 != 0)] = true;
+    }
+    assert!(orders[1], "the invoice was never first");
+    let open: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM billing.payment_reversals WHERE settled_at IS NULL",
+    )
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(open, 0);
+    books_are_right(&w).await;
 }

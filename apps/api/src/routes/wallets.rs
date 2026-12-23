@@ -110,6 +110,11 @@ pub struct AdjustWallet {
     /// as payment, once as credit and once as debit.
     reference: String,
     description: Option<String>,
+    /// ID of the entry of a payment that was entered here and did not last, for
+    /// example because the bank took it back. Only with a correction that is a
+    /// debit, and once for each payment. If the payment has a receipt voucher, a
+    /// refund voucher is written for the part that no invoice has used.
+    reverses: Option<Uuid>,
 }
 
 /// Enter a payment that arrived outside of the platform, or a correction.
@@ -138,6 +143,7 @@ pub async fn adjust(
         amount: body.amount_minor,
         reference: body.reference,
         description: body.description,
+        reverses: body.reverses,
     };
     let id = ResellerId::from_uuid(id);
     let data = state

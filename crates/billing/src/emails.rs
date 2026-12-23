@@ -6,13 +6,15 @@ use resellermail_config::Portals;
 use resellermail_core::UserId;
 use resellermail_crypto::Sealer;
 use resellermail_notifications::{Envelope, Job, Message};
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::Date;
 
 use crate::{BillingError, charge::Buyer};
 
 /// Why a renewal was not possible, as the receiver may know it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Problem {
     /// The wallet of the receiver is too low.
     Balance,
@@ -27,7 +29,7 @@ pub enum Problem {
 }
 
 impl Problem {
-    const fn text(self) -> &'static str {
+    pub(crate) const fn text(self) -> &'static str {
         match self {
             Self::Balance => "The balance of your wallet is too low. Top it up.",
             Self::OwnPrice => "You have no price for the plan. Set one.",
@@ -38,6 +40,8 @@ impl Problem {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Notice {
     /// A period ends soon and is renewed or, if it was cancelled, not.
     Ending {
@@ -45,6 +49,8 @@ pub enum Notice {
         cancelled: bool,
         /// Another plan begins then.
         change: bool,
+        /// The last message before the end.
+        tomorrow: bool,
     },
     Failed {
         problem: Problem,
@@ -65,7 +71,7 @@ pub enum Notice {
     ChangeNotPossible,
 }
 
-fn date(day: Date) -> String {
+pub(crate) fn date(day: Date) -> String {
     format!("{} {} {}", day.day(), day.month(), day.year())
 }
 
@@ -169,6 +175,34 @@ impl Emails {
         customer: &str,
         notice: &Notice,
     ) -> Result<(), BillingError> {
+        let customer = payer.reseller().map(|_| customer);
+        self.send(conn, payer, |to, envelope| {
+            notice.message(to, customer, envelope)
+        })
+        .await
+    }
+
+    /// One message about several customers.
+    pub(crate) async fn tell_all(
+        &self,
+        conn: &mut PgConnection,
+        payer: Buyer,
+        subject: &str,
+        text: &str,
+    ) -> Result<(), BillingError> {
+        self.send(conn, payer, |to, envelope| {
+            envelope.message(to, subject, format!("{text}\n\n{}\n", envelope.portal))
+        })
+        .await
+    }
+
+    /// To every administrator of the payer.
+    async fn send(
+        &self,
+        conn: &mut PgConnection,
+        payer: Buyer,
+        message: impl Fn(&str, &Envelope) -> Message,
+    ) -> Result<(), BillingError> {
         let admins = sqlx::query!(
             "SELECT u.id, u.email FROM identity.users u
              JOIN identity.user_roles r ON r.user_id = u.id
@@ -180,11 +214,10 @@ impl Emails {
         )
         .fetch_all(&mut *conn)
         .await?;
-        let customer = payer.reseller().map(|_| customer);
         for admin in admins {
             let user = UserId::from_uuid(admin.id);
             let envelope = Envelope::of(conn, &self.portals, user).await?;
-            let job = Job::Message(notice.message(&admin.email, customer, &envelope));
+            let job = Job::Message(message(&admin.email, &envelope));
             resellermail_notifications::enqueue(conn, &self.sealer, Some(user), &job).await?;
         }
         Ok(())

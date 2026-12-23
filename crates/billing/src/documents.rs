@@ -23,8 +23,9 @@ use crate::{
     tax,
 };
 
-/// Of one invoice. What is left goes on another one for the same month.
-const MAX_ITEMS: i64 = 30_000;
+/// Of one invoice. What is left goes on another one for the same month. A PDF file
+/// with so many needs 460 MB of memory and three seconds.
+const MAX_ITEMS: i64 = 3_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -483,6 +484,93 @@ pub(crate) async fn try_manual_payment(
     }
 }
 
+/// Refund voucher for a payment that a person entered and that a correction took
+/// back, for the part of the advance that no invoice has used. `None` if nothing
+/// was unused, or if the payment has no receipt voucher. How much that is, is
+/// decided once.
+pub async fn for_reversal(
+    conn: &mut PgConnection,
+    correction: Uuid,
+) -> Result<Option<Uuid>, BillingError> {
+    let reversal = sqlx::query!(
+        "SELECT r.payment_entry_id, l.reseller_id, l.debit_minor
+         FROM billing.payment_reversals r JOIN reseller.wallet_ledger l ON l.id = r.entry_id
+         WHERE r.entry_id = $1",
+        correction
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(BillingError::NotFound)?;
+    let buyer = Buyer::Reseller(reversal.reseller_id);
+    // Invoices use up advances under the same lock.
+    lock_buyer(conn, buyer).await?;
+    let settled = sqlx::query_scalar!(
+        r#"SELECT settled_at IS NOT NULL AS "settled!" FROM billing.payment_reversals
+           WHERE entry_id = $1"#,
+        correction
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if settled {
+        return Ok(sqlx::query_scalar!(
+            "SELECT id FROM billing.documents WHERE ledger_entry_id = $1",
+            correction
+        )
+        .fetch_optional(conn)
+        .await?);
+    }
+    // Written now if it is still missing.
+    let voucher = for_manual_payment(conn, reversal.payment_entry_id).await?;
+    let unused = match voucher {
+        Some(voucher) => unused(
+            &open_vouchers(conn, reversal.reseller_id).await?,
+            voucher,
+            reversal.debit_minor,
+        )?,
+        None => 0,
+    };
+    let document = match voucher.filter(|_| unused > 0) {
+        Some(voucher) => {
+            let money = (None, None, Some(correction));
+            Some(refund_voucher(conn, buyer, voucher, unused, money).await?)
+        }
+        None => None,
+    };
+    sqlx::query!(
+        "UPDATE billing.payment_reversals SET settled_at = now() WHERE entry_id = $1",
+        correction
+    )
+    .execute(conn)
+    .await?;
+    Ok(document)
+}
+
+/// The same in the transaction of the correction, as [`try_manual_payment`].
+pub(crate) async fn try_reversal(
+    conn: &mut PgConnection,
+    correction: Uuid,
+) -> Result<(), sqlx::Error> {
+    let mut inner = conn.begin().await?;
+    match for_reversal(&mut inner, correction).await {
+        Ok(_) => inner.commit().await,
+        Err(error) => {
+            tracing::error!(%correction, %error, "a refund voucher could not be written");
+            inner.rollback().await
+        }
+    }
+}
+
+/// How much of `amount` can be taken back from a voucher. Not more than what is
+/// open in all of them: a refund may have taken more than its own voucher had.
+fn unused(vouchers: &[(Uuid, i64)], voucher: Uuid, amount: i64) -> Result<i64, BillingError> {
+    let own = vouchers
+        .iter()
+        .find(|known| known.0 == voucher)
+        .map_or(0, |known| known.1);
+    let all = sum(vouchers.iter().map(|known| known.1))?;
+    Ok(amount.min(own).min(all).max(0))
+}
+
 /// For money from a payment or an entry in the wallet. The tax was due on the
 /// `day` on which it came, however late the voucher is written.
 async fn receipt_voucher(
@@ -583,20 +671,35 @@ pub async fn for_refund(
     if known.is_some() {
         return Ok(known);
     }
+    let voucher = of_payment(conn, DocumentKind::ReceiptVoucher, paid_back.payment_id).await?;
+    let Some(voucher) = voucher else {
+        return Ok(None);
+    };
+    let money = (Some(paid_back.payment_id), Some(refund), None);
+    refund_voucher(conn, buyer, voucher, paid_back.amount_minor, money)
+        .await
+        .map(Some)
+}
+
+/// For money that belongs to a payment and its refund, or to an entry in the
+/// ledger. With the tax of the receipt voucher.
+async fn refund_voucher(
+    conn: &mut PgConnection,
+    buyer: Buyer,
+    voucher: Uuid,
+    total: i64,
+    (payment, refund, ledger_entry): (Option<Uuid>, Option<Uuid>, Option<Uuid>),
+) -> Result<Uuid, BillingError> {
     let voucher = sqlx::query!(
         r#"SELECT d.id, d.seller AS "seller: Json<Party>", d.buyer AS "buyer: Json<Party>",
                   d.place_of_supply, i.sac, i.tax_rate_bp
            FROM billing.documents d JOIN billing.document_items i ON i.document_id = d.id
-           WHERE d.kind = 'receipt_voucher' AND d.payment_id = $1"#,
-        paid_back.payment_id
+           WHERE d.kind = 'receipt_voucher' AND d.id = $1"#,
+        voucher
     )
-    .fetch_optional(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
-    let Some(voucher) = voucher else {
-        return Ok(None);
-    };
     let same_state = voucher.seller.state_code == voucher.place_of_supply;
-    let total = paid_back.amount_minor;
     let items = [advance(
         "Refund of an advance",
         total,
@@ -605,8 +708,9 @@ pub async fn for_refund(
     )?];
     let document = NewDocument {
         corrects: Some(voucher.id),
-        payment: Some(paid_back.payment_id),
-        refund: Some(refund),
+        payment,
+        refund,
+        ledger_entry,
         ..NewDocument::new(
             DocumentKind::RefundVoucher,
             today(conn).await?,
@@ -615,7 +719,7 @@ pub async fn for_refund(
             &items,
         )
     };
-    document.issue(conn).await.map(Some)
+    document.issue(conn).await
 }
 
 /// Writes one missing monthly invoice of a reseller; `false` if none is left.
@@ -775,6 +879,8 @@ pub struct Document {
     /// The invoice of a credit note, or the receipt voucher of a refund voucher.
     pub corrects: Option<Uuid>,
     pub corrects_number: Option<String>,
+    /// Day on which that document was issued.
+    pub corrects_date: Option<Date>,
     pub reason: Option<String>,
     /// Payment that belongs to a voucher or to the invoice of a customer.
     pub payment: Option<Uuid>,
@@ -782,6 +888,9 @@ pub struct Document {
     pub month: Option<Date>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Whether the PDF file can be downloaded. It is written in the background,
+    /// usually within seconds.
+    pub pdf_ready: bool,
 }
 
 struct Row {
@@ -802,10 +911,12 @@ struct Row {
     total_minor: i64,
     corrects_id: Option<Uuid>,
     corrects_number: Option<String>,
+    corrects_date: Option<Date>,
     reason: Option<String>,
     payment_id: Option<Uuid>,
     month: Option<Date>,
     created_at: OffsetDateTime,
+    pdf_ready: bool,
 }
 
 impl TryFrom<Row> for Document {
@@ -832,10 +943,12 @@ impl TryFrom<Row> for Document {
             total_minor: row.total_minor,
             corrects: row.corrects_id,
             corrects_number: row.corrects_number,
+            corrects_date: row.corrects_date,
             reason: row.reason,
             payment: row.payment_id,
             month: row.month,
             created_at: row.created_at,
+            pdf_ready: row.pdf_ready,
         })
     }
 }
@@ -862,6 +975,8 @@ pub struct DocumentItem {
 pub struct UsedAdvance {
     pub voucher: Uuid,
     pub number: String,
+    /// Of the voucher.
+    pub issued_on: Date,
     /// With tax.
     pub amount_minor: i64,
 }
@@ -903,7 +1018,11 @@ async fn select(
                   d.igst_minor, d.total_minor, d.corrects_id,
                   (SELECT o.number FROM billing.documents o WHERE o.id = d.corrects_id)
                       AS corrects_number,
-                  d.reason, d.payment_id, d.month, d.created_at
+                  (SELECT o.issued_on FROM billing.documents o WHERE o.id = d.corrects_id)
+                      AS corrects_date,
+                  d.reason, d.payment_id, d.month, d.created_at,
+                  EXISTS (SELECT 1 FROM billing.document_files f WHERE f.document_id = d.id)
+                      AS "pdf_ready!"
            FROM billing.documents d
            WHERE ($1 OR d.buyer_customer_id = $3
                   OR d.buyer_reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -959,7 +1078,7 @@ pub(crate) async fn find(
     .await?;
     let advances = sqlx::query_as!(
         UsedAdvance,
-        "SELECT a.voucher_id AS voucher, v.number, a.amount_minor
+        "SELECT a.voucher_id AS voucher, v.number, v.issued_on, a.amount_minor
          FROM billing.document_advances a JOIN billing.documents v ON v.id = a.voucher_id
          WHERE a.document_id = $1 ORDER BY v.id",
         id
@@ -1057,6 +1176,19 @@ mod tests {
         assert_eq!(used(500, &[(a, -60), (b, 100)]), [(b, 40)]);
         assert_eq!(used(500, &[(a, -100), (b, 100)]), []);
         assert_eq!(used(500, &[(a, -200), (b, 100)]), []);
+    }
+
+    #[test]
+    fn only_the_unused_part_of_a_voucher_goes_back() {
+        let [a, b] = [1, 2].map(Uuid::from_u128);
+        let part = |open: &[(Uuid, i64)], amount| unused(open, a, amount).unwrap();
+        assert_eq!(part(&[(a, 100)], 100), 100);
+        assert_eq!(part(&[(a, 100)], 30), 30);
+        assert_eq!(part(&[(a, 40), (b, 500)], 100), 40);
+        assert_eq!(part(&[(a, 0), (b, 500)], 100), 0);
+        assert_eq!(part(&[(a, 100), (b, -60)], 100), 40);
+        assert_eq!(part(&[(a, 100), (b, -200)], 100), 0);
+        assert_eq!(part(&[], 100), 0);
     }
 
     #[test]

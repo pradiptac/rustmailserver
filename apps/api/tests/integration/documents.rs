@@ -1,6 +1,7 @@
 //! Tax settings, billing addresses, invoices, vouchers and credit notes.
 
 use resellermail_billing::{BillingError, documents, money::Tax};
+use resellermail_billing_worker::Files;
 use resellermail_rbac::Db;
 use serde_json::{Value, json};
 use time::{Date, format_description::well_known::Iso8601};
@@ -1080,6 +1081,8 @@ async fn documents_cannot_be_changed() {
         "DELETE FROM billing.document_items",
         "UPDATE billing.document_advances SET amount_minor = 1",
         "DELETE FROM billing.document_advances",
+        "UPDATE billing.document_files SET bytes = 'x'",
+        "DELETE FROM billing.document_files",
         "UPDATE billing.profile_versions SET address = 'x'",
         "DELETE FROM billing.profile_versions",
         "INSERT INTO billing.profile_versions (profile_id, legal_name, address, state_code)
@@ -1250,6 +1253,7 @@ async fn queries_alone_separate_documents_and_addresses() {
     let payment = paid(&w, customer, &[1000]).await;
     let invoice = issue!(&w, for_payment, payment).unwrap().unwrap();
     let owner = w.user(Home::Customer(customer.0), "CUSTOMER_ADMIN").await;
+    write_files(&w).await;
     sqlx::query("UPDATE customer.customers SET reseller_id = $1 WHERE id = $2")
         .bind(t.reseller)
         .bind(customer.0)
@@ -1271,6 +1275,9 @@ async fn queries_alone_separate_documents_and_addresses() {
             .send()
             .await
             .expect_error(404, "NOT_FOUND");
+        pdf(&w, &token, invoice)
+            .await
+            .expect_error(404, "NOT_FOUND");
         let list = w.get("/api/v1/invoices").token(&token).send().await;
         assert_eq!(list.expect(200).data(), &json!([]));
         let status = if below { 200 } else { 404 };
@@ -1283,4 +1290,238 @@ async fn queries_alone_separate_documents_and_addresses() {
             .expect(status);
     }
     show(&w, &w.sign_in(&owner).await, invoice).await;
+}
+
+// PDF files ----------------------------------------------------------------------
+
+async fn pdf(w: &World, token: &str, id: Uuid) -> Reply {
+    let path = format!("/api/v1/invoices/{id}/pdf");
+    w.get(&path).token(token).send().await
+}
+
+/// Every file that is due now.
+async fn write_files(w: &World) {
+    let files = Files::new(w.billing_worker());
+    for _ in 0..100 {
+        if !files.write_once().await.unwrap() {
+            return;
+        }
+    }
+    panic!("the worker finds no end");
+}
+
+/// As a person reads it: ₹ and groups of digits as in India.
+fn rupees(paise: &Value) -> String {
+    let paise = paise.as_i64().unwrap();
+    let (rest, last) = (paise / 100_000, paise / 100 % 1000);
+    let mut text = format!("{last:03}.{:02}", paise % 100);
+    let mut rest = rest;
+    while rest > 0 {
+        text = format!("{:02},{text}", rest % 100);
+        rest /= 100;
+    }
+    let text = text.trim_start_matches(['0', ',']);
+    if text.starts_with('.') {
+        format!("0{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn every_kind_of_document_gets_one_file_with_its_figures() {
+    let w = World::new().await;
+    let admin = platform(&w).await;
+    let token = w.sign_in(&admin).await;
+    let t = w.tree().await;
+    profile(&w, t.master, "हिमालय Master", "29").await;
+    let first = top_up(&w, t.master, 12_345_678).await;
+    issue!(&w, for_top_up, first).unwrap();
+    let back = refund(&w, first, 50_000, "done").await;
+    issue!(&w, for_refund, back).unwrap();
+    let customer = direct(&w, "27").await;
+    let owner = w.user(Home::Customer(customer.0), "CUSTOMER_ADMIN").await;
+    let payment = paid(&w, customer, &[1000, 98_765_432]).await;
+    let invoice = issue!(&w, for_payment, payment).unwrap().unwrap();
+    credit(
+        &w,
+        &token,
+        "k",
+        json!({"invoice": invoice, "item": 2, "net_minor": 777, "reason": "Too much"}),
+    )
+    .await
+    .expect(201);
+
+    // Not yet: the API says when to ask again.
+    let owner = w.sign_in(&owner).await;
+    assert_eq!(show(&w, &owner, invoice).await["pdf_ready"], false);
+    let early = pdf(&w, &owner, invoice)
+        .await
+        .expect_error(503, "SERVICE_UNAVAILABLE");
+    assert_eq!(early.headers["retry-after"], "30");
+
+    futures_join((0..3).map(|_| write_files(&w))).await;
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM billing.documents")
+        .fetch_all(&w.root)
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 4);
+    let mut kinds = Vec::new();
+    for id in ids {
+        let shown = show(&w, &token, id).await;
+        assert_eq!(shown["pdf_ready"], true);
+        let file = pdf(&w, &token, id).await.expect(200);
+        let number = shown["number"].as_str().unwrap();
+        for (name, value) in [
+            ("content-type", "application/pdf".to_owned()),
+            (
+                "content-disposition",
+                format!("attachment; filename=\"{}.pdf\"", number.replace('/', "-")),
+            ),
+            ("x-content-type-options", "nosniff".to_owned()),
+            ("cache-control", "no-store".to_owned()),
+        ] {
+            assert_eq!(file.headers[name], value.as_str(), "{name}");
+        }
+        let text = pdf_extract::extract_text_from_mem(&file.bytes).unwrap();
+        let items = shown["items"].as_array().unwrap();
+        let taxes = if shown["igst_minor"] == 0 {
+            vec!["cgst_minor", "sgst_minor"]
+        } else {
+            vec!["igst_minor"]
+        };
+        for part in [&shown].into_iter().chain(items) {
+            for key in taxes.iter().chain(&["net_minor"]) {
+                let figure = rupees(&part[*key]);
+                assert!(text.contains(&figure), "{key} {figure} in {text}");
+            }
+        }
+        assert!(text.contains(&rupees(&shown["total_minor"])), "{text}");
+        assert!(text.contains(number), "{text}");
+        kinds.push(shown["kind"].as_str().unwrap().to_owned());
+    }
+    kinds.sort_unstable();
+    assert_eq!(
+        kinds,
+        [
+            "credit_note",
+            "invoice",
+            "receipt_voucher",
+            "refund_voucher"
+        ]
+    );
+    // The owner sees only its own.
+    pdf(&w, &owner, invoice).await.expect(200);
+    let stranger = w.sign_in(&t.master_admin).await;
+    pdf(&w, &stranger, invoice)
+        .await
+        .expect_error(404, "NOT_FOUND");
+}
+
+/// Attempts that end anywhere are repeated, each time later, and nobody waits
+/// for them.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_file_that_fails_is_tried_again() {
+    let w = World::new().await;
+    platform(&w).await;
+    let customer = direct(&w, "27").await;
+    let payment = paid(&w, customer, &[1000]).await;
+    let bad = issue!(&w, for_payment, payment).unwrap().unwrap();
+    let worker = w.billing_worker();
+    let mut waits = Vec::new();
+    for attempt in 1..=12 {
+        // As if the process had died now, or as if writing had failed.
+        assert_eq!(worker.next_file().await.unwrap().unwrap().document.id, bad);
+        if attempt % 2 == 0 {
+            worker.file_failed(bad, "layout").await.unwrap();
+        }
+        assert!(worker.next_file().await.unwrap().is_none(), "{attempt}");
+        let (wait, failures): (f64, i16) = sqlx::query_as(
+            "SELECT extract(epoch FROM next_run_at - now())::float8, failures
+             FROM billing.document_file_work",
+        )
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+        assert_eq!(failures, attempt);
+        waits.push(wait);
+        w.sql("UPDATE billing.document_file_work SET next_run_at = now()")
+            .await;
+    }
+    assert!((100.0..=120.0).contains(&waits[0]), "{waits:?}");
+    assert!(
+        waits
+            .windows(2)
+            .all(|pair| pair[1] > 1.5 * pair[0] || pair[1] > 80_000.0)
+    );
+    assert!(waits.iter().all(|wait| *wait <= 86_400.0), "{waits:?}");
+
+    // The next document does not wait for the first.
+    w.sql("UPDATE billing.document_file_work SET next_run_at = now() + interval '1 day'")
+        .await;
+    let payment = paid(&w, customer, &[2000]).await;
+    let good = issue!(&w, for_payment, payment).unwrap().unwrap();
+    write_files(&w).await;
+    let written = "SELECT count(*) FROM billing.document_files WHERE document_id = $1";
+    assert_eq!(
+        (w.count(written, good).await, w.count(written, bad).await),
+        (1, 0)
+    );
+    // Two workers that wrote the same file keep the first.
+    worker.store_file(good, b"other").await.unwrap();
+    let same = "SELECT count(*) FROM billing.document_files WHERE document_id = $1
+                AND bytes <> 'other' AND sha256 = sha256(bytes)";
+    assert_eq!(w.count(same, good).await, 1);
+    w.sql("UPDATE billing.document_file_work SET next_run_at = now()")
+        .await;
+    write_files(&w).await;
+    assert_eq!(w.count(written, bad).await, 1);
+}
+
+/// A document is issued even if nothing about files works.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_document_never_waits_for_its_file() {
+    let w = World::new().await;
+    platform(&w).await;
+    let payment = paid(&w, direct(&w, "27").await, &[1000]).await;
+    let mut held = w.root.begin().await.unwrap();
+    sqlx::query("LOCK TABLE billing.document_files IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    issue!(&w, for_payment, payment).unwrap().unwrap();
+}
+
+/// So that no file needs too much memory.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_month_with_very_many_charges_becomes_several_invoices() {
+    let w = World::new().await;
+    platform(&w).await;
+    let t = w.tree().await;
+    profile(&w, t.master, "Master", "27").await;
+    let subscription = subscription(&w, t.customer).await;
+    let sale = Sale::new(subscription, t.master, "2027-01-02T00:00:00Z", 1000);
+    sale.store(&w).await;
+    w.sql(
+        "INSERT INTO billing.charges
+         SELECT (c).* FROM (
+             SELECT jsonb_populate_record(c, jsonb_build_object('id', g, 'reference', g)) AS c
+             FROM billing.charges c, (SELECT gen_random_uuid() AS g
+                                      FROM generate_series(1, 3099)) x) y",
+    )
+    .await;
+    assert_eq!(all_monthly(&w, "2027-02-01").await, 2);
+    let items: Vec<i64> = sqlx::query_scalar(
+        "SELECT count(DISTINCT charge_id) FROM billing.document_items GROUP BY document_id
+         ORDER BY 1",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(items, [100, 3000]);
+    documents_add_up(&w).await;
 }

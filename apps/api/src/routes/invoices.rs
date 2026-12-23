@@ -1,7 +1,12 @@
-use axum::extract::State;
+use axum::{
+    extract::State,
+    http::header,
+    response::{IntoResponse, Response},
+};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_billing::{
     documents::{self, Document, DocumentDetail, DocumentFilter, DocumentKind},
+    files,
     statements::{self, Statement, StatementFilter, parse_month},
 };
 use serde::Deserialize;
@@ -76,6 +81,38 @@ pub async fn get(
 ) -> Result<ApiResponse<DocumentDetail>> {
     let data = documents::get(state.auth.db(), &actor, id).await?;
     Ok(ApiResponse { data })
+}
+
+/// The PDF file of an invoice, credit note or voucher.
+///
+/// It is written in the background after the document, usually within seconds, and
+/// never changes. Until then (`pdf_ready` is `false`) the answer is 503 with
+/// `Retry-After`.
+#[utoipa::path(get, path = "/api/v1/invoices/{id}/pdf", tag = "billing",
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, content_type = "application/pdf", body = Vec<u8>,
+               headers(("Content-Disposition" = String,
+                        description = "`attachment` with the number of the document as name"))),
+              (status = 403, body = ApiError), (status = 404, body = ApiError),
+              (status = 429, body = ApiError),
+              (status = 503, body = ApiError, description = "Not written yet")))]
+pub async fn pdf(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<Response> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::DOWNLOAD, &who).await?;
+    let file = files::get(state.auth.db(), &actor, id).await?;
+    let headers = [
+        (header::CONTENT_TYPE, "application/pdf".to_owned()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", file.name),
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+    ];
+    Ok((headers, file.bytes).into_response())
 }
 
 #[derive(Deserialize, IntoParams)]

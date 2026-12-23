@@ -160,7 +160,7 @@ async fn stored(w: &World) -> i64 {
 
 /// Drops the work after `polls` steps, as if the process had died. `true` if it
 /// was done before.
-async fn dies_after(polls: usize, work: impl Future) -> bool {
+pub async fn dies_after(polls: usize, work: impl Future) -> bool {
     let mut work = pin!(work);
     let mut left = polls;
     poll_fn(|context| {
@@ -737,6 +737,30 @@ async fn money_after_a_withdrawal_goes_back() {
         assert_eq!(status(&s, o.subscription).await, "pending");
         assert_eq!(s.request(o.request).await["status"], "cancelled");
     }
+}
+
+/// Paid at the last moment, and heard of only after the order had ended.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn money_for_a_forgotten_order_goes_back() {
+    let s = shop().await;
+    let o = order(&s).await;
+    s.w.sql(
+        "UPDATE billing.subscriptions SET created_at = now() - interval '15 days';
+         UPDATE billing.payment_requests SET created_at = now() - interval '15 days',
+             status = 'expired'",
+    )
+    .await;
+    assert!(s.w.billing_worker().forget_once().await.unwrap());
+    assert_eq!(status(&s, o.subscription).await, "ended");
+    let payment = s.w.razorpay.pay(o.request);
+    notify(&s.w, &s.w.razorpay.link_paid(o.request, &payment)).await;
+    s.w.work_on_payments().await;
+    s.w.work_on_payments_later().await;
+    let row = s.payment(&payment).await;
+    assert_eq!(row["outcome"], "unapplied");
+    assert_eq!(row["refunds"][0]["status"], "done");
+    assert_eq!(status(&s, o.subscription).await, "ended");
 }
 
 /// The subscription changed, although nobody withdrew the request.

@@ -50,12 +50,13 @@ stateDiagram-v2
 | Unpaid, blocked | What exists stays; nothing can be added |
 | Cancelled | Ends with the period, without a refund. Used unpaid days stay owed and are charged with the next order |
 | Customer moves | The paid period stays valid; the new chain pays the next one and must sell the plan. Old charges stay with the old seller |
+| First order that nobody pays | Ends 14 days after its last payment request, once Razorpay has confirmed that the link ended unpaid. Money that comes even later gives nothing and is refunded |
 | No subscription | Up to 10 domains can be prepared; no mailboxes or forwarding addresses |
 | Customer from before Phase 6 | Keeps the old limits until its first subscription (`billing_exempt`) |
 
 **The billing block is not a suspension.** It has a column of its own on the customer, and the strictest of both decides about the mail. Payment lifts only the billing block, and restoring a customer never lifts it. Mail of a blocked customer keeps arriving and is stored, forwarding addresses keep working, and its users can still sign in to pay. Nothing is ever deleted because of an unpaid bill.
 
-**Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks. If a payment link is still open when the block is due, Razorpay is asked first, for one day at most.
+**Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. A direct customer gets each of them at once. **A reseller gets one email per kind and day** with all customers in it. What cannot wait (ends tomorrow, last day, blocked) is only collected for 2 to 10 minutes and can come again on the same day. A warning about something that was paid meanwhile is left out. Notes and emails are written in transactions, so nothing is lost or sent twice when a worker dies. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks. If a payment link is still open when the block is due, Razorpay is asked first, for one day at most.
 
 ## Wallet
 
@@ -110,18 +111,19 @@ sequenceDiagram
 - Numbers have no gaps, start again on 1 April, and have at most 16 characters.
 - Each document holds seller, buyer and amounts as they were. Nothing changes it afterwards; corrections are credit notes.
 - **Advances:** a payment into a wallet gets a receipt voucher, and invoices refer to the vouchers they use up. `receipt_vouchers` in the tax settings switches that off.
+- **A bank transfer that is taken back:** enter a correction that is a debit and names the payment in `reverses`, once per payment. A refund voucher is written for the part of the receipt voucher that no invoice has used; what invoices have used needs a credit note. The correction itself needs a balance or a credit limit that covers it. A correction without `reverses` changes no document.
 - Money counts whether or not its document can be written. A missing one is written later, within the hour.
+- **PDF files:** the billing worker writes one for each document, also for those from before Phase 7, usually within seconds, and stores it for good. If that fails, it tries again after 2 minutes, then each time twice as long, up to a day; nothing else waits. `billing.document_file_work` shows what is open. Names and addresses can be in Latin letters and the nine Indian scripts for which there are fonts; other characters are shown as a box, with a warning in the log.
+- One invoice has at most 3,000 items, so that its file needs less than 500 MB of memory; the rest of the month goes on further invoices.
+- Files say neither "computer generated" nor "no signature needed": nobody has confirmed that we may.
 
-**An accountant has to confirm** vouchers for wallet money, the code 998315 and the rounding before the first real invoice.
+**An accountant has to confirm** vouchers for wallet money, the code 998315, the rounding, and what the PDF files show (signature, reverse charge) before the first real invoice.
 
 ## Known limits
 
-- A bank transfer that is taken back with a correction leaves its receipt voucher open. A refund voucher exists only for online payments.
 - A wrong Razorpay key shows only in the logs at first; the administrators get an email after 5 days.
 - A payment made after its link ended is noticed only through a notification.
-- First orders that are never paid stay in the list.
-- One email per subscription and event, which can be many for a large reseller.
 
 ## Not included
 
-PDF files and screens (Phase 7), payouts, billing of end customers for resellers, automatic debits, coupons, trials, other currencies, e-invoicing, exports, sending limits by plan.
+Screens (Phase 7), payouts, billing of end customers for resellers, automatic debits, coupons, trials, other currencies, e-invoicing, exports, sending limits by plan.
