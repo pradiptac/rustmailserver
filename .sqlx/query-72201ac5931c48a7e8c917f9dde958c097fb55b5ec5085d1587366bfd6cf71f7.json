@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT currency, balance_minor, credit_limit_minor\n         FROM reseller.reseller_wallets WHERE reseller_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "balance_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "balance_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "credit_limit_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "credit_limit_minor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "72201ac5931c48a7e8c917f9dde958c097fb55b5ec5085d1587366bfd6cf71f7"
+}

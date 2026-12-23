@@ -64,6 +64,9 @@ pub struct Identity {
     pub tenant: Tenant,
     /// Absent for the platform.
     pub tenant_name: Option<String>,
+    /// Whether the tenant buys from the platform and not from a reseller.
+    /// Absent for the platform.
+    pub direct: Option<bool>,
     pub mfa_enabled: bool,
 }
 
@@ -160,6 +163,10 @@ impl Identity {
                    coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = u.reseller_id),
                             (SELECT c.name FROM customer.customers c WHERE c.id = u.customer_id))
                        AS tenant_name,
+                   coalesce((SELECT r.parent_id IS NULL FROM reseller.resellers r
+                             WHERE r.id = u.reseller_id),
+                            (SELECT c.reseller_id IS NULL FROM customer.customers c
+                             WHERE c.id = u.customer_id)) AS direct,
                    EXISTS (SELECT 1 FROM identity.mfa_settings m
                            WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL) AS "mfa_enabled!"
             FROM identity.users u
@@ -199,6 +206,7 @@ impl Identity {
             tenant: Tenant::from_columns(&row.tenant_kind, row.reseller_id, row.customer_id)
                 .ok_or(RbacError::Data("tenant"))?,
             tenant_name: row.tenant_name,
+            direct: row.direct,
             mfa_enabled: row.mfa_enabled,
         };
         if stage == Stage::Active && identity.mfa_required() && !identity.mfa_enabled {

@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH customers AS MATERIALIZED (\n                       SELECT id FROM customer.customers\n                       WHERE id = $3 OR reseller_id IN (\n                           SELECT descendant_id FROM reseller.reseller_hierarchy\n                           WHERE ancestor_id = $2)\n                   ), hits AS (\n                       SELECT m.id, m.local_part || '@' || d.name AS address, m.customer_id,\n                              starts_with(m.local_part || '@' || d.name, $4) AS first\n                       FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n                       WHERE m.status <> 'deleted'\n                         AND strpos(m.local_part || '@' || d.name, $4) > 0\n                         AND ($1 OR m.customer_id IN (SELECT id FROM customers))\n                       ORDER BY first DESC, m.id DESC LIMIT $5\n                   )\n                   SELECT h.id, h.address AS \"address!\", h.customer_id AS customer,\n                          c.name AS customer_name\n                   FROM hits h JOIN customer.customers c ON c.id = h.customer_id\n                   ORDER BY h.first DESC, h.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "7e985ff7b3d70be2484611848083d655484dbe5716a8eb65467ebca9794486ab"
+}

@@ -120,6 +120,13 @@ pub struct Plan {
     pub created_at: OffsetDateTime,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct PlanFilter {
+    pub status: Option<PlanStatus>,
+    /// Part of the name.
+    pub search: Option<String>,
+}
+
 pub struct NewPlan {
     pub name: String,
     pub description: Option<String>,
@@ -194,12 +201,12 @@ async fn select(
     conn: &mut PgConnection,
     link: Option<&Link>,
     id: Option<Uuid>,
-    status: Option<PlanStatus>,
+    filter: &PlanFilter,
     page: PageRequest,
 ) -> Result<Vec<PlanRow>, sqlx::Error> {
     sqlx::query_as!(
         PlanRow,
-        "SELECT p.id, p.name, p.description, p.status, p.mailboxes, p.storage_bytes, p.domains,
+        r#"SELECT p.id, p.name, p.description, p.status, p.mailboxes, p.storage_bytes, p.domains,
                 p.forwarders, p.aliases, p.api_access, p.created_at
          FROM billing.plans p
          WHERE ($1::uuid IS NULL OR p.id = $1) AND ($2::text IS NULL OR p.status = $2)
@@ -210,15 +217,27 @@ async fn select(
                  AND s.seller_id IS NOT DISTINCT FROM $6
                  AND (s.buyer_reseller_id IS NULL OR s.buyer_reseller_id = $7)
                  AND (s.buyer_customer_id IS NULL OR s.buyer_customer_id = $8))))
-         ORDER BY p.id DESC LIMIT $4",
+           -- In the name that `with_offers` shows. A hit in another one would
+           -- tell how somebody above calls the plan.
+           AND ($9::text IS NULL OR strpos(lower(coalesce((
+               SELECT o.plan_name FROM (
+                   SELECT DISTINCT ON (s.interval) s.interval, s.plan_name FROM billing.prices s
+                   WHERE NOT $5 AND s.plan_id = p.id AND s.ended_at IS NULL
+                     AND s.seller_id IS NOT DISTINCT FROM $6
+                     AND (s.buyer_reseller_id IS NULL OR s.buyer_reseller_id = $7)
+                     AND (s.buyer_customer_id IS NULL OR s.buyer_customer_id = $8)
+                   ORDER BY s.interval, num_nonnulls(s.buyer_reseller_id, s.buyer_customer_id) DESC
+               ) o WHERE o.plan_name IS NOT NULL ORDER BY o.interval LIMIT 1), p.name)), lower($9)) > 0)
+         ORDER BY p.id DESC LIMIT $4"#,
         id,
-        status.map(PlanStatus::as_str),
+        filter.status.map(PlanStatus::as_str),
         page.before,
         page.limit + 1,
         link.is_none(),
         link.and_then(|link| link.seller),
         link.and_then(|link| link.buyer.reseller()),
         link.and_then(|link| link.buyer.customer()),
+        filter.search.as_deref(),
     )
     .fetch_all(conn)
     .await
@@ -289,7 +308,7 @@ async fn find(conn: &mut PgConnection, scope: ScopeFilter, id: Uuid) -> Result<P
         limit: 1,
         before: None,
     };
-    let rows = select(conn, link.as_ref(), Some(id), None, page).await?;
+    let rows = select(conn, link.as_ref(), Some(id), &PlanFilter::default(), page).await?;
     with_offers(conn, link.as_ref(), rows)
         .await?
         .pop()
@@ -314,13 +333,13 @@ impl Billing {
     pub async fn plans(
         &self,
         actor: &Identity,
-        status: Option<PlanStatus>,
+        filter: &PlanFilter,
         page: PageRequest,
     ) -> Result<Page<Plan>, BillingError> {
         let mut tx = self.begin(actor, Permission::BillingRead).await?;
         let scope = tx.scope().filter();
         let link = own_link(tx.conn(), scope).await?;
-        let rows = select(tx.conn(), link.as_ref(), None, status, page).await?;
+        let rows = select(tx.conn(), link.as_ref(), None, filter, page).await?;
         let rows = Page::from_rows(rows, page.limit, |row| row.id);
         let items = with_offers(tx.conn(), link.as_ref(), rows.items).await?;
         tx.commit().await?;
@@ -462,8 +481,12 @@ pub struct SalePrice {
     /// Only for this customer. Without either, the price is for everybody
     /// directly below you who has none of its own.
     pub customer: Option<Uuid>,
+    /// Of that reseller or customer.
+    pub buyer_name: Option<String>,
     /// Your own name for the plan, if you gave it one.
     pub plan_name: Option<String>,
+    /// The name that your buyers see: your own, or the one you know it by.
+    pub plan_display_name: String,
     pub base_minor: i64,
     pub extra_mailbox_minor: Option<i64>,
     #[serde(with = "time::serde::rfc3339")]
@@ -493,7 +516,9 @@ struct PriceRow {
     interval: String,
     buyer_reseller_id: Option<Uuid>,
     buyer_customer_id: Option<Uuid>,
+    buyer_name: Option<String>,
     plan_name: Option<String>,
+    known_as: String,
     base_minor: i64,
     extra_mailbox_minor: Option<i64>,
     created_at: OffsetDateTime,
@@ -508,6 +533,8 @@ impl TryFrom<PriceRow> for SalePrice {
             interval: Interval::parse(&row.interval)?,
             reseller: row.buyer_reseller_id,
             customer: row.buyer_customer_id,
+            buyer_name: row.buyer_name,
+            plan_display_name: row.plan_name.clone().unwrap_or(row.known_as),
             plan_name: row.plan_name,
             base_minor: row.base_minor,
             extra_mailbox_minor: row.extra_mailbox_minor,
@@ -582,15 +609,18 @@ impl Billing {
         right_below(tx.conn(), seller, filter.reseller, filter.customer).await?;
         let rows = sqlx::query_as!(
             PriceRow,
-            "SELECT id, plan_id, interval, buyer_reseller_id, buyer_customer_id, plan_name,
-                    base_minor, extra_mailbox_minor, created_at
+            r#"SELECT id, plan_id, interval, buyer_reseller_id, buyer_customer_id, plan_name,
+                    base_minor, extra_mailbox_minor, created_at,
+                    coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = buyer_reseller_id),
+                              (SELECT c.name FROM customer.customers c WHERE c.id = buyer_customer_id))
+                         AS buyer_name, billing.plan_name(plan_id) AS "known_as!"
              FROM billing.prices
              WHERE seller_id IS NOT DISTINCT FROM $1 AND ended_at IS NULL
                AND ($2::uuid IS NULL OR plan_id = $2)
                AND ($3::uuid IS NULL OR buyer_reseller_id = $3)
                AND ($4::uuid IS NULL OR buyer_customer_id = $4)
                AND ($5::uuid IS NULL OR id < $5)
-             ORDER BY id DESC LIMIT $6",
+             ORDER BY id DESC LIMIT $6"#,
             seller,
             filter.plan,
             filter.reseller,
@@ -667,12 +697,15 @@ impl Billing {
         .await?;
         let row = sqlx::query_as!(
             PriceRow,
-            "INSERT INTO billing.prices (id, plan_id, interval, seller_id, buyer_reseller_id,
+            r#"INSERT INTO billing.prices (id, plan_id, interval, seller_id, buyer_reseller_id,
                  buyer_customer_id, plan_name, base_minor, extra_mailbox_minor, created_by)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT DO NOTHING
              RETURNING id, plan_id, interval, buyer_reseller_id, buyer_customer_id, plan_name,
-                       base_minor, extra_mailbox_minor, created_at",
+                       base_minor, extra_mailbox_minor, created_at,
+                       coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = buyer_reseller_id),
+                              (SELECT c.name FROM customer.customers c WHERE c.id = buyer_customer_id))
+                         AS buyer_name, billing.plan_name(plan_id) AS "known_as!""#,
             id,
             new.plan,
             new.interval.as_str(),
@@ -708,10 +741,13 @@ impl Billing {
         let seller = seller(actor)?;
         let row = sqlx::query_as!(
             PriceRow,
-            "UPDATE billing.prices SET ended_at = now()
+            r#"UPDATE billing.prices SET ended_at = now()
              WHERE id = $1 AND seller_id IS NOT DISTINCT FROM $2 AND ended_at IS NULL
              RETURNING id, plan_id, interval, buyer_reseller_id, buyer_customer_id, plan_name,
-                       base_minor, extra_mailbox_minor, created_at",
+                       base_minor, extra_mailbox_minor, created_at,
+                       coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = buyer_reseller_id),
+                              (SELECT c.name FROM customer.customers c WHERE c.id = buyer_customer_id))
+                         AS buyer_name, billing.plan_name(plan_id) AS "known_as!""#,
             id,
             seller
         )

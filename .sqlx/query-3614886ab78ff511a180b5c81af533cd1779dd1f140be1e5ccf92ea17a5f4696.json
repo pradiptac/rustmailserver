@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH customers AS MATERIALIZED (\n               SELECT id FROM customer.customers\n               WHERE id = $3 OR reseller_id IN (SELECT descendant_id\n                   FROM reseller.reseller_hierarchy WHERE ancestor_id = $2)\n           ), bad AS MATERIALIZED (\n               SELECT DISTINCT r.domain_id FROM mail.domain_dns_records r\n               WHERE r.purpose <> 'ownership'\n                 AND (r.state IS DISTINCT FROM 'verified'\n                      OR r.failing_since <= now() - interval '24 hours')\n                 AND ($1 OR r.customer_id IN (SELECT id FROM customers))\n           )\n           SELECT count(*) FILTER (WHERE d.state = 'pending') AS \"pending!\",\n                  count(*) FILTER (WHERE d.state = 'verified') AS \"verified!\",\n                  count(*) FILTER (WHERE d.state = 'active') AS \"active!\",\n                  count(*) FILTER (WHERE d.state = 'suspended') AS \"suspended!\",\n                  count(*) FILTER (WHERE d.state = 'deleting') AS \"deleting!\",\n                  count(*) FILTER (WHERE d.state = 'active'\n                      AND d.id IN (SELECT domain_id FROM bad)) AS \"problems!\"\n           FROM mail.domains d\n           WHERE d.status <> 'deleted' AND ($1 OR d.customer_id IN (SELECT id FROM customers))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "verified!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "active!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "suspended!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "deleting!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "problems!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3614886ab78ff511a180b5c81af533cd1779dd1f140be1e5ccf92ea17a5f4696"
+}

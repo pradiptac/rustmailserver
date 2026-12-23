@@ -68,9 +68,17 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("POST /api/v1/auth/password/forgot", Public),
         ("POST /api/v1/auth/password/reset", Public),
         ("POST /api/v1/auth/invitation/accept", Public),
+        ("POST /api/v1/auth/email/confirm", Public),
         ("POST /api/v1/auth/mfa/verify", AnyStage),
         ("POST /api/v1/auth/logout", AnyStage),
         ("GET /api/v1/me", AnyStage),
+        ("PATCH /api/v1/me", Own),
+        ("POST /api/v1/me/email", Own),
+        ("GET /api/v1/me/tenant", Own),
+        ("PATCH /api/v1/me/tenant", Own),
+        // Refused only without any of the permissions, which leaves blocks out.
+        ("GET /api/v1/summary", Own),
+        ("GET /api/v1/search", Own),
         ("POST /api/v1/me/mfa/setup", AnyStage),
         ("POST /api/v1/me/mfa/confirm", AnyStage),
         ("GET /api/v1/me/sessions", Own),
@@ -119,6 +127,9 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/audit-logs", Permission),
         ("GET /api/v1/users", Permission),
         ("POST /api/v1/users", Permission),
+        ("GET /api/v1/roles", Permission),
+        ("GET /api/v1/wallets", Permission),
+        ("GET /api/v1/aliases", Permission),
         ("GET /api/v1/resellers", Permission),
         ("POST /api/v1/resellers", Permission),
         ("GET /api/v1/customers", Permission),
@@ -138,6 +149,10 @@ fn routes() -> BTreeMap<&'static str, Access> {
         (
             "PUT /api/v1/users/{id}/role",
             On(User, "users:manage", json!({"role": "CUSTOMER_STAFF"})),
+        ),
+        (
+            "GET /api/v1/users/{id}/permissions",
+            On(User, "users:read", none.clone()),
         ),
         (
             "PUT /api/v1/users/{id}/permissions",
@@ -537,6 +552,62 @@ fn mentions() -> Vec<(&'static str, Access)> {
             On(Customer, "domains:read", Value::Null),
         ),
         (
+            "GET /api/v1/domains?reseller={id}",
+            On(Reseller, "domains:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/mailboxes?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/forwarders?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/aliases?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/aliases?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/subscriptions?reseller={id}",
+            On(Reseller, "billing:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/payments?reseller={id}",
+            On(Reseller, "billing:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/payments?customer={id}",
+            On(Customer, "billing:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/invoices?reseller={id}",
+            On(Reseller, "billing:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/invoices?customer={id}",
+            On(Customer, "billing:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs?reseller={id}",
+            On(Reseller, "audit:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs?customer={id}",
+            On(Customer, "audit:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/roles?reseller={id}",
+            On(Reseller, "users:manage", Value::Null),
+        ),
+        (
+            "GET /api/v1/roles?customer={id}",
+            On(Customer, "users:manage", Value::Null),
+        ),
+        (
             "GET /api/v1/mailboxes?customer={id}",
             On(Customer, "mailboxes:read", Value::Null),
         ),
@@ -761,6 +832,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/aliases",
+    "GET /api/v1/wallets",
     "GET /api/v1/wallets/{id}",
     "GET /api/v1/wallets/{id}/entries",
     "GET /api/v1/invoices",
@@ -2059,6 +2132,14 @@ async fn filters_return_only_the_named_tenant() {
             vec![scene.domain_of[&a.customer]],
         ),
         (
+            format!("payments?reseller={}", a.reseller),
+            vec![scene.payment_of[&a.reseller]],
+        ),
+        (
+            format!("invoices?reseller={}", a.reseller),
+            vec![scene.document_of[&a.reseller]],
+        ),
+        (
             format!("subscriptions?customer={}", a.customer),
             vec![scene.subscription_of[&a.customer]],
         ),
@@ -2080,6 +2161,185 @@ async fn filters_return_only_the_named_tenant() {
             assert_eq!(listed, expected, "{} {path}", user.role);
         }
     }
+}
+
+/// A reseller in a filter stands for everything below it as well.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_reseller_in_a_filter_includes_those_below_it() {
+    let w = World::new().await;
+    let scene = scene(&w).await;
+    let a = &scene.a;
+    let in_master: BTreeSet<Uuid> = a
+        .users()
+        .iter()
+        .filter_map(|user| scene.customer_of.get(&user.id).copied())
+        .collect();
+    assert_eq!(in_master.len(), 3);
+    for user in [&a.master_admin, &scene.super_admin, &scene.support] {
+        let token = w.sign_in(user).await;
+        for (reseller, customers) in [
+            (a.master, in_master.clone()),
+            (a.reseller, BTreeSet::from([a.customer])),
+        ] {
+            for (path, of) in [
+                ("domains", &scene.domain_of),
+                (
+                    "mailboxes",
+                    &scene.mail_of.iter().map(|(c, m)| (*c, m.mailbox)).collect(),
+                ),
+                (
+                    "forwarders",
+                    &scene
+                        .mail_of
+                        .iter()
+                        .map(|(c, m)| (*c, m.forwarder))
+                        .collect(),
+                ),
+                ("subscriptions", &scene.subscription_of),
+            ] {
+                let path = format!("/api/v1/{path}?reseller={reseller}");
+                let reply = w.get(&path).token(&token).send().await.expect(200);
+                let listed: BTreeSet<Uuid> = reply
+                    .data()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| id_in(&item["id"]))
+                    .collect();
+                let expected: BTreeSet<Uuid> = customers.iter().map(|id| of[id]).collect();
+                assert_eq!(listed, expected, "{} {path}", user.role);
+            }
+        }
+    }
+}
+
+/// All texts like `name-<id>` with the path of their field.
+fn names_in(path: &str, value: &Value, names: &mut Vec<(String, String)>) {
+    match value {
+        Value::String(text) => {
+            if let Some(name) = text.strip_prefix("name-")
+                && !name.starts_with("platform-")
+            {
+                names.push((path.to_owned(), name.to_owned()));
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| names_in(path, item, names)),
+        Value::Object(fields) => {
+            for (field, item) in fields {
+                names_in(&format!("{path}.{field}"), item, names);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every tenant, plan and user gets a name of its own, and then nobody may find
+/// one that is outside the scope, wherever the portals read.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn no_answer_names_anybody_outside_the_scope() {
+    let w = World::new().await;
+    let scene = scene(&w).await;
+    for sql in [
+        "UPDATE reseller.resellers SET name = 'name-' || id",
+        "UPDATE customer.customers SET name = 'name-' || id",
+        "UPDATE identity.users SET display_name = 'name-' || id",
+        "UPDATE billing.plans SET name = 'name-platform-' || id",
+        "UPDATE billing.prices SET plan_name = 'name-' || seller_id WHERE seller_id IS NOT NULL",
+        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, alias)
+         SELECT domain_id, customer_id, 'info', id, true FROM mail.mailboxes",
+        "INSERT INTO audit.audit_logs (id, actor_user_id, resource_type, resource_id, action, category,
+             reseller_id, customer_id)
+         SELECT uuidv7(), u.id, 'user', u.id, 'x.y', 'admin', r.id, NULL
+         FROM reseller.resellers r CROSS JOIN identity.users u
+         UNION ALL SELECT uuidv7(), u.id, 'user', u.id, 'x.y', 'admin', NULL, c.id
+         FROM customer.customers c CROSS JOIN identity.users u",
+    ] {
+        w.sql(sql).await;
+    }
+    let mut wallets_seen = 0;
+    for caller in scene.callers() {
+        let role = caller.user.role;
+        let platform = caller.may("mail-nodes:read");
+        let token = w.sign_in(caller.user).await;
+        w.reset_limits(caller.user.id).await;
+        let known: BTreeSet<String> = [&caller.users, &caller.resellers, &caller.customers]
+            .into_iter()
+            .flatten()
+            .chain([&caller.user.id])
+            .map(Uuid::to_string)
+            .collect();
+        let seller: Option<Uuid> = sqlx::query_scalar(
+            "SELECT coalesce(r.parent_id, c.reseller_id) FROM identity.users u
+             LEFT JOIN reseller.resellers r ON r.id = u.reseller_id
+             LEFT JOIN customer.customers c ON c.id = u.customer_id WHERE u.id = $1",
+        )
+        .bind(caller.user.id)
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+        for (path, needs) in [
+            ("users", "users:read"),
+            ("resellers", "resellers:read"),
+            ("customers", "customers:read"),
+            ("domains", "domains:read"),
+            ("mailboxes", "mailboxes:read"),
+            ("forwarders", "mailboxes:read"),
+            ("aliases", "mailboxes:read"),
+            ("invoices", "billing:read"),
+            ("payments", "billing:read"),
+            ("payment-requests", "billing:read"),
+            ("subscriptions", "billing:read"),
+            ("plans", "billing:read"),
+            ("prices", SELLER),
+            ("wallets", "billing:read"),
+            ("audit-logs", "audit:read"),
+            ("summary", ""),
+            ("search?q=name", ""),
+            ("search?q=anna", ""),
+            ("me", ""),
+        ] {
+            if !needs.is_empty() && !caller.may(needs) {
+                continue;
+            }
+            let path = format!("/api/v1/{path}");
+            let reply = w.get(&path).token(&token).send().await.expect(200);
+            let mut names = Vec::new();
+            names_in("", reply.data(), &mut names);
+            for (field, name) in names {
+                // A plan has the name that the direct seller gave it.
+                let plan = (field.contains("plan") || path.ends_with("/plans"))
+                    && seller.is_some_and(|id| id.to_string() == name);
+                assert!(
+                    platform || plan || known.contains(&name),
+                    "{role} {path}: {field} {name}"
+                );
+            }
+            if path.ends_with("/wallets") {
+                let of: BTreeSet<Uuid> = reply
+                    .data()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|wallet| id_in(&wallet["reseller"]))
+                    .collect();
+                assert_eq!(of, caller.resellers, "{role} wallets");
+                wallets_seen += of.len();
+            }
+            if path.ends_with("/aliases") {
+                let of: BTreeSet<Uuid> = reply
+                    .data()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|alias| id_in(&alias["customer"]))
+                    .collect();
+                assert_eq!(of, caller.customers, "{role} aliases");
+            }
+        }
+    }
+    assert!(wallets_seen > 0);
 }
 
 #[tokio::test]

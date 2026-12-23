@@ -1,0 +1,147 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.prices (id, plan_id, interval, seller_id, buyer_reseller_id,\n                 buyer_customer_id, plan_name, base_minor, extra_mailbox_minor, created_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n             ON CONFLICT DO NOTHING\n             RETURNING id, plan_id, interval, buyer_reseller_id, buyer_customer_id, plan_name,\n                       base_minor, extra_mailbox_minor, created_at,\n                       coalesce((SELECT r.name FROM reseller.resellers r WHERE r.id = buyer_reseller_id),\n                              (SELECT c.name FROM customer.customers c WHERE c.id = buyer_customer_id))\n                         AS buyer_name, billing.plan_name(plan_id) AS \"known_as!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "buyer_reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "buyer_customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "buyer_customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "plan_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "plan_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "base_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "base_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "extra_mailbox_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "extra_mailbox_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.prices",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "buyer_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "known_as!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "bf4c293fe85c8ad3f7b727dc9cdc5a229db679f2a80bdbfd941803c492166c9d"
+}

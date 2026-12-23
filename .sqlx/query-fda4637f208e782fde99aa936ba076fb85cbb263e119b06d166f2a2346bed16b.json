@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, contact_email, contact_phone, parent_id IS NULL AS \"direct!\",\n                      NULL::text AS billing_state, NULL::boolean AS billing_blocked\n               FROM reseller.resellers WHERE id = $1 AND id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "contact_email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "contact_email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "contact_phone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "contact_phone"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "direct!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "billing_state",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "billing_blocked",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fda4637f208e782fde99aa936ba076fb85cbb263e119b06d166f2a2346bed16b"
+}

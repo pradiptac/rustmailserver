@@ -2240,6 +2240,7 @@ dependencies = [
  "resellermail-crypto",
  "resellermail-notifications",
  "resellermail-rbac",
+ "resellermail-tenants",
  "secrecy",
  "serde",
  "serde_json",

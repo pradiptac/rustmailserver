@@ -1,7 +1,7 @@
 use resellermail_audit::Action;
 use resellermail_core::{Client, MailboxId, Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
-use resellermail_tenants::{SuspensionReason, resolve_customer};
+use resellermail_tenants::{SuspensionReason, resolve_customer, resolve_reseller};
 use secrecy::SecretString;
 use serde_json::json;
 use time::OffsetDateTime;
@@ -35,6 +35,8 @@ pub struct Changes {
 pub struct MailboxFilter {
     pub status: Option<MailboxStatus>,
     pub customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    pub reseller: Option<Uuid>,
     pub domain: Option<Uuid>,
     pub import: Option<Uuid>,
     /// Part of the address.
@@ -44,6 +46,7 @@ pub struct MailboxFilter {
 struct Row {
     id: Uuid,
     customer_id: Uuid,
+    customer_name: String,
     domain_id: Uuid,
     address: String,
     display_name: Option<String>,
@@ -68,6 +71,7 @@ impl Row {
         Ok(Mailbox {
             id: self.id,
             customer: self.customer_id,
+            customer_name: self.customer_name,
             domain: self.domain_id,
             address: self.address,
             display_name: self.display_name,
@@ -101,7 +105,9 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
                address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
-               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               (SELECT c.name FROM customer.customers c
+                WHERE c.id = customer_id) AS "customer_name!"
            FROM mail.mailbox_details
            WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (
                SELECT c.id FROM customer.customers c
@@ -126,14 +132,16 @@ async fn select(
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     let status = filter.status.map(MailboxStatus::as_str);
-    if scope.all && filter.customer.is_none() {
+    if scope.all && filter.customer.is_none() && filter.reseller.is_none() {
         return sqlx::query_as!(
             Row,
             r#"SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
                address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
-               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               (SELECT c.name FROM customer.customers c
+                WHERE c.id = customer_id) AS "customer_name!"
                FROM mail.mailbox_details
                WHERE ($1::text IS NULL OR state = $1)
                  AND ($2::uuid IS NULL OR domain_id = $2)
@@ -160,12 +168,16 @@ async fn select(
                    OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                         WHERE ancestor_id = $2))
               AND ($4::uuid IS NULL OR c.id = $4)
+              AND ($11::uuid IS NULL OR c.reseller_id IN (
+                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $11))
         )
         SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
                address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
                quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
                created_at AS "created_at!", server_work AS "server_work!", last_error,
-               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
+               (SELECT c.name FROM customer.customers c
+                WHERE c.id = customer_id) AS "customer_name!"
         FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (
                   SELECT * FROM mail.mailbox_details
                   WHERE customer_id = t.id
@@ -187,6 +199,7 @@ async fn select(
         filter.search.as_deref(),
         page.before,
         page.limit + 1,
+        filter.reseller,
     )
     .fetch_all(tx.conn())
     .await
@@ -395,6 +408,9 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
         if let Some(customer) = filter.customer {
             resolve_customer(&mut tx, customer).await?;
+        }
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
         }
         let platform = tx.scope().filter().all;
         let rows = select(&mut tx, filter, page).await?;

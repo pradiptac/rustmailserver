@@ -4,6 +4,7 @@ use resellermail_payments::{
     Outcome, Payment, PaymentFilter, PaymentRequest, Refund, RefundOrder, RequestStatus,
 };
 use serde::Deserialize;
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -20,6 +21,16 @@ pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
     outcome: Option<Outcome>,
+    /// Only what this reseller paid.
+    reseller: Option<Uuid>,
+    /// Only what this customer paid.
+    customer: Option<Uuid>,
+    /// RFC 3339, inclusive.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    from: Option<OffsetDateTime>,
+    /// RFC 3339, exclusive.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    to: Option<OffsetDateTime>,
 }
 
 /// Online payments of buyers in your scope, newest first.
@@ -27,7 +38,8 @@ pub struct ListParams {
 /// Resellers do not see what a customer paid the platform directly.
 #[utoipa::path(get, path = "/api/v1/payments", tag = "payments", params(ListParams),
     security(("access_token" = []), ("api_key" = [])),
-    responses((status = 200, body = ListResponse<Payment>), (status = 403, body = ApiError)))]
+    responses((status = 200, body = ListResponse<Payment>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 429, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
     Caller(actor): Caller,
@@ -39,6 +51,10 @@ pub async fn list(
     let filter = PaymentFilter {
         id: None,
         outcome: params.outcome,
+        reseller: params.reseller,
+        customer: params.customer,
+        from: params.from,
+        to: params.to,
     };
     let page = state.payments.list(&actor, filter, page).await?;
     Ok(ListResponse {

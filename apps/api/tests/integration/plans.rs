@@ -255,12 +255,23 @@ async fn a_new_price_ends_the_old_one() {
 
 #[tokio::test]
 #[ignore = "needs services"]
-async fn lists_are_limited_like_every_search() {
+async fn lists_and_searches_are_limited() {
     let s = Shop::new().await;
     let entries = format!("/wallets/{}/entries", s.t.master);
-    for path in ["/plans", "/prices", "/subscriptions", &entries] {
+    for (path, limit) in [
+        ("/plans", 300),
+        ("/prices", 300),
+        ("/subscriptions", 300),
+        (&entries, 300),
+        ("/plans?search=a", 60),
+        ("/wallets?search=a", 60),
+        ("/aliases?search=a", 60),
+        ("/users?search=a", 60),
+        ("/search?q=ab", 60),
+        ("/summary", 60),
+    ] {
         s.w.reset_limits(s.t.master_admin.id).await;
-        for _ in 0..60 {
+        for _ in 0..limit {
             send(&s.w, &s.master, "GET", path, Value::Null)
                 .await
                 .expect(200);

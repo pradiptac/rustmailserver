@@ -3,7 +3,7 @@ use resellermail_core::{Client, DomainId, Page, PageRequest};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{RecordPurpose, RecordState};
 use resellermail_rbac::{Identity, Permission, ScopedTx, TenantKind};
-use resellermail_tenants::{SuspensionReason, resolve_customer};
+use resellermail_tenants::{SuspensionReason, resolve_customer, resolve_reseller};
 use secrecy::ExposeSecret;
 use serde_json::json;
 use time::OffsetDateTime;
@@ -27,6 +27,8 @@ pub struct NewDomain {
 pub struct DomainFilter {
     pub status: Option<DomainStatus>,
     pub customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    pub reseller: Option<Uuid>,
     /// Part of the name.
     pub search: Option<String>,
 }
@@ -34,6 +36,8 @@ pub struct DomainFilter {
 struct Row {
     id: Uuid,
     customer_id: Uuid,
+    customer_name: String,
+    mailboxes: i64,
     name: String,
     state: String,
     name_taken: bool,
@@ -54,6 +58,8 @@ impl Row {
         Ok(Domain {
             id: self.id,
             customer: self.customer_id,
+            customer_name: self.customer_name,
+            mailboxes: self.mailboxes,
             name: self.name,
             status,
             name_taken: self.name_taken,
@@ -86,7 +92,10 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
                    FROM mail.domain_dns_records r
                    WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                   d.created_at, d.verified_at, d.mail_node_id, d.last_error,
-                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
+                  (SELECT count(*) FROM mail.mailboxes m
+                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
            FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id
            WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3
                OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -140,7 +149,7 @@ async fn select(
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     let status = filter.status.map(DomainStatus::as_str);
-    if scope.all && filter.customer.is_none() {
+    if scope.all && filter.customer.is_none() && filter.reseller.is_none() {
         return sqlx::query_as!(
             Row,
             r#"SELECT d.id, d.customer_id, d.name, d.state AS "state!", d.name_taken,
@@ -150,7 +159,10 @@ async fn select(
                        FROM mail.domain_dns_records r
                        WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                       d.created_at, d.verified_at, d.mail_node_id, d.last_error,
-                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
+                  (SELECT count(*) FROM mail.mailboxes m
+                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
                FROM mail.domains d
                WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)
                  AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
@@ -173,6 +185,8 @@ async fn select(
                    OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                         WHERE ancestor_id = $2))
               AND ($4::uuid IS NULL OR c.id = $4)
+              AND ($9::uuid IS NULL OR c.reseller_id IN (
+                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))
         ), page AS (
             SELECT d.* FROM customers t CROSS JOIN LATERAL (
                 SELECT * FROM mail.domains d
@@ -190,7 +204,10 @@ async fn select(
                 FROM mail.domain_dns_records r
                 WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error,
-                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
+                  (SELECT count(*) FROM mail.mailboxes m
+                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
         FROM page d ORDER BY d.id DESC
         "#,
         scope.all,
@@ -201,6 +218,7 @@ async fn select(
         filter.search.as_deref(),
         page.before,
         page.limit + 1,
+        filter.reseller,
     )
     .fetch_all(tx.conn())
     .await
@@ -263,6 +281,9 @@ impl Domains {
         let mut tx = self.begin(actor, Permission::DomainsRead).await?;
         if let Some(customer) = filter.customer {
             resolve_customer(&mut tx, customer).await?;
+        }
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
         }
         let platform = tx.scope().filter().all;
         let rows = select(&mut tx, filter, page).await?;

@@ -15,18 +15,51 @@ pub struct Customer {
     pub id: Uuid,
     /// Reseller or master reseller; absent for a direct customer of the platform.
     pub reseller: Option<Uuid>,
+    pub reseller_name: Option<String>,
     pub name: String,
     pub contact_email: Option<String>,
     pub contact_phone: Option<String>,
     pub status: TenantStatus,
     pub suspension_reason: Option<SuspensionReason>,
+    /// Of the subscription that has not ended, as your seller calls it. Absent,
+    /// like its state, if there is none or you may not see bills.
+    pub plan_name: Option<String>,
+    pub subscription_state: Option<SubscriptionState>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
+}
+
+/// Of a subscription that has not ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriptionState {
+    /// Waits for its first payment.
+    Pending,
+    Active,
+    /// Unpaid, but everything still works.
+    Grace,
+    /// Unpaid for too long.
+    Blocked,
+}
+
+impl SubscriptionState {
+    pub(crate) fn parse(text: &str) -> Result<Self, TenantError> {
+        Ok(match text {
+            "pending" => Self::Pending,
+            "active" => Self::Active,
+            "grace" => Self::Grace,
+            "blocked" => Self::Blocked,
+            _ => return Err(TenantError::Data("subscription status")),
+        })
+    }
 }
 
 struct Row {
     id: Uuid,
     reseller_id: Option<Uuid>,
+    reseller_name: Option<String>,
+    plan_name: Option<String>,
+    subscription_state: Option<String>,
     name: String,
     contact_email: Option<String>,
     contact_phone: Option<String>,
@@ -41,6 +74,13 @@ impl TryFrom<Row> for Customer {
         Ok(Self {
             id: row.id,
             reseller: row.reseller_id,
+            reseller_name: row.reseller_name,
+            plan_name: row.plan_name,
+            subscription_state: row
+                .subscription_state
+                .as_deref()
+                .map(SubscriptionState::parse)
+                .transpose()?,
             name: row.name,
             contact_email: row.contact_email,
             contact_phone: row.contact_phone,
@@ -74,20 +114,24 @@ pub struct CustomerFilter {
     pub search: Option<String>,
 }
 
-async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Customer, TenantError> {
+async fn find(tx: &mut ScopedTx, actor: &Identity, id: Uuid) -> Result<Customer, TenantError> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
         Row,
-        "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                c.suspension_reason, c.created_at
-         FROM customer.customers c
+        r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
+                c.suspension_reason, c.created_at,
+                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
+                billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
+         FROM customer.customers c LEFT JOIN billing.subscriptions s
+             ON s.customer_id = c.id AND s.status <> 'ended' AND $5
          WHERE c.id = $4 AND ($1 OR c.id = $3
              OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
-                                  WHERE ancestor_id = $2))",
+                                  WHERE ancestor_id = $2))"#,
         scope.all,
         scope.reseller,
         scope.customer,
-        id
+        id,
+        actor.has(Permission::BillingRead)
     )
     .fetch_optional(tx.conn())
     .await?
@@ -99,25 +143,31 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Customer, TenantError> {
 /// condition over all of them would read the customers of the whole platform.
 async fn select(
     tx: &mut ScopedTx,
+    actor: &Identity,
     filter: &CustomerFilter,
     page: PageRequest,
 ) -> Result<Vec<Row>, sqlx::Error> {
     let scope = tx.scope().filter();
     let status = filter.status.map(TenantStatus::as_str);
+    let billing = actor.has(Permission::BillingRead);
     if scope.all && filter.reseller.is_none() {
         return sqlx::query_as!(
             Row,
-            "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                    c.suspension_reason, c.created_at
-             FROM customer.customers c
+            r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
+                    c.suspension_reason, c.created_at,
+                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
+                billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
+             FROM customer.customers c LEFT JOIN billing.subscriptions s
+             ON s.customer_id = c.id AND s.status <> 'ended' AND $5
              WHERE ($1::text IS NULL OR c.status = $1)
                AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)
                AND ($3::uuid IS NULL OR c.id < $3)
-             ORDER BY c.id DESC LIMIT $4",
+             ORDER BY c.id DESC LIMIT $4"#,
             status,
             filter.search.as_deref(),
             page.before,
             page.limit + 1,
+            billing,
         )
         .fetch_all(tx.conn())
         .await;
@@ -132,7 +182,9 @@ async fn select(
               AND ($3::uuid IS NULL OR r.id = $3)
         )
         SELECT c.id AS "id!", c.reseller_id, c.name AS "name!", c.contact_email, c.contact_phone,
-               c.status AS "status!", c.suspension_reason, c.created_at AS "created_at!"
+               c.status AS "status!", c.suspension_reason, c.created_at AS "created_at!",
+               (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
+                billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
         FROM resellers t CROSS JOIN LATERAL (
             SELECT * FROM customer.customers c
             WHERE c.reseller_id = t.id
@@ -140,6 +192,8 @@ async fn select(
               AND ($5::text IS NULL OR strpos(lower(c.name), lower($5)) > 0)
               AND ($6::uuid IS NULL OR c.id < $6)
             ORDER BY c.id DESC LIMIT $7) c
+        LEFT JOIN billing.subscriptions s
+             ON s.customer_id = c.id AND s.status <> 'ended' AND $8
         ORDER BY c.id DESC LIMIT $7
         "#,
         scope.all,
@@ -149,13 +203,18 @@ async fn select(
         filter.search.as_deref(),
         page.before,
         page.limit + 1,
+        billing,
     )
     .fetch_all(tx.conn())
     .await
 }
 
 /// Finds and locks a customer.
-async fn target(tx: &mut ScopedTx, id: CustomerId) -> Result<(Customer, Current), TenantError> {
+async fn target(
+    tx: &mut ScopedTx,
+    actor: &Identity,
+    id: CustomerId,
+) -> Result<(Customer, Current), TenantError> {
     let id = id.as_uuid();
     // Lock first: what is read afterwards is then current. Not FOR UPDATE, for
     // which everybody would wait who adds something to the customer: they may
@@ -172,7 +231,7 @@ async fn target(tx: &mut ScopedTx, id: CustomerId) -> Result<(Customer, Current)
         status: TenantStatus::parse(&row.status)?,
         rank: row.status_rank,
     };
-    Ok((find(tx, id).await?, current))
+    Ok((find(tx, actor, id).await?, current))
 }
 
 const fn entry<'a>(actor: &'a Identity, id: CustomerId, client: &'a Client) -> Entry<'a> {
@@ -195,7 +254,7 @@ impl Tenants {
         if let Some(reseller) = filter.reseller {
             resolve_reseller(&mut tx, reseller).await?;
         }
-        let rows = select(&mut tx, filter, page).await?;
+        let rows = select(&mut tx, actor, filter, page).await?;
         tx.commit().await?;
         page_of(Page::from_rows(rows, page.limit, |row| row.id))
     }
@@ -206,7 +265,7 @@ impl Tenants {
         id: CustomerId,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersRead).await?;
-        let customer = find(&mut tx, id.as_uuid()).await?;
+        let customer = find(&mut tx, actor, id.as_uuid()).await?;
         tx.commit().await?;
         Ok(customer)
     }
@@ -244,7 +303,7 @@ impl Tenants {
         entry(actor, id, client)
             .record(&mut tx, Action::CustomerCreated, json!({"name": name}))
             .await?;
-        let customer = find(&mut tx, id.as_uuid()).await?;
+        let customer = find(&mut tx, actor, id.as_uuid()).await?;
         tx.commit().await?;
         Ok(customer)
     }
@@ -257,7 +316,7 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
-        let (before, _) = target(&mut tx, id).await?;
+        let (before, _) = target(&mut tx, actor, id).await?;
         let changes = changes.validate()?;
         sqlx::query!(
             "UPDATE customer.customers SET
@@ -273,7 +332,7 @@ impl Tenants {
         )
         .execute(tx.conn())
         .await?;
-        let after = find(&mut tx, id.as_uuid()).await?;
+        let after = find(&mut tx, actor, id.as_uuid()).await?;
         let detail = json!({
             "from": {"name": before.name, "contact_email": before.contact_email,
                      "contact_phone": before.contact_phone},
@@ -297,7 +356,7 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
-        let (_, current) = target(&mut tx, id).await?;
+        let (_, current) = target(&mut tx, actor, id).await?;
         current.may_suspend(actor)?;
         let status = (TenantStatus::Suspended, Some(reason));
         let detail = json!({"reason": reason});
@@ -317,7 +376,7 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
-        let (customer, current) = target(&mut tx, id).await?;
+        let (customer, current) = target(&mut tx, actor, id).await?;
         if current.status == TenantStatus::Active {
             return Ok(customer);
         }
@@ -342,7 +401,7 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
-        let (customer, current) = target(&mut tx, id).await?;
+        let (customer, current) = target(&mut tx, actor, id).await?;
         current.may_change(actor)?;
         if current.status == TenantStatus::Closed && current.rank == Some(actor.authority()) {
             return Ok(customer);
@@ -369,7 +428,7 @@ impl Tenants {
         client: &Client,
     ) -> Result<Customer, TenantError> {
         let mut tx = self.begin(actor, Permission::CustomersManage).await?;
-        let (before, _) = target(&mut tx, id).await?;
+        let (before, _) = target(&mut tx, actor, id).await?;
         match to {
             Some(reseller) => {
                 active_parent(&mut tx, reseller).await?;
@@ -407,7 +466,7 @@ impl Tenants {
         entry(actor, id, client)
             .record(&mut tx, Action::CustomerMoved, json!({}))
             .await?;
-        let customer = find(&mut tx, id.as_uuid()).await?;
+        let customer = find(&mut tx, actor, id.as_uuid()).await?;
         let mut tx = tx.into_system().await?;
         self.billing.customer_moved(tx.conn(), id.as_uuid()).await?;
         tx.commit().await?;
@@ -455,6 +514,6 @@ async fn set_status(
     .execute(tx.conn())
     .await?;
     entry.record(&mut tx, action, detail).await?;
-    let customer = find(&mut tx, id).await?;
+    let customer = find(&mut tx, entry.actor, id).await?;
     Ok((tx, customer))
 }

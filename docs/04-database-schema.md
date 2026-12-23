@@ -55,7 +55,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
 | `refresh_tokens` | SHA-256 of the token, `used_at` |
 | `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes |
-| `user_tokens` | Invitations and password resets: hashed, single use, expiring |
+| `user_tokens` | Invitations, password resets and new email addresses (`new_email`): hashed, single use, expiring |
 | `attempt_delays` | Growing delay per hashed address or user |
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
 | `outgoing_emails` | Encrypted queue; the content is erased once handled |
@@ -81,7 +81,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | Table | Key points |
 |---|---|
 | `mail.mailboxes` | `status` is `provisioning`, `active`, `purging` or `deleted`. A suspension (`suspension_reason`, `suspension_rank`) and a deletion that can still be taken back (`purge_at`) are stored beside it, so restoring a mailbox brings its suspension back. The generated column `state` shows all together. `password_hash` is filled only until the mail server has it. `missing_since`: the mail server lost the mailbox. Rows are never deleted. |
-| `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
+| `mail.addresses` | Every address in use: of a mailbox, an alias (`alias`) or a forwarding address. The primary key `(domain_id, local_part)` makes it unique across all three. `id` is for paging through aliases. The row of an alias goes at once when it is taken off the mailbox, the others when the mail server has removed the address. |
 | `mail.mail_forwarders` | One to five `destinations`. `on_server` is empty while a call to the mail server is not confirmed. Rows are never deleted. |
 | `mail.mailbox_imports` | One row per CSV import, with the number of mailboxes. No passwords and no file. |
 | `mail.mailbox_usage_snapshots` | Used bytes and quota per mailbox and day, for 90 days. Removed with the mailbox. |
@@ -162,7 +162,7 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 
 Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.
 
-Writing is stricter: outside the platform, a reseller or customer can only be written below a visible reseller, so nobody can create or move one elsewhere, or change their own owner. A user with a password cannot be deleted.
+Writing is stricter: outside the platform, a reseller or customer can only be written below a visible reseller, so nobody can create or move one elsewhere, or change their own owner. The own contact has [one exception](07-authorization.md#the-own-tenant). A user with a password cannot be deleted.
 
 Policies find the visible tenants once per statement and compare IDs. Never call a function with a column of the row in a policy: that cost 0.1 ms per row and made one search take minutes on 600,000 entries.
 

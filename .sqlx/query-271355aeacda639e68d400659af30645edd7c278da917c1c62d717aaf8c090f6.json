@@ -1,0 +1,377 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE c.id = $3 OR c.reseller_id IN (\n                SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $2)\n        ), names AS (\n            -- How the seller of the caller calls each plan.\n            SELECT DISTINCT ON (n.plan_id) n.plan_id, n.plan_name\n            FROM billing.prices n\n            WHERE NOT $1 AND n.seller_id IS NOT DISTINCT FROM $4\n              AND (n.buyer_reseller_id IS NULL OR n.buyer_reseller_id = $2)\n              AND (n.buyer_customer_id IS NULL OR n.buyer_customer_id = $3)\n            ORDER BY n.plan_id, n.ended_at IS NULL DESC,\n                     num_nonnulls(n.buyer_reseller_id, n.buyer_customer_id) DESC, n.id DESC\n        )\n        SELECT s.id AS \"id!\", s.customer_id AS \"customer_id!\",\n               c.name AS \"customer_name!\", s.plan_id AS \"plan_id!\",\n               coalesce(n.plan_name, p.name) AS \"plan_name!\", p.mailboxes AS \"mailboxes!\",\n               p.storage_bytes AS \"storage_bytes!\", p.domains AS \"domains!\",\n               p.forwarders AS \"forwarders!\", p.aliases AS \"aliases!\",\n               p.api_access AS \"api_access!\", s.interval AS \"interval!\",\n               s.extra_mailboxes AS \"extra_mailboxes!\", s.status AS \"status!\", s.period_start,\n               s.period_end, s.next_plan_id, coalesce(m.plan_name, q.name) AS next_plan_name,\n               s.next_interval, s.next_extra_mailboxes,\n               s.cancel_at_period_end AS \"cancel_at_period_end!\",\n               o.base_minor AS \"base_minor?\", o.extra_mailbox_minor AS \"extra_mailbox_minor?\",\n               -- Between a reseller and its customer. The master is not told.\n               CASE WHEN $1 OR c.id = $3 OR c.reseller_id = $2 THEN s.sale_base_minor END\n                   AS sale_base_minor,\n               CASE WHEN $1 OR c.id = $3 OR c.reseller_id = $2 THEN s.sale_extra_mailbox_minor END\n                   AS sale_extra_mailbox_minor,\n               r.id AS \"request_id?\", r.amount_minor AS \"amount_minor?\", r.url,\n               r.expires_at AS \"expires_at?\", s.created_at AS \"created_at!\", s.ended_at\n        FROM billing.subscriptions s\n        JOIN customer.customers c ON c.id = s.customer_id\n        JOIN billing.plans p ON p.id = s.plan_id\n        LEFT JOIN billing.plans q ON q.id = s.next_plan_id\n        LEFT JOIN names n ON n.plan_id = s.plan_id\n        LEFT JOIN names m ON m.plan_id = s.next_plan_id\n        LEFT JOIN billing.subscription_prices o ON o.subscription_id = s.id\n            AND (($1 AND o.seller_id IS NULL) OR o.buyer_reseller_id = $2\n                 OR o.buyer_customer_id = $3)\n        LEFT JOIN billing.payment_requests r ON r.subscription_id = s.id\n            AND r.status IN ('creating', 'open') AND ($1 OR r.buyer_customer_id = $3)\n        WHERE ($1 OR s.customer_id IN (SELECT id FROM customers))\n          AND ($5::uuid IS NULL OR s.id = $5)\n          AND ($6::uuid IS NULL OR s.customer_id = $6)\n          AND ($7::text IS NULL OR s.status = $7)\n          AND ($8::uuid IS NULL OR s.id < $8)\n          AND ($10::uuid IS NULL OR c.reseller_id IN (\n              SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $10))\n        ORDER BY s.id DESC LIMIT $9\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plan_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "plan_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "mailboxes!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "storage_bytes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "domains!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "domains"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "forwarders!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "forwarders"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "aliases!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "aliases"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "api_access!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "billing.plans",
+            "name": "api_access"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "interval!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "extra_mailboxes!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "extra_mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "period_start",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "period_end",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "next_plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "next_plan_name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "next_interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_interval"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "next_extra_mailboxes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "next_extra_mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "cancel_at_period_end!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "cancel_at_period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "base_minor?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscription_prices",
+            "name": "base_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "extra_mailbox_minor?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.subscription_prices",
+            "name": "extra_mailbox_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "sale_base_minor",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "sale_extra_mailbox_minor",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 25,
+        "name": "request_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "amount_minor?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "amount_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "url"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "expires_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_requests",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "ended_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      false,
+      false,
+      true,
+      null,
+      null,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "271355aeacda639e68d400659af30645edd7c278da917c1c62d717aaf8c090f6"
+}

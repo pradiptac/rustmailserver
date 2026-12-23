@@ -2,6 +2,7 @@
 //! endpoint that is missing from the contract cannot exist.
 
 mod account;
+mod aliases;
 mod api_keys;
 mod audit;
 mod auth;
@@ -19,6 +20,7 @@ mod plans;
 mod prices;
 mod resellers;
 mod subscriptions;
+mod summary;
 mod tax_settings;
 mod users;
 mod wallets;
@@ -37,7 +39,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::forgot_password))
         .routes(routes!(auth::reset_password))
         .routes(routes!(auth::accept_invitation))
-        .routes(routes!(account::me))
+        .routes(routes!(auth::confirm_email))
+        .routes(routes!(account::me, account::rename))
+        .routes(routes!(account::change_email))
+        .routes(routes!(account::tenant, account::change_tenant))
         .routes(routes!(account::sessions, account::end_sessions))
         .routes(routes!(account::end_session))
         .routes(routes!(account::login_history))
@@ -48,7 +53,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(account::new_recovery_codes))
         .routes(routes!(users::list, users::invite))
         .routes(routes!(users::get, users::rename, users::cancel_invitation))
-        .routes(routes!(users::set_permissions))
+        .routes(routes!(users::permissions, users::set_permissions))
+        .routes(routes!(users::roles))
+        .routes(routes!(summary::get))
+        .routes(routes!(summary::search))
         .routes(routes!(users::set_role))
         .routes(routes!(users::block))
         .routes(routes!(users::restore))
@@ -85,6 +93,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mailboxes::reset_password))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
+        .routes(routes!(aliases::list))
         .routes(routes!(forwarders::list, forwarders::create))
         .routes(routes!(
             forwarders::get,
@@ -117,6 +126,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))
+        .routes(routes!(wallets::list))
         .routes(routes!(wallets::get))
         .routes(routes!(wallets::entries))
         .routes(routes!(wallets::adjust))

@@ -10,7 +10,7 @@ use resellermail_core::{Client, CustomerId, Page, PageRequest, UserId};
 use resellermail_rbac::{
     Identity, Permission, ScopeFilter, ScopedTx, SystemTx, Tenant, TenantKind,
 };
-use resellermail_tenants::resolve_customer;
+use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::Serialize;
 use sqlx::PgConnection;
 use time::{Date, OffsetDateTime};
@@ -112,6 +112,7 @@ pub struct OpenPayment {
 pub struct Subscription {
     pub id: Uuid,
     pub customer: Uuid,
+    pub customer_name: String,
     pub plan: SubscriptionPlan,
     pub interval: Interval,
     pub extra_mailboxes: i32,
@@ -136,6 +137,8 @@ pub struct Subscription {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SubscriptionFilter {
     pub customer: Option<Uuid>,
+    /// Its customers and those of all resellers below it.
+    pub reseller: Option<Uuid>,
     pub status: Option<Status>,
 }
 
@@ -150,6 +153,7 @@ const UNAVAILABLE: BillingError =
 struct Row {
     id: Uuid,
     customer_id: Uuid,
+    customer_name: String,
     plan_id: Uuid,
     plan_name: String,
     mailboxes: i32,
@@ -211,6 +215,7 @@ impl TryFrom<Row> for Subscription {
         Ok(Self {
             id: row.id,
             customer: row.customer_id,
+            customer_name: row.customer_name,
             plan: SubscriptionPlan {
                 id: row.plan_id,
                 name: row.plan_name,
@@ -271,7 +276,8 @@ async fn select(
             ORDER BY n.plan_id, n.ended_at IS NULL DESC,
                      num_nonnulls(n.buyer_reseller_id, n.buyer_customer_id) DESC, n.id DESC
         )
-        SELECT s.id AS "id!", s.customer_id AS "customer_id!", s.plan_id AS "plan_id!",
+        SELECT s.id AS "id!", s.customer_id AS "customer_id!",
+               c.name AS "customer_name!", s.plan_id AS "plan_id!",
                coalesce(n.plan_name, p.name) AS "plan_name!", p.mailboxes AS "mailboxes!",
                p.storage_bytes AS "storage_bytes!", p.domains AS "domains!",
                p.forwarders AS "forwarders!", p.aliases AS "aliases!",
@@ -304,6 +310,8 @@ async fn select(
           AND ($6::uuid IS NULL OR s.customer_id = $6)
           AND ($7::text IS NULL OR s.status = $7)
           AND ($8::uuid IS NULL OR s.id < $8)
+          AND ($10::uuid IS NULL OR c.reseller_id IN (
+              SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $10))
         ORDER BY s.id DESC LIMIT $9
         "#,
         scope.all,
@@ -315,6 +323,7 @@ async fn select(
         filter.status.map(Status::as_str),
         page.before,
         page.limit + 1,
+        filter.reseller,
     )
     .fetch_all(conn)
     .await
@@ -882,6 +891,9 @@ impl Billing {
         let mut tx = self.begin(actor, Permission::BillingRead).await?;
         if let Some(customer) = filter.customer {
             resolve_customer(&mut tx, customer).await?;
+        }
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
         }
         let scope = tx.scope().filter();
         let rows = select(tx.conn(), scope, None, filter, page).await?;

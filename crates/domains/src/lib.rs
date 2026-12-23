@@ -110,6 +110,7 @@ impl DomainStatus {
 pub struct Domain {
     pub id: Uuid,
     pub customer: Uuid,
+    pub customer_name: String,
     /// International names in punycode.
     pub name: String,
     pub status: DomainStatus,
@@ -117,6 +118,8 @@ pub struct Domain {
     /// of the platform. Its operator has to decide.
     pub name_taken: bool,
     pub suspension_reason: Option<SuspensionReason>,
+    /// How many mailboxes it has, also deleted ones that still have their mail.
+    pub mailboxes: i64,
     /// Whether all records for mail were right at the last check. Absent until
     /// there are any.
     pub dns_ok: Option<bool>,

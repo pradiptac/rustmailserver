@@ -8,6 +8,7 @@
 
 use resellermail_core::{Page, PageRequest, UserId};
 use resellermail_rbac::{Db, Identity, Permission, ScopeFilter};
+use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection, types::Json};
 use time::{Date, OffsetDateTime};
@@ -873,6 +874,17 @@ pub struct DocumentDetail {
     pub advances: Vec<UsedAdvance>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DocumentFilter {
+    pub kind: Option<DocumentKind>,
+    /// The buyer.
+    pub reseller: Option<Uuid>,
+    pub customer: Option<Uuid>,
+    /// Days of issue, both included.
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+}
+
 /// Newest first, or only the one with this ID. A reseller sees its own and those
 /// below it, a customer only its own: the reseller of one that has moved does not
 /// see what it bought from the platform.
@@ -880,7 +892,7 @@ async fn select(
     conn: &mut PgConnection,
     scope: ScopeFilter,
     id: Option<Uuid>,
-    kind: Option<DocumentKind>,
+    filter: DocumentFilter,
     page: PageRequest,
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as!(
@@ -899,14 +911,22 @@ async fn select(
              AND ($4::uuid IS NULL OR d.id = $4)
              AND ($5::text IS NULL OR d.kind = $5)
              AND ($6::uuid IS NULL OR d.id < $6)
+             AND ($8::uuid IS NULL OR d.buyer_reseller_id = $8)
+             AND ($9::uuid IS NULL OR d.buyer_customer_id = $9)
+             AND ($10::date IS NULL OR d.issued_on >= $10)
+             AND ($11::date IS NULL OR d.issued_on <= $11)
            ORDER BY d.id DESC LIMIT $7"#,
         scope.all,
         scope.reseller,
         scope.customer,
         id,
-        kind.map(DocumentKind::as_str),
+        filter.kind.map(DocumentKind::as_str),
         page.before,
-        page.limit + 1
+        page.limit + 1,
+        filter.reseller,
+        filter.customer,
+        filter.from,
+        filter.to
     )
     .fetch_all(conn)
     .await
@@ -921,7 +941,7 @@ pub(crate) async fn find(
         limit: 1,
         before: None,
     };
-    let document = select(conn, scope, Some(id), None, one)
+    let document = select(conn, scope, Some(id), DocumentFilter::default(), one)
         .await?
         .pop()
         .ok_or(BillingError::NotFound)?
@@ -956,12 +976,18 @@ pub(crate) async fn find(
 pub async fn list(
     db: &Db,
     actor: &Identity,
-    kind: Option<DocumentKind>,
+    filter: DocumentFilter,
     page: PageRequest,
 ) -> Result<Page<Document>, BillingError> {
     actor.require(Permission::BillingRead)?;
     let mut tx = db.begin(actor.scope()).await?;
-    let rows = select(tx.conn(), actor.scope().filter(), None, kind, page).await?;
+    if let Some(reseller) = filter.reseller {
+        resolve_reseller(&mut tx, reseller).await?;
+    }
+    if let Some(customer) = filter.customer {
+        resolve_customer(&mut tx, customer).await?;
+    }
+    let rows = select(tx.conn(), actor.scope().filter(), None, filter, page).await?;
     tx.commit().await?;
     let page = Page::from_rows(rows, page.limit, |row| row.id);
     Ok(Page {

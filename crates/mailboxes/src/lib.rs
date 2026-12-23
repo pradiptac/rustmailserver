@@ -7,12 +7,14 @@
 //! server has it.
 
 mod address;
+mod aliases;
 mod forwarders;
 mod import;
 mod limits;
 mod manage;
 mod work;
 
+pub use aliases::{Alias, AliasFilter};
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use manage::{Changes, MailboxFilter, NewMailbox};
@@ -166,6 +168,7 @@ impl From<MailboxAccess> for AccountAccess {
 pub struct Mailbox {
     pub id: Uuid,
     pub customer: Uuid,
+    pub customer_name: String,
     pub domain: Uuid,
     pub address: String,
     pub display_name: Option<String>,

@@ -3,6 +3,7 @@
 use resellermail_billing::BillingError;
 use resellermail_core::{Page, PageRequest};
 use resellermail_rbac::{Identity, Permission};
+use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -99,6 +100,7 @@ pub struct Payment {
     /// Whoever paid: a reseller or a customer. Neither if that is not known.
     pub reseller: Option<Uuid>,
     pub customer: Option<Uuid>,
+    pub payer_name: Option<String>,
     pub request: Option<Uuid>,
     pub purpose: Option<Purpose>,
     pub description: Option<String>,
@@ -120,6 +122,7 @@ pub struct PaymentRequest {
     pub id: Uuid,
     pub reseller: Option<Uuid>,
     pub customer: Option<Uuid>,
+    pub payer_name: Option<String>,
     pub subscription: Option<Uuid>,
     pub purpose: Purpose,
     pub description: String,
@@ -141,12 +144,19 @@ pub struct PaymentRequest {
 pub struct PaymentFilter {
     pub id: Option<Uuid>,
     pub outcome: Option<Outcome>,
+    /// Whoever paid.
+    pub reseller: Option<Uuid>,
+    pub customer: Option<Uuid>,
+    pub from: Option<OffsetDateTime>,
+    /// Not included.
+    pub to: Option<OffsetDateTime>,
 }
 
 struct PaymentRow {
     id: Uuid,
     reseller: Option<Uuid>,
     customer: Option<Uuid>,
+    payer_name: Option<String>,
     request: Option<Uuid>,
     purpose: Option<String>,
     description: Option<String>,
@@ -171,6 +181,7 @@ struct RequestRow {
     id: Uuid,
     reseller: Option<Uuid>,
     customer: Option<Uuid>,
+    payer_name: Option<String>,
     subscription: Option<Uuid>,
     purpose: String,
     description: String,
@@ -206,6 +217,7 @@ impl TryFrom<RequestRow> for PaymentRequest {
             id: row.id,
             reseller: row.reseller,
             customer: row.customer,
+            payer_name: row.payer_name,
             subscription: row.subscription,
             purpose: Purpose::parse(&row.purpose)?,
             description: row.description,
@@ -259,12 +271,22 @@ impl Payments {
     ) -> Result<Page<Payment>, BillingError> {
         let mut tx = self.begin(actor, Permission::BillingRead).await?;
         let scope = tx.scope().filter();
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
+        }
+        if let Some(customer) = filter.customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
         // What a customer paid the platform is not for a later reseller of it.
         let rows = sqlx::query_as!(
             PaymentRow,
             r#"SELECT p.id, p.buyer_reseller_id AS reseller, p.buyer_customer_id AS customer,
                    p.request_id AS request, r.purpose AS "purpose?", r.description AS "description?",
-                   p.amount_minor, p.currency, p.outcome, p.provider_payment_id, p.created_at
+                   p.amount_minor, p.currency, p.outcome, p.provider_payment_id, p.created_at,
+                   coalesce(
+                       (SELECT b.name FROM reseller.resellers b WHERE b.id = p.buyer_reseller_id),
+                       (SELECT b.name FROM customer.customers b WHERE b.id = p.buyer_customer_id))
+                       AS payer_name
                FROM billing.payments p LEFT JOIN billing.payment_requests r ON r.id = p.request_id
                WHERE ($1 OR p.buyer_customer_id = $3 OR p.buyer_reseller_id IN (
                          SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -272,6 +294,10 @@ impl Payments {
                  AND ($4::uuid IS NULL OR p.id = $4)
                  AND ($5::text IS NULL OR p.outcome = $5)
                  AND ($6::uuid IS NULL OR p.id < $6)
+                 AND ($8::uuid IS NULL OR p.buyer_reseller_id = $8)
+                 AND ($9::uuid IS NULL OR p.buyer_customer_id = $9)
+                 AND ($10::timestamptz IS NULL OR p.created_at >= $10)
+                 AND ($11::timestamptz IS NULL OR p.created_at < $11)
                ORDER BY p.id DESC LIMIT $7"#,
             scope.all,
             scope.reseller,
@@ -279,7 +305,11 @@ impl Payments {
             filter.id,
             filter.outcome.map(Outcome::as_str),
             page.before,
-            page.limit + 1
+            page.limit + 1,
+            filter.reseller,
+            filter.customer,
+            filter.from,
+            filter.to
         )
         .fetch_all(tx.conn())
         .await?;
@@ -296,6 +326,7 @@ impl Payments {
                 id: row.id,
                 reseller: row.reseller,
                 customer: row.customer,
+                payer_name: row.payer_name,
                 request: row.request,
                 purpose: row.purpose.as_deref().map(Purpose::parse).transpose()?,
                 description: row.description,
@@ -315,7 +346,7 @@ impl Payments {
     pub async fn get(&self, actor: &Identity, id: Uuid) -> Result<Payment, BillingError> {
         let filter = PaymentFilter {
             id: Some(id),
-            outcome: None,
+            ..PaymentFilter::default()
         };
         let one = PageRequest {
             limit: 1,
@@ -337,9 +368,13 @@ impl Payments {
         let scope = tx.scope().filter();
         let rows = sqlx::query_as!(
             RequestRow,
-            "SELECT id, buyer_reseller_id AS reseller, buyer_customer_id AS customer,
+            r#"SELECT id, buyer_reseller_id AS reseller, buyer_customer_id AS customer,
                  subscription_id AS subscription, purpose, description, amount_minor, currency,
-                 status, url, expires_at, created_at, paid_at
+                 status, url, expires_at, created_at, paid_at,
+                   coalesce(
+                       (SELECT b.name FROM reseller.resellers b WHERE b.id = buyer_reseller_id),
+                       (SELECT b.name FROM customer.customers b WHERE b.id = buyer_customer_id))
+                       AS payer_name
              FROM billing.payment_requests
              WHERE ($1 OR buyer_customer_id = $3 OR buyer_reseller_id IN (
                        SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -347,7 +382,7 @@ impl Payments {
                AND ($4::uuid IS NULL OR id = $4)
                AND ($5::text IS NULL OR status = $5)
                AND ($6::uuid IS NULL OR id < $6)
-             ORDER BY id DESC LIMIT $7",
+             ORDER BY id DESC LIMIT $7"#,
             scope.all,
             scope.reseller,
             scope.customer,

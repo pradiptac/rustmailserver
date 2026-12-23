@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.reseller_id AS reseller, r.name AS reseller_name, w.currency, w.balance_minor,\n                  w.credit_limit_minor, w.updated_at\n           FROM reseller.reseller_wallets w JOIN reseller.resellers r ON r.id = w.reseller_id\n           WHERE w.reseller_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reseller",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reseller_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "balance_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "balance_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "credit_limit_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "credit_limit_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reseller.reseller_wallets",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b65e36ee2f361e853a8b020aed601c88b365debbcf6b2911fa3aabe168ce750a"
+}
