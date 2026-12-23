@@ -14,6 +14,8 @@ export type PortalLinks = Partial<
     | "plan"
     | "subscription"
     | "wallet"
+    /** Page for ordering for this customer; "" if it is chosen there. */
+    | "order"
     | "invoice"
     | "payment"
     | "mailNode",
