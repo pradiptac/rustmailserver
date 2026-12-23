@@ -319,7 +319,11 @@ impl Domains {
         let state = sqlx::query!(
             r#"SELECT identity.tenant_active(NULL, $1) AS "active!",
                       (SELECT count(*) FROM mail.domains
-                       WHERE customer_id = $1 AND status = 'pending') AS "claims!""#,
+                       WHERE customer_id = $1 AND status = 'pending') AS "claims!",
+                      (SELECT count(*) FROM mail.domains
+                       WHERE customer_id = $1 AND status <> 'deleted') AS "count!",
+                      l.state AS "limits!", l.domains AS "most!"
+               FROM billing.limits($1) l"#,
             customer
         )
         .fetch_one(tx.conn())
@@ -328,6 +332,21 @@ impl Domains {
             return Err(DomainError::Conflict(
                 "This customer is suspended or closed.",
             ));
+        }
+        if state.limits == "unpaid" {
+            return Err(DomainError::Conflict(
+                "The subscription of this customer is not paid. Nothing can be added until it is \
+                 paid or a new one is ordered.",
+            ));
+        }
+        if state.count >= state.most {
+            return Err(DomainError::Conflict(if state.limits == "none" {
+                "Without a subscription a customer can prepare only a few domains. Order one, or \
+                 delete a domain."
+            } else {
+                "The subscription does not include more domains. Order a larger plan, or delete a \
+                 domain."
+            }));
         }
         if state.claims >= MAX_CLAIMS {
             return Err(DomainError::Conflict(

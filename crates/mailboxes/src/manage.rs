@@ -8,17 +8,18 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    DEFAULT_QUOTA, Entry, KEEP_DAYS, MAX_MAILBOXES, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess,
-    MailboxError, MailboxStatus, Mailboxes,
+    Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError, MailboxStatus,
+    Mailboxes,
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
+    limits::{Limits, wrong_aliases, wrong_quota},
 };
 
 pub struct NewMailbox {
     pub address: String,
     pub display_name: Option<String>,
     pub password: SecretString,
-    /// 1 GiB if absent.
+    /// 1 GiB if absent, or less if the subscription allows only that.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
 }
@@ -225,6 +226,15 @@ fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
     }
 }
 
+fn has_alias(mailbox: &Mailbox, name: &str) -> bool {
+    let known = |alias: &String| {
+        alias
+            .rsplit_once('@')
+            .is_some_and(|(local, _)| local == name)
+    };
+    mailbox.aliases.iter().any(known)
+}
+
 /// An empty name is none.
 pub(crate) fn valid_name(name: &str) -> Result<Option<String>, MailboxError> {
     let name = name.trim();
@@ -243,7 +253,7 @@ pub(crate) fn valid_quota(bytes: i64) -> Result<i64, MailboxError> {
     }
     Err(invalid(
         "quota_bytes",
-        "A mailbox can have between 10 MiB and 10 GiB.",
+        "A mailbox can have between 10 MiB and 1 TiB.",
     ))
 }
 
@@ -251,7 +261,8 @@ pub(crate) fn valid_quota(bytes: i64) -> Result<i64, MailboxError> {
 pub(crate) struct Spec {
     pub address: Address,
     pub display_name: Option<String>,
-    pub quota_bytes: i64,
+    /// `None`: as [`Limits::quota`] says.
+    pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
 }
 
@@ -265,7 +276,7 @@ impl Spec {
         let address = Address::parse(address)?;
         Ok(Self {
             display_name: valid_name(display_name.unwrap_or_default())?,
-            quota_bytes: valid_quota(quota_bytes.unwrap_or(DEFAULT_QUOTA))?,
+            quota_bytes: quota_bytes.map(valid_quota).transpose()?,
             aliases: parse_aliases(aliases, &address)?,
             address,
         })
@@ -277,28 +288,6 @@ impl Spec {
         words.extend(self.display_name.clone());
         words
     }
-}
-
-/// Needs the lock of [`place`].
-pub(crate) async fn check_room(
-    tx: &mut ScopedTx,
-    customer: Uuid,
-    more: i64,
-) -> Result<(), MailboxError> {
-    let count = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM mail.mailboxes
-           WHERE customer_id = $1 AND status <> 'deleted'"#,
-        customer
-    )
-    .fetch_one(tx.conn())
-    .await?;
-    if count + more > MAX_MAILBOXES {
-        return Err(MailboxError::Conflict(
-            "A customer can have at most 200 mailboxes, including deleted ones that can still be \
-             restored.",
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) struct Source<'a> {
@@ -315,6 +304,7 @@ pub(crate) async fn insert(
     tx: &mut ScopedTx,
     place: Place,
     spec: &Spec,
+    quota_bytes: i64,
     password_hash: &str,
     source: &Source<'_>,
 ) -> Result<Option<MailboxId>, MailboxError> {
@@ -328,7 +318,7 @@ pub(crate) async fn insert(
         place.domain,
         spec.address.local_part,
         spec.display_name,
-        spec.quota_bytes,
+        quota_bytes,
         password_hash,
         source.import,
         source.request_key,
@@ -461,7 +451,11 @@ impl Mailboxes {
             request_key: key,
             position: 0,
         };
-        let id = insert(&mut tx, place, &spec, &hash, &source)
+        let quota = Limits::of(&mut tx, place.customer)
+            .await?
+            .quota(spec.quota_bytes)
+            .map_err(wrong_quota)?;
+        let id = insert(&mut tx, place, &spec, quota, &hash, &source)
             .await?
             .ok_or(TAKEN)?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
@@ -501,7 +495,10 @@ impl Mailboxes {
             let mailbox = find(&mut tx, known.id).await?;
             return Ok((tx, place, Some(mailbox)));
         }
-        check_room(&mut tx, place.customer, 1).await?;
+        let limits = Limits::of(&mut tx, place.customer).await?;
+        limits.mailboxes(&mut tx, place.customer, 1).await?;
+        limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
+        limits.aliases(spec.aliases.len()).map_err(wrong_aliases)?;
         let mut names = spec.aliases.clone();
         names.push(spec.address.local_part.clone());
         let taken = sqlx::query_scalar!(
@@ -526,6 +523,9 @@ impl Mailboxes {
         client: &Client,
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        // The size depends on the subscription.
+        let customer = find(&mut tx, id.as_uuid()).await?.customer;
+        lock_customer(&mut tx, customer).await?;
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
         let name = match &changes.display_name {
@@ -536,6 +536,11 @@ impl Mailboxes {
             Some(bytes) => valid_quota(bytes)?,
             None => before.quota_bytes,
         };
+        if quota > before.quota_bytes {
+            let limits = Limits::of(&mut tx, customer).await?;
+            limits.may_add()?;
+            limits.quota(Some(quota)).map_err(wrong_quota)?;
+        }
         if quota < before.quota_bytes && before.used_bytes.is_some_and(|used| used > quota) {
             return Err(invalid(
                 "quota_bytes",
@@ -577,6 +582,12 @@ impl Mailboxes {
         let (before, rank) = target(&mut tx, id).await?;
         not_deleted(&before)?;
         let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
+        // Taking some away is always possible.
+        if wanted.iter().any(|name| !has_alias(&before, name)) {
+            let limits = Limits::of(&mut tx, before.customer).await?;
+            limits.may_add()?;
+            limits.aliases(wanted.len()).map_err(wrong_aliases)?;
+        }
         let place = Place {
             customer: before.customer,
             domain: before.domain,
