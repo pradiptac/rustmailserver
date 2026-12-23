@@ -381,6 +381,7 @@ impl World {
             "check",
             "cloudflare",
             "queue",
+            "wallet",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")

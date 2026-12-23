@@ -22,6 +22,7 @@ enum Kind {
     Mailbox,
     Forwarder,
     Import,
+    TopUp,
 }
 
 enum Access {
@@ -43,7 +44,7 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, User};
+    use Kind::{Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, TopUp, User};
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -268,7 +269,39 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "DELETE /api/v1/forwarders/{id}",
-            On(Forwarder, "mailboxes:manage", none),
+            On(Forwarder, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/wallets/{id}",
+            On(Reseller, "billing:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/wallets/{id}/entries",
+            On(Reseller, "billing:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/wallets/{id}/adjustments",
+            On(
+                Reseller,
+                "wallets:manage",
+                json!({"direction": "credit", "amount_minor": 100, "reference": "{new}"}),
+            ),
+        ),
+        (
+            "PUT /api/v1/wallets/{id}/credit-limit",
+            On(
+                Reseller,
+                "wallets:manage",
+                json!({"credit_limit_minor": 100}),
+            ),
+        ),
+        (
+            "POST /api/v1/wallets/{id}/top-ups",
+            On(Reseller, "billing:manage", json!({"amount_minor": 100})),
+        ),
+        (
+            "GET /api/v1/wallets/top-ups/{id}",
+            On(TopUp, "billing:read", none),
         ),
     ])
 }
@@ -382,6 +415,10 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
     if let Some(token) = token {
         call = call.token(token);
     }
+    // Mandatory where money moves.
+    if method != "GET" {
+        call = call.header("idempotency-key", &Uuid::now_v7().to_string());
+    }
     if !body.is_null() {
         call = call.json(serde_json::from_str(&fill(&body.to_string())).unwrap());
     }
@@ -397,7 +434,8 @@ fn any_body(route: &str) -> Value {
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
-           "csv": ""})
+           "csv": "", "direction": "credit", "amount_minor": 100, "reference": "x",
+           "credit_limit_minor": 0})
 }
 
 #[tokio::test]
@@ -479,6 +517,9 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
+         UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
+         UNION ALL SELECT 'entry ' || t::text FROM reseller.wallet_ledger t
+         UNION ALL SELECT 'request ' || t::text FROM billing.payment_requests t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -504,6 +545,8 @@ struct Scene {
     domain_of: BTreeMap<Uuid, Uuid>,
     /// Its mailbox, forwarding address and import.
     mail_of: BTreeMap<Uuid, Mail>,
+    /// A top-up of each reseller, although only masters can ask for one.
+    top_up_of: BTreeMap<Uuid, Uuid>,
 }
 
 #[derive(Clone, Copy)]
@@ -611,6 +654,23 @@ async fn scene(w: &World) -> Scene {
         domain_of.insert(customer, domain);
         mail_of.insert(customer, mail_in(w, customer, domain).await);
     }
+    let mut top_up_of = BTreeMap::new();
+    for reseller in [
+        a.master, a.reseller, a.sibling, b.master, b.reseller, b.sibling,
+    ] {
+        crate::wallets::can_be_invoiced(w, reseller).await;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO billing.payment_requests (id, buyer_reseller_id, purpose, description,
+                 amount_minor, expires_at) VALUES ($1, $2, 'top_up', 'T', 100, now())",
+        )
+        .bind(id)
+        .bind(reseller)
+        .execute(&w.root)
+        .await
+        .unwrap();
+        top_up_of.insert(reseller, id);
+    }
     Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
@@ -618,6 +678,7 @@ async fn scene(w: &World) -> Scene {
         customer_of,
         domain_of,
         mail_of,
+        top_up_of,
         a,
         b,
         direct,
@@ -638,6 +699,7 @@ struct Caller<'a> {
     mailboxes: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
+    top_ups: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -653,6 +715,7 @@ impl Caller<'_> {
             Kind::Mailbox => &self.mailboxes,
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
+            Kind::TopUp => &self.top_ups,
         }
     }
 
@@ -679,6 +742,9 @@ const SUPER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
+    "wallets:manage",
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -693,6 +759,26 @@ const MASTER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
+    "wallets:manage",
+];
+/// Who was given everything that staff of a master can get.
+const MASTER_STAFF: &[&str] = &[
+    "users:read",
+    "users:manage",
+    "users:support",
+    "audit:read",
+    "resellers:read",
+    "resellers:manage",
+    "customers:read",
+    "customers:manage",
+    "domains:read",
+    "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 const RESELLER: &[&str] = &[
     "users:read",
@@ -706,6 +792,8 @@ const RESELLER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 const SUPPORT: &[&str] = &[
     "users:read",
@@ -716,6 +804,7 @@ const SUPPORT: &[&str] = &[
     "mail-nodes:read",
     "domains:read",
     "mailboxes:read",
+    "billing:read",
 ];
 const STAFF: &[&str] = &[
     "users:read",
@@ -733,6 +822,8 @@ const CUSTOMER: &[&str] = &[
     "domains:manage",
     "mailboxes:read",
     "mailboxes:manage",
+    "billing:read",
+    "billing:manage",
 ];
 
 impl Scene {
@@ -785,6 +876,7 @@ impl Scene {
                     .map(|id| self.mail_of[id].forwarder)
                     .collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
+                top_ups: resellers.iter().map(|id| self.top_up_of[id]).collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
             };
@@ -844,7 +936,7 @@ impl Scene {
             ),
             caller(
                 &self.master_staff,
-                MASTER,
+                MASTER_STAFF,
                 &a_users,
                 &a_resellers,
                 &a_customers,
@@ -937,6 +1029,7 @@ async fn foreign_ids_do_not_exist() {
     let mailboxes = mail(|mail| mail.mailbox);
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
+    let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -971,6 +1064,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Mailbox => &mailboxes,
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
+                Kind::TopUp => &top_ups,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1105,6 +1199,11 @@ async fn the_same_requests_work_inside_the_scope() {
             if !caller.holds.contains(&needs) || (to_master && !master) {
                 continue;
             }
+            // Only a master pays the platform online.
+            let top_up = route.ends_with("/top-ups");
+            if top_up && !master {
+                continue;
+            }
             let in_path = route.contains("/{id}");
             let fresh_mail = async || {
                 let domain = active_domain(&w, a.customer, scene.mail_node).await;
@@ -1124,6 +1223,8 @@ async fn the_same_requests_work_inside_the_scope() {
                 }
                 Kind::Customer if in_path => w.customer(Some(a.reseller)).await,
                 Kind::Customer => a.customer,
+                Kind::TopUp => scene.top_up_of[&a.reseller],
+                Kind::Reseller if top_up => a.master,
                 Kind::Reseller if in_path && master => w.reseller(Some(a.master)).await,
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,

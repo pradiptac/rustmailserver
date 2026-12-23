@@ -17,6 +17,7 @@ pub mod renew;
 pub mod requests;
 pub mod tax;
 pub mod wallet;
+pub mod wallets;
 
 use resellermail_auth::AuthError;
 use resellermail_rbac::RbacError;

@@ -12,6 +12,7 @@ use resellermail_api_common::{
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
+use resellermail_billing::wallets::Wallets;
 use resellermail_domains::Domains;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
@@ -43,6 +44,7 @@ pub struct AppState {
     pub domains: Domains,
     pub mailboxes: Mailboxes,
     pub nodes: Nodes,
+    pub wallets: Wallets,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -60,6 +62,7 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
+            wallets: Wallets::new(Arc::clone(&auth)),
             domains,
             nodes,
             auth,

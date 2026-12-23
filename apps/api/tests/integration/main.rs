@@ -16,4 +16,5 @@ mod sign_in;
 mod staff;
 mod tenants;
 mod users;
+mod wallets;
 mod world;
