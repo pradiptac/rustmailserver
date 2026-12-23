@@ -9,8 +9,10 @@ mod domains;
 mod forwarders;
 mod mail_nodes;
 mod mailboxes;
+mod payments;
 mod resellers;
 mod users;
+mod webhooks;
 
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -79,6 +81,12 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(payments::list))
+        .routes(routes!(payments::get))
+        .routes(routes!(payments::refund))
+        .routes(routes!(payments::requests))
+        .routes(routes!(payments::request))
+        .merge(webhooks::router())
         .routes(routes!(audit::search))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))

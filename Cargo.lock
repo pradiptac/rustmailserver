@@ -2191,6 +2191,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-payments"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "reqwest",
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-billing",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-notifications",
+ "resellermail-rbac",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-provisioning-worker"
 version = "0.1.0"
 dependencies = [

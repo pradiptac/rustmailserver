@@ -15,6 +15,7 @@ use resellermail_auth::Auth;
 use resellermail_domains::Domains;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
+use resellermail_payments::{Payments, WebhookSecrets};
 use resellermail_tenants::Tenants;
 use resellermail_users::Users;
 use tower_http::{
@@ -43,6 +44,7 @@ pub struct AppState {
     pub domains: Domains,
     pub mailboxes: Mailboxes,
     pub nodes: Nodes,
+    pub payments: Payments,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -60,12 +62,20 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
+            payments: Payments::new(Arc::clone(&auth), None),
             domains,
             nodes,
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),
         }
+    }
+
+    /// Lets people pay online. The secrets check what Razorpay reports.
+    #[must_use]
+    pub fn with_online_payment(mut self, secrets: WebhookSecrets) -> Self {
+        self.payments = Payments::new(Arc::clone(&self.auth), Some(secrets));
+        self
     }
 }
 

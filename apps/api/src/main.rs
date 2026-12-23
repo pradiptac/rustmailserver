@@ -9,6 +9,7 @@ use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::{MailQueue, StalwartQueue};
 use resellermail_nodes::Nodes;
+use resellermail_payments::WebhookSecrets;
 use resellermail_rbac::Db;
 use secrecy::ExposeSecret;
 
@@ -124,7 +125,17 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         ReservedNames::new(reserved.chain([node_host.as_str(), portal.as_deref().unwrap_or("")]))?,
     );
     let limits = Limits::new(redis.clone())?;
-    let state = AppState::new(auth, domains, nodes, limits, trusted_proxies);
+    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies);
+    if settings.razorpay.key_secret.is_some() {
+        bail!("razorpay.key_secret is only for the billing worker; this process faces the internet");
+    }
+    match settings.razorpay.webhook_secret.clone() {
+        Some(current) => {
+            let previous = settings.razorpay.previous_webhook_secret.clone();
+            state = state.with_online_payment(WebhookSecrets { current, previous });
+        }
+        None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
+    }
 
     let mut checks = resellermail_runtime::base_checks(pool, redis);
     checks.push(Box::new(MailEngineCheck(queue)));

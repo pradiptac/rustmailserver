@@ -57,6 +57,14 @@ pub const SEARCH: Limit = Limit {
     fail_open: true,
     ..limit("search", 60, 60)
 };
+/// Notifications of the payment provider, per address. Each is signed, and
+/// refusing them for long would make the provider stop.
+pub const WEBHOOK: Limit = Limit {
+    fail_open: true,
+    ..limit("webhook", 1200, 60)
+};
+/// Paying back, per user.
+pub const REFUND: Limit = limit("refund", 60, 3600);
 /// People who are signed in stay so without Redis.
 pub const REFRESH: Limit = Limit {
     fail_open: true,

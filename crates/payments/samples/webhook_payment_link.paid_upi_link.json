@@ -1,0 +1,153 @@
+{
+  "account_id": "acc_MWWeS9Ico5tQBk",
+  "contains": [
+    "payment_link",
+    "order",
+    "payment"
+  ],
+  "created_at": 1748586679,
+  "entity": "event",
+  "event": "payment_link.paid",
+  "payload": {
+    "order": {
+      "entity": {
+        "account_number": null,
+        "amount": 100,
+        "amount_due": 0,
+        "amount_paid": 100,
+        "app_offer": false,
+        "attempts": 1,
+        "authorized": true,
+        "bank": null,
+        "bank_account": null,
+        "checkout_config_id": null,
+        "created_at": 1748586685,
+        "currency": "INR",
+        "customer_id": null,
+        "discount": false,
+        "first_payment_min_amount": null,
+        "force_offer": null,
+        "id": "Qb2gOAUzSm5zpv",
+        "late_auth_config_id": null,
+        "merchant_id": "MWWeS9Ico5tQBk",
+        "method": "upi",
+        "notes": {
+          "policy_name": "Jeevan Bima"
+        },
+        "offers": {},
+        "order_metas": [],
+        "order_relationships": [],
+        "partial_payment": false,
+        "payer_name": null,
+        "payment_capture": true,
+        "product_id": "Qb2gHrKr01Maky",
+        "product_type": "payment_link_v2",
+        "provider_context": null,
+        "public_key": "rzp_live_XXXXXXXXXXXXXX",
+        "public_response": null,
+        "receipt": "UPItest2",
+        "reference2": null,
+        "reference3": null,
+        "reference4": null,
+        "reference5": null,
+        "reference6": null,
+        "reference7": null,
+        "reference8": null,
+        "source": null,
+        "status": "paid",
+        "transfers": null,
+        "updated_at": 1748586717
+      }
+    },
+    "payment": {
+      "entity": {
+        "acquirer_data": {
+          "rrn": "551652213711"
+        },
+        "amount": 100,
+        "amount_captured": null,
+        "amount_refunded": 0,
+        "amount_transferred": 0,
+        "bank": null,
+        "base_amount": 100,
+        "captured": true,
+        "card": null,
+        "card_id": null,
+        "contact": "+918840152270",
+        "created_at": 1748586694,
+        "currency": "INR",
+        "description": "#Qb2gHrKr01Maky",
+        "email": "gaurav.kumar@example.com",
+        "entity": "payment",
+        "error_code": null,
+        "error_description": null,
+        "error_reason": null,
+        "error_source": null,
+        "error_step": null,
+        "fee": 2,
+        "fee_bearer": "platform",
+        "id": "pay_Qb2gYRc7dxedX8",
+        "international": false,
+        "invoice_id": null,
+        "method": "upi",
+        "notes": {
+          "policy_name": "Jeevan Bima"
+        },
+        "order_id": "order_Qb2gOAUzSm5zpv",
+        "provider": null,
+        "refund_status": null,
+        "reward": null,
+        "status": "captured",
+        "tax": 0,
+        "upi": {
+          "payer_account_type": "bank_account",
+          "vpa": "gaurav.kumar@okexample"
+        },
+        "vpa": "gaurav.kumar@okexample",
+        "wallet": null
+      }
+    },
+    "payment_link": {
+      "entity": {
+        "accept_partial": false,
+        "amount": 100,
+        "amount_paid": 100,
+        "callback_method": "get",
+        "callback_url": "https://example-callback-url.com/",
+        "cancelled_at": 0,
+        "created_at": 1748586679,
+        "currency": "INR",
+        "customer": {
+          "contact": "+919000090000",
+          "email": "gaurav.kumar@example.com",
+          "name": "Gaurav Kumar"
+        },
+        "description": "Payment for policy no #23456",
+        "expire_by": 1748587814,
+        "expired_at": 0,
+        "first_min_partial_amount": 0,
+        "id": "plink_Qb2gHrKr01Maky",
+        "notes": {
+          "policy_name": "Jeevan Bima"
+        },
+        "notify": {
+          "email": true,
+          "sms": true,
+          "whatsapp": false
+        },
+        "order_id": "order_Qb2gOAUzSm5zpv",
+        "reference_id": "UPItest2",
+        "reminder_enable": true,
+        "reminders": {
+          "status": "failed"
+        },
+        "short_url": "https://rzp.io/rzp/S12PdyW",
+        "status": "paid",
+        "updated_at": 1748586718,
+        "upi_link": true,
+        "user_id": "",
+        "whatsapp_link": false
+      }
+    }
+  }
+}

@@ -27,6 +27,7 @@ resellermail-domains.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-mailboxes.workspace = true
 resellermail-nodes.workspace = true
+resellermail-payments.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 resellermail-tenants.workspace = true
