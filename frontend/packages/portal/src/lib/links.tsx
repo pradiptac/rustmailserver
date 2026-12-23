@@ -3,25 +3,27 @@
 import Link from "next/link";
 import { createContext, useContext, type ReactNode } from "react";
 
-/** Addresses of the pages for one thing. What a portal has no page for is left out. */
-export type PortalLinks = Partial<
-  Record<
-    | "reseller"
-    | "customer"
-    | "user"
-    | "domain"
-    | "mailbox"
-    | "plan"
-    | "subscription"
-    | "wallet"
-    /** Page for ordering for this customer; "" if it is chosen there. */
-    | "order"
-    | "invoice"
-    | "payment"
-    | "mailNode",
-    (id: string) => string
-  >
->;
+type Details =
+  | "reseller"
+  | "customer"
+  | "user"
+  | "domain"
+  | "mailbox"
+  | "plan"
+  | "subscription"
+  | "invoice"
+  | "payment"
+  | "mailNode"
+  /** The ID is that of the reseller. */
+  | "wallet";
+type Lists = "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users";
+
+/** Addresses of the pages of a portal. What it has no page for is left out. */
+export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
+  Partial<Record<Lists, string>> & {
+    /** Page to order a subscription, with the customer already chosen if one is given. */
+    order?: (customer?: string) => string;
+  };
 
 const Links = createContext<PortalLinks>({});
 
@@ -34,7 +36,7 @@ export const useLinks = () => useContext(Links);
 
 /** A name that leads to its page, or only the name if this portal has no such page. */
 export function LinkTo({ to, id, children }: {
-  to: keyof PortalLinks;
+  to: Details;
   id: string | null | undefined;
   children: ReactNode;
 }) {
