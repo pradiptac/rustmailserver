@@ -12,6 +12,7 @@ mod internet;
 mod mail_nodes;
 mod mailboxes;
 mod matrix;
+mod renewals;
 mod sign_in;
 mod staff;
 mod tenants;

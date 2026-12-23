@@ -4,7 +4,6 @@ use resellermail_billing::wallets::{Adjustment, Direction, TopUp, Wallet, Wallet
 use resellermail_core::ResellerId;
 use serde::Deserialize;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::{
     app::AppState,

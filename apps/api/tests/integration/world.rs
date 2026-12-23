@@ -275,6 +275,10 @@ impl Tree {
     }
 }
 
+fn encryption_keys() -> SecretString {
+    format!("t1:{}", STANDARD.encode([7; 32])).into()
+}
+
 pub fn random_ip() -> IpAddr {
     let [a, b, c, ..] = *Uuid::new_v4().as_bytes();
     IpAddr::V4(Ipv4Addr::new(10, a, b, c))
@@ -325,7 +329,7 @@ impl World {
         let settings = AuthSettings {
             signing_key: STANDARD.encode(&signing_key).into(),
             previous_public_keys: String::new(),
-            encryption_keys: format!("t1:{}", STANDARD.encode([7; 32])).into(),
+            encryption_keys: encryption_keys(),
             portal_url: PORTAL.into(),
         };
         let auth = Auth::new(Db::new(app.clone()), &settings).unwrap();
@@ -417,6 +421,12 @@ impl World {
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
         let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+    }
+
+    pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
+        let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
+        let emails = resellermail_billing::emails::Emails::new(sealer, PORTAL);
+        resellermail_billing::work::Worker::new(self.auth.db().clone(), emails)
     }
 
     pub fn worker(&self) -> Worker {

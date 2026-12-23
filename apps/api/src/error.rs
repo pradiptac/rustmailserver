@@ -134,6 +134,10 @@ impl From<BillingError> for Failure {
                 ErrorCode::Conflict,
                 "A billing address is missing. Enter it first, or ask your seller.",
             ),
+            BillingError::NoPrice(_) => ApiError::new(
+                ErrorCode::Conflict,
+                "This plan is not for sale here at the moment.",
+            ),
             BillingError::Rbac(error) => return error.into(),
             BillingError::Auth(error) => return error.into(),
             other => ApiError::internal(other),

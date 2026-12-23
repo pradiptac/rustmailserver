@@ -302,9 +302,14 @@ impl Tenants {
         let status = (TenantStatus::Suspended, Some(reason));
         let detail = json!({"reason": reason});
         let entry = entry(actor, id, client);
-        set_status(tx, &entry, status, Action::CustomerSuspended, detail).await
+        let (tx, customer) =
+            set_status(tx, &entry, status, Action::CustomerSuspended, detail).await?;
+        tx.commit().await?;
+        Ok(customer)
     }
 
+    /// A customer that was closed needs a new subscription: the billing block
+    /// stays until it is paid.
     pub async fn restore_customer(
         &self,
         actor: &Identity,
@@ -323,10 +328,13 @@ impl Tenants {
         let status = (TenantStatus::Active, None);
         let detail = json!({"from": current.status});
         let entry = entry(actor, id, client);
-        set_status(tx, &entry, status, Action::CustomerRestored, detail).await
+        let (tx, customer) =
+            set_status(tx, &entry, status, Action::CustomerRestored, detail).await?;
+        tx.commit().await?;
+        Ok(customer)
     }
 
-    /// Keeps all data.
+    /// Keeps all data. Ends the subscription.
     pub async fn close_customer(
         &self,
         actor: &Identity,
@@ -341,7 +349,14 @@ impl Tenants {
         }
         let status = (TenantStatus::Closed, None);
         let entry = entry(actor, id, client);
-        set_status(tx, &entry, status, Action::CustomerClosed, json!({})).await
+        let (tx, customer) =
+            set_status(tx, &entry, status, Action::CustomerClosed, json!({})).await?;
+        let mut tx = tx.into_system().await?;
+        self.billing
+            .customer_closed(tx.conn(), id.as_uuid())
+            .await?;
+        tx.commit().await?;
+        Ok(customer)
     }
 
     /// Gives the customer to another reseller, or with `None` to the platform.
@@ -393,6 +408,8 @@ impl Tenants {
             .record(&mut tx, Action::CustomerMoved, json!({}))
             .await?;
         let customer = find(&mut tx, id.as_uuid()).await?;
+        let mut tx = tx.into_system().await?;
+        self.billing.customer_moved(tx.conn(), id.as_uuid()).await?;
         tx.commit().await?;
         Ok(customer)
     }
@@ -414,7 +431,7 @@ async fn may_leave(tx: &mut ScopedTx, actor: &Identity, reseller: Uuid) -> Resul
     current.may_change(actor)
 }
 
-/// Stores the status with its audit entry and commits. Closing keeps the reason
+/// Stores the status with its audit entry. Closing keeps the reason
 /// of a suspension: mail of a customer blocked for abuse stays refused.
 async fn set_status(
     mut tx: ScopedTx,
@@ -422,7 +439,7 @@ async fn set_status(
     (status, reason): (TenantStatus, Option<SuspensionReason>),
     action: Action,
     detail: serde_json::Value,
-) -> Result<Customer, TenantError> {
+) -> Result<(ScopedTx, Customer), TenantError> {
     let id = entry.resource.1;
     let rank = (status != TenantStatus::Active).then(|| entry.actor.authority());
     sqlx::query!(
@@ -439,6 +456,5 @@ async fn set_status(
     .await?;
     entry.record(&mut tx, action, detail).await?;
     let customer = find(&mut tx, id).await?;
-    tx.commit().await?;
-    Ok(customer)
+    Ok((tx, customer))
 }

@@ -10,14 +10,19 @@
 //! buying also charges resellers above the user.
 
 pub mod charge;
+pub mod emails;
 pub mod money;
 pub mod period;
 pub mod prices;
+pub mod quote;
 pub mod renew;
 pub mod requests;
+pub mod subscriptions;
 pub mod tax;
+pub mod tenants;
 pub mod wallet;
 pub mod wallets;
+pub mod work;
 
 use resellermail_auth::AuthError;
 use resellermail_rbac::RbacError;
@@ -42,10 +47,15 @@ pub enum BillingError {
     /// the seller has to complete something.
     #[error("the billing address is missing")]
     NoProfile(Buyer),
+    /// Its seller does not offer this to the buyer. The same care applies.
+    #[error("not for sale")]
+    NoPrice(Buyer),
     #[error(transparent)]
     Rbac(#[from] RbacError),
     #[error(transparent)]
     Auth(#[from] AuthError),
+    #[error(transparent)]
+    Email(#[from] resellermail_notifications::QueueError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("unexpected value in the database: {0}")]

@@ -125,7 +125,11 @@ services:
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
-    environment: *rust-env
+    environment:
+      <<: *rust-env
+      # Not the key that signs sessions: this process signs nobody in.
+      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+      RM__EMAILS__PORTAL_URL: http://localhost:${DEV_ADMIN_PORT:-3000}
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
