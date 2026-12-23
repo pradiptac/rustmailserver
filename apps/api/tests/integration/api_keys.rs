@@ -220,6 +220,7 @@ fn money_users_and_keys_are_never_for_keys() {
         "plans:manage",
         "wallets:manage",
         "mail-queue:manage",
+        "branding:manage",
     ];
     assert_eq!(refused, expected.into());
 }
