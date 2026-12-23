@@ -1892,6 +1892,7 @@ dependencies = [
  "resellermail-monitoring-worker",
  "resellermail-nodes",
  "resellermail-notifications",
+ "resellermail-payments",
  "resellermail-provisioning-worker",
  "resellermail-rbac",
  "resellermail-runtime",

@@ -157,6 +157,7 @@ pub async fn top_up(
     let who = actor.user_id.to_string();
     state.limits.check(limits::WALLET, &who).await?;
     let id = ResellerId::from_uuid(id);
+    state.payments.require_online()?;
     let data = state
         .wallets
         .top_up(&actor, id, body.amount_minor, key.as_deref(), &client)

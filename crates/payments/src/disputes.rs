@@ -29,7 +29,7 @@ impl Worker {
             return Ok(());
         };
         let mut tx = self.db().begin_system().await?;
-        lock_money(tx.conn(), &paid, notice.state == DisputeState::Won).await?;
+        lock_money(tx.conn(), &paid).await?;
         let added = sqlx::query!(
             "INSERT INTO billing.disputes (id, provider_dispute_id, payment_id, amount_minor,
                  status) VALUES ($1, $2, $3, $4, 'open')

@@ -186,8 +186,6 @@ impl Worker {
         reseller: Uuid,
     ) -> Result<(), StepError> {
         let mut tx = self.db().begin_system().await?;
-        // First, because it locks subscriptions.
-        renew::wake(tx.conn(), reseller).await?;
         let closed = sqlx::query_scalar!(
             r#"SELECT status = 'closed' AS "closed!" FROM reseller.resellers
                WHERE id = $1 FOR SHARE"#,
@@ -219,6 +217,7 @@ impl Worker {
             if wallet::post(tx.conn(), reseller, &entry).await? != Posted::Done {
                 return Err(BillingError::Data("ledger entry of a new payment").into());
             }
+            renew::wake(tx.conn(), reseller).await?;
             documents::for_top_up(tx.conn(), id).await?;
         } else {
             give_back(tx.conn(), id, payment.amount).await?;

@@ -354,7 +354,7 @@ impl Worker {
             .await?
             .ok_or(BillingError::Data("refund of an unknown payment"))?;
         let mut tx = self.db().begin_system().await?;
-        lock_money(tx.conn(), &paid, found.state == RefundState::Failed).await?;
+        lock_money(tx.conn(), &paid).await?;
         let own = own.or_else(|| {
             let id = Uuid::try_parse(found.receipt.as_deref()?).ok()?;
             (Some(reference(id)) == found.receipt).then_some(id)
@@ -419,7 +419,7 @@ impl Worker {
             .await?
             .ok_or(BillingError::Data("refund of an unknown payment"))?;
         let mut tx = self.db().begin_system().await?;
-        lock_money(tx.conn(), &paid, true).await?;
+        lock_money(tx.conn(), &paid).await?;
         let row = sqlx::query_as!(
             Row,
             "UPDATE billing.refunds SET status = 'refused', finished_at = now()
@@ -522,19 +522,10 @@ impl Worker {
 }
 
 /// Locks what a refund or dispute of this payment changes, so that one at a time
-/// is worked on. `returns`: money may go back into the wallet.
-pub(crate) async fn lock_money(
-    conn: &mut PgConnection,
-    paid: &Paid,
-    returns: bool,
-) -> Result<(), StepError> {
+/// is worked on.
+pub(crate) async fn lock_money(conn: &mut PgConnection, paid: &Paid) -> Result<(), StepError> {
     match paid.wallet() {
-        Some(reseller) => {
-            if returns {
-                renew::wake(conn, reseller).await?;
-            }
-            lock_wallet(conn, reseller).await?;
-        }
+        Some(reseller) => lock_wallet(conn, reseller).await?,
         None => {
             sqlx::query!(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -630,6 +621,7 @@ pub(crate) async fn return_to_wallet(
         actor: None,
     };
     wallet::post(conn, reseller, &entry).await?;
+    renew::wake(conn, reseller).await?;
     Ok(taken)
 }
 
