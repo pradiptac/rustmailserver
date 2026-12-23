@@ -227,6 +227,7 @@ pub(crate) async fn reserve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MAX_ALIASES;
 
     fn parse(text: &str) -> Option<String> {
         Address::parse(text).ok().map(|address| address.to_string())
@@ -274,8 +275,8 @@ mod tests {
         );
         assert_eq!(of(&["anna"]), None);
         assert_eq!(of(&["info@example.org"]), None);
-        let many: Vec<String> = (0..21).map(|n| format!("n{n}")).collect();
-        assert!(parse_aliases(&many[..20], &anna).is_ok());
+        let many: Vec<String> = (0..=MAX_ALIASES).map(|n| format!("n{n}")).collect();
+        assert!(parse_aliases(&many[..MAX_ALIASES], &anna).is_ok());
         assert!(parse_aliases(&many, &anna).is_err());
     }
 }
