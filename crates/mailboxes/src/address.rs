@@ -274,8 +274,8 @@ mod tests {
         );
         assert_eq!(of(&["anna"]), None);
         assert_eq!(of(&["info@example.org"]), None);
-        let many: Vec<String> = (0..21).map(|n| format!("n{n}")).collect();
-        assert!(parse_aliases(&many[..20], &anna).is_ok());
+        let many: Vec<String> = (0..101).map(|n| format!("n{n}")).collect();
+        assert!(parse_aliases(&many[..100], &anna).is_ok());
         assert!(parse_aliases(&many, &anna).is_err());
     }
 }

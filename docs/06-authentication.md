@@ -21,11 +21,11 @@
 ## API keys
 
 - A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.
-- Never possible with a key: users, passwords of accounts, other keys, the mail queue, moving customers, and everything that moves money. Reading wallets, invoices and subscriptions is possible.
+- Never possible with a key: users, passwords of accounts, other keys, the mail queue, moving or closing customers and resellers, and everything that moves money. Reading wallets, invoices and subscriptions is possible.
 - It expires after a year at most, and can be limited to networks. At most 20 usable keys per person.
 - People of resellers can always use keys, those of customers while a plan with API access is paid.
-- Creating one needs a complete session, with the second factor where it is mandatory, and the password. The owner gets an email, so that a key made by somebody else is noticed.
-- When an administrator ends all sessions of a person or resets their second factor, all their keys are revoked too.
+- Creating one needs a complete session, with the second factor where it is mandatory, and once more password and code. The owner gets an email, so that a key made by somebody else is noticed.
+- Blocking a person or resetting their second factor revokes all their keys for good.
 - The audit log names the key that was used.
 
 ## Keys

@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, Params, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
     limits,
 };
 
@@ -184,12 +184,12 @@ pub async fn restore(
 
 /// Close a reseller that has no open customers or resellers. Keeps all data.
 #[utoipa::path(post, path = "/api/v1/resellers/{id}/close", tag = "resellers",
-    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
     responses((status = 200, body = ApiResponse<Reseller>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn close(
     State(state): State<AppState>,
-    Caller(actor): Caller,
+    SignedIn(actor): SignedIn,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Reseller>> {
