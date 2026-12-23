@@ -8,7 +8,7 @@ const PURPOSES: Record<RecordPurpose, readonly [title: string, why: string]> = {
   ownership: ["Proof of ownership", "Shows that the domain is yours."],
   mx: ["Receiving mail (MX)", "Tells other mail servers where to deliver mail for this domain."],
   spf: ["Allowed senders (SPF)", "Tells receivers which servers may send mail for this domain."],
-  dkim: ["Signature (DKIM)", "Lets receivers check that mail really comes from this domain."],
+  dkim: ["Signature (DKIM)", "Lets receivers check that mail really comes from this domain. There are two signatures, and both are needed."],
   dmarc: ["Protection against forgery (DMARC)", "Tells receivers what to do with forged mail."],
 };
 export const purposeTitle = (purpose: RecordPurpose) => PURPOSES[purpose][0];
@@ -29,7 +29,7 @@ function advice(record: DomainRecord) {
     case "propagating":
       return "The record is right. It is not visible everywhere yet; this passes by itself.";
     case "provider_failure":
-      return "We could not look it up. We try again by ourselves.";
+      return "Create this record where the DNS is managed. We could not look it up yet, because DNS did not answer; we try again by ourselves.";
     case "incorrect":
       if (record.purpose === "mx") {
         return "Mail for this domain still goes elsewhere, or to two places. Delete the other MX records and keep only this one.";
@@ -84,7 +84,7 @@ export function DnsRecord({ record, domain }: { record: DomainRecord; domain: st
       <Badge tone={tone}>{label}</Badge>
     </span>
   );
-  const late = record.failing_since && (
+  const late = record.failing_since && record.state !== "provider_failure" && (
     <p className="text-sm text-base-content/75">DNS does not answer at the moment, so this may be out of date.</p>
   );
   // Nothing is left to do about these, so they only take a line.

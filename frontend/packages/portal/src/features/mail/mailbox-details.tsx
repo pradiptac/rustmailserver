@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
 import { Checkbox, ErrorAlert, Field, SubmitButton, optional, text, useSubmit } from "../../components/form";
@@ -228,7 +228,7 @@ function Aliases({ box, changed, readOnly }: Part & { readOnly: boolean }) {
           <ul className="divide-y divide-base-300 rounded-box border border-base-300">
             {box.aliases.map((alias) => (
               <li key={alias} className="flex items-center justify-between gap-2 px-4 py-2">
-                <span className="min-w-0 break-all">{alias}</span>
+                <span className="min-w-0 break-words">{alias}</span>
                 {!readOnly && (
                   <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Remove ${alias}`} onClick={() => setRemoving(alias)}>
                     <X className="size-4" aria-hidden />
@@ -277,9 +277,7 @@ function OwnerSets() {
           <li>A password of their own</li>
         </ul>
         {own && (
-          <Webmail>
-            <span className="inline-flex items-center gap-1">Open webmail <ExternalLink className="size-4" aria-hidden /></span>
-          </Webmail>
+          <p><Webmail>Open webmail</Webmail></p>
         )}
       </div>
     </Card>

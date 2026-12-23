@@ -64,7 +64,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
           {
             header: "Goes to",
             cell: (row) => (
-              <ul>{row.destinations.map((to) => <li key={to} className="break-all">{to}</li>)}</ul>
+              <ul>{row.destinations.map((to) => <li key={to}>{to}</li>)}</ul>
             ),
           },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },

@@ -270,6 +270,15 @@ function Situation({ domain }: { domain: DomainDetail }) {
     );
   }
   if (domain.dns_ok === false) {
+    const wrong = domain.records.some((record) => record.state === "missing" || record.state === "incorrect");
+    if (!wrong) {
+      return (
+        <p className="alert alert-soft alert-warning block">
+          The DNS records could not be looked up for a while. Sending still works. If this stays, ask where the DNS is managed whether
+          something is wrong there.
+        </p>
+      );
+    }
     return (
       <p className="alert alert-soft alert-warning block">
         A DNS record has changed or is missing. Sending still works, but mail may get lost or land in the spam folder. See below what to correct.
