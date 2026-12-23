@@ -1,0 +1,250 @@
+use std::collections::BTreeMap;
+
+use secrecy::SecretString;
+use serde::Deserialize;
+use serde_json::json;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use crate::{
+    MailError,
+    client::{JmapClient, ignore_missing},
+};
+
+/// Without the blob ID, which gives access to the content.
+const PROPERTIES: [&str; 5] = ["createdAt", "nextRetry", "returnPath", "size", "recipients"];
+
+/// Identifier assigned by the mail server to a message waiting for delivery.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct QueuedMessageId(pub(crate) String);
+
+impl QueuedMessageId {
+    /// IDs come back from clients, so their form is checked.
+    pub fn parse(id: &str) -> Option<Self> {
+        let valid = (1..=32).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+        valid.then(|| Self(id.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Envelope of a waiting message. It never holds the subject or the content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedMessage {
+    pub id: QueuedMessageId,
+    /// `<>` for bounces and other automatic messages.
+    pub sender: String,
+    pub size: u64,
+    pub created_at: OffsetDateTime,
+    pub next_attempt_at: Option<OffsetDateTime>,
+    pub recipients: Vec<QueuedRecipient>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedRecipient {
+    pub address: String,
+    pub status: DeliveryStatus,
+    pub attempts: u64,
+    /// Answer of the other server, or the reason why none was reached.
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryStatus {
+    Waiting,
+    /// Failed and will be tried again.
+    Delayed,
+    Delivered,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuePage {
+    /// The messages whose next attempt comes first.
+    pub messages: Vec<QueuedMessage>,
+    /// Number of all matching messages.
+    pub total: u64,
+}
+
+/// The queue of messages that a mail server still has to deliver.
+///
+/// Reading messages needs a key that could also download their content, because
+/// Stalwart has one permission for both. Processes that only watch the queue
+/// must use a key without it; [`MailQueue::queue_length`] works with either.
+#[async_trait::async_trait]
+pub trait MailQueue: Send + Sync {
+    /// Also proves that the server answers and accepts the credential.
+    async fn queue_length(&self) -> Result<u64, MailError>;
+    /// `address` matches parts of the sender or of any recipient.
+    async fn queued_messages(
+        &self,
+        address: Option<&str>,
+        limit: u32,
+    ) -> Result<QueuePage, MailError>;
+    /// Moves the next delivery attempt to now. Fails with
+    /// [`MailError::NotFound`] when the message has left the queue.
+    async fn retry_message(&self, id: &QueuedMessageId) -> Result<(), MailError>;
+    /// Removes the message for good, without notice to its sender.
+    async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError>;
+}
+
+pub struct StalwartQueue {
+    client: JmapClient,
+}
+
+impl StalwartQueue {
+    /// `ca_certificate` is an extra trusted CA in PEM format.
+    pub fn new(
+        base_url: &str,
+        api_key: SecretString,
+        ca_certificate: Option<&[u8]>,
+    ) -> Result<Self, MailError> {
+        Ok(Self {
+            client: JmapClient::new(base_url, api_key, ca_certificate)?,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawMessage {
+    id: String,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    next_retry: Option<OffsetDateTime>,
+    return_path: String,
+    size: u64,
+    recipients: BTreeMap<String, RawRecipient>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawRecipient {
+    retry_count: u64,
+    status: RawStatus,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "@type")]
+enum RawStatus {
+    Scheduled,
+    Completed,
+    TemporaryFailure(RawError),
+    PermanentFailure(RawError),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawError {
+    error_type: String,
+    error_message: Option<String>,
+    response_code: Option<u64>,
+    response_message: Option<String>,
+}
+
+impl From<RawError> for String {
+    fn from(raw: RawError) -> Self {
+        match (raw.response_code, raw.response_message, raw.error_message) {
+            (Some(code), Some(message), _) => format!("{code} {message}"),
+            (_, _, Some(message)) => message,
+            _ => raw.error_type,
+        }
+    }
+}
+
+impl From<RawMessage> for QueuedMessage {
+    fn from(raw: RawMessage) -> Self {
+        Self {
+            id: QueuedMessageId(raw.id),
+            sender: raw.return_path,
+            size: raw.size,
+            created_at: raw.created_at,
+            next_attempt_at: raw.next_retry,
+            recipients: raw
+                .recipients
+                .into_iter()
+                .map(|(address, recipient)| {
+                    let (status, last_error) = match recipient.status {
+                        RawStatus::Scheduled => (DeliveryStatus::Waiting, None),
+                        RawStatus::Completed => (DeliveryStatus::Delivered, None),
+                        RawStatus::TemporaryFailure(e) => (DeliveryStatus::Delayed, Some(e.into())),
+                        RawStatus::PermanentFailure(e) => (DeliveryStatus::Failed, Some(e.into())),
+                    };
+                    QueuedRecipient {
+                        address,
+                        status,
+                        attempts: recipient.retry_count,
+                        last_error,
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl MailQueue for StalwartQueue {
+    async fn queue_length(&self) -> Result<u64, MailError> {
+        self.client
+            .query_total("QueuedMessage", json!({}), 1)
+            .await
+            .map(|(_, total)| total)
+    }
+
+    async fn queued_messages(
+        &self,
+        address: Option<&str>,
+        limit: u32,
+    ) -> Result<QueuePage, MailError> {
+        let filter = match address.map(str::trim).filter(|text| !text.is_empty()) {
+            Some(text) => json!({"text": text.to_lowercase()}),
+            None => json!({}),
+        };
+        let (ids, total) = self
+            .client
+            .query_total("QueuedMessage", filter, limit)
+            .await?;
+        if ids.is_empty() {
+            return Ok(QueuePage {
+                messages: Vec::new(),
+                total,
+            });
+        }
+        // Messages delivered since the query are simply missing here.
+        let mut found: BTreeMap<String, RawMessage> = self
+            .client
+            .get_many::<RawMessage>("QueuedMessage", &ids, &PROPERTIES)
+            .await?
+            .into_iter()
+            .map(|message| (message.id.clone(), message))
+            .collect();
+        Ok(QueuePage {
+            messages: ids
+                .iter()
+                .filter_map(|id| found.remove(id))
+                .map(Into::into)
+                .collect(),
+            total,
+        })
+    }
+
+    async fn retry_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
+        let now = OffsetDateTime::now_utc()
+            .replace_nanosecond(0)
+            .unwrap_or_else(|_| OffsetDateTime::now_utc())
+            .format(&Rfc3339)
+            .map_err(|e| MailError::Protocol(format!("cannot format the time: {e}")))?;
+        self.client
+            .update("QueuedMessage", &id.0, json!({"nextRetry": now}))
+            .await
+    }
+
+    async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
+        ignore_missing(self.client.destroy("QueuedMessage", &id.0).await)
+    }
+}

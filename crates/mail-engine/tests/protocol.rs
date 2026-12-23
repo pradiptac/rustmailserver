@@ -153,17 +153,240 @@ async fn deleting_a_missing_account_succeeds() {
         .unwrap();
 }
 
+fn linked(objects: &[(&str, &str)]) -> ResponseTemplate {
+    let linked: Vec<_> = objects
+        .iter()
+        .map(|(object, id)| json!({"object": object, "id": id}))
+        .collect();
+    reply(
+        "x:Domain/set",
+        json!({"notDestroyed": {"c": {"type": "objectIsLinked",
+            "objectId": {"object": "Domain", "id": "c"}, "linkedObjects": linked}}}),
+    )
+}
+
 #[tokio::test]
-async fn domain_with_accounts_keeps_its_dkim_keys() {
-    // The script has no further steps: any key deletion would fail the test.
-    let server = server(vec![(
-        "x:Account/query",
-        reply("x:Account/query", json!({"ids": ["b"]})),
-    )])
+async fn domain_in_use_keeps_its_dkim_keys() {
+    for user in [("Account", "b"), ("MailingList", "l")] {
+        // The script has no further steps: any key deletion would fail the test.
+        let server = server(vec![(
+            "x:Domain/set",
+            linked(&[("DkimSignature", "k"), user]),
+        )])
+        .await;
+        let error = engine(&server)
+            .delete_domain(&EngineDomainId("c".into()))
+            .await
+            .unwrap_err();
+        assert_eq!(error, MailError::InUse, "{user:?}");
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_domain_removes_its_dkim_keys() {
+    let server = server(vec![
+        ("x:Domain/set", linked(&[("DkimSignature", "k")])),
+        (
+            "x:Domain/set",
+            reply("x:Domain/set", json!({"updated": {"c": null}})),
+        ),
+        (
+            "x:DkimSignature/query",
+            reply("x:DkimSignature/query", json!({"ids": ["k"]})),
+        ),
+        (
+            "x:DkimSignature/set",
+            reply("x:DkimSignature/set", json!({"destroyed": ["k"]})),
+        ),
+        (
+            "x:Domain/set",
+            reply("x:Domain/set", json!({"destroyed": ["c"]})),
+        ),
+    ])
     .await;
-    let error = engine(&server)
+    engine(&server)
         .delete_domain(&EngineDomainId("c".into()))
         .await
-        .unwrap_err();
-    assert_eq!(error, MailError::InUse);
+        .unwrap();
+}
+
+fn forwarder(owner_ref: uuid::Uuid) -> CreateForwarderRequest {
+    CreateForwarderRequest {
+        domain_id: EngineDomainId("c".into()),
+        local_part: "Sales".into(),
+        owner_ref,
+        destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
+    }
+}
+
+fn taken_by(object: &str) -> ResponseTemplate {
+    reply(
+        "x:MailingList/set",
+        json!({"notCreated": {"new": {"type": "primaryKeyViolation", "properties": ["email"],
+            "objectId": {"object": object, "id": "l"}}}}),
+    )
+}
+
+fn list_of(owner: uuid::Uuid) -> ResponseTemplate {
+    reply(
+        "x:MailingList/get",
+        json!({"list": [{"id": "l", "emailAddress": "sales@example.test",
+            "description": format!("resellermail:{owner}"),
+            "recipients": {"anna@example.test": true}}], "notFound": []}),
+    )
+}
+
+#[tokio::test]
+async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
+    let owner = uuid::Uuid::new_v4();
+    for (actual, adopted) in [(owner, true), (uuid::Uuid::new_v4(), false)] {
+        let server = server(vec![
+            ("x:MailingList/set", taken_by("MailingList")),
+            ("x:MailingList/get", list_of(actual)),
+        ])
+        .await;
+        let result = engine(&server).create_forwarder(forwarder(owner)).await;
+        if adopted {
+            let result = result.unwrap();
+            assert!(!result.created);
+            assert_eq!(result.value.address, "sales@example.test");
+            assert_eq!(result.value.destinations, ["anna@example.test"]);
+        } else {
+            assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn address_of_a_mailbox_cannot_become_a_forwarder() {
+    let server = server(vec![("x:MailingList/set", taken_by("Account"))]).await;
+    let result = engine(&server)
+        .create_forwarder(forwarder(uuid::Uuid::new_v4()))
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+}
+
+#[tokio::test]
+async fn forwarder_needs_valid_destinations() {
+    // No call may reach the server.
+    let server = server(vec![]).await;
+    let id = EngineForwarderId("l".into());
+    for destinations in [vec![], vec!["nobody".to_owned()], vec!["a b@x.test".into()]] {
+        let created = engine(&server)
+            .create_forwarder(CreateForwarderRequest {
+                destinations: destinations.clone(),
+                ..forwarder(uuid::Uuid::new_v4())
+            })
+            .await;
+        assert!(matches!(created, Err(MailError::InvalidInput { .. })));
+        let set = engine(&server)
+            .set_forwarder_destinations(&id, &destinations)
+            .await;
+        assert!(matches!(set, Err(MailError::InvalidInput { .. })));
+    }
+}
+
+fn queue(server: &MockServer) -> StalwartQueue {
+    StalwartQueue::new(&server.uri(), "API_test-key".into(), None).unwrap()
+}
+
+#[tokio::test]
+async fn queued_messages_are_read_in_order_without_content() {
+    let message = |id: &str, status: Value| {
+        json!({"id": id, "createdAt": "2026-12-23T06:34:33Z",
+            "nextRetry": "2026-12-23T06:36:33Z", "returnPath": "a@example.test", "size": 84,
+            "recipients": {"out@outside.example": {"retryCount": 1, "status": status}}})
+    };
+    let server = server(vec![
+        (
+            "x:QueuedMessage/query",
+            reply(
+                "x:QueuedMessage/query",
+                json!({"ids": ["m1", "m2", "gone"], "total": 7}),
+            ),
+        ),
+        (
+            "x:QueuedMessage/get",
+            reply(
+                "x:QueuedMessage/get",
+                json!({"list": [
+                    message("m2", json!({"@type": "Scheduled"})),
+                    message("m1", json!({"@type": "TemporaryFailure", "errorType":
+                        "unexpectedResponse", "responseCode": 451, "responseMessage": "busy"})),
+                ], "notFound": ["gone"]}),
+            ),
+        ),
+    ])
+    .await;
+    let page = queue(&server).queued_messages(None, 50).await.unwrap();
+    assert_eq!(page.total, 7);
+    let ids: Vec<_> = page.messages.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2"]);
+    let recipient = &page.messages[0].recipients[0];
+    assert_eq!(recipient.address, "out@outside.example");
+    assert_eq!(recipient.attempts, 1);
+    assert_eq!(recipient.status, DeliveryStatus::Delayed);
+    assert_eq!(recipient.last_error.as_deref(), Some("451 busy"));
+    assert_eq!(
+        page.messages[1].recipients[0].status,
+        DeliveryStatus::Waiting
+    );
+
+    // The blob ID would give access to the content.
+    let requests = server.received_requests().await.unwrap();
+    let get: Value = requests[1].body_json().unwrap();
+    let properties = get["methodCalls"][0][1]["properties"].to_string();
+    assert!(!properties.contains("blob"), "{properties}");
+}
+
+#[tokio::test]
+async fn cancelling_a_message_that_is_gone_succeeds_but_retrying_does_not() {
+    let id = QueuedMessageId::parse("m1").unwrap();
+    let gone = json!({"type": "notFound"});
+    let answer = |key: &str| reply("x:QueuedMessage/set", json!({key: {"m1": gone}}));
+    let server = server(vec![
+        ("x:QueuedMessage/set", answer("notDestroyed")),
+        ("x:QueuedMessage/set", answer("notUpdated")),
+    ])
+    .await;
+    queue(&server).cancel_message(&id).await.unwrap();
+    assert_eq!(
+        queue(&server).retry_message(&id).await,
+        Err(MailError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn message_in_delivery_is_reported_as_busy() {
+    let id = QueuedMessageId::parse("m1").unwrap();
+    let server = server(vec![(
+        "x:QueuedMessage/set",
+        reply(
+            "x:QueuedMessage/set",
+            json!({"notDestroyed": {"m1": {"type": "forbidden",
+                "description": "The message is being delivered or modified, retry later."}}}),
+        ),
+    )])
+    .await;
+    assert_eq!(
+        queue(&server).cancel_message(&id).await,
+        Err(MailError::Busy)
+    );
+}
+
+#[tokio::test]
+async fn message_ids_are_checked() {
+    for bad in ["", "a/b", "M1", "m-1", &"m".repeat(33)] {
+        assert_eq!(QueuedMessageId::parse(bad), None, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn queue_length_counts_without_reading() {
+    let server = server(vec![(
+        "x:QueuedMessage/query",
+        reply("x:QueuedMessage/query", json!({"ids": ["m1"], "total": 3})),
+    )])
+    .await;
+    assert_eq!(queue(&server).queue_length().await, Ok(3));
 }

@@ -60,7 +60,11 @@ pub struct RedisSettings {
 #[derive(Clone, Debug, Deserialize)]
 pub struct MailSettings {
     pub base_url: String,
+    /// Provisioning in the API, counting the queue in the monitoring worker.
     pub api_key: SecretString,
+    /// Lists, retries and cancels waiting messages. Only for the API: it could
+    /// also download their content.
+    pub queue_key: Option<SecretString>,
     /// PEM file with a private CA that signed the mail node's certificate.
     pub ca_certificate_path: Option<PathBuf>,
 }

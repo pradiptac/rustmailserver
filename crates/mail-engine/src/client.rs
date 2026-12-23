@@ -36,6 +36,8 @@ pub(crate) struct SetError {
     #[serde(default)]
     pub properties: Vec<String>,
     pub object_id: Option<ObjectRef>,
+    #[serde(default)]
+    pub linked_objects: Vec<ObjectRef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -68,6 +70,7 @@ struct GetResponse<T> {
 #[derive(Deserialize)]
 struct QueryResponse {
     ids: Vec<String>,
+    total: Option<u64>,
 }
 
 impl From<SetError> for MailError {
@@ -75,6 +78,9 @@ impl From<SetError> for MailError {
         let message = error.description.unwrap_or_else(|| error.kind.clone());
         match error.kind.as_str() {
             "notFound" => Self::NotFound,
+            // Said of a queued message that is just being delivered. Stalwart has
+            // no error type of its own for it.
+            "forbidden" if message.ends_with("retry later.") => Self::Busy,
             "forbidden" => Self::Forbidden(message),
             "primaryKeyViolation" => Self::Conflict(match error.object_id {
                 Some(existing) => format!("{} {} already exists", existing.object, existing.id),
@@ -166,13 +172,27 @@ impl JmapClient {
         id: &str,
         properties: &[&str],
     ) -> Result<T, MailError> {
+        self.get_many(object, &[id.to_owned()], properties)
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(MailError::NotFound)
+    }
+
+    /// In no particular order and without those that do not exist.
+    pub async fn get_many<T: serde::de::DeserializeOwned>(
+        &self,
+        object: &str,
+        ids: &[String],
+        properties: &[&str],
+    ) -> Result<Vec<T>, MailError> {
         let response: GetResponse<T> = self
             .call(
                 &format!("x:{object}/get"),
-                json!({"ids": [id], "properties": properties}),
+                json!({"ids": ids, "properties": properties}),
             )
             .await?;
-        response.list.into_iter().next().ok_or(MailError::NotFound)
+        Ok(response.list)
     }
 
     pub async fn query(
@@ -190,8 +210,38 @@ impl JmapClient {
         Ok(response.ids)
     }
 
+    /// Like [`Self::query`], with the number of all matches.
+    pub async fn query_total(
+        &self,
+        object: &str,
+        filter: Value,
+        limit: u32,
+    ) -> Result<(Vec<String>, u64), MailError> {
+        let response: QueryResponse = self
+            .call(
+                &format!("x:{object}/query"),
+                json!({"filter": filter, "limit": limit, "calculateTotal": true}),
+            )
+            .await?;
+        let total = response
+            .total
+            .ok_or_else(|| MailError::Protocol(format!("{object} query without total")))?;
+        Ok((response.ids, total))
+    }
+
     /// Returns the ID assigned by the server.
     pub async fn create(&self, object: &str, value: Value) -> Result<String, MailError> {
+        self.try_create(object, value)
+            .await?
+            .map_err(|refused| (*refused).into())
+    }
+
+    /// The inner error is the server's refusal, with the objects it names.
+    pub async fn try_create(
+        &self,
+        object: &str,
+        value: Value,
+    ) -> Result<Result<String, Box<SetError>>, MailError> {
         let mut response: SetResponse = self
             .call(
                 &format!("x:{object}/set"),
@@ -199,13 +249,13 @@ impl JmapClient {
             )
             .await?;
         if let Some(error) = response.not_created.remove("new") {
-            return Err(error.into());
+            return Ok(Err(Box::new(error)));
         }
         response
             .created
             .remove("new")
             .and_then(|created| serde_json::from_value::<Created>(created).ok())
-            .map(|created| created.id)
+            .map(|created| Ok(created.id))
             .ok_or_else(|| MailError::Protocol(format!("{object} neither created nor refused")))
     }
 
@@ -225,18 +275,36 @@ impl JmapClient {
     }
 
     pub async fn destroy(&self, object: &str, id: &str) -> Result<(), MailError> {
+        self.try_destroy(object, id)
+            .await?
+            .map_err(|refused| (*refused).into())
+    }
+
+    /// The inner error is the server's refusal, with the objects it names.
+    pub async fn try_destroy(
+        &self,
+        object: &str,
+        id: &str,
+    ) -> Result<Result<(), Box<SetError>>, MailError> {
         let mut response: SetResponse = self
             .call(&format!("x:{object}/set"), json!({"destroy": [id]}))
             .await?;
         if let Some(error) = response.not_destroyed.remove(id) {
-            return Err(error.into());
+            return Ok(Err(Box::new(error)));
         }
         if !response.destroyed.iter().any(|destroyed| destroyed == id) {
             return Err(MailError::Protocol(format!(
                 "{object} neither destroyed nor refused"
             )));
         }
-        Ok(())
+        Ok(Ok(()))
+    }
+}
+
+pub(crate) fn ignore_missing(result: Result<(), MailError>) -> Result<(), MailError> {
+    match result {
+        Err(MailError::NotFound) => Ok(()),
+        other => other,
     }
 }
 

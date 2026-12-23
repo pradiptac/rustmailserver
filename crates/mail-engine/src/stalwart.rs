@@ -3,11 +3,15 @@ use std::collections::BTreeMap;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::{
     AccountAccess, AccountAlias, AccountUsage, CreateAccountRequest, CreateDomainRequest,
-    DnsRecord, EngineAccount, EngineAccountId, EngineDomain, EngineDomainId, MailEngine, MailError,
-    Provisioned, SuspensionLevel, UpdateAccountRequest, client::JmapClient, dns,
+    CreateForwarderRequest, DnsRecord, EngineAccount, EngineAccountId, EngineDomain,
+    EngineDomainId, EngineForwarder, EngineForwarderId, MailEngine, MailError, Provisioned,
+    SuspensionLevel, UpdateAccountRequest,
+    client::{JmapClient, ignore_missing},
+    dns,
 };
 
 const ACCOUNT_PROPERTIES: [&str; 8] = [
@@ -67,6 +71,25 @@ struct RawAlias {
 struct RawCredential {
     #[serde(rename = "@type")]
     kind: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawForwarder {
+    id: String,
+    email_address: String,
+    description: Option<String>,
+    recipients: BTreeMap<String, bool>,
+}
+
+impl From<RawForwarder> for EngineForwarder {
+    fn from(raw: RawForwarder) -> Self {
+        Self {
+            id: EngineForwarderId(raw.id),
+            address: raw.email_address,
+            destinations: raw.recipients.into_keys().collect(),
+        }
+    }
 }
 
 type PermissionSet = BTreeMap<String, bool>;
@@ -233,8 +256,35 @@ fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
     Ok(quota_bytes)
 }
 
-fn owner_marker(request: &CreateDomainRequest) -> String {
-    format!("resellermail:{}", request.owner_ref)
+fn owner_marker(owner_ref: Uuid) -> String {
+    format!("resellermail:{owner_ref}")
+}
+
+/// Stalwart encodes sets as objects whose values are `true`.
+fn destination_set(destinations: &[String]) -> Result<BTreeMap<String, bool>, MailError> {
+    let refused = || {
+        invalid(
+            "recipients",
+            "expected at least one address like name@domain",
+        )
+    };
+    if destinations.is_empty() {
+        return Err(refused());
+    }
+    destinations
+        .iter()
+        .map(|address| {
+            let address = address.trim().to_lowercase();
+            let valid = address.split_once('@').is_some_and(|(local, domain)| {
+                !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+            }) && !address.contains(|c: char| c.is_whitespace() || c.is_control());
+            if valid {
+                Ok((address, true))
+            } else {
+                Err(refused())
+            }
+        })
+        .collect()
 }
 
 impl StalwartEngine {
@@ -274,6 +324,16 @@ impl StalwartEngine {
             Some(id) => self.raw_account(id).await.map(Some),
             None => Ok(None),
         }
+    }
+
+    async fn raw_forwarder(&self, id: &str) -> Result<RawForwarder, MailError> {
+        self.client
+            .get(
+                "MailingList",
+                id,
+                &["emailAddress", "description", "recipients"],
+            )
+            .await
     }
 
     async fn raw_account(&self, id: &str) -> Result<RawAccount, MailError> {
@@ -344,7 +404,7 @@ impl MailEngine for StalwartEngine {
         request: CreateDomainRequest,
     ) -> Result<Provisioned<EngineDomain>, MailError> {
         let name = normalize_domain(&request.name)?;
-        let marker = owner_marker(&request);
+        let marker = owner_marker(request.owner_ref);
         if let Some(existing) = self.lookup_domain(&name).await? {
             return adopt_domain(existing, &marker);
         }
@@ -392,16 +452,19 @@ impl MailEngine for StalwartEngine {
     }
 
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {
-        let filter = json!({"domainId": id.0});
-        // Checked first so that a refused deletion leaves the DKIM keys alone.
-        if !self
-            .client
-            .query("Account", filter.clone(), 1)
-            .await?
-            .is_empty()
-        {
-            return Err(MailError::InUse);
+        // The refusal names what is left. Everything but DKIM keys belongs to
+        // the customer, and nothing has been changed yet.
+        match self.client.try_destroy("Domain", &id.0).await? {
+            Ok(()) => return Ok(()),
+            Err(refused)
+                if refused.kind == "objectIsLinked"
+                    && refused
+                        .linked_objects
+                        .iter()
+                        .all(|linked| linked.object == "DkimSignature") => {}
+            Err(refused) => return ignore_missing(Err((*refused).into())),
         }
+        let filter = json!({"domainId": id.0});
         // Stops the server from generating new keys while the old ones go.
         match self
             .client
@@ -546,12 +609,62 @@ impl MailEngine for StalwartEngine {
     async fn delete_account(&self, id: &EngineAccountId) -> Result<(), MailError> {
         ignore_missing(self.client.destroy("Account", &id.0).await)
     }
-}
 
-fn ignore_missing(result: Result<(), MailError>) -> Result<(), MailError> {
-    match result {
-        Err(MailError::NotFound) => Ok(()),
-        other => other,
+    async fn create_forwarder(
+        &self,
+        request: CreateForwarderRequest,
+    ) -> Result<Provisioned<EngineForwarder>, MailError> {
+        let marker = owner_marker(request.owner_ref);
+        let value = json!({
+            "name": normalize_local_part(&request.local_part)?,
+            "domainId": request.domain_id.0,
+            "description": marker,
+            "recipients": destination_set(&request.destinations)?,
+        });
+        // Addresses cannot be searched for exactly, but a refusal names the
+        // object that has the address.
+        let (id, created) = match self.client.try_create("MailingList", value).await? {
+            Ok(id) => (id, true),
+            Err(refused) => match &refused.object_id {
+                Some(existing)
+                    if refused.kind == "primaryKeyViolation"
+                        && existing.object == "MailingList" =>
+                {
+                    (existing.id.clone(), false)
+                }
+                _ => return Err((*refused).into()),
+            },
+        };
+        let forwarder = self.raw_forwarder(&id).await?;
+        if forwarder.description.as_deref() != Some(&marker) {
+            return Err(MailError::Conflict(format!(
+                "address {} belongs to another owner",
+                forwarder.email_address
+            )));
+        }
+        Ok(Provisioned {
+            value: forwarder.into(),
+            created,
+        })
+    }
+
+    async fn get_forwarder(&self, id: &EngineForwarderId) -> Result<EngineForwarder, MailError> {
+        self.raw_forwarder(&id.0).await.map(Into::into)
+    }
+
+    async fn set_forwarder_destinations(
+        &self,
+        id: &EngineForwarderId,
+        destinations: &[String],
+    ) -> Result<(), MailError> {
+        let recipients = destination_set(destinations)?;
+        self.client
+            .update("MailingList", &id.0, json!({"recipients": recipients}))
+            .await
+    }
+
+    async fn delete_forwarder(&self, id: &EngineForwarderId) -> Result<(), MailError> {
+        ignore_missing(self.client.destroy("MailingList", &id.0).await)
     }
 }
 

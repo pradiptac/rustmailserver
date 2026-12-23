@@ -2,9 +2,12 @@
 """First-time setup of a mail node through Stalwart's management API.
 
 init        completes bootstrap mode: PostgreSQL store, host name, log output
-create-key  creates the control-plane service account and prints its API key
+relay       development only: sends all outside mail to the host given as
+            HOST:PORT, so that test mail never leaves the machine
+create-keys creates the control-plane service account and its API keys, and
+            prints them as NAME=secret lines; earlier keys stop working
 
-Both can be repeated. Reads STALWART_URL and STALWART_RECOVERY_PASSWORD.
+All can be repeated. Reads STALWART_URL and STALWART_RECOVERY_PASSWORD.
 """
 
 import base64
@@ -17,8 +20,7 @@ import urllib.request
 DOMAIN = os.environ.get("STALWART_PLATFORM_DOMAIN", "platform.test")
 HOSTNAME = os.environ.get("STALWART_HOSTNAME", f"mail.{DOMAIN}")
 SERVICE_ACCOUNT = "svc-control-plane"
-KEY_DESCRIPTION = "ResellerMail control plane"
-MANAGED_OBJECTS = ("Domain", "Account", "DkimSignature")
+ACCOUNT_DESCRIPTION = "ResellerMail control plane"
 
 
 def call(method, arguments):
@@ -86,6 +88,30 @@ def init():
     print("bootstrapped")
 
 
+def relay(target):
+    """Takes effect when the server restarts."""
+    host, port = target.rsplit(":", 1)
+    route = {
+        "description": "Development: outside mail goes to a mail catcher",
+        "host": host,
+        "port": int(port),
+        "implicitTls": False,
+        "allowInvalidCerts": True,
+    }
+    known = call("x:MtaRoute/get", {"ids": None})["list"]
+    found = [r["id"] for r in known if r["name"] == "relay"]
+    if found:
+        call("x:MtaRoute/set", {"update": {found[0]: route}})
+    else:
+        new = {"@type": "Relay", "name": "relay", **route}
+        call("x:MtaRoute/set", {"create": {"new": new}})
+    call(
+        "x:MtaOutboundStrategy/set",
+        {"update": {"singleton": {"route/else": "'relay'"}}},
+    )
+    print("outside mail goes to", target)
+
+
 def service_account():
     domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
     found = call(
@@ -101,7 +127,7 @@ def service_account():
                     "@type": "User",
                     "name": SERVICE_ACCOUNT,
                     "domainId": domain,
-                    "description": KEY_DESCRIPTION,
+                    "description": ACCOUNT_DESCRIPTION,
                     "roles": {"@type": "Admin"},
                     # Nobody keeps this password; only the API key is used.
                     "credentials": {
@@ -114,41 +140,72 @@ def service_account():
     return created["created"]["new"]["id"]
 
 
-def create_key():
+def permissions(objects, operations):
+    return {f"sys{name}{operation}": True for name in objects for operation in operations}
+
+
+def create_keys():
     account = service_account()
     # Stalwart lets a caller manage only accounts whose permissions it holds
-    # itself. The key therefore gets the User role plus the objects we manage,
-    # which also means it cannot create or change administrators.
+    # itself. The provisioning key therefore gets the User role plus the objects
+    # we manage, which also means it cannot create or change administrators.
     roles = call("x:Role/get", {"ids": None})["list"]
-    permissions = dict(
-        next(r for r in roles if r["description"] == "User")["enabledPermissions"]
-    )
-    for name in MANAGED_OBJECTS:
-        for operation in ("Get", "Query", "Create", "Update", "Destroy"):
-            permissions[f"sys{name}{operation}"] = True
-
-    # A key left over from an interrupted run is useless: its secret is gone.
+    user = next(r for r in roles if r["description"] == "User")["enabledPermissions"]
+    keys = {
+        "STALWART_API_KEY": (
+            "ResellerMail control plane",
+            {
+                **user,
+                **permissions(
+                    ("Domain", "Account", "DkimSignature", "MailingList"),
+                    ("Get", "Query", "Create", "Update", "Destroy"),
+                ),
+            },
+        ),
+        # Whoever may "get" a queued message may also download its content;
+        # Stalwart has no separate permission. Only the API gets this key.
+        "STALWART_QUEUE_KEY": (
+            "ResellerMail queue",
+            {
+                "authenticate": True,
+                **permissions(("QueuedMessage",), ("Get", "Query", "Update", "Destroy")),
+            },
+        ),
+        # Can count waiting messages and nothing else.
+        "STALWART_MONITOR_KEY": (
+            "ResellerMail monitoring",
+            {"authenticate": True, **permissions(("QueuedMessage",), ("Query",))},
+        ),
+    }
+    # Secrets are shown only once, so keys of an earlier run are replaced.
+    descriptions = [description for description, _ in keys.values()]
     existing = call("x:ApiKey/get", {"accountId": account, "ids": None})["list"]
-    stale = [k["id"] for k in existing if k["description"] == KEY_DESCRIPTION]
+    stale = [k["id"] for k in existing if k["description"] in descriptions]
     if stale:
         call("x:ApiKey/set", {"accountId": account, "destroy": stale})
-    created = call(
-        "x:ApiKey/set",
-        {
-            "accountId": account,
-            "create": {
-                "new": {
-                    "description": KEY_DESCRIPTION,
-                    "permissions": {"@type": "Replace", "permissions": permissions},
-                }
+    for name, (description, allowed) in keys.items():
+        created = call(
+            "x:ApiKey/set",
+            {
+                "accountId": account,
+                "create": {
+                    "new": {
+                        "description": description,
+                        "permissions": {"@type": "Replace", "permissions": allowed},
+                    }
+                },
             },
-        },
-    )
-    print(created["created"]["new"]["secret"])
+        )
+        print(f"{name}={created['created']['new']['secret']}")
 
 
 if __name__ == "__main__":
-    commands = {"init": init, "create-key": create_key}
-    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+    commands = {
+        "init": (init, 0),
+        "relay": (relay, 1),
+        "create-keys": (create_keys, 0),
+    }
+    command, count = commands.get("".join(sys.argv[1:2]), (None, 0))
+    if command is None or len(sys.argv) != 2 + count:
         sys.exit(__doc__)
-    commands[sys.argv[1]]()
+    command(*sys.argv[2:])

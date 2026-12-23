@@ -37,8 +37,11 @@ if [[ "${1:-}" == "--build" ]] || ! exists resellermail/admin-portal:dev; then
   scripts/build-images.sh portal
 fi
 
-if ! grep -q '^STALWART_API_KEY=' .env; then
-  echo "==> Bootstrapping the mail node"
+# All keys are issued together. An environment from before a key existed gets a
+# new set; its mail data is not touched.
+mail_keys="$(grep -cE '^STALWART_(API|QUEUE|MONITOR)_KEY=.' .env || true)"
+if [[ "$mail_keys" != 3 ]]; then
+  echo "==> Setting up the mail node"
   recovery_password="$(secret)"
   export STALWART_RECOVERY_ADMIN="recovery:$recovery_password"
   compose up -d --wait postgres stalwart
@@ -49,8 +52,15 @@ if ! grep -q '^STALWART_API_KEY=' .env; then
   # The server leaves bootstrap mode only when it restarts.
   compose restart stalwart
   compose up -d --wait stalwart
-  key="$(python3 scripts/stalwart_bootstrap.py create-key)"
-  (umask 077; echo "STALWART_API_KEY=$key" >> .env)
+  python3 scripts/stalwart_bootstrap.py relay mailpit:1025
+  keys="$(python3 scripts/stalwart_bootstrap.py create-keys)"
+  # Replaced in one step: an interrupted run leaves an incomplete set, which
+  # the next run renews.
+  (
+    umask 077
+    { grep -vE '^STALWART_(API|QUEUE|MONITOR)_KEY=' .env; echo "$keys"; } > .env.new
+  )
+  mv .env.new .env
   # The next `up` recreates the container without the recovery administrator.
   unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_PASSWORD
 fi

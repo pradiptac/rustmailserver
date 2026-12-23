@@ -4,6 +4,9 @@
 //! implements it with Stalwart's documented JMAP management objects
 //! (`urn:stalwart:jmap`), verified against v1.3.2.
 //!
+//! [`MailQueue`] covers the messages waiting for delivery. It is separate
+//! because it uses other, narrower keys.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -11,9 +14,11 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod queue;
 mod stalwart;
 
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;
+pub use queue::*;
 pub use stalwart::StalwartEngine;

@@ -87,6 +87,28 @@ pub enum AccountAccess {
     Suspended(SuspensionLevel),
 }
 
+/// Identifier assigned by the mail server to a forwarding address.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EngineForwarderId(pub String);
+
+/// An address without a mailbox that passes mail on to others.
+#[derive(Clone, Debug)]
+pub struct CreateForwarderRequest {
+    pub domain_id: EngineDomainId,
+    pub local_part: String,
+    /// Platform ID of the address, an ownership marker as for domains.
+    pub owner_ref: Uuid,
+    /// Addresses on this server or outside.
+    pub destinations: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineForwarder {
+    pub id: EngineForwarderId,
+    pub address: String,
+    pub destinations: Vec<String>,
+}
+
 /// Operations the platform needs from a mail server.
 ///
 /// Every method is idempotent: repeating a call that already took effect
@@ -109,7 +131,8 @@ pub trait MailEngine: Send + Sync {
         &self,
         id: &EngineDomainId,
     ) -> Result<Vec<DnsRecord>, MailError>;
-    /// Fails with [`MailError::InUse`] while the domain still has accounts.
+    /// Fails with [`MailError::InUse`] while the domain still has accounts or
+    /// forwarding addresses, and then changes nothing.
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError>;
 
     async fn create_account(
@@ -144,4 +167,20 @@ pub trait MailEngine: Send + Sync {
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called.
     async fn delete_account(&self, id: &EngineAccountId) -> Result<(), MailError>;
+
+    /// A repeated call finds its own address and leaves its destinations alone.
+    /// The sender of forwarded mail is not rewritten, so SPF fails at outside
+    /// destinations and only the sender's DKIM signature vouches for the mail.
+    async fn create_forwarder(
+        &self,
+        request: CreateForwarderRequest,
+    ) -> Result<Provisioned<EngineForwarder>, MailError>;
+    async fn get_forwarder(&self, id: &EngineForwarderId) -> Result<EngineForwarder, MailError>;
+    /// Replaces all destinations.
+    async fn set_forwarder_destinations(
+        &self,
+        id: &EngineForwarderId,
+        destinations: &[String],
+    ) -> Result<(), MailError>;
+    async fn delete_forwarder(&self, id: &EngineForwarderId) -> Result<(), MailError>;
 }
