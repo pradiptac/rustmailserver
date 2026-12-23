@@ -996,6 +996,28 @@ async fn another_plan_is_paid_for_once_the_period_is_over() {
     assert_eq!(state(&w, id).await.plan_id, small);
 }
 
+/// Otherwise every visit would fail, and nobody would ever have to pay.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_amount_that_cannot_be_asked_for_is_unpaid() {
+    for amount in [100_000_000_000_i64, 50] {
+        let (Shop { w, .. }, _, _, id) = direct().await;
+        sqlx::query("UPDATE billing.prices SET base_minor = $1")
+            .bind(amount)
+            .execute(&w.root)
+            .await
+            .unwrap();
+        for (left, status) in [(3, "active"), (0, "grace"), (-6, "grace"), (-7, "blocked")] {
+            ends_in(&w, id, left).await;
+            run(&w).await;
+            let now = state(&w, id).await;
+            assert_eq!(now.status, status, "{amount} {left}");
+            assert_eq!(now.last_error.as_deref(), Some("platform"));
+        }
+        assert!(requests(&w, id).await.is_empty());
+    }
+}
+
 /// What costs nothing cannot be paid, so it is just renewed.
 #[tokio::test]
 #[ignore = "needs services"]

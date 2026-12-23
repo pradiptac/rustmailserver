@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT buyer_reseller_id, amount_minor, outcome FROM billing.payments WHERE id = $1",
+  "query": "SELECT buyer_reseller_id, amount_minor, outcome,\n                  (created_at AT TIME ZONE 'Asia/Kolkata')::date AS \"day!\"\n           FROM billing.payments WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,12 @@
             "name": "outcome"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -45,8 +51,9 @@
     "nullable": [
       true,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "8aa5f10e4ef1ba7bb523169631970cbe3709a2abe27ae70eda23f1ecaa1420c2"
+  "hash": "8bfcc7903837922617b30ec248996b03a38f50a13a0b7d665f37820ad2cc9032"
 }

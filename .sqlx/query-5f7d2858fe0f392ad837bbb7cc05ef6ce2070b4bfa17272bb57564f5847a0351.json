@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.subscriptions\n         SET version = version + 1, next_run_at = now(),\n             notices = ARRAY(SELECT n FROM unnest(notices) n WHERE n LIKE 'last_day:%'),\n             next_plan_id = CASE WHEN $2 THEN NULL ELSE next_plan_id END,\n             next_interval = CASE WHEN $2 THEN NULL ELSE next_interval END,\n             next_extra_mailboxes = CASE WHEN $2 THEN NULL ELSE next_extra_mailboxes END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f7d2858fe0f392ad837bbb7cc05ef6ce2070b4bfa17272bb57564f5847a0351"
+}
