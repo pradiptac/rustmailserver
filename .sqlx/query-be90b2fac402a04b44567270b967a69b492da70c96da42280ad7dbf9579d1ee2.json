@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_sessions SET last_seen_at = now(), ip = $2, user_agent = $3\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Inet",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be90b2fac402a04b44567270b967a69b492da70c96da42280ad7dbf9579d1ee2"
+}

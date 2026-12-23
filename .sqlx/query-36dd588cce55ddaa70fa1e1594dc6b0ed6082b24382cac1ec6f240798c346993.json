@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pending_secret AS \"secret!\" FROM identity.mfa_settings\n               WHERE user_id = $1 AND pending_expires_at > now() FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "secret!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "pending_secret"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "36dd588cce55ddaa70fa1e1594dc6b0ed6082b24382cac1ec6f240798c346993"
+}

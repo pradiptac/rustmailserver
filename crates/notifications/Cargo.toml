@@ -1,0 +1,24 @@
+[package]
+name = "resellermail-notifications"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lettre = { workspace = true, features = ["tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-native-certs"] }
+resellermail-config.workspace = true
+resellermail-core.workspace = true
+resellermail-crypto.workspace = true
+resellermail-rbac.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true

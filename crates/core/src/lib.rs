@@ -1,5 +1,7 @@
 //! Domain primitives shared by every crate. No I/O.
 
+use std::net::IpAddr;
+
 /// Declares a UUID newtype so IDs of different entities cannot be mixed up.
 macro_rules! typed_id {
     ($($(#[$meta:meta])* $name:ident),+ $(,)?) => {$(
@@ -43,8 +45,40 @@ macro_rules! typed_id {
 }
 
 typed_id!(
-    UserId, ResellerId, CustomerId, DomainId, MailboxId, MailNodeId
+    UserId, SessionId, ResellerId, CustomerId, DomainId, MailboxId, MailNodeId
 );
+
+/// Who sent a request, as far as the network tells. For the audit trail.
+#[derive(Clone, Debug)]
+pub struct Client {
+    pub ip: IpAddr,
+    pub user_agent: String,
+    pub request_id: Option<String>,
+}
+
+/// One page of a list. IDs are time-ordered, so the last ID is the cursor.
+#[derive(Clone, Copy, Debug)]
+pub struct PageRequest {
+    pub limit: i64,
+    pub before: Option<uuid::Uuid>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next: Option<uuid::Uuid>,
+}
+
+impl<T> Page<T> {
+    /// `rows` were queried with `limit + 1` to learn whether more follow.
+    pub fn from_rows(mut rows: Vec<T>, limit: i64, id: impl Fn(&T) -> uuid::Uuid) -> Self {
+        let limit = usize::try_from(limit).unwrap_or(0);
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        let next = if more { rows.last().map(id) } else { None };
+        Self { items: rows, next }
+    }
+}
 
 #[cfg(test)]
 mod tests {

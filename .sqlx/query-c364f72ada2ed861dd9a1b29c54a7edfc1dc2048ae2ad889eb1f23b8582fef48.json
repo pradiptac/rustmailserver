@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_sessions SET revoked_at = now(), revoke_reason = 'ended_by_user'\n             WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c364f72ada2ed861dd9a1b29c54a7edfc1dc2048ae2ad889eb1f23b8582fef48"
+}

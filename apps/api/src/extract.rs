@@ -1,0 +1,212 @@
+use std::net::{IpAddr, SocketAddr};
+
+use axum::{
+    Json,
+    extract::{ConnectInfo, FromRequest, FromRequestParts, Path, Query, Request},
+    http::{HeaderMap, header, request::Parts},
+};
+use ipnet::IpNet;
+use resellermail_api_common::{ApiError, ErrorCode, request_id::REQUEST_ID_HEADER};
+use resellermail_core::{Client, PageRequest};
+use resellermail_rbac::{Identity, Stage};
+use serde::{Deserialize, de::DeserializeOwned};
+
+use crate::{
+    app::AppState,
+    error::{Failure, not_found},
+};
+
+/// Address, browser and request ID of the caller.
+pub struct ClientInfo(pub Client);
+
+impl FromRequestParts<AppState> for ClientInfo {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .ok_or_else(|| ApiError::internal("no peer address"))?
+            .0
+            .ip();
+        let text = |name| {
+            parts
+                .headers
+                .get(name)
+                .and_then(|value: &axum::http::HeaderValue| value.to_str().ok())
+        };
+        Ok(Self(Client {
+            ip: client_ip(peer, &parts.headers, &state.trusted_proxies),
+            user_agent: text(header::USER_AGENT).unwrap_or_default().to_owned(),
+            request_id: text(REQUEST_ID_HEADER).map(|id| id.chars().take(100).collect()),
+        }))
+    }
+}
+
+/// Walks `X-Forwarded-For` from the right, as long as each hop is one of our
+/// proxies. Everything further left was written by the client.
+fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
+    let trusts = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));
+    let mut current = peer.to_canonical();
+    let hops: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .collect();
+    for hop in hops.iter().rev() {
+        if !trusts(&current) {
+            break;
+        }
+        match hop.trim().parse::<IpAddr>() {
+            Ok(ip) => current = ip.to_canonical(),
+            Err(_) => break,
+        }
+    }
+    current
+}
+
+/// A valid session in any stage. Only for finishing a sign-in.
+pub struct AnySession(pub Identity);
+
+/// A user who is completely signed in.
+pub struct SignedIn(pub Identity);
+
+fn unauthenticated() -> Failure {
+    ApiError::new(ErrorCode::Unauthenticated, "Sign in first.").into()
+}
+
+impl FromRequestParts<AppState> for AnySession {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        let token = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .ok_or_else(unauthenticated)?;
+        let identity = state.auth.authenticate(token).await?;
+        identity.map(Self).ok_or_else(unauthenticated)
+    }
+}
+
+impl FromRequestParts<AppState> for SignedIn {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        let AnySession(identity) = AnySession::from_request_parts(parts, state).await?;
+        if identity.stage != Stage::Active {
+            return Err(ApiError::new(ErrorCode::MfaRequired, "Finish signing in first.").into());
+        }
+        Ok(Self(identity))
+    }
+}
+
+/// JSON body whose errors use the envelope. Requires the JSON content type,
+/// which a form on another site cannot send.
+pub struct Body<T>(pub T);
+
+impl<T: DeserializeOwned> FromRequest<AppState> for Body<T> {
+    type Rejection = Failure;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Failure> {
+        // The parser's message may quote the input, so it is not passed on.
+        match Json::<T>::from_request(request, state).await {
+            Ok(Json(value)) => Ok(Self(value)),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::ValidationFailed,
+                "The request body is not valid JSON for this endpoint.",
+            )
+            .into()),
+        }
+    }
+}
+
+/// UUID in the path. Text that is no UUID names nothing: `404`.
+pub struct Id(pub uuid::Uuid);
+
+impl FromRequestParts<AppState> for Id {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        match Path::from_request_parts(parts, state).await {
+            Ok(Path(id)) => Ok(Self(id)),
+            Err(_) => Err(not_found().into()),
+        }
+    }
+}
+
+pub struct Params<T>(pub T);
+
+impl<T: DeserializeOwned> FromRequestParts<AppState> for Params<T> {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        match Query::from_request_parts(parts, state).await {
+            Ok(Query(value)) => Ok(Self(value)),
+            Err(_) => Err(ApiError::new(
+                ErrorCode::ValidationFailed,
+                "A query parameter is not valid.",
+            )
+            .into()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PageParams {
+    /// 1 to 200, 50 by default.
+    pub limit: Option<i64>,
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<uuid::Uuid>,
+}
+
+impl PageParams {
+    pub fn request(&self) -> Result<PageRequest, Failure> {
+        page_request(self.limit, self.cursor)
+    }
+}
+
+pub fn page_request(
+    limit: Option<i64>,
+    cursor: Option<uuid::Uuid>,
+) -> Result<PageRequest, Failure> {
+    let limit = limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) {
+        return Err(ApiError::invalid("limit", "Must be between 1 and 200.").into());
+    }
+    Ok(PageRequest {
+        limit,
+        before: cursor,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ip(peer: &str, forwarded: &[&str]) -> String {
+        let mut headers = HeaderMap::new();
+        for value in forwarded {
+            headers.append("x-forwarded-for", value.parse().unwrap());
+        }
+        let trusted = ["10.0.0.0/8".parse().unwrap()];
+        client_ip(peer.parse().unwrap(), &headers, &trusted).to_string()
+    }
+
+    #[test]
+    fn believes_only_our_own_proxies() {
+        assert_eq!(ip("203.0.113.9", &["1.1.1.1"]), "203.0.113.9");
+        assert_eq!(ip("10.0.0.1", &["198.51.100.7"]), "198.51.100.7");
+        // The client invented the first hop; our proxy added the second.
+        assert_eq!(ip("10.0.0.1", &["1.1.1.1, 198.51.100.7"]), "198.51.100.7");
+        assert_eq!(
+            ip("10.0.0.1", &["1.1.1.1", "198.51.100.7, 10.0.0.2"]),
+            "198.51.100.7"
+        );
+        assert_eq!(ip("10.0.0.1", &["nonsense"]), "10.0.0.1");
+        assert_eq!(ip("::ffff:10.0.0.1", &["198.51.100.7"]), "198.51.100.7");
+    }
+}

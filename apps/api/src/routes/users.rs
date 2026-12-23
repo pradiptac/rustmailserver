@@ -1,0 +1,221 @@
+use axum::{extract::State, http::StatusCode};
+use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_core::UserId;
+use resellermail_rbac::Role;
+use resellermail_users::{Invitation, TenantRef, User, UserStatus};
+use serde::Deserialize;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::account::Ended;
+use crate::{
+    app::AppState,
+    error::Result,
+    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    limits,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    status: Option<UserStatus>,
+}
+
+/// Users in your scope, newest first.
+#[utoipa::path(get, path = "/api/v1/users", tag = "users", params(ListParams),
+    security(("access_token" = [])),
+    responses((status = 200, body = ListResponse<User>), (status = 403, body = ApiError)))]
+pub async fn list(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Params(params): Params<ListParams>,
+) -> Result<ListResponse<User>> {
+    let page = page_request(params.limit, params.cursor)?;
+    let page = state.users.list(&actor, params.status, page).await?;
+    Ok(ListResponse {
+        data: page.items,
+        page: PageInfo {
+            next_cursor: page.next,
+        },
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct InviteUser {
+    email: String,
+    display_name: String,
+    role: Role,
+    /// Your own tenant if absent.
+    tenant: Option<TenantRef>,
+}
+
+/// Invite a user by email.
+#[utoipa::path(post, path = "/api/v1/users", tag = "users", request_body = InviteUser,
+    security(("access_token" = [])),
+    responses((status = 201, body = ApiResponse<User>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn invite(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<InviteUser>,
+) -> Result<(StatusCode, ApiResponse<User>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::INVITE, &who).await?;
+    let invitation = Invitation {
+        email: body.email,
+        display_name: body.display_name,
+        role: body.role,
+        tenant: body.tenant,
+    };
+    let user = state.users.invite(&actor, invitation, &client).await?;
+    Ok((StatusCode::CREATED, ApiResponse { data: user }))
+}
+
+#[utoipa::path(get, path = "/api/v1/users/{id}", tag = "users", params(("id" = Uuid, Path)),
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
+pub async fn get(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<ApiResponse<User>> {
+    let user = state.users.get(&actor, UserId::from_uuid(id)).await?;
+    Ok(ApiResponse { data: user })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct RenameUser {
+    display_name: String,
+}
+
+#[utoipa::path(patch, path = "/api/v1/users/{id}", tag = "users", params(("id" = Uuid, Path)),
+    request_body = RenameUser, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
+pub async fn rename(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<RenameUser>,
+) -> Result<ApiResponse<User>> {
+    let id = UserId::from_uuid(id);
+    let user = state
+        .users
+        .rename(&actor, id, &body.display_name, &client)
+        .await?;
+    Ok(ApiResponse { data: user })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SetRole {
+    role: Role,
+}
+
+/// Change a user's role. Ends the user's sessions.
+#[utoipa::path(put, path = "/api/v1/users/{id}/role", tag = "users", params(("id" = Uuid, Path)),
+    request_body = SetRole, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn set_role(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetRole>,
+) -> Result<ApiResponse<User>> {
+    let id = UserId::from_uuid(id);
+    let user = state.users.set_role(&actor, id, body.role, &client).await?;
+    Ok(ApiResponse { data: user })
+}
+
+/// Block a user at once and end their sessions.
+#[utoipa::path(post, path = "/api/v1/users/{id}/block", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError),
+              (status = 409, body = ApiError)))]
+pub async fn block(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<User>> {
+    let user = state
+        .users
+        .block(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(ApiResponse { data: user })
+}
+
+#[utoipa::path(post, path = "/api/v1/users/{id}/restore", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<User>), (status = 404, body = ApiError)))]
+pub async fn restore(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<User>> {
+    let user = state
+        .users
+        .restore(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(ApiResponse { data: user })
+}
+
+/// Send a new invitation; the old link stops working.
+#[utoipa::path(post, path = "/api/v1/users/{id}/invitation", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 202), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn invite_again(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<StatusCode> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::INVITE, &who).await?;
+    state
+        .users
+        .invite_again(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Remove a user's second factor, for example after a lost phone.
+#[utoipa::path(post, path = "/api/v1/users/{id}/mfa/reset", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 204), (status = 404, body = ApiError)))]
+pub async fn reset_mfa(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<StatusCode> {
+    state
+        .users
+        .reset_mfa(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// End all sessions of a user.
+#[utoipa::path(delete, path = "/api/v1/users/{id}/sessions", tag = "users",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Ended>), (status = 404, body = ApiError)))]
+pub async fn end_sessions(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<Ended>> {
+    let ended = state
+        .users
+        .end_sessions(&actor, UserId::from_uuid(id), &client)
+        .await?;
+    Ok(ApiResponse {
+        data: Ended { ended },
+    })
+}

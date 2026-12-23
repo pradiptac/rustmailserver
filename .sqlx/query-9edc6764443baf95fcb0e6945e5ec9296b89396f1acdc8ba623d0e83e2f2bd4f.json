@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_sessions s\n             SET stage = 'active', expires_at = now() + make_interval(days => $2),\n                 last_seen_at = now()\n             FROM identity.users u\n             WHERE s.id = $1 AND s.user_id = u.id AND u.status = 'active'\n               AND s.revoked_at IS NULL AND s.expires_at > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9edc6764443baf95fcb0e6945e5ec9296b89396f1acdc8ba623d0e83e2f2bd4f"
+}

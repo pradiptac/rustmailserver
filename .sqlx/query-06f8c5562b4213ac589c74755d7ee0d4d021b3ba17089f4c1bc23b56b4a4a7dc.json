@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id FROM reseller.resellers r\n                     WHERE r.id = $3 AND r.kind = $4 AND r.deleted_at IS NULL AND ($1\n                         OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                     WHERE ancestor_id = $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "06f8c5562b4213ac589c74755d7ee0d4d021b3ba17089f4c1bc23b56b4a4a7dc"
+}

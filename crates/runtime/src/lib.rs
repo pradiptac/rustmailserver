@@ -1,6 +1,8 @@
 //! Process lifecycle shared by the API and the workers: logging, dependency
 //! health checks, graceful shutdown.
 
+use std::net::SocketAddr;
+
 use anyhow::Context;
 use axum::Router;
 use resellermail_api_common::health::{self, HealthCheck};
@@ -53,18 +55,21 @@ impl HealthCheck for RedisCheck {
     }
 }
 
-/// PostgreSQL and Redis checks, which every process needs.
-pub fn base_checks(settings: &Settings) -> anyhow::Result<Vec<Box<dyn HealthCheck>>> {
-    let pool = resellermail_database::connect_lazy(
+pub fn database_pool(settings: &Settings) -> anyhow::Result<PgPool> {
+    Ok(resellermail_database::connect_lazy(
         &settings.database.url,
         settings.database.max_connections,
-    )?;
-    let redis = redis::Client::open(settings.redis.url.expose_secret())
-        .map_err(|_| anyhow::anyhow!("redis.url is not a valid Redis URL"))?;
-    Ok(vec![
-        Box::new(PostgresCheck(pool)),
-        Box::new(RedisCheck(redis)),
-    ])
+    )?)
+}
+
+pub fn redis_client(settings: &Settings) -> anyhow::Result<redis::Client> {
+    redis::Client::open(settings.redis.url.expose_secret())
+        .map_err(|_| anyhow::anyhow!("redis.url is not a valid Redis URL"))
+}
+
+/// PostgreSQL and Redis checks, which every process needs.
+pub fn base_checks(pool: PgPool, redis: redis::Client) -> Vec<Box<dyn HealthCheck>> {
+    vec![Box::new(PostgresCheck(pool)), Box::new(RedisCheck(redis))]
 }
 
 /// Serves `router` until SIGTERM or SIGINT, then finishes open requests.
@@ -76,23 +81,43 @@ pub async fn serve(settings: &Settings, router: Router) -> anyhow::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     tracing::info!(%address, "listening");
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = interrupt.recv() => {}
-            }
-            tracing::info!("shutting down");
-        })
-        .await?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        tracing::info!("shutting down");
+    })
+    .await?;
     Ok(())
 }
 
-/// Entry point of a background worker.
+/// Entry point of a background worker without jobs.
 pub async fn run_worker(name: &'static str) -> anyhow::Result<()> {
+    run_worker_with(name, |_, _| Ok(std::future::pending())).await
+}
+
+/// Entry point of a background worker. `start` builds the job loop, which is
+/// dropped at an await point on shutdown: jobs must survive that.
+pub async fn run_worker_with<F>(
+    name: &'static str,
+    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<F>,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = anyhow::Result<()>>,
+{
     let settings = Settings::load()?;
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
-    let router = health::router(base_checks(&settings)?);
-    serve(&settings, router).await
+    let pool = database_pool(&settings)?;
+    let jobs = start(&settings, pool.clone())?;
+    let router = health::router(base_checks(pool, redis_client(&settings)?));
+    tokio::select! {
+        served = serve(&settings, router) => served,
+        stopped = jobs => stopped.and_then(|()| anyhow::bail!("the job loop ended")),
+    }
 }

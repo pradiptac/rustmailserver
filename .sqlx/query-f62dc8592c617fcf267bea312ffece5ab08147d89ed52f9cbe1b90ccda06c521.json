@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.refresh_tokens SET used_at = now()\n             WHERE token_hash = $1 AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f62dc8592c617fcf267bea312ffece5ab08147d89ed52f9cbe1b90ccda06c521"
+}

@@ -1,0 +1,248 @@
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{AppendHeaders, IntoResponse},
+};
+use resellermail_api_common::{ApiError, ApiResponse, ErrorCode};
+use resellermail_auth::{ACCESS_TOKEN_SECONDS, REFRESH_TOKEN_DAYS, Tokens};
+use resellermail_rbac::Stage;
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{
+    app::AppState,
+    error::Result,
+    extract::{AnySession, Body, ClientInfo},
+    limits,
+};
+
+const COOKIE: &str = "rm_refresh";
+/// The browser sends the cookie only to these endpoints.
+const COOKIE_PATH: &str = "/api/v1/auth";
+
+#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInStage {
+    /// Send a code to `/auth/mfa/verify`.
+    MfaPending,
+    /// Set up two-step verification at `/me/mfa/setup`.
+    MfaSetup,
+    Active,
+}
+
+impl From<Stage> for SignInStage {
+    fn from(stage: Stage) -> Self {
+        match stage {
+            Stage::MfaPending => Self::MfaPending,
+            Stage::MfaSetup => Self::MfaSetup,
+            Stage::Active => Self::Active,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SignIn {
+    /// Send as `Authorization: Bearer ...`. Keep it in memory only.
+    pub access_token: String,
+    /// Seconds.
+    pub expires_in: u64,
+    pub stage: SignInStage,
+}
+
+fn set_cookie(value: &str, max_age: i64) -> AppendHeaders<[(header::HeaderName, String); 1]> {
+    AppendHeaders([(
+        header::SET_COOKIE,
+        format!(
+            "{COOKIE}={value}; Path={COOKIE_PATH}; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
+        ),
+    )])
+}
+
+/// Token response; sets the refresh cookie once the sign-in is complete.
+pub fn signed_in(tokens: Tokens, stage: Stage) -> axum::response::Response {
+    let cookie = tokens
+        .refresh_str()
+        .map(|token| set_cookie(token, i64::from(REFRESH_TOKEN_DAYS) * 86_400));
+    let body = ApiResponse {
+        data: SignIn {
+            access_token: tokens.access,
+            expires_in: ACCESS_TOKEN_SECONDS,
+            stage: stage.into(),
+        },
+    };
+    match cookie {
+        Some(cookie) => (cookie, body).into_response(),
+        None => body.into_response(),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct Credentials {
+    email: String,
+    #[schema(value_type = String, format = Password)]
+    password: SecretString,
+}
+
+/// Sign in with address and password.
+#[utoipa::path(post, path = "/api/v1/auth/login", tag = "auth", request_body = Credentials,
+    responses((status = 200, body = ApiResponse<SignIn>), (status = 401, body = ApiError),
+              (status = 429, body = ApiError)))]
+pub async fn login(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<Credentials>,
+) -> Result<axum::response::Response> {
+    state.limits.check_ip(limits::LOGIN, client.ip).await?;
+    let result = state
+        .auth
+        .login(&body.email, &body.password, &client)
+        .await?;
+    Ok(signed_in(result.tokens, result.stage))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct Code {
+    /// Six digits from the app, or a recovery code.
+    pub(super) code: String,
+}
+
+/// Second step of a sign-in.
+#[utoipa::path(post, path = "/api/v1/auth/mfa/verify", tag = "auth", request_body = Code,
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<SignIn>), (status = 422, body = ApiError)))]
+pub async fn verify_mfa(
+    State(state): State<AppState>,
+    AnySession(identity): AnySession,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<Code>,
+) -> Result<axum::response::Response> {
+    state.limits.check_ip(limits::CODE, client.ip).await?;
+    let tokens = state
+        .auth
+        .verify_mfa(&identity, &body.code, &client)
+        .await?;
+    Ok(signed_in(tokens, Stage::Active))
+}
+
+fn cookie(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .filter(|value| !value.is_empty())
+}
+
+/// Exchange the refresh cookie for a new access token.
+///
+/// The only endpoint that trusts a cookie, so it also requires the portal's
+/// own `Origin`.
+#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth",
+    responses((status = 200, body = ApiResponse<SignIn>), (status = 401, body = ApiError),
+              (status = 403, body = ApiError)))]
+pub async fn refresh(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    headers: HeaderMap,
+) -> Result<axum::response::Response> {
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    if origin != Some(state.auth.portal_origin()) {
+        return Err(ApiError::new(ErrorCode::Forbidden, "Wrong origin.").into());
+    }
+    state.limits.check_ip(limits::REFRESH, client.ip).await?;
+    let Some(token) = cookie(&headers) else {
+        return Err(ApiError::new(ErrorCode::Unauthenticated, "Sign in first.").into());
+    };
+    let tokens = state.auth.refresh(token, &client).await?;
+    Ok(signed_in(tokens, Stage::Active))
+}
+
+/// End the current session.
+#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "auth", security(("access_token" = [])),
+    responses((status = 204), (status = 401, body = ApiError)))]
+pub async fn logout(
+    State(state): State<AppState>,
+    AnySession(identity): AnySession,
+    ClientInfo(client): ClientInfo,
+) -> Result<impl IntoResponse> {
+    state.auth.logout(&identity, &client).await?;
+    Ok((StatusCode::NO_CONTENT, set_cookie("", 0)))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ForgotPassword {
+    email: String,
+}
+
+/// Ask for a password reset email. The answer is always the same.
+#[utoipa::path(post, path = "/api/v1/auth/password/forgot", tag = "auth",
+    request_body = ForgotPassword,
+    responses((status = 202), (status = 429, body = ApiError)))]
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<ForgotPassword>,
+) -> Result<StatusCode> {
+    state.limits.check_ip(limits::FORGOT, client.ip).await?;
+    state.auth.request_password_reset(&body.email).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct NewPassword {
+    /// From the link in the email.
+    token: String,
+    #[schema(value_type = String, format = Password)]
+    password: SecretString,
+}
+
+/// Set a new password with a link from an email. Ends all sessions.
+#[utoipa::path(post, path = "/api/v1/auth/password/reset", tag = "auth",
+    request_body = NewPassword, responses((status = 204), (status = 422, body = ApiError)))]
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<NewPassword>,
+) -> Result<StatusCode> {
+    state.limits.check_ip(limits::LINK, client.ip).await?;
+    state
+        .auth
+        .reset_password(&body.token, &body.password, &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Accept an invitation by choosing a password.
+#[utoipa::path(post, path = "/api/v1/auth/invitation/accept", tag = "auth",
+    request_body = NewPassword, responses((status = 204), (status = 422, body = ApiError)))]
+pub async fn accept_invitation(
+    State(state): State<AppState>,
+    ClientInfo(client): ClientInfo,
+    Body(body): Body<NewPassword>,
+) -> Result<StatusCode> {
+    state.limits.check_ip(limits::LINK, client.ip).await?;
+    state
+        .auth
+        .accept_invitation(&body.token, &body.password, &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_its_own_cookie() {
+        let read = |text: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::COOKIE, text.parse().unwrap());
+            cookie(&headers).map(str::to_owned)
+        };
+        assert_eq!(read("a=1; rm_refresh=abc; b=2").as_deref(), Some("abc"));
+        assert_eq!(read("rm_refresh_x=abc; xrm_refresh=1"), None);
+        assert_eq!(read("rm_refresh="), None);
+    }
+}

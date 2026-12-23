@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM customer.customers c\n                 WHERE c.id = $4 AND c.deleted_at IS NULL AND ($1 OR c.id = $3\n                     OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                          WHERE ancestor_id = $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9c65426feda69eb0e8ec7a68960406ef98ecf0e01f83c3cba959f0c5938907a1"
+}

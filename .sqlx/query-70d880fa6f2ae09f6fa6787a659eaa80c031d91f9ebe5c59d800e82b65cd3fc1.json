@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.attempt_delays WHERE key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70d880fa6f2ae09f6fa6787a659eaa80c031d91f9ebe5c59d800e82b65cd3fc1"
+}

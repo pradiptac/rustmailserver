@@ -1,0 +1,139 @@
+use resellermail_core::{CustomerId, ResellerId};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+/// Declares an enum whose variants have a fixed text form in the database.
+macro_rules! text_enum {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+        pub enum $name { $(#[serde(rename = $text)] $variant),+ }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+            pub fn parse(text: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|v| v.as_str() == text)
+            }
+        }
+    };
+}
+
+text_enum!(Role {
+    SuperAdmin = "SUPER_ADMIN",
+    SupportAgent = "SUPPORT_AGENT",
+    MasterReseller = "MASTER_RESELLER",
+    ResellerAdmin = "RESELLER_ADMIN",
+    ResellerStaff = "RESELLER_STAFF",
+    CustomerAdmin = "CUSTOMER_ADMIN",
+    CustomerStaff = "CUSTOMER_STAFF",
+});
+
+text_enum!(Permission {
+    UsersRead = "users:read",
+    UsersManage = "users:manage",
+    UsersSupport = "users:support",
+    AuditRead = "audit:read",
+});
+
+text_enum!(TenantKind {
+    Platform = "platform",
+    Master = "master",
+    Reseller = "reseller",
+    Customer = "customer",
+});
+
+impl Role {
+    /// Higher ranks manage lower ones.
+    pub const fn rank(self) -> i16 {
+        match self {
+            Self::SuperAdmin => 100,
+            Self::SupportAgent => 90,
+            Self::MasterReseller => 80,
+            Self::ResellerAdmin => 70,
+            Self::ResellerStaff => 60,
+            Self::CustomerAdmin => 50,
+            Self::CustomerStaff => 40,
+        }
+    }
+
+    pub const fn mfa_required(self) -> bool {
+        matches!(
+            self,
+            Self::SuperAdmin | Self::SupportAgent | Self::MasterReseller
+        )
+    }
+
+    /// Whether a user of this kind of tenant may hold the role.
+    pub const fn fits(self, tenant: TenantKind) -> bool {
+        matches!(
+            (self, tenant),
+            (Self::SuperAdmin | Self::SupportAgent, TenantKind::Platform)
+                | (Self::MasterReseller, TenantKind::Master)
+                | (Self::ResellerAdmin, TenantKind::Reseller)
+                | (
+                    Self::ResellerStaff,
+                    TenantKind::Master | TenantKind::Reseller
+                )
+                | (
+                    Self::CustomerAdmin | Self::CustomerStaff,
+                    TenantKind::Customer
+                )
+        )
+    }
+}
+
+/// The one tenant a user or resource belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tenant {
+    Platform,
+    Master(ResellerId),
+    Reseller(ResellerId),
+    Customer(CustomerId),
+}
+
+impl Tenant {
+    pub const fn kind(self) -> TenantKind {
+        match self {
+            Self::Platform => TenantKind::Platform,
+            Self::Master(_) => TenantKind::Master,
+            Self::Reseller(_) => TenantKind::Reseller,
+            Self::Customer(_) => TenantKind::Customer,
+        }
+    }
+
+    pub fn reseller_id(self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Master(id) | Self::Reseller(id) => Some(id.as_uuid()),
+            Self::Platform | Self::Customer(_) => None,
+        }
+    }
+
+    pub fn customer_id(self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Customer(id) => Some(id.as_uuid()),
+            _ => None,
+        }
+    }
+
+    /// Rebuilds a tenant from the columns `tenant_kind, reseller_id, customer_id`.
+    pub fn from_columns(
+        kind: &str,
+        reseller_id: Option<uuid::Uuid>,
+        customer_id: Option<uuid::Uuid>,
+    ) -> Option<Self> {
+        match (TenantKind::parse(kind)?, reseller_id, customer_id) {
+            (TenantKind::Platform, None, None) => Some(Self::Platform),
+            (TenantKind::Master, Some(id), None) => Some(Self::Master(ResellerId::from_uuid(id))),
+            (TenantKind::Reseller, Some(id), None) => {
+                Some(Self::Reseller(ResellerId::from_uuid(id)))
+            }
+            (TenantKind::Customer, None, Some(id)) => {
+                Some(Self::Customer(CustomerId::from_uuid(id)))
+            }
+            _ => None,
+        }
+    }
+}

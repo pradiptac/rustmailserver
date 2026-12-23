@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ceil(extract(epoch FROM blocked_until - now()))::bigint AS \"wait!\"\n               FROM identity.attempt_delays WHERE key = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wait!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "58e86b786d45deb1c048cd67959ffd40d6358e24e59149b622fab2da1d0213f0"
+}

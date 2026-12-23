@@ -1,0 +1,12 @@
+//! Drives the whole router against real PostgreSQL and Redis servers.
+//! Run with `scripts/test-integration.sh`; ignored by a plain `cargo test`.
+
+// The lint exempts test functions but not the helpers they share.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod abuse;
+mod database;
+mod matrix;
+mod sign_in;
+mod users;
+mod world;

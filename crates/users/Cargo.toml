@@ -1,0 +1,25 @@
+[package]
+name = "resellermail-users"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+secrecy.workspace = true
+resellermail-audit.workspace = true
+resellermail-auth.workspace = true
+resellermail-core.workspace = true
+resellermail-notifications.workspace = true
+resellermail-rbac.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+utoipa.workspace = true
+uuid.workspace = true

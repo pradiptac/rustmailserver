@@ -1,0 +1,451 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use resellermail_audit::Action;
+use resellermail_core::{Client, UserId};
+use resellermail_crypto::{random_bytes, sha256};
+use resellermail_rbac::{Identity, Stage, SystemTx};
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::json;
+use totp_rs::{Algorithm, Builder, Secret, Totp};
+
+use crate::{Auth, AuthError, Notice, Tokens, UserRow, delay, record_own, sessions};
+
+const SETUP_MINUTES: i32 = 15;
+const RECOVERY_CODES: usize = 10;
+
+pub struct MfaSetup {
+    /// For typing into the app by hand.
+    pub secret: SecretString,
+    /// `otpauth://` address for the QR code.
+    pub url: SecretString,
+}
+
+fn totp(secret: &[u8], account: &str) -> Result<Totp, AuthError> {
+    // Colons separate the parts of the otpauth label.
+    Builder::new()
+        .with_algorithm(Algorithm::SHA1) // the only one every app supports
+        .with_digits(6)
+        .with_skew(1)
+        .with_step_duration(30)
+        .with_secret(Secret::from(secret))
+        .with_issuer(Some("ResellerMail"))
+        .with_account_name(account.replace(':', "_"))
+        .build()
+        .map_err(|_| AuthError::Internal("TOTP parameters"))
+}
+
+fn now() -> Result<u64, AuthError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| AuthError::Internal("system clock"))
+}
+
+fn context(user: UserId) -> String {
+    format!("totp:{user}")
+}
+
+/// Lower case without separators, so that codes can be typed freely.
+fn normalize_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(64)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// 80 random bits as `xxxx-xxxx-xxxx-xxxx`.
+fn recovery_code() -> Result<String, AuthError> {
+    const ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let bytes = random_bytes::<16>()?;
+    let mut code = String::with_capacity(19);
+    for (i, byte) in bytes.iter().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            code.push('-');
+        }
+        code.push(char::from(ALPHABET[usize::from(byte % 32)]));
+    }
+    Ok(code)
+}
+
+impl Auth {
+    /// Accepts a current code once, or a recovery code once.
+    pub(crate) async fn check_code(
+        &self,
+        user: &UserRow,
+        code: &str,
+        client: &Client,
+    ) -> Result<(), AuthError> {
+        let key = delay::key(&["code", &user.id.to_string()]);
+        delay::begin(&self.db, &key, delay::CODE).await?;
+        let code = normalize_code(code);
+        let mut tx = self.db.begin_system().await?;
+        let accepted = if code.len() == 6 {
+            self.use_totp(&mut tx, user, &code).await?
+        } else {
+            self.use_recovery_code(&mut tx, user, &code, client).await?
+        };
+        if !accepted {
+            return Err(AuthError::InvalidCode);
+        }
+        tx.commit().await?;
+        delay::succeeded(&self.db, &key).await
+    }
+
+    async fn use_totp(
+        &self,
+        tx: &mut SystemTx,
+        user: &UserRow,
+        code: &str,
+    ) -> Result<bool, AuthError> {
+        let sealed = sqlx::query_scalar!(
+            r#"SELECT secret AS "secret!" FROM identity.mfa_settings
+               WHERE user_id = $1 AND confirmed_at IS NOT NULL"#,
+            user.id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some(sealed) = sealed else {
+            return Ok(false);
+        };
+        let secret = self.sealer.open(&context(user.id), &sealed)?;
+        let Some(step) = totp(&secret, &user.email)?.check(code, now()?) else {
+            return Ok(false);
+        };
+        // Atomic: of two requests with the same code only one gets a row.
+        let updated = sqlx::query!(
+            "UPDATE identity.mfa_settings SET last_used_step = $2
+             WHERE user_id = $1 AND last_used_step < $2",
+            user.id.as_uuid(),
+            i64::try_from(step).map_err(|_| AuthError::Internal("TOTP step"))?
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(updated.rows_affected() == 1)
+    }
+
+    async fn use_recovery_code(
+        &self,
+        tx: &mut SystemTx,
+        user: &UserRow,
+        code: &str,
+        client: &Client,
+    ) -> Result<bool, AuthError> {
+        let updated = sqlx::query!(
+            "UPDATE identity.mfa_recovery_codes SET used_at = now()
+             WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL",
+            user.id.as_uuid(),
+            &sha256(code.as_bytes())[..]
+        )
+        .execute(tx.conn())
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let left = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "left!" FROM identity.mfa_recovery_codes
+               WHERE user_id = $1 AND used_at IS NULL"#,
+            user.id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        record_own(
+            tx.conn(),
+            Action::RecoveryCodeUsed,
+            user,
+            Some(client),
+            json!({"left": left}),
+        )
+        .await?;
+        self.notify(
+            tx.conn(),
+            user.id,
+            &user.email,
+            Notice::RecoveryCodeUsed { left },
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Password, and a code if two-step verification is on.
+    async fn confirm_user(
+        &self,
+        identity: &Identity,
+        password: Option<&SecretString>,
+        code: Option<&str>,
+        client: &Client,
+    ) -> Result<(), AuthError> {
+        let password = password.ok_or(AuthError::NotAllowed("Enter your password."))?;
+        self.confirm_password(identity.user_id, password).await?;
+        if identity.mfa_enabled {
+            let code = code.ok_or(AuthError::NotAllowed("Enter a current code."))?;
+            self.check_code(&UserRow::from(identity), code, client)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Creates a secret that counts once [`Auth::confirm_mfa_setup`] has seen a
+    /// code from it. An existing second factor keeps working until then.
+    pub async fn begin_mfa_setup(
+        &self,
+        identity: &Identity,
+        password: Option<&SecretString>,
+        code: Option<&str>,
+        client: &Client,
+    ) -> Result<MfaSetup, AuthError> {
+        match identity.stage {
+            Stage::MfaPending => return Err(AuthError::NotAllowed("Finish signing in first.")),
+            // Someone finished the setup in another window.
+            Stage::MfaSetup if identity.mfa_enabled => return Err(AuthError::SessionEnded),
+            // The password was entered a moment ago.
+            Stage::MfaSetup => {}
+            Stage::Active => self.confirm_user(identity, password, code, client).await?,
+        }
+        let secret = random_bytes::<20>()?;
+        let totp = totp(&secret, &identity.email)?;
+        let sealed = self.sealer.seal(&context(identity.user_id), &secret)?;
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "INSERT INTO identity.mfa_settings (user_id, pending_secret, pending_expires_at)
+             VALUES ($1, $2, now() + make_interval(mins => $3))
+             ON CONFLICT (user_id) DO UPDATE SET
+                 pending_secret = EXCLUDED.pending_secret,
+                 pending_expires_at = EXCLUDED.pending_expires_at",
+            identity.user_id.as_uuid(),
+            sealed,
+            SETUP_MINUTES
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(MfaSetup {
+            secret: Secret::from(&secret[..]).to_base32().into(),
+            url: totp
+                .to_url()
+                .map_err(|_| AuthError::Internal("TOTP address"))?
+                .into(),
+        })
+    }
+
+    /// Turns two-step verification on. Returns the recovery codes and, if this
+    /// finishes a sign-in, the tokens.
+    pub async fn confirm_mfa_setup(
+        &self,
+        identity: &Identity,
+        code: &str,
+        client: &Client,
+    ) -> Result<(Vec<String>, Option<Tokens>), AuthError> {
+        if identity.stage == Stage::MfaPending {
+            return Err(AuthError::NotAllowed("Finish signing in first."));
+        }
+        let user = UserRow::from(identity);
+        let key = delay::key(&["setup", &user.id.to_string()]);
+        delay::begin(&self.db, &key, delay::CODE).await?;
+        let mut tx = self.db.begin_system().await?;
+        // Sign-ins take the same lock: none can finish under the old rules.
+        sqlx::query!(
+            "SELECT id FROM identity.users WHERE id = $1 FOR UPDATE",
+            user.id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        let pending = sqlx::query_scalar!(
+            r#"SELECT pending_secret AS "secret!" FROM identity.mfa_settings
+               WHERE user_id = $1 AND pending_expires_at > now() FOR UPDATE"#,
+            user.id.as_uuid()
+        )
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(AuthError::NotAllowed("Start the setup again."))?;
+        let secret = self.sealer.open(&context(user.id), &pending)?;
+        let step = totp(&secret, &user.email)?
+            .check(&normalize_code(code), now()?)
+            .ok_or(AuthError::InvalidCode)?;
+        sqlx::query!(
+            "UPDATE identity.mfa_settings SET
+                 secret = pending_secret, pending_secret = NULL, pending_expires_at = NULL,
+                 confirmed_at = now(), last_used_step = $2
+             WHERE user_id = $1",
+            user.id.as_uuid(),
+            i64::try_from(step).map_err(|_| AuthError::Internal("TOTP step"))?
+        )
+        .execute(tx.conn())
+        .await?;
+        let codes = replace_recovery_codes(&mut tx, user.id).await?;
+        record_own(
+            tx.conn(),
+            Action::MfaEnabled,
+            &user,
+            Some(client),
+            json!({}),
+        )
+        .await?;
+        self.notify(tx.conn(), user.id, &user.email, Notice::MfaEnabled)
+            .await?;
+        sessions::end_all(tx.conn(), user.id, Some(identity.session_id), "mfa_changed").await?;
+        let refresh = if identity.stage == Stage::MfaSetup {
+            Some(
+                self.activate(&mut tx, identity.session_id, &user, client)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        tx.commit().await?;
+        delay::succeeded(&self.db, &key).await?;
+        let tokens = match refresh {
+            Some(refresh) => Some(Tokens {
+                access: self.jwt.issue(user.id, identity.session_id)?,
+                refresh: Some(refresh),
+            }),
+            None => None,
+        };
+        Ok((codes, tokens))
+    }
+
+    pub async fn disable_mfa(
+        &self,
+        identity: &Identity,
+        password: &SecretString,
+        code: &str,
+        client: &Client,
+    ) -> Result<(), AuthError> {
+        if !identity.mfa_enabled {
+            return Err(AuthError::NotAllowed(
+                "Two-step verification is already off.",
+            ));
+        }
+        if identity.role.mfa_required() {
+            return Err(AuthError::NotAllowed(
+                "Your role requires two-step verification.",
+            ));
+        }
+        self.confirm_user(identity, Some(password), Some(code), client)
+            .await?;
+        let user = UserRow::from(identity);
+        let mut tx = self.db.begin_system().await?;
+        remove(tx.conn(), user.id).await?;
+        record_own(
+            tx.conn(),
+            Action::MfaDisabled,
+            &user,
+            Some(client),
+            json!({}),
+        )
+        .await?;
+        self.notify(tx.conn(), user.id, &user.email, Notice::MfaDisabled)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn new_recovery_codes(
+        &self,
+        identity: &Identity,
+        password: &SecretString,
+        code: &str,
+        client: &Client,
+    ) -> Result<Vec<String>, AuthError> {
+        if !identity.mfa_enabled {
+            return Err(AuthError::NotAllowed("Two-step verification is off."));
+        }
+        self.confirm_user(identity, Some(password), Some(code), client)
+            .await?;
+        let user = UserRow::from(identity);
+        let mut tx = self.db.begin_system().await?;
+        let codes = replace_recovery_codes(&mut tx, user.id).await?;
+        record_own(
+            tx.conn(),
+            Action::RecoveryCodesReplaced,
+            &user,
+            Some(client),
+            json!({}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(codes)
+    }
+}
+
+async fn replace_recovery_codes(tx: &mut SystemTx, user: UserId) -> Result<Vec<String>, AuthError> {
+    let codes = (0..RECOVERY_CODES)
+        .map(|_| recovery_code())
+        .collect::<Result<Vec<_>, _>>()?;
+    let hashes: Vec<Vec<u8>> = codes
+        .iter()
+        .map(|code| sha256(normalize_code(code).as_bytes()).to_vec())
+        .collect();
+    sqlx::query!(
+        "DELETE FROM identity.mfa_recovery_codes WHERE user_id = $1",
+        user.as_uuid()
+    )
+    .execute(tx.conn())
+    .await?;
+    sqlx::query!(
+        "INSERT INTO identity.mfa_recovery_codes (user_id, code_hash)
+         SELECT $1, unnest($2::bytea[])",
+        user.as_uuid(),
+        &hashes
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(codes)
+}
+
+/// Removes the second factor and its recovery codes.
+pub async fn remove(conn: &mut sqlx::PgConnection, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM identity.mfa_recovery_codes WHERE user_id = $1",
+        user.as_uuid()
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM identity.mfa_settings WHERE user_id = $1",
+        user.as_uuid()
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The code an authenticator app would show. For tests in other crates.
+#[doc(hidden)]
+pub fn code_for_tests(secret: &SecretString, time: u64) -> Option<String> {
+    let secret = Secret::try_from_base32(secret.expose_secret()).ok()?;
+    Some(
+        totp(secret.as_ref(), "test")
+            .ok()?
+            .generate(time)
+            .to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_the_rfc_6238_test_vectors() {
+        // Appendix B, SHA-1, last six of the eight digits.
+        let totp = totp(b"12345678901234567890", "a:b@example.com").unwrap();
+        for (time, code) in [
+            (59, "287082"),
+            (1_111_111_109, "081804"),
+            (20_000_000_000, "353130"),
+        ] {
+            assert_eq!(totp.generate(time).to_string(), code);
+            assert!(totp.check(code, time + 30).is_some());
+            assert!(totp.check(code, time + 90).is_none());
+        }
+    }
+
+    #[test]
+    fn recovery_codes_survive_careless_typing() {
+        let code = recovery_code().unwrap();
+        assert_eq!(code.len(), 19);
+        let typed = format!(" {} ", code.to_uppercase().replace('-', " "));
+        assert_eq!(normalize_code(&typed), code.replace('-', ""));
+    }
+}

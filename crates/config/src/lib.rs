@@ -28,11 +28,18 @@ pub struct Settings {
     pub redis: RedisSettings,
     /// Only processes that talk to the mail engine need this section.
     pub mail: Option<MailSettings>,
+    /// The API and the notification worker.
+    pub auth: Option<AuthSettings>,
+    /// The notification worker.
+    pub smtp: Option<SmtpSettings>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct HttpSettings {
     pub bind: SocketAddr,
+    /// Comma-separated networks whose `X-Forwarded-For` header is believed.
+    #[serde(default)]
+    pub trusted_proxies: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -57,6 +64,42 @@ pub struct MailSettings {
     pub ca_certificate_path: Option<PathBuf>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct AuthSettings {
+    /// Ed25519 private key for access tokens, PKCS#8 DER in base64.
+    pub signing_key: SecretString,
+    /// Public keys (base64, comma-separated) whose tokens are still accepted
+    /// after a rotation.
+    #[serde(default)]
+    pub previous_public_keys: String,
+    /// `id:base64` pairs, comma-separated. The first encrypts; all decrypt.
+    pub encryption_keys: SecretString,
+    /// Origin of the portal: used in links and to check the `Origin` header.
+    pub portal_url: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SmtpTls {
+    /// TLS from the first byte, usually port 465.
+    Implicit,
+    /// Refuses to continue without STARTTLS, usually port 587.
+    Starttls,
+    /// Development only.
+    None,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SmtpSettings {
+    pub host: String,
+    pub port: u16,
+    pub tls: SmtpTls,
+    pub username: Option<String>,
+    pub password: Option<SecretString>,
+    /// Sender, for example `ResellerMail <no-reply@example.com>`.
+    pub from: String,
+}
+
 impl Settings {
     pub fn load() -> Result<Self, ConfigError> {
         Self::from_source(
@@ -72,7 +115,8 @@ impl Settings {
             .set_default("environment", "development")?
             .set_default("http.bind", "0.0.0.0:8000")?
             .set_default("database.max_connections", 10)?
-            .add_source(source.try_parsing(true))
+            // Values stay text: a password such as `1e5` must not become a number.
+            .add_source(source)
             .build()?
             .try_deserialize()?;
         settings.validate()?;
@@ -95,6 +139,21 @@ impl Settings {
                     "mail.base_url must use https in production",
                 ));
             }
+        }
+        let production = self.environment == Environment::Production;
+        if let Some(auth) = &self.auth
+            && production
+            && !auth.portal_url.starts_with("https://")
+        {
+            return Err(ConfigError::Invalid(
+                "auth.portal_url must use https in production",
+            ));
+        }
+        if let Some(smtp) = &self.smtp
+            && production
+            && smtp.tls == SmtpTls::None
+        {
+            return Err(ConfigError::Invalid("smtp.tls must be on in production"));
         }
         Ok(())
     }
@@ -148,6 +207,32 @@ mod tests {
             ("RM__ENVIRONMENT", "production"),
             ("RM__MAIL__BASE_URL", "http://mail:8080"),
             ("RM__MAIL__API_KEY", "API_x"),
+        ]);
+        assert!(matches!(load(&vars), Err(ConfigError::Invalid(_))));
+    }
+
+    #[test]
+    fn numeric_text_stays_text_and_numbers_still_parse() {
+        let mut vars = BASE.to_vec();
+        vars.extend([
+            ("RM__DATABASE__MAX_CONNECTIONS", "7"),
+            ("RM__MAIL__BASE_URL", "http://mail"),
+            ("RM__MAIL__API_KEY", "1e5"),
+        ]);
+        let settings = load(&vars).unwrap();
+        assert_eq!(settings.database.max_connections, 7);
+        assert_eq!(settings.mail.unwrap().api_key.expose_secret(), "1e5");
+    }
+
+    #[test]
+    fn production_refuses_unencrypted_mail_delivery() {
+        let mut vars = BASE.to_vec();
+        vars.extend([
+            ("RM__ENVIRONMENT", "production"),
+            ("RM__SMTP__HOST", "mail"),
+            ("RM__SMTP__PORT", "25"),
+            ("RM__SMTP__TLS", "none"),
+            ("RM__SMTP__FROM", "a@example.com"),
         ]);
         assert!(matches!(load(&vars), Err(ConfigError::Invalid(_))));
     }

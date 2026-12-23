@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.mfa_settings (user_id, pending_secret, pending_expires_at)\n             VALUES ($1, $2, now() + make_interval(mins => $3))\n             ON CONFLICT (user_id) DO UPDATE SET\n                 pending_secret = EXCLUDED.pending_secret,\n                 pending_expires_at = EXCLUDED.pending_expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c1d06345d9ad2eb09fae6cd535efbcc4b1f745cdf18b0145a7904f5142f3b30e"
+}

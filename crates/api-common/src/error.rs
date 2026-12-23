@@ -1,4 +1,10 @@
-use axum::{Json, http::StatusCode, response::IntoResponse};
+use std::collections::BTreeMap;
+
+use axum::{
+    Json,
+    http::{HeaderValue, StatusCode, header},
+    response::IntoResponse,
+};
 use serde::Serialize;
 
 /// Stable, machine-readable error codes. Clients may match on these.
@@ -7,6 +13,13 @@ use serde::Serialize;
 pub enum ErrorCode {
     ValidationFailed,
     Unauthenticated,
+    InvalidCredentials,
+    /// A code from the authenticator app or a recovery code.
+    InvalidCode,
+    /// A link from an email that is wrong, used or expired.
+    InvalidLink,
+    /// The sign-in is not finished: the second factor is missing.
+    MfaRequired,
     Forbidden,
     NotFound,
     MethodNotAllowed,
@@ -19,9 +32,11 @@ pub enum ErrorCode {
 impl ErrorCode {
     pub const fn status(self) -> StatusCode {
         match self {
-            Self::ValidationFailed => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::ValidationFailed | Self::InvalidCode | Self::InvalidLink => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::Forbidden | Self::MfaRequired => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict => StatusCode::CONFLICT,
@@ -36,12 +51,18 @@ impl ErrorCode {
 pub struct ErrorBody {
     pub code: ErrorCode,
     pub message: String,
+    /// One message per invalid field.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<&'static str, String>,
 }
 
 /// Error envelope: `{"error": {"code": "...", "message": "..."}}`.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ApiError {
     pub error: ErrorBody,
+    /// Seconds, sent as the `Retry-After` header.
+    #[serde(skip)]
+    pub retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -50,8 +71,25 @@ impl ApiError {
             error: ErrorBody {
                 code,
                 message: message.into(),
+                fields: BTreeMap::new(),
             },
+            retry_after: None,
         }
+    }
+
+    pub fn invalid(field: &'static str, message: impl Into<String>) -> Self {
+        let mut error = Self::new(ErrorCode::ValidationFailed, "Check the marked fields.");
+        error.error.fields.insert(field, message.into());
+        error
+    }
+
+    pub fn rate_limited(retry_after: u64) -> Self {
+        let mut error = Self::new(
+            ErrorCode::RateLimited,
+            format!("Too many attempts. Try again in {retry_after} seconds."),
+        );
+        error.retry_after = Some(retry_after);
+        error
     }
 
     /// Logs the cause and returns a response that does not reveal it.
@@ -63,7 +101,14 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> axum::response::Response {
-        (self.error.code.status(), Json(self)).into_response()
+        let retry_after = self.retry_after;
+        let mut response = (self.error.code.status(), Json(self)).into_response();
+        if let Some(seconds) = retry_after {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        response
     }
 }
 

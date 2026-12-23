@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_sessions\n                 SET revoked_at = now(), revoke_reason = 'refresh_token_reused' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "85d653874318d0e952e5f5c16c30f6f9a79a781753e081090f9cb2f5698b023c"
+}

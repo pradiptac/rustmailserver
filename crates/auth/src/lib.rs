@@ -1,0 +1,200 @@
+//! Sign-in, sessions, second factor, password and invitation links.
+//!
+//! Knows nothing about HTTP. Every operation that changes something writes its
+//! audit entry in the same transaction.
+
+mod delay;
+mod emails;
+mod jwt;
+mod links;
+mod login;
+mod mfa;
+mod password;
+mod sessions;
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use resellermail_audit::{Action, Event};
+use resellermail_config::AuthSettings;
+use resellermail_core::{Client, UserId};
+use resellermail_crypto::{CryptoError, Sealer};
+use resellermail_notifications::{Job, QueueError};
+use resellermail_rbac::{Db, RbacError, Role, Tenant};
+use secrecy::ExposeSecret;
+use sqlx::PgConnection;
+
+pub use emails::Notice;
+pub use login::{LoginResult, Tokens};
+pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
+pub use sessions::{LoginRecord, SessionInfo, end_all as end_all_sessions};
+
+/// Lifetime of an access token.
+pub const ACCESS_TOKEN_SECONDS: u64 = 600;
+/// A refresh token that is not used for this long expires.
+pub const REFRESH_TOKEN_DAYS: i32 = 30;
+/// A session ends after this long, however active it is.
+pub const SESSION_DAYS: i32 = 90;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AuthError {
+    #[error("wrong address or password")]
+    InvalidCredentials,
+    #[error("wrong or used code")]
+    InvalidCode,
+    #[error("too many attempts; try again in {retry_after} seconds")]
+    Delayed { retry_after: u64 },
+    #[error("the session has ended")]
+    SessionEnded,
+    #[error("the link is invalid, used or expired")]
+    InvalidLink,
+    #[error("{0}")]
+    WeakPassword(&'static str),
+    #[error("{0}")]
+    NotAllowed(&'static str),
+    #[error("not found")]
+    NotFound,
+    #[error("too many password checks at once")]
+    Busy,
+    #[error("invalid auth settings: {0}")]
+    Settings(&'static str),
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    #[error(transparent)]
+    Queue(#[from] QueueError),
+    #[error(transparent)]
+    Rbac(#[from] RbacError),
+    #[error("internal error: {0}")]
+    Internal(&'static str),
+}
+
+pub struct Auth {
+    db: Db,
+    sealer: Sealer,
+    jwt: jwt::Jwt,
+    hasher: password::Hasher,
+    portal_url: String,
+}
+
+/// What the operations need to know about a user.
+struct UserRow {
+    id: UserId,
+    email: String,
+    role: Role,
+    tenant: Tenant,
+}
+
+impl Auth {
+    pub fn new(db: Db, settings: &AuthSettings) -> Result<Self, AuthError> {
+        let signing_key = STANDARD
+            .decode(settings.signing_key.expose_secret().trim())
+            .map_err(|_| AuthError::Settings("auth.signing_key is not base64"))?;
+        let url = url::Url::parse(&settings.portal_url)
+            .map_err(|_| AuthError::Settings("auth.portal_url is not a URL"))?;
+        if !url.origin().is_tuple() {
+            return Err(AuthError::Settings("auth.portal_url has no origin"));
+        }
+        Ok(Self {
+            db,
+            sealer: Sealer::new(&settings.encryption_keys)?,
+            jwt: jwt::Jwt::new(&signing_key, &settings.previous_public_keys)?,
+            hasher: password::Hasher::new()?,
+            portal_url: url.origin().ascii_serialization(),
+        })
+    }
+
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
+    pub fn sealer(&self) -> &Sealer {
+        &self.sealer
+    }
+
+    /// The origin the browser must report on requests that use the cookie.
+    pub fn portal_origin(&self) -> &str {
+        &self.portal_url
+    }
+
+    /// Queues an email about an account in the caller's transaction.
+    pub async fn notify(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+        email: &str,
+        notice: Notice<'_>,
+    ) -> Result<(), AuthError> {
+        let message = notice.message(email, &self.portal_url);
+        resellermail_notifications::enqueue(conn, &self.sealer, Some(user), &Job::Message(message))
+            .await?;
+        Ok(())
+    }
+}
+
+/// Audit entry for something a user did to their own account.
+async fn record_own(
+    conn: &mut PgConnection,
+    action: Action,
+    user: &UserRow,
+    client: Option<&Client>,
+    detail: serde_json::Value,
+) -> Result<(), sqlx::Error> {
+    resellermail_audit::record(
+        conn,
+        Event {
+            action,
+            actor: Some(user.id),
+            resource: ("user", user.id.as_uuid()),
+            tenant: user.tenant,
+            client,
+            detail,
+        },
+    )
+    .await
+}
+
+/// Lower case and trimmed, the form stored in the database. `None` if it cannot
+/// be an address.
+pub fn normalize_email(email: &str) -> Option<String> {
+    let email = email.trim().to_lowercase();
+    let (local, domain) = email.rsplit_once('@')?;
+    let valid = !local.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && email.len() <= 254
+        && !email
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || "<>,;\"\\()[]:".contains(c));
+    (valid && local.find('@').is_none()).then_some(email)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_email;
+
+    #[test]
+    fn normalizes_addresses() {
+        assert_eq!(
+            normalize_email("  Ann.Lee@Example.COM ").as_deref(),
+            Some("ann.lee@example.com")
+        );
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_single_address() {
+        for text in [
+            "",
+            "a",
+            "a@b",
+            "@example.com",
+            "a@b@example.com",
+            "a b@example.com",
+            "a@example.com\r\nBcc: x@example.com",
+            "a@example.com,b@example.com",
+            "Ann <a@example.com>",
+        ] {
+            assert_eq!(normalize_email(text), None, "{text}");
+        }
+    }
+}

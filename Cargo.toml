@@ -16,25 +16,44 @@ resellermail-database = { path = "crates/database" }
 resellermail-api-common = { path = "crates/api-common" }
 resellermail-runtime = { path = "crates/runtime" }
 resellermail-mail-engine = { path = "crates/mail-engine" }
+resellermail-crypto = { path = "crates/crypto" }
+resellermail-rbac = { path = "crates/rbac" }
+resellermail-audit = { path = "crates/audit" }
+resellermail-notifications = { path = "crates/notifications" }
+resellermail-auth = { path = "crates/auth" }
+resellermail-users = { path = "crates/users" }
 
 anyhow = "1"
+argon2 = "0.6"
 async-trait = "0.1.92"
+# Already in the tree through rustls.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 axum = "0.8.9"
+base64 = "0.23"
 config = { version = "0.15.27", default-features = false }
-redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }
+ipnet = "2.12"
+ipnetwork = "0.21"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport"] }
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 secrecy = { version = "0.10.3", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "time", "json", "ipnetwork"] }
 thiserror = "2"
+time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+totp-rs = { version = "6", default-features = false, features = ["std", "otpauth"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7.1", features = ["request-id", "trace", "timeout", "limit", "util"] }
+tower-http = { version = "0.7.1", features = ["request-id", "trace", "timeout", "limit", "util", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-utoipa = "6"
+url = "2"
+utoipa = { version = "6", features = ["time", "uuid"] }
+utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+zxcvbn = "3.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -48,3 +67,11 @@ print_stdout = "deny"
 
 [profile.release]
 strip = true
+
+# Password hashing is slow on purpose; without optimization it takes seconds.
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
+zxcvbn.opt-level = 3
+fancy-regex.opt-level = 3
+regex-automata.opt-level = 3

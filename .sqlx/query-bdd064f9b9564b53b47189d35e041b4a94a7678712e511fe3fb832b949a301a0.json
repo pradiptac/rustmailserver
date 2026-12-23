@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM identity.attempt_delays WHERE key IN\n            (SELECT key FROM identity.attempt_delays\n             WHERE updated_at < now() - interval '1 day' LIMIT 20 FOR UPDATE SKIP LOCKED)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bdd064f9b9564b53b47189d35e041b4a94a7678712e511fe3fb832b949a301a0"
+}

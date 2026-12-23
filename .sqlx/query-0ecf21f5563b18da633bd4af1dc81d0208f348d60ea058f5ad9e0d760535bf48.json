@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_sessions SET\n                   mfa_failures = mfa_failures + 1,\n                   revoked_at = CASE WHEN mfa_failures + 1 >= $2 THEN now() END,\n                   revoke_reason = CASE WHEN mfa_failures + 1 >= $2 THEN 'mfa_guessing' END\n               WHERE id = $1 AND revoked_at IS NULL\n               RETURNING revoked_at IS NOT NULL AS \"ended!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0ecf21f5563b18da633bd4af1dc81d0208f348d60ea058f5ad9e0d760535bf48"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.user_sessions (id, user_id, stage, ip, user_agent, expires_at)\n             VALUES ($1, $2, $3, $4, $5, now() + make_interval(mins => $6))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Inet",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c67d07674695ad249a160109febfb42e8db6961722b539cce7e9015ea51f61f5"
+}

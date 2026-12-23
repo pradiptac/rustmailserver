@@ -1,0 +1,485 @@
+//! Test fixture: a private copy of the database with two complete tenants.
+
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    str::FromStr,
+    sync::{Arc, OnceLock},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use argon2::{Algorithm, Argon2, Params, Version, password_hash::PasswordHasher};
+use aws_lc_rs::{rand::SystemRandom, signature::Ed25519KeyPair};
+use axum::{
+    Router,
+    body::Body,
+    extract::ConnectInfo,
+    http::{HeaderMap, Request, StatusCode, header},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use resellermail_api::{AppState, Limits, router};
+use resellermail_auth::{Auth, code_for_tests};
+use resellermail_config::AuthSettings;
+use resellermail_notifications::{Job, Message, claim, finish};
+use resellermail_rbac::Db;
+use secrecy::SecretString;
+use serde_json::{Value, json};
+use sqlx::{
+    Connection, PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+pub const PASSWORD: &str = "orbit-lantern-violet-42";
+pub const PORTAL: &str = "https://portal.test";
+const TEMPLATE: &str = "resellermail_platform";
+
+fn env(name: &str) -> String {
+    std::env::var(name)
+        .unwrap_or_else(|_| panic!("{name} is not set; use scripts/test-integration.sh"))
+}
+
+fn password_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| {
+        let params = Params::new(19 * 1024, 2, 1, None).unwrap();
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password(PASSWORD.as_bytes())
+            .unwrap()
+            .to_string()
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct User {
+    pub id: Uuid,
+    pub email: String,
+    pub role: &'static str,
+}
+
+#[derive(Clone, Copy)]
+pub enum Home {
+    Platform,
+    Master(Uuid),
+    Reseller(Uuid),
+    Customer(Uuid),
+}
+
+#[derive(Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Value,
+}
+
+impl Reply {
+    pub fn code(&self) -> &str {
+        self.body["error"]["code"].as_str().unwrap_or("")
+    }
+    pub fn data(&self) -> &Value {
+        &self.body["data"]
+    }
+    pub fn token(&self) -> String {
+        self.data()["access_token"].as_str().unwrap().to_owned()
+    }
+    /// Value of the refresh cookie.
+    pub fn cookie(&self) -> Option<String> {
+        let cookie = self.headers.get(header::SET_COOKIE)?.to_str().unwrap();
+        let value = cookie.strip_prefix("rm_refresh=")?.split(';').next()?;
+        Some(value.to_owned())
+    }
+    #[track_caller]
+    pub fn expect(self, status: u16) -> Self {
+        assert_eq!(self.status.as_u16(), status, "{}", self.body);
+        self
+    }
+    #[track_caller]
+    pub fn expect_error(self, status: u16, code: &str) -> Self {
+        assert_eq!(
+            (self.status.as_u16(), self.code()),
+            (status, code),
+            "{}",
+            self.body
+        );
+        self
+    }
+}
+
+pub struct Call<'a> {
+    world: &'a World,
+    method: String,
+    path: String,
+    headers: HeaderMap,
+    body: Option<Value>,
+    peer: IpAddr,
+}
+
+impl Call<'_> {
+    pub fn token(self, token: &str) -> Self {
+        self.header("authorization", &format!("Bearer {token}"))
+    }
+    pub fn header(mut self, name: &'static str, value: &str) -> Self {
+        self.headers.insert(name, value.parse().unwrap());
+        self
+    }
+    pub fn json(mut self, body: Value) -> Self {
+        self.body = Some(body);
+        self
+    }
+    pub fn from(mut self, ip: IpAddr) -> Self {
+        self.peer = ip;
+        self
+    }
+    pub async fn send(self) -> Reply {
+        let mut request = Request::builder()
+            .method(self.method.as_str())
+            .uri(&self.path);
+        for (name, value) in &self.headers {
+            request = request.header(name, value);
+        }
+        let body = match &self.body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        let mut request = request.body(body).unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(self.peer, 40_000)));
+        let response = self.world.router.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let bytes = axum::body::to_bytes(body, 1 << 22).await.unwrap();
+        Reply {
+            status: parts.status,
+            headers: parts.headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+}
+
+pub struct World {
+    pub router: Router,
+    pub auth: Arc<Auth>,
+    /// Superuser connection: sees everything and can move time.
+    pub root: PgPool,
+    /// The role the application uses, without going through its code.
+    pub app: PgPool,
+    pub signing_key: Vec<u8>,
+    /// Address of this test's client. Random, so tests do not share limits.
+    pub ip: IpAddr,
+}
+
+/// One tenant tree: a master, two resellers under it and their customers.
+pub struct Tree {
+    pub master: Uuid,
+    pub master_admin: User,
+    pub reseller: Uuid,
+    pub reseller_admin: User,
+    pub reseller_staff: User,
+    pub sibling: Uuid,
+    pub sibling_admin: User,
+    pub customer: Uuid,
+    pub customer_admin: User,
+    pub customer_staff: User,
+    pub sibling_customer_admin: User,
+    pub master_customer_admin: User,
+}
+
+impl Tree {
+    pub fn users(&self) -> Vec<&User> {
+        vec![
+            &self.master_admin,
+            &self.reseller_admin,
+            &self.reseller_staff,
+            &self.sibling_admin,
+            &self.customer_admin,
+            &self.customer_staff,
+            &self.sibling_customer_admin,
+            &self.master_customer_admin,
+        ]
+    }
+}
+
+pub fn random_ip() -> IpAddr {
+    let [a, b, c, ..] = *Uuid::new_v4().as_bytes();
+    IpAddr::V4(Ipv4Addr::new(10, a, b, c))
+}
+
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+pub fn code(secret: &str, offset_steps: i64) -> String {
+    let time = unix_now().checked_add_signed(offset_steps * 30).unwrap();
+    code_for_tests(&SecretString::from(secret), time).unwrap()
+}
+
+impl World {
+    pub async fn new() -> Self {
+        let redis = redis::Client::open(env("TEST_REDIS_URL")).unwrap();
+        Self::with_redis(redis).await
+    }
+
+    pub async fn with_redis(redis: redis::Client) -> Self {
+        // A copy of the migrated database, so that no test sees another.
+        let admin = env("TEST_ADMIN_DATABASE_URL");
+        let name = format!("test_{}", Uuid::new_v4().simple());
+        let mut connection = sqlx::PgConnection::connect(&admin).await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "CREATE DATABASE {name} TEMPLATE {TEMPLATE}"
+        )))
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        connection.close().await.unwrap();
+        let pool = |url: String| {
+            let options = PgConnectOptions::from_str(&url).unwrap().database(&name);
+            PgPoolOptions::new()
+                .max_connections(6)
+                .connect_lazy_with(options)
+        };
+        let app = pool(env("TEST_DATABASE_URL"));
+
+        let signing_key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        let settings = AuthSettings {
+            signing_key: STANDARD.encode(&signing_key).into(),
+            previous_public_keys: String::new(),
+            encryption_keys: format!("t1:{}", STANDARD.encode([7; 32])).into(),
+            portal_url: PORTAL.into(),
+        };
+        let auth = Auth::new(Db::new(app.clone()), &settings).unwrap();
+        let limits = Limits::new(redis).unwrap();
+        // One proxy network, for the tests of forwarded addresses.
+        let state = AppState::new(auth, limits, vec!["192.0.2.0/24".parse().unwrap()]);
+        Self {
+            auth: Arc::clone(&state.auth),
+            router: router(state, Vec::new()),
+            root: pool(admin),
+            app,
+            signing_key,
+            ip: random_ip(),
+        }
+    }
+
+    pub async fn reseller(&self, parent: Option<Uuid>) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO reseller.resellers (id, kind, parent_id, name) VALUES ($1, $2, $3, 'R')",
+        )
+        .bind(id)
+        .bind(if parent.is_some() {
+            "reseller"
+        } else {
+            "master"
+        })
+        .bind(parent)
+        .execute(&self.root)
+        .await
+        .unwrap();
+        id
+    }
+
+    pub async fn customer(&self, reseller: Option<Uuid>) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO customer.customers (id, reseller_id, name) VALUES ($1, $2, 'C')")
+            .bind(id)
+            .bind(reseller)
+            .execute(&self.root)
+            .await
+            .unwrap();
+        id
+    }
+
+    /// An active user with [`PASSWORD`].
+    pub async fn user(&self, home: Home, role: &'static str) -> User {
+        let id = Uuid::now_v7();
+        let email = format!("{}@{}.test", role.to_lowercase(), id.simple());
+        let (kind, reseller, customer) = match home {
+            Home::Platform => ("platform", None, None),
+            Home::Master(id) => ("master", Some(id), None),
+            Home::Reseller(id) => ("reseller", Some(id), None),
+            Home::Customer(id) => ("customer", None, Some(id)),
+        };
+        sqlx::query(
+            "INSERT INTO identity.users (id, tenant_kind, reseller_id, customer_id, email,
+                 display_name, status, password_hash)
+             VALUES ($1, $2, $3, $4, $5, 'Test User', 'active', $6)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(reseller)
+        .bind(customer)
+        .bind(&email)
+        .bind(password_hash())
+        .execute(&self.root)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO identity.user_roles (user_id, tenant_kind, role) VALUES ($1, $2, $3)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(role)
+        .execute(&self.root)
+        .await
+        .unwrap();
+        User { id, email, role }
+    }
+
+    pub async fn tree(&self) -> Tree {
+        let master = self.reseller(None).await;
+        let reseller = self.reseller(Some(master)).await;
+        let sibling = self.reseller(Some(master)).await;
+        let customer = self.customer(Some(reseller)).await;
+        let sibling_customer = self.customer(Some(sibling)).await;
+        let master_customer = self.customer(Some(master)).await;
+        Tree {
+            master_admin: self.user(Home::Master(master), "MASTER_RESELLER").await,
+            reseller_admin: self.user(Home::Reseller(reseller), "RESELLER_ADMIN").await,
+            reseller_staff: self.user(Home::Reseller(reseller), "RESELLER_STAFF").await,
+            sibling_admin: self.user(Home::Reseller(sibling), "RESELLER_ADMIN").await,
+            customer_admin: self.user(Home::Customer(customer), "CUSTOMER_ADMIN").await,
+            customer_staff: self.user(Home::Customer(customer), "CUSTOMER_STAFF").await,
+            sibling_customer_admin: self
+                .user(Home::Customer(sibling_customer), "CUSTOMER_ADMIN")
+                .await,
+            master_customer_admin: self
+                .user(Home::Customer(master_customer), "CUSTOMER_ADMIN")
+                .await,
+            master,
+            reseller,
+            sibling,
+            customer,
+        }
+    }
+
+    pub fn call(&self, method: &str, path: &str) -> Call<'_> {
+        Call {
+            world: self,
+            method: method.into(),
+            path: path.into(),
+            headers: HeaderMap::new(),
+            body: None,
+            peer: self.ip,
+        }
+    }
+    pub fn get(&self, path: &str) -> Call<'_> {
+        self.call("GET", path)
+    }
+    pub fn post(&self, path: &str, body: Value) -> Call<'_> {
+        self.call("POST", path).json(body)
+    }
+
+    pub async fn login(&self, email: &str, password: &str) -> Reply {
+        self.post(
+            "/api/v1/auth/login",
+            json!({"email": email, "password": password}),
+        )
+        .send()
+        .await
+    }
+
+    pub async fn refresh(&self, cookie: &str) -> Reply {
+        self.call("POST", "/api/v1/auth/refresh")
+            .header("cookie", &format!("rm_refresh={cookie}"))
+            .header("origin", PORTAL)
+            .send()
+            .await
+    }
+
+    /// Complete sign-in, including the setup of a second factor if the role
+    /// requires it. Returns the final reply.
+    pub async fn sign_in_reply(&self, user: &User) -> Reply {
+        let reply = self.login(&user.email, PASSWORD).await.expect(200);
+        if reply.data()["stage"] != "mfa_setup" {
+            assert_eq!(reply.data()["stage"], "active");
+            return reply;
+        }
+        let secret = self.begin_mfa(&reply.token(), json!({})).await;
+        let done = self
+            .post("/api/v1/me/mfa/confirm", json!({"code": code(&secret, -1)}))
+            .token(&reply.token())
+            .send()
+            .await
+            .expect(200);
+        Reply {
+            status: done.status,
+            body: json!({"data": done.data()["sign_in"]}),
+            headers: done.headers,
+        }
+    }
+
+    pub async fn sign_in(&self, user: &User) -> String {
+        self.sign_in_reply(user).await.token()
+    }
+
+    /// Starts the setup and returns the secret.
+    pub async fn begin_mfa(&self, token: &str, body: Value) -> String {
+        let reply = self
+            .post("/api/v1/me/mfa/setup", body)
+            .token(token)
+            .send()
+            .await
+            .expect(200);
+        reply.data()["secret"].as_str().unwrap().to_owned()
+    }
+
+    /// Does the worker's job and returns the emails it would send.
+    pub async fn deliver(&self) -> Vec<Message> {
+        let mut sent = Vec::new();
+        while let Some(claimed) = claim(self.auth.db(), self.auth.sealer()).await.unwrap() {
+            let mut tx = self.auth.db().begin_system().await.unwrap();
+            match claimed.job.unwrap() {
+                Job::Message(message) => sent.push(message),
+                Job::ResetRequest { email } => {
+                    self.auth
+                        .handle_reset_request(&mut tx, &email)
+                        .await
+                        .unwrap();
+                }
+            }
+            finish(&mut tx, claimed.id).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        sent
+    }
+
+    /// Runs SQL as superuser, for example to let time pass.
+    pub async fn sql(&self, sql: &'static str) {
+        sqlx::raw_sql(sql).execute(&self.root).await.unwrap();
+    }
+
+    pub async fn count(&self, sql: &'static str, id: Uuid) -> i64 {
+        sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&self.root)
+            .await
+            .unwrap()
+    }
+
+    pub async fn audited(&self, action: &str, user: Uuid) -> bool {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM audit.audit_logs WHERE action = $1 AND resource_id = $2)",
+        )
+        .bind(action)
+        .bind(user)
+        .fetch_one(&self.root)
+        .await
+        .unwrap()
+    }
+}
+
+/// The token of the link in an email.
+pub fn link_token(message: &Message, page: &str) -> String {
+    let start = format!("{PORTAL}/{page}#token=");
+    let rest = message.text.split_once(&start).expect("no link").1;
+    rest.split_whitespace().next().unwrap().to_owned()
+}
