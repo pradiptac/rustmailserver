@@ -18,3 +18,4 @@ resellermail-crypto.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 tokio.workspace = true
+tracing.workspace = true

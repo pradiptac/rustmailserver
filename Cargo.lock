@@ -2009,6 +2009,7 @@ dependencies = [
  "resellermail-rbac",
  "resellermail-runtime",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

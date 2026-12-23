@@ -54,11 +54,11 @@ async fn adjust(w: &World, token: &str, id: Uuid, key: &str, body: Value) -> Rep
 }
 
 fn credit(amount: i64, reference: &str) -> Value {
-    json!({"direction": "credit", "amount_minor": amount, "reference": reference})
+    json!({"kind": "correction", "direction": "credit", "amount_minor": amount, "reference": reference})
 }
 
 fn debit(amount: i64, reference: &str) -> Value {
-    json!({"direction": "debit", "amount_minor": amount, "reference": reference})
+    json!({"kind": "correction", "direction": "debit", "amount_minor": amount, "reference": reference})
 }
 
 async fn set_limit(w: &World, token: &str, id: Uuid, limit: i64) -> Reply {
@@ -225,16 +225,28 @@ async fn wrong_entries_are_refused() {
         ("k", credit(1, &long)),
         (
             "k",
-            json!({"direction": "credit", "amount_minor": 1.5, "reference": "x"}),
-        ),
-        ("k", json!({"direction": "credit", "amount_minor": 1})),
-        (
-            "k",
-            json!({"direction": "top_up", "amount_minor": 1, "reference": "x"}),
+            json!({"kind": "correction", "direction": "credit", "amount_minor": 1.5, "reference": "x"}),
         ),
         (
             "k",
-            json!({"direction": "credit", "amount_minor": 1, "reference": "x", "description": ""}),
+            json!({"kind": "correction", "direction": "credit", "amount_minor": 1}),
+        ),
+        (
+            "k",
+            json!({"kind": "correction", "direction": "top_up", "amount_minor": 1, "reference": "x"}),
+        ),
+        (
+            "k",
+            json!({"kind": "correction", "direction": "credit", "amount_minor": 1, "reference": "x", "description": ""}),
+        ),
+        // Whether money arrived is never guessed.
+        (
+            "k",
+            json!({"direction": "credit", "amount_minor": 1, "reference": "x"}),
+        ),
+        (
+            "k",
+            json!({"kind": "payment", "direction": "debit", "amount_minor": 1, "reference": "x"}),
         ),
     ] {
         adjust(&w, &p.master, id, key, body)
@@ -388,4 +400,48 @@ async fn wallets_stay_hidden_without_row_policies() {
             .await
             .expect_error(404, "NOT_FOUND");
     }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn money_that_arrived_differs_from_a_correction() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    let id = p.t.reseller;
+    let payment =
+        json!({"kind": "payment", "direction": "credit", "amount_minor": 70, "reference": "U"});
+    for _ in 0..2 {
+        let reply = adjust(&w, &p.master, id, "k", payment.clone())
+            .await
+            .expect(201);
+        assert_eq!(reply.data()["kind"], "manual_payment");
+    }
+    // The same request cannot become something else, nor the transfer another one.
+    adjust(&w, &p.master, id, "k", credit(70, "U"))
+        .await
+        .expect_error(409, "CONFLICT");
+    adjust(&w, &p.master, id, "k2", payment)
+        .await
+        .expect_error(409, "CONFLICT");
+    let reply = adjust(&w, &p.master, id, "k3", credit(5, "V"))
+        .await
+        .expect(201);
+    assert_eq!(reply.data()["kind"], "manual_credit");
+    assert_eq!(balance(&w, id).await, 75);
+    books_are_right(&w).await;
+}
+
+/// Otherwise the receipt voucher would fail after the payment.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn no_top_up_before_the_platform_can_issue_a_voucher() {
+    let w = World::new().await;
+    let p = people(&w).await;
+    can_be_invoiced(&w, p.t.master).await;
+    w.sql("DELETE FROM billing.tax_settings").await;
+    top_up(&w, &p.master, p.t.master, "k", 5000)
+        .await
+        .expect_error(409, "CONFLICT");
+    let asked = "SELECT count(*) FROM billing.payment_requests WHERE buyer_reseller_id = $1";
+    assert_eq!(w.count(asked, p.t.master).await, 0);
 }

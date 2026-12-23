@@ -291,7 +291,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(
                 Reseller,
                 "wallets:manage",
-                json!({"direction": "credit", "amount_minor": 100, "reference": "{new}"}),
+                json!({"kind": "payment", "direction": "credit", "amount_minor": 100, "reference": "{new}"}),
             ),
         ),
         (
@@ -473,9 +473,14 @@ fn any_body(route: &str) -> Value {
     if route.starts_with("GET") || route.starts_with("DELETE") {
         return Value::Null;
     }
+    let kind = if route.ends_with("/adjustments") {
+        "payment"
+    } else {
+        "reseller"
+    };
     json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
-           "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
+           "permissions": [], "kind": kind, "name": "A", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
            "csv": "", "direction": "credit", "amount_minor": 100, "reference": "x",
            "credit_limit_minor": 0,
@@ -589,6 +594,8 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/forwarders/{id}",
     "PATCH /api/v1/forwarders/{id}",
     "DELETE /api/v1/forwarders/{id}",
+    "GET /api/v1/wallets/{id}",
+    "GET /api/v1/wallets/{id}/entries",
     "GET /api/v1/invoices",
     "GET /api/v1/invoices/{id}",
     "GET /api/v1/charges",

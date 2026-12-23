@@ -1,6 +1,6 @@
 //! The job loops. A library, so that the integration tests can run them.
 
-use std::time::Duration;
+use std::{convert::Infallible, time::Duration};
 
 use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
@@ -10,6 +10,7 @@ use tokio::task::JoinSet;
 
 /// A renewal may wait for a wallet that others use, so several run at once.
 const RENEWALS: usize = 2;
+const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// Down once the balance of a wallet differs from its ledger.
@@ -40,6 +41,17 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
             async move { worker.renew_once().await }
         }));
     }
+    let invoices = worker.clone();
+    loops.spawn(repeat(HOUR, move || {
+        let worker = invoices.clone();
+        async move {
+            // Looks at all charges, so a fault waits an hour as well.
+            Ok::<_, Infallible>(worker.invoice_once().await.unwrap_or_else(|error| {
+                tracing::error!(%error, "cannot write the monthly invoices");
+                false
+            }))
+        }
+    }));
     loops.spawn(repeat(DAY, move || {
         let worker = worker.clone();
         // Nothing more to do today, whatever the result.

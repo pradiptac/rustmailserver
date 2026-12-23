@@ -869,7 +869,7 @@ async fn a_reseller_with_money_or_debts_stays_open() {
     let empty = w.reseller(Some(t.master)).await;
     let wallet = format!("wallets/{empty}/adjustments");
     let close = format!("resellers/{empty}/close");
-    let enter = |direction: &str, amount: i64, reference: &str| json!({"direction": direction, "amount_minor": amount, "reference": reference});
+    let enter = |direction: &str, amount: i64, reference: &str| json!({"kind": "correction", "direction": direction, "amount_minor": amount, "reference": reference});
     post(&w, &master, &wallet, enter("credit", 500, "a"))
         .await
         .expect(201);
@@ -1115,7 +1115,7 @@ async fn money_renewals_closing_and_moving_never_block_each_other() {
                 1 => (&master, t.reseller),
                 _ => (&master, t.sibling),
             };
-            let body = json!({"direction": "credit", "amount_minor": 60_000,
+            let body = json!({"kind": "payment", "direction": "credit", "amount_minor": 60_000,
                 "reference": format!("r{n}")});
             expect(post(&w, token, &format!("wallets/{id}/adjustments"), body).await);
         }
@@ -1209,6 +1209,50 @@ async fn the_job_loops_renew_what_becomes_due() {
     }
     running.abort();
     assert_eq!(charges(&w, id).await.len(), 2);
+}
+
+/// One charge that cannot be on an invoice holds up neither the other invoices
+/// nor the renewals.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_job_loops_write_the_invoices_of_last_month() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 1_000_000).await;
+    fill(&w, t.master, 1_000_000).await;
+    let good = subscribe(&w, t.customer, plan, 0).await;
+    let other = w.customer(Some(t.reseller)).await;
+    let bad = subscribe(&w, other, plan, 0).await;
+    run(&w).await;
+    w.sql("UPDATE billing.charges SET created_at = created_at - interval '40 days'")
+        .await;
+    sqlx::query("UPDATE billing.charges SET sac = NULL WHERE subscription_id = $1")
+        .bind(bad)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    let idle = Duration::from_millis(50);
+    let running = tokio::spawn(resellermail_billing_worker::work(w.billing_worker(), idle));
+    let invoiced = "SELECT count(*) FROM billing.document_items i
+                    JOIN billing.charges c ON c.id = i.charge_id WHERE c.subscription_id = $1";
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if w.count(invoiced, good).await == 1 {
+            break;
+        }
+    }
+    assert_eq!(w.count(invoiced, good).await, 1);
+    assert_eq!(w.count(invoiced, bad).await, 0);
+    let third = w.customer(Some(t.reseller)).await;
+    let third = subscribe(&w, third, plan, 0).await;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if charges(&w, third).await.len() == 2 {
+            break;
+        }
+    }
+    assert!(!running.is_finished());
+    running.abort();
+    assert_eq!(charges(&w, third).await.len(), 2);
 }
 
 /// A fault keeps the subscription as it is and is tried again later.

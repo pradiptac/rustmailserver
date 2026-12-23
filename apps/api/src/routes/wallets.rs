@@ -1,6 +1,8 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_billing::wallets::{Adjustment, Direction, TopUp, Wallet, WalletEntry};
+use resellermail_billing::wallets::{
+    Adjustment, AdjustmentKind, Direction, TopUp, Wallet, WalletEntry,
+};
 use resellermail_core::ResellerId;
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -8,18 +10,18 @@ use utoipa::ToSchema;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, IdempotencyKey, PageParams, Params, SignedIn},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, PageParams, Params, SignedIn},
     limits,
 };
 
 /// The prepaid money of a reseller.
 #[utoipa::path(get, path = "/api/v1/wallets/{id}", tag = "wallets",
-    params(("id" = Uuid, Path, description = "Reseller")), security(("access_token" = [])),
+    params(("id" = Uuid, Path, description = "Reseller")), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Wallet>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Wallet>> {
     let data = state.wallets.get(&actor, ResellerId::from_uuid(id)).await?;
@@ -29,12 +31,12 @@ pub async fn get(
 /// Everything that changed the balance, newest first.
 #[utoipa::path(get, path = "/api/v1/wallets/{id}/entries", tag = "wallets",
     params(("id" = Uuid, Path, description = "Reseller"), PageParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<WalletEntry>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn entries(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
     Params(params): Params<PageParams>,
 ) -> Result<ListResponse<WalletEntry>> {
@@ -53,11 +55,13 @@ pub async fn entries(
 
 #[derive(Deserialize, ToSchema)]
 pub struct AdjustWallet {
+    /// `payment` if money arrived, `correction` if not.
+    kind: AdjustmentKind,
     direction: Direction,
     /// In paise.
     amount_minor: i64,
     /// For example the number of a bank transfer. Each one can be entered once
-    /// as credit and once as debit.
+    /// as payment, once as credit and once as debit.
     reference: String,
     description: Option<String>,
 }
@@ -83,6 +87,7 @@ pub async fn adjust(
     let who = actor.user_id.to_string();
     state.limits.check(limits::WALLET, &who).await?;
     let wanted = Adjustment {
+        kind: body.kind,
         direction: body.direction,
         amount: body.amount_minor,
         reference: body.reference,
