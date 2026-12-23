@@ -12,7 +12,9 @@
 pub mod charge;
 pub mod emails;
 pub mod money;
+pub mod orders;
 pub mod period;
+pub mod plans;
 pub mod prices;
 pub mod quote;
 pub mod renew;
@@ -24,9 +26,15 @@ pub mod wallet;
 pub mod wallets;
 pub mod work;
 
-use resellermail_auth::AuthError;
-use resellermail_rbac::RbacError;
+use std::sync::Arc;
+
+use resellermail_audit::Action;
+use resellermail_auth::{Auth, AuthError};
+use resellermail_core::Client;
+use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx};
 use resellermail_tenants::TenantError;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
 use charge::Buyer;
 
@@ -73,5 +81,49 @@ impl From<TenantError> for BillingError {
             TenantError::Database(error) => Self::Database(error),
             TenantError::Data(what) => Self::Data(what),
         }
+    }
+}
+
+/// The same for a plan that does not exist and one that is not offered here.
+pub(crate) const NOT_FOR_SALE: BillingError = BillingError::Invalid {
+    field: "plan",
+    message: "This plan is not for sale here with this interval and these further mailboxes.",
+};
+
+/// What signed-in users can see and do.
+#[derive(Clone)]
+pub struct Billing {
+    auth: Arc<Auth>,
+}
+
+impl Billing {
+    pub const fn new(auth: Arc<Auth>) -> Self {
+        Self { auth }
+    }
+
+    async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, BillingError> {
+        actor.require(needs)?;
+        Ok(self.auth.db().begin(actor.scope()).await?)
+    }
+
+    /// An audit entry of the user's own tenant, which nobody below it can read.
+    async fn record(
+        &self,
+        conn: &mut PgConnection,
+        actor: &Identity,
+        action: Action,
+        resource: (&'static str, Uuid),
+        client: &Client,
+        detail: serde_json::Value,
+    ) -> Result<(), sqlx::Error> {
+        let event = resellermail_audit::Event {
+            action,
+            actor: Some(actor.user_id),
+            resource,
+            tenant: actor.tenant,
+            client: Some(client),
+            detail,
+        };
+        resellermail_audit::record(conn, event).await
     }
 }

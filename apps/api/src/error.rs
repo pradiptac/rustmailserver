@@ -125,19 +125,17 @@ impl From<MailboxError> for Failure {
 
 impl From<BillingError> for Failure {
     fn from(error: BillingError) -> Self {
+        let conflict = |message| ApiError::new(ErrorCode::Conflict, message);
         Self(match error {
             BillingError::NotFound => not_found(),
             BillingError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
-            BillingError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            BillingError::Conflict(message) => conflict(message),
             BillingError::Invalid { field, message } => ApiError::invalid(field, message),
-            BillingError::NoProfile(_) => ApiError::new(
-                ErrorCode::Conflict,
-                "A billing address is missing. Enter it first, or ask your seller.",
-            ),
-            BillingError::NoPrice(_) => ApiError::new(
-                ErrorCode::Conflict,
-                "This plan is not for sale here at the moment.",
-            ),
+            // Without saying whose.
+            BillingError::NoProfile(_) => {
+                conflict("A billing address is missing. It has to be entered first.")
+            }
+            BillingError::NoPrice(_) => conflict("This is not for sale."),
             BillingError::Rbac(error) => return error.into(),
             BillingError::Auth(error) => return error.into(),
             other => ApiError::internal(other),

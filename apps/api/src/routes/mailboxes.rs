@@ -67,9 +67,9 @@ pub struct CreateMailbox {
     /// Stored only as a hash.
     #[schema(value_type = String, format = Password)]
     password: SecretString,
-    /// 1 GiB if absent, at most 10 GiB.
+    /// At most what the subscription allows; 1 GiB or that if absent.
     quota_bytes: Option<i64>,
-    /// At most 20 further names in the same domain.
+    /// Further names in the same domain, as many as the subscription allows.
     #[serde(default)]
     aliases: Vec<String>,
 }
@@ -187,7 +187,7 @@ pub async fn delete(
 
 #[derive(Deserialize, ToSchema)]
 pub struct SetAliases {
-    /// At most 20 names in the domain of the mailbox, complete or without the
+    /// Names in the domain of the mailbox, complete or without the
     /// part after @.
     aliases: Vec<String>,
 }

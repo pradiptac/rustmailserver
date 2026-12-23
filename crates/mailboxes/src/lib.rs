@@ -9,6 +9,7 @@
 mod address;
 mod forwarders;
 mod import;
+mod limits;
 mod manage;
 mod work;
 
@@ -28,15 +29,13 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// Until subscriptions decide it (Phase 6).
-const MAX_MAILBOXES: i64 = 200;
 const MIB: i64 = 1024 * 1024;
 const MIN_QUOTA: i64 = 10 * MIB;
-const MAX_QUOTA: i64 = 10 * 1024 * MIB;
+// The largest that a plan can have. What a customer may have is in `limits`.
+const MAX_QUOTA: i64 = 1024 * 1024 * MIB;
 const DEFAULT_QUOTA: i64 = 1024 * MIB;
-const MAX_ALIASES: usize = 20;
+const MAX_ALIASES: usize = 100;
 const MAX_DESTINATIONS: usize = 5;
-const MAX_FORWARDERS: i64 = 20;
 /// How long a deleted mailbox can be restored.
 const KEEP_DAYS: i32 = 30;
 

@@ -9,7 +9,10 @@ mod domains;
 mod forwarders;
 mod mail_nodes;
 mod mailboxes;
+mod plans;
+mod prices;
 mod resellers;
+mod subscriptions;
 mod users;
 mod wallets;
 
@@ -80,6 +83,17 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(plans::list, plans::create))
+        .routes(routes!(plans::get, plans::change))
+        .routes(routes!(prices::list, prices::set))
+        .routes(routes!(prices::end))
+        .routes(routes!(subscriptions::list, subscriptions::order))
+        .routes(routes!(subscriptions::preview_order))
+        .routes(routes!(subscriptions::get))
+        .routes(routes!(subscriptions::preview_change))
+        .routes(routes!(subscriptions::change))
+        .routes(routes!(subscriptions::cancel))
+        .routes(routes!(subscriptions::resume))
         .routes(routes!(audit::search))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))

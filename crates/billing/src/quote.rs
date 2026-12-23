@@ -245,6 +245,16 @@ pub async fn covers(
 /// They are charged with the next start; `lines` is empty if there are none.
 /// Needs the system scope and the lock of the customer.
 pub async fn owed(conn: &mut PgConnection, customer: Uuid) -> Result<Vec<Line>, BillingError> {
+    owed_as(conn, customer, None).await
+}
+
+/// The same days, but at the price of another plan if one is given: for when
+/// nobody sells the old one any more.
+pub async fn owed_as(
+    conn: &mut PgConnection,
+    customer: Uuid,
+    plan: Option<&Wanted>,
+) -> Result<Vec<Line>, BillingError> {
     let row = sqlx::query!(
         r#"SELECT s.id, s.period_end AS "end!", s.anchor_day AS "anchor!",
                   CASE s.status WHEN 'blocked' THEN $2::bigint
@@ -261,7 +271,10 @@ pub async fn owed(conn: &mut PgConnection, customer: Uuid) -> Result<Vec<Line>, 
     let Some(row) = row.filter(|row| row.days > 0) else {
         return Ok(Vec::new());
     };
-    let used = current(conn, row.id).await?;
+    let used = match plan {
+        Some(plan) => *plan,
+        None => current(conn, row.id).await?,
+    };
     let anchor = u8::try_from(row.anchor).map_err(|_| BillingError::Data("anchor day"))?;
     let unpaid = Period::after(row.end, anchor, used.interval)?;
     let days = Period {
