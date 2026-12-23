@@ -151,6 +151,23 @@ impl FromRequestParts<AppState> for QueuedId {
     }
 }
 
+/// The `Idempotency-Key` header, if there is one.
+pub struct IdempotencyKey(pub Option<String>);
+
+impl FromRequestParts<AppState> for IdempotencyKey {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, Failure> {
+        let Some(value) = parts.headers.get("idempotency-key") else {
+            return Ok(Self(None));
+        };
+        let key = value.to_str().map_err(|_| {
+            ApiError::invalid("Idempotency-Key", "Use only letters, digits and signs.")
+        })?;
+        Ok(Self(Some(key.to_owned())))
+    }
+}
+
 pub struct Params<T>(pub T);
 
 impl<T: DeserializeOwned> FromRequestParts<AppState> for Params<T> {

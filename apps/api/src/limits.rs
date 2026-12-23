@@ -34,6 +34,12 @@ pub const INVITE: Limit = limit("invite", 100, 3600);
 pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
+/// New mailboxes and forwarding addresses per user.
+pub const MAILBOX: Limit = limit("mailbox", 300, 3600);
+/// New passwords of mailboxes per user. Each is hashed.
+pub const MAILBOX_PASSWORD: Limit = limit("mailbox-password", 60, 3600);
+/// Each hashes up to 200 passwords.
+pub const IMPORT: Limit = limit("import", 10, 3600);
 /// Asking for a check of a domain, per user.
 pub const CHECK: Limit = limit("check", 60, 600);
 /// Calls to Cloudflare per user. Each brings a token, so this also keeps the

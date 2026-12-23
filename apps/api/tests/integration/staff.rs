@@ -7,29 +7,32 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    matrix::active_domain,
+    matrix::{Mail, active_domain, mail_in},
     world::{Home, PASSWORD, Reply, Tree, User, World, code, link_token},
 };
 
-const RESELLER_GRANTS: [&str; 5] = [
+const RESELLER_GRANTS: [&str; 6] = [
     "audit:read",
     "customers:manage",
     "domains:manage",
+    "mailboxes:manage",
     "users:manage",
     "users:support",
 ];
-const MASTER_GRANTS: [&str; 6] = [
+const MASTER_GRANTS: [&str; 7] = [
     "audit:read",
     "customers:manage",
     "domains:manage",
+    "mailboxes:manage",
     "resellers:manage",
     "users:manage",
     "users:support",
 ];
 /// What the role alone includes.
-const STAFF_BASIS: [&str; 4] = [
+const STAFF_BASIS: [&str; 5] = [
     "customers:read",
     "domains:read",
+    "mailboxes:read",
     "resellers:read",
     "users:read",
 ];
@@ -181,6 +184,9 @@ struct Targets {
     invited: Uuid,
     reseller: Uuid,
     domain: Uuid,
+    /// In another domain, whose name is this.
+    mail: Mail,
+    mail_domain: String,
 }
 
 /// In an order in which every request succeeds with all permissions.
@@ -196,6 +202,8 @@ fn routes(t: &Targets) -> Vec<Route> {
     let customer = |rest: &str| format!("/customers/{}{rest}", t.customer);
     let reseller = |rest: &str| format!("/resellers/{}{rest}", t.reseller);
     let domain = |rest: &str| format!("/domains/{}{rest}", t.domain);
+    let mailbox = |rest: &str| format!("/mailboxes/{}{rest}", t.mail.mailbox);
+    let forwarder = |rest: &str| format!("/forwarders/{}{rest}", t.mail.forwarder);
     let none = || Value::Null;
     let name = || json!({"name": "New name"});
     let abuse = || json!({"reason": "abuse"});
@@ -211,6 +219,11 @@ fn routes(t: &Targets) -> Vec<Route> {
         reseller(""),
         "/domains".into(),
         domain(""),
+        "/mailboxes".into(),
+        mailbox(""),
+        "/forwarders".into(),
+        forwarder(""),
+        format!("/mailboxes/imports/{}", t.mail.import),
     ] {
         all.push(route(None, "GET", path, none(), 200));
     }
@@ -247,6 +260,34 @@ fn routes(t: &Targets) -> Vec<Route> {
         route(needs, "POST", domain("/suspend"), abuse(), 200),
         route(needs, "POST", domain("/restore"), none(), 200),
         route(needs, "DELETE", domain(""), none(), 204),
+    ]);
+
+    let needs = Some("mailboxes:manage");
+    let at = |name: &str| format!("{name}@{}", t.mail_domain);
+    let new = json!({"address": at("ben"), "password": PASSWORD});
+    let new_forwarder = json!({"address": at("sales"), "destinations": ["out@example.org"]});
+    let csv = json!({"csv": format!("address\n{}\n", at("carla"))});
+    let aliases = json!({"aliases": ["info"]});
+    let password = json!({"password": PASSWORD});
+    let destinations = json!({"destinations": ["new@example.org"]});
+    all.extend([
+        route(needs, "POST", "/mailboxes".into(), new, 202),
+        route(needs, "POST", "/mailboxes/import".into(), csv, 202),
+        route(
+            needs,
+            "PATCH",
+            mailbox(""),
+            json!({"display_name": "N"}),
+            200,
+        ),
+        route(needs, "PUT", mailbox("/aliases"), aliases, 200),
+        route(needs, "POST", mailbox("/password"), password, 202),
+        route(needs, "POST", mailbox("/suspend"), abuse(), 200),
+        route(needs, "POST", mailbox("/restore"), none(), 200),
+        route(needs, "DELETE", mailbox(""), none(), 202),
+        route(needs, "POST", "/forwarders".into(), new_forwarder, 202),
+        route(needs, "PATCH", forwarder(""), destinations, 200),
+        route(needs, "DELETE", forwarder(""), none(), 204),
     ]);
 
     let needs = Some("customers:manage");
@@ -306,8 +347,15 @@ async fn each_permission_opens_exactly_its_routes() {
             let (_, token) = staff(&w, admin, home, granted).await;
             let customer = w.customer(Some(tree.reseller)).await;
             let domain = active_domain(&w, customer, node).await;
+            let with_mail = active_domain(&w, customer, node).await;
             let targets = Targets {
                 domain,
+                mail: mail_in(&w, customer, with_mail).await,
+                mail_domain: sqlx::query_scalar("SELECT name FROM mail.domains WHERE id = $1")
+                    .bind(with_mail)
+                    .fetch_one(&w.root)
+                    .await
+                    .unwrap(),
                 home: home_id,
                 customer,
                 person: w.user(Home::Customer(customer), "CUSTOMER_STAFF").await.id,
@@ -586,7 +634,6 @@ async fn nothing_outside_the_list_can_be_granted() {
             .expect_error(422, "VALIDATION_FAILED");
     }
     for user in [
-        &tree.customer_staff,
         &tree.customer_admin,
         &tree.reseller_admin,
         &tree.master_admin,
@@ -596,6 +643,12 @@ async fn nothing_outside_the_list_can_be_granted() {
         for permission in MASTER_GRANTS {
             let reply = grant(&w, &platform, user.id, &[permission]).await;
             assert_eq!(reply.status, 422, "{permission} for {}", user.role);
+        }
+    }
+    for permission in RESELLER_GRANTS {
+        if permission != "mailboxes:manage" {
+            let reply = grant(&w, &platform, tree.customer_staff.id, &[permission]).await;
+            assert_eq!(reply.status, 422, "{permission} for customer staff");
         }
     }
     assert_eq!(state(&w).await, before);
@@ -645,6 +698,7 @@ async fn permissions_work_and_end_at_once() {
             "audit:read",
             "customers:read",
             "domains:read",
+            "mailboxes:read",
             "resellers:read",
             "users:read",
             "users:support"

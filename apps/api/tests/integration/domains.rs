@@ -13,12 +13,12 @@ use crate::{
     world::{Home, Reply, World},
 };
 
-async fn admin_of(w: &World, customer: Uuid) -> String {
+pub async fn admin_of(w: &World, customer: Uuid) -> String {
     let user = w.user(Home::Customer(customer), "CUSTOMER_ADMIN").await;
     w.sign_in(&user).await
 }
 
-async fn platform(w: &World) -> String {
+pub async fn platform(w: &World) -> String {
     w.sign_in(&w.user(Home::Platform, "SUPER_ADMIN").await)
         .await
 }
@@ -28,7 +28,7 @@ async fn add(w: &World, token: &str, name: &str) -> Reply {
     w.post("/api/v1/domains", body).token(token).send().await
 }
 
-async fn act(w: &World, token: &str, id: &str, action: &str) -> Reply {
+pub async fn act(w: &World, token: &str, id: &str, action: &str) -> Reply {
     let body = match action {
         "suspend" => json!({"reason": "abuse"}),
         _ => json!({}),
@@ -51,16 +51,16 @@ async fn show(w: &World, token: &str, id: &str) -> Reply {
     w.get(&path).token(token).send().await
 }
 
-async fn read(w: &World, token: &str, id: &str) -> Value {
+pub async fn read(w: &World, token: &str, id: &str) -> Value {
     show(w, token, id).await.expect(200).data().clone()
 }
 
-fn id_of(domain: &Value) -> String {
+pub fn id_of(domain: &Value) -> String {
     domain["id"].as_str().unwrap().to_owned()
 }
 
 /// Adds a domain, publishes the proof and lets the worker set it up.
-async fn active(w: &World, token: &str, name: &str) -> String {
+pub async fn active(w: &World, token: &str, name: &str) -> String {
     let domain = add(w, token, name).await.expect(201).data().clone();
     w.internet.publish(&domain["records"][0]);
     w.provision().await;
@@ -70,7 +70,7 @@ async fn active(w: &World, token: &str, name: &str) -> String {
 }
 
 /// A world with a mail node and a signed-in customer administrator.
-async fn world() -> (World, Uuid, String) {
+pub async fn world() -> (World, Uuid, String) {
     let w = World::new().await;
     w.check_node().await;
     let customer = w.customer(None).await;
@@ -143,6 +143,7 @@ async fn a_domain_goes_from_claim_to_correct_records() {
     let shown = read(&w, &token, &id).await;
     assert_eq!(shown["status"], "active");
     assert_eq!(shown["dns_ok"], false);
+    assert_eq!(shown["sending_since"], Value::Null);
     assert_eq!(shown["expires_at"], Value::Null);
     assert!(shown["verified_at"].is_string());
     assert_eq!(w.engine.has("example.com"), Some(true));
@@ -165,6 +166,7 @@ async fn a_domain_goes_from_claim_to_correct_records() {
     w.provision().await;
     let shown = read(&w, &token, &id).await;
     assert_eq!(shown["dns_ok"], true);
+    assert!(shown["sending_since"].is_string());
     assert!(states(&shown).iter().all(|(_, state)| state == "verified"));
     // From now on once a day.
     assert!(row(&w, &id).await.2 > 80_000.0);
@@ -544,7 +546,11 @@ async fn suspensions_do_not_wait_behind_slow_claims() {
     .await
     .unwrap();
     w.internet.zones.lock().unwrap().slow = Duration::from_secs(2);
-    let running = tokio::spawn(work(w.worker(), Duration::from_millis(50)));
+    let running = tokio::spawn(work(
+        w.worker(),
+        w.mailbox_worker(),
+        Duration::from_millis(50),
+    ));
     tokio::time::sleep(Duration::from_millis(300)).await;
     act(&w, &boss, &id, "suspend").await.expect(200);
     delete(&w, &token, &other).await.expect(204);

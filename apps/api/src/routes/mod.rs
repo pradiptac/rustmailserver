@@ -6,7 +6,9 @@ mod audit;
 mod auth;
 mod customers;
 mod domains;
+mod forwarders;
 mod mail_nodes;
+mod mailboxes;
 mod resellers;
 mod users;
 
@@ -59,6 +61,24 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(domains::restore))
         .routes(routes!(domains::cloudflare_preview))
         .routes(routes!(domains::cloudflare_apply))
+        .routes(routes!(mailboxes::list, mailboxes::create))
+        .routes(routes!(mailboxes::import))
+        .routes(routes!(mailboxes::import_state))
+        .routes(routes!(
+            mailboxes::get,
+            mailboxes::change,
+            mailboxes::delete
+        ))
+        .routes(routes!(mailboxes::set_aliases))
+        .routes(routes!(mailboxes::reset_password))
+        .routes(routes!(mailboxes::suspend))
+        .routes(routes!(mailboxes::restore))
+        .routes(routes!(forwarders::list, forwarders::create))
+        .routes(routes!(
+            forwarders::get,
+            forwarders::change,
+            forwarders::delete
+        ))
         .routes(routes!(audit::search))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))

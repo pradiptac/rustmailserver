@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use axum::{
     Json,
@@ -51,9 +51,10 @@ impl ErrorCode {
 pub struct ErrorBody {
     pub code: ErrorCode,
     pub message: String,
-    /// One message per invalid field.
+    /// One message per invalid field. In an import the names are `row.column`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub fields: BTreeMap<&'static str, String>,
+    #[schema(value_type = BTreeMap<String, String>)]
+    pub fields: BTreeMap<Cow<'static, str>, String>,
 }
 
 /// Error envelope: `{"error": {"code": "...", "message": "..."}}`.
@@ -78,8 +79,19 @@ impl ApiError {
     }
 
     pub fn invalid(field: &'static str, message: impl Into<String>) -> Self {
+        Self::invalid_fields([(field, message)])
+    }
+
+    pub fn invalid_fields<F, M>(fields: impl IntoIterator<Item = (F, M)>) -> Self
+    where
+        F: Into<Cow<'static, str>>,
+        M: Into<String>,
+    {
         let mut error = Self::new(ErrorCode::ValidationFailed, "Check the marked fields.");
-        error.error.fields.insert(field, message.into());
+        error.error.fields = fields
+            .into_iter()
+            .map(|(field, message)| (field.into(), message.into()))
+            .collect();
         error
     }
 

@@ -42,6 +42,8 @@ text_enum!(Permission {
     CustomersManage = "customers:manage",
     DomainsRead = "domains:read",
     DomainsManage = "domains:manage",
+    MailboxesRead = "mailboxes:read",
+    MailboxesManage = "mailboxes:manage",
     MailNodesRead = "mail-nodes:read",
     MailQueueManage = "mail-queue:manage",
 });
@@ -63,6 +65,7 @@ impl Permission {
                 Self::ResellersManage
                     | Self::CustomersManage
                     | Self::DomainsManage
+                    | Self::MailboxesManage
                     | Self::UsersManage
                     | Self::UsersSupport
                     | Self::AuditRead
@@ -71,10 +74,14 @@ impl Permission {
                 self,
                 Self::CustomersManage
                     | Self::DomainsManage
+                    | Self::MailboxesManage
                     | Self::UsersManage
                     | Self::UsersSupport
                     | Self::AuditRead
             ),
+            (Role::CustomerStaff, TenantKind::Customer) => {
+                matches!(self, Self::MailboxesRead | Self::MailboxesManage)
+            }
             _ => false,
         }
     }

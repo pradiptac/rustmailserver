@@ -1,0 +1,734 @@
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+use resellermail_audit::{Action, Event};
+use resellermail_core::CustomerId;
+use resellermail_mail_engine::{
+    AccountRef, AccountSettings, AccountState, CreateAccountRequest, EngineDomainId,
+    EngineForwarderId, ForwarderRequest, MailEngine, MailError,
+};
+use resellermail_nodes::Failure;
+use resellermail_rbac::{Db, SystemTx, Tenant};
+use secrecy::SecretString;
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{MailboxAccess, MailboxError};
+
+const DAY: f64 = 24.0 * 3600.0;
+const HOUR: f64 = 3600.0;
+/// Another worker takes over after this time. Longer than any step.
+const LEASE_SECONDS: f64 = 120.0;
+const STEP_TIMEOUT: Duration = Duration::from_secs(90);
+/// Snapshots of the usage are kept for this long.
+const SNAPSHOT_DAYS: i32 = 90;
+
+/// What one job loop works on, so that no kind of work waits for another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    /// Only blocking, deleting and new passwords.
+    Urgent,
+    Mailboxes,
+    /// Forwarding addresses, and the daily comparison of whole domains.
+    Rest,
+}
+
+/// Brings mailboxes and forwarding addresses into the state that the database
+/// asks for. Every step can be repeated.
+#[derive(Clone)]
+pub struct Worker {
+    db: Db,
+    engine: Arc<dyn MailEngine>,
+    /// Name of the mail node that `engine` talks to.
+    node: Arc<str>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum StepError {
+    #[error(transparent)]
+    Mail(#[from] MailError),
+    #[error("the mail server no longer has this mailbox")]
+    Missing,
+    #[error("no result in time")]
+    Timeout,
+    #[error(transparent)]
+    Mailbox(#[from] MailboxError),
+}
+
+impl From<sqlx::Error> for StepError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Mailbox(error.into())
+    }
+}
+
+impl StepError {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Mail(error) => Failure::from(error).as_str(),
+            Self::Missing => "missing",
+            Self::Timeout => "timeout",
+            Self::Mailbox(_) => "internal",
+        }
+    }
+}
+
+/// 10 s, 20 s, 40 s, ... up to one hour.
+fn backoff(failures: i16) -> f64 {
+    f64::from(10 << i32::from(failures.clamp(0, 9))).min(HOUR)
+}
+
+struct Claimed {
+    id: Uuid,
+    customer_id: Uuid,
+    address: String,
+    local_part: String,
+    display_name: Option<String>,
+    quota_bytes: i64,
+    /// Without the domain.
+    aliases: Vec<String>,
+    access: String,
+    domain_engine_id: String,
+    engine_id: Option<String>,
+    password_hash: Option<String>,
+    revision: i64,
+    server_work: bool,
+    purging: bool,
+    /// Until a deleted mailbox is destroyed.
+    seconds_left: Option<f64>,
+    failures: i16,
+    /// To notice a request that arrives during the work.
+    next_run_at: OffsetDateTime,
+}
+
+impl Claimed {
+    fn account(&self, id: &str) -> AccountRef {
+        AccountRef {
+            id: id.to_owned(),
+            address: self.address.clone(),
+        }
+    }
+    fn domain(&self) -> EngineDomainId {
+        EngineDomainId(self.domain_engine_id.clone())
+    }
+    fn quota(&self) -> u64 {
+        self.quota_bytes.unsigned_abs()
+    }
+}
+
+struct ClaimedForwarder {
+    id: Uuid,
+    customer_id: Uuid,
+    address: String,
+    local_part: String,
+    destinations: Vec<String>,
+    deleting: bool,
+    /// The customer is blocked for abuse.
+    refused: bool,
+    domain_engine_id: String,
+    engine_id: Option<String>,
+    /// None: a call to the mail server was not confirmed.
+    on_server: Option<bool>,
+    revision: i64,
+    failures: i16,
+    next_run_at: OffsetDateTime,
+}
+
+impl Worker {
+    pub fn new(db: Db, engine: Arc<dyn MailEngine>, node: &str) -> Self {
+        Self {
+            db,
+            engine,
+            node: node.into(),
+        }
+    }
+
+    /// Does what is due first. `false` if there is nothing. `Err` means that the
+    /// result could not be stored; the work comes back.
+    pub async fn run_once(&self, lane: Lane) -> Result<bool, sqlx::Error> {
+        match lane {
+            Lane::Urgent => self.run_mailbox(true).await,
+            Lane::Mailboxes => self.run_mailbox(false).await,
+            Lane::Rest => Ok(self.run_forwarder().await? || self.run_comparison().await?),
+        }
+    }
+
+    // Mailboxes -------------------------------------------------------------
+
+    async fn run_mailbox(&self, urgent_only: bool) -> Result<bool, sqlx::Error> {
+        let Some(mailbox) = self.claim(urgent_only).await? else {
+            return Ok(false);
+        };
+        let result = tokio::time::timeout(STEP_TIMEOUT, self.step(&mailbox))
+            .await
+            .unwrap_or(Err(StepError::Timeout));
+        let (next, error) = match result {
+            Ok(next) => (next, None),
+            Err(error) => {
+                tracing::warn!(mailbox_id = %mailbox.id, %error,
+                    failures = mailbox.failures + 1, "mailbox step failed");
+                (backoff(mailbox.failures), Some(error.kind()))
+            }
+        };
+        let mut tx = self.db.begin_system().await?;
+        // A request that came in meanwhile keeps its time.
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET
+                 leased_until = NULL,
+                 next_run_at = CASE WHEN next_run_at = $2
+                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,
+                 failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
+                 last_error = $4
+             WHERE id = $1",
+            mailbox.id,
+            mailbox.next_run_at,
+            next,
+            error
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn claim(&self, urgent_only: bool) -> Result<Option<Claimed>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let id = sqlx::query_scalar!(
+            "WITH due AS (
+                 SELECT m.id FROM mail.mailboxes m
+                 JOIN mail.domains d ON d.id = m.domain_id
+                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                 WHERE n.name = $1 AND m.status <> 'deleted' AND m.next_run_at <= now()
+                   AND (m.leased_until IS NULL OR m.leased_until <= now())
+                   AND (m.urgent OR NOT $3)
+                 ORDER BY m.urgent DESC, m.server_work DESC, m.next_run_at
+                 LIMIT 1 FOR UPDATE OF m SKIP LOCKED
+             )
+             UPDATE mail.mailboxes m SET leased_until = now() + make_interval(secs => $2)
+             FROM due WHERE m.id = due.id RETURNING m.id",
+            &*self.node,
+            LEASE_SECONDS,
+            urgent_only
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let claimed = match id {
+            // A statement of its own: it sees the revision and what belongs to
+            // it, also of the customer, at one moment.
+            Some(id) => {
+                sqlx::query_as!(
+                    Claimed,
+                    r#"
+                    SELECT m.id, m.customer_id, v.address AS "address!", m.local_part,
+                        m.display_name, m.quota_bytes, 
+                        ARRAY(SELECT a.local_part FROM mail.addresses a
+                              WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
+                        v.access AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
+                        m.password_hash, m.revision, m.server_work, m.failures, m.next_run_at,
+                        m.status = 'purging' AS "purging!",
+                        extract(epoch FROM m.purge_at - now())::float8 AS seconds_left
+                    FROM mail.mailboxes m
+                    JOIN mail.mailbox_details v ON v.id = m.id
+                    JOIN mail.domains d ON d.id = m.domain_id
+                    WHERE m.id = $1
+                    "#,
+                    id
+                )
+                .fetch_optional(tx.conn())
+                .await?
+            }
+            None => None,
+        };
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    /// Returns the seconds until the next visit.
+    async fn step(&self, mailbox: &Claimed) -> Result<f64, StepError> {
+        if mailbox.purging || mailbox.seconds_left.is_some_and(|left| left <= 0.0) {
+            return self.purge(mailbox).await;
+        }
+        let access = MailboxAccess::parse(&mailbox.access)?;
+        let mut hash = mailbox.password_hash.as_deref().map(SecretString::from);
+        let account = match &mailbox.engine_id {
+            Some(id) => mailbox.account(id),
+            None => {
+                let password = hash.clone().ok_or(MailboxError::Data("password"))?;
+                let request = CreateAccountRequest {
+                    domain_id: mailbox.domain(),
+                    local_part: mailbox.local_part.clone(),
+                    owner_ref: mailbox.id,
+                    password,
+                    quota_bytes: mailbox.quota(),
+                };
+                let made = self.engine.create_account(request).await?;
+                // Before the first settings: these remove the mark by which a
+                // lost account is found again.
+                self.store_account(mailbox, &made.value).await?;
+                // One from an interrupted attempt may have an older password.
+                if made.created {
+                    hash = None;
+                }
+                made.value
+            }
+        };
+        let settings = AccountSettings {
+            display_name: mailbox.display_name.clone(),
+            quota_bytes: mailbox.quota(),
+            aliases: mailbox.aliases.clone(),
+            access: access.into(),
+        };
+        // Nothing opens with an old password, and nothing delays blocking.
+        let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending);
+        let work = async {
+            if let Some(hash) = hash.as_ref().filter(|_| opens) {
+                self.engine.set_password(&account, hash).await?;
+            }
+            let state = self.engine.configure_account(&account, &settings).await?;
+            if let Some(hash) = hash.as_ref().filter(|_| !opens) {
+                self.engine.set_password(&account, hash).await?;
+            }
+            Ok::<_, MailError>(state)
+        };
+        match work.await {
+            Ok(state) => {
+                self.applied(mailbox, state).await?;
+                Ok(mailbox.seconds_left.unwrap_or(DAY).min(DAY))
+            }
+            Err(MailError::NotFound) => {
+                self.missing(mailbox).await?;
+                Err(StepError::Missing)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn store_account(
+        &self,
+        mailbox: &Claimed,
+        account: &AccountRef,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET engine_id = $2 WHERE id = $1",
+            mailbox.id,
+            account.id
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        tracing::info!(mailbox_id = %mailbox.id, "mailbox created on the mail server");
+        Ok(())
+    }
+
+    /// The server has everything that was claimed. Later changes stay pending.
+    async fn applied(&self, mailbox: &Claimed, state: AccountState) -> Result<(), sqlx::Error> {
+        if state.changed && !mailbox.server_work {
+            tracing::warn!(mailbox_id = %mailbox.id,
+                "the mail server had other settings than the platform; corrected");
+        }
+        let used = i64::try_from(state.used_bytes).unwrap_or(i64::MAX);
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET
+                 status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
+                 missing_since = NULL,
+                 password_hash = CASE WHEN password_hash = $4 THEN NULL ELSE password_hash END,
+                 urgent = urgent AND (revision <> $2
+                     OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
+             WHERE id = $1 AND status IN ('provisioning', 'active')",
+            mailbox.id,
+            mailbox.revision,
+            used,
+            mailbox.password_hash
+        )
+        .execute(tx.conn())
+        .await?;
+        sqlx::query!(
+            "INSERT INTO mail.mailbox_usage_snapshots
+                 (mailbox_id, customer_id, day, used_bytes, quota_bytes)
+             VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3, $4)
+             ON CONFLICT (mailbox_id, day) DO UPDATE
+                 SET used_bytes = excluded.used_bytes, quota_bytes = excluded.quota_bytes",
+            mailbox.id,
+            mailbox.customer_id,
+            used,
+            mailbox.quota_bytes
+        )
+        .execute(tx.conn())
+        .await?;
+        sqlx::query!(
+            "DELETE FROM mail.mailbox_usage_snapshots
+             WHERE mailbox_id = $1 AND day < (now() AT TIME ZONE 'UTC')::date - $2::int",
+            mailbox.id,
+            SNAPSHOT_DAYS
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    async fn missing(&self, mailbox: &Claimed) -> Result<(), sqlx::Error> {
+        tracing::error!(mailbox_id = %mailbox.id, "the mail server no longer has this mailbox");
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET missing_since = coalesce(missing_since, now()) WHERE id = $1",
+            mailbox.id
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    async fn purge(&self, mailbox: &Claimed) -> Result<f64, StepError> {
+        if !mailbox.purging {
+            // From here on nobody can take the deletion back.
+            let mut tx = self.db.begin_system().await?;
+            let begun = sqlx::query!(
+                "UPDATE mail.mailboxes SET status = 'purging'
+                 WHERE id = $1 AND status IN ('provisioning', 'active') AND purge_at <= now()",
+                mailbox.id
+            )
+            .execute(tx.conn())
+            .await?
+            .rows_affected();
+            tx.commit().await?;
+            if begun == 0 {
+                // Restored at the last moment.
+                return Ok(0.0);
+            }
+        }
+        let account = match &mailbox.engine_id {
+            Some(id) => Some(mailbox.account(id)),
+            // Perhaps created by an attempt that was interrupted.
+            None => {
+                let (domain, name) = (mailbox.domain(), &mailbox.local_part);
+                self.engine
+                    .find_new_account(&domain, name, mailbox.id)
+                    .await?
+            }
+        };
+        if let Some(account) = account {
+            self.engine.delete_account(&account).await?;
+        }
+        let mut tx = self.db.begin_system().await?;
+        let ended = sqlx::query!(
+            "UPDATE mail.mailboxes
+             SET status = 'deleted', deleted_at = now(), password_hash = NULL, urgent = false
+             WHERE id = $1 AND status = 'purging'",
+            mailbox.id
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if ended > 0 {
+            sqlx::query!(
+                "DELETE FROM mail.addresses WHERE mailbox_id = $1",
+                mailbox.id
+            )
+            .execute(tx.conn())
+            .await?;
+            sqlx::query!(
+                "DELETE FROM mail.mailbox_usage_snapshots WHERE mailbox_id = $1",
+                mailbox.id
+            )
+            .execute(tx.conn())
+            .await?;
+            let resource = ("mailbox", mailbox.id);
+            let (customer, address) = (mailbox.customer_id, &mailbox.address);
+            record(&mut tx, Action::MailboxDeleted, resource, customer, address).await?;
+        }
+        tx.commit().await?;
+        tracing::info!(mailbox_id = %mailbox.id, "mailbox destroyed");
+        Ok(DAY)
+    }
+
+    // Forwarding addresses --------------------------------------------------
+
+    async fn run_forwarder(&self) -> Result<bool, sqlx::Error> {
+        let Some(forwarder) = self.claim_forwarder().await? else {
+            return Ok(false);
+        };
+        let result = tokio::time::timeout(STEP_TIMEOUT, self.step_forwarder(&forwarder))
+            .await
+            .unwrap_or(Err(StepError::Timeout));
+        let (next, error) = match result {
+            Ok(()) => (DAY, None),
+            Err(error) => {
+                tracing::warn!(forwarder_id = %forwarder.id, %error,
+                    failures = forwarder.failures + 1, "forwarding address step failed");
+                (backoff(forwarder.failures), Some(error.kind()))
+            }
+        };
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders SET
+                 leased_until = NULL,
+                 next_run_at = CASE WHEN next_run_at = $2
+                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,
+                 failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
+                 last_error = $4
+             WHERE id = $1",
+            forwarder.id,
+            forwarder.next_run_at,
+            next,
+            error
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn claim_forwarder(&self) -> Result<Option<ClaimedForwarder>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let id = sqlx::query_scalar!(
+            "WITH due AS (
+                 SELECT f.id FROM mail.mail_forwarders f
+                 JOIN mail.domains d ON d.id = f.domain_id
+                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                 WHERE n.name = $1 AND f.status <> 'deleted' AND f.next_run_at <= now()
+                   AND (f.leased_until IS NULL OR f.leased_until <= now())
+                 ORDER BY f.server_work DESC, f.next_run_at
+                 LIMIT 1 FOR UPDATE OF f SKIP LOCKED
+             )
+             UPDATE mail.mail_forwarders f SET leased_until = now() + make_interval(secs => $2)
+             FROM due WHERE f.id = due.id RETURNING f.id",
+            &*self.node,
+            LEASE_SECONDS
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let claimed = match id {
+            Some(id) => {
+                sqlx::query_as!(
+                    ClaimedForwarder,
+                    r#"
+                    SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS "address!",
+                        f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
+                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, true)
+                            = 'refused' AS "refused!",
+                        d.engine_id AS "domain_engine_id!", f.engine_id, f.on_server, f.revision,
+                        f.failures, f.next_run_at
+                    FROM mail.mail_forwarders f
+                    JOIN mail.domains d ON d.id = f.domain_id
+                    JOIN customer.customers c ON c.id = f.customer_id
+                    WHERE f.id = $1
+                    "#,
+                    id
+                )
+                .fetch_optional(tx.conn())
+                .await?
+            }
+            None => None,
+        };
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    async fn step_forwarder(&self, forwarder: &ClaimedForwarder) -> Result<(), StepError> {
+        let wanted = !forwarder.deleting && !forwarder.refused;
+        if wanted || (forwarder.on_server != Some(false) && forwarder.engine_id.is_none()) {
+            // From here on the state is unknown until the server confirms it. If
+            // the answer to an earlier call was lost, repeating it is the way to
+            // learn the ID, also of an address that has to go.
+            self.store_forwarder(forwarder, None).await?;
+            let request = ForwarderRequest {
+                domain_id: EngineDomainId(forwarder.domain_engine_id.clone()),
+                local_part: forwarder.local_part.clone(),
+                owner_ref: forwarder.id,
+                destinations: forwarder.destinations.clone(),
+            };
+            let id = self.engine.provide_forwarder(request).await?;
+            self.store_forwarder(forwarder, Some(&id)).await?;
+            if wanted {
+                self.forwarder_applied(forwarder, true).await?;
+                return Ok(());
+            }
+            self.engine.delete_forwarder(&id, forwarder.id).await?;
+        } else if let Some(id) = &forwarder.engine_id {
+            let id = EngineForwarderId(id.clone());
+            self.engine.delete_forwarder(&id, forwarder.id).await?;
+        }
+        if !forwarder.deleting {
+            self.forwarder_applied(forwarder, false).await?;
+            return Ok(());
+        }
+        let mut tx = self.db.begin_system().await?;
+        let ended = sqlx::query!(
+            "UPDATE mail.mail_forwarders
+             SET status = 'deleted', deleted_at = now(), engine_id = NULL, on_server = false
+             WHERE id = $1 AND status = 'deleting'",
+            forwarder.id
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if ended > 0 {
+            sqlx::query!(
+                "DELETE FROM mail.addresses WHERE forwarder_id = $1",
+                forwarder.id
+            )
+            .execute(tx.conn())
+            .await?;
+            let resource = ("forwarder", forwarder.id);
+            let (customer, address) = (forwarder.customer_id, &forwarder.address);
+            record(
+                &mut tx,
+                Action::ForwarderDeleted,
+                resource,
+                customer,
+                address,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// `None` before a call whose answer may get lost.
+    async fn store_forwarder(
+        &self,
+        forwarder: &ClaimedForwarder,
+        id: Option<&EngineForwarderId>,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders
+             SET on_server = NULL, engine_id = coalesce($2, engine_id) WHERE id = $1",
+            forwarder.id,
+            id.map(|id| id.0.as_str())
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    async fn forwarder_applied(
+        &self,
+        forwarder: &ClaimedForwarder,
+        on_server: bool,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders
+             SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3
+             WHERE id = $1",
+            forwarder.id,
+            on_server,
+            forwarder.revision
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    // Comparison ------------------------------------------------------------
+
+    /// Looks once a day for mailboxes that only the mail server knows.
+    async fn run_comparison(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        // After a failure it is due again in an hour.
+        let domain = sqlx::query!(
+            r#"WITH due AS (
+                   SELECT d.id FROM mail.domains d
+                   JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                   WHERE n.name = $1 AND d.status = 'active'
+                     AND (d.mailboxes_compared_at IS NULL
+                          OR d.mailboxes_compared_at <= now() - interval '1 day')
+                   ORDER BY d.mailboxes_compared_at NULLS FIRST
+                   LIMIT 1 FOR NO KEY UPDATE OF d SKIP LOCKED
+               )
+               UPDATE mail.domains d SET mailboxes_compared_at = now() - interval '23 hours'
+               FROM due WHERE d.id = due.id
+               RETURNING d.id, d.name, d.engine_id AS "engine_id!""#,
+            &*self.node
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let Some(domain) = domain else {
+            return Ok(false);
+        };
+        // Known before or after: mailboxes come and go meanwhile.
+        let mut known = self.known(domain.id).await?;
+        let engine_id = EngineDomainId(domain.engine_id);
+        let listing = self.engine.list_accounts(&engine_id);
+        let listed = match tokio::time::timeout(STEP_TIMEOUT, listing).await {
+            Ok(Ok(listed)) => listed,
+            Ok(Err(error)) => {
+                tracing::warn!(domain_id = %domain.id, %error, "cannot compare mailboxes");
+                return Ok(true);
+            }
+            Err(_) => {
+                tracing::warn!(domain_id = %domain.id, "comparing mailboxes took too long");
+                return Ok(true);
+            }
+        };
+        known.extend(self.known(domain.id).await?);
+        let unknown = listed
+            .iter()
+            .filter(|address| {
+                let name = address
+                    .rsplit_once('@')
+                    .map_or(address.as_str(), |(name, _)| name);
+                !known.contains(name)
+            })
+            .count();
+        if unknown > 0 {
+            tracing::error!(domain_id = %domain.id, unknown,
+                "the mail server has mailboxes that the platform does not know");
+        }
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE mail.domains SET unknown_mailboxes = $2, mailboxes_compared_at = now()
+             WHERE id = $1",
+            domain.id,
+            i32::try_from(unknown).unwrap_or(i32::MAX)
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn known(&self, domain: Uuid) -> Result<BTreeSet<String>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let known = sqlx::query_scalar!(
+            "SELECT local_part FROM mail.mailboxes WHERE domain_id = $1 AND status <> 'deleted'",
+            domain
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(known.into_iter().collect())
+    }
+}
+
+async fn record(
+    tx: &mut SystemTx,
+    action: Action,
+    resource: (&'static str, Uuid),
+    customer: Uuid,
+    address: &str,
+) -> Result<(), sqlx::Error> {
+    let event = Event {
+        action,
+        actor: None,
+        resource,
+        tenant: Tenant::Customer(CustomerId::from_uuid(customer)),
+        client: None,
+        detail: json!({"address": address}),
+    };
+    resellermail_audit::record(tx.conn(), event).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_longer_after_each_failure_up_to_an_hour() {
+        let waits: Vec<f64> = [0, 1, 2, 8, 9, 1000].map(backoff).into();
+        assert_eq!(waits, [10.0, 20.0, 40.0, 2560.0, 3600.0, 3600.0]);
+    }
+}

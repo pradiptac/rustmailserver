@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n         SET revision = revision + 1, urgent = urgent OR $2, next_run_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad0ca31952498bfb147c56c3fd16d18fee7389cc1de469fdfb2044c180a86f6d"
+}

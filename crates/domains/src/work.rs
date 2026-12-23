@@ -495,6 +495,16 @@ impl Worker {
         for (expected, finding) in &findings {
             store(&mut tx, domain.id, expected, finding).await?;
         }
+        if may_send(&findings) {
+            // Once and for all: later faults are shown but stop nobody's mail.
+            sqlx::query!(
+                "UPDATE mail.domains SET sending_since = now()
+                 WHERE id = $1 AND status = 'active' AND sending_since IS NULL",
+                domain.id
+            )
+            .execute(tx.conn())
+            .await?;
+        }
         tx.commit().await?;
         Ok(findings
             .into_iter()
@@ -538,6 +548,19 @@ async fn store(
     .execute(tx.conn())
     .await?;
     Ok(())
+}
+
+/// Without SPF and DKIM, mail would arrive as spam and harm the server's name.
+fn may_send(findings: &[(ExpectedRecord, Finding)]) -> bool {
+    [RecordPurpose::Spf, RecordPurpose::Dkim]
+        .iter()
+        .all(|purpose| {
+            let mut found = findings.iter().filter(|(e, _)| e.purpose == *purpose);
+            let first = found
+                .next()
+                .is_some_and(|(_, f)| f.state == RecordState::Verified);
+            first && found.all(|(_, f)| f.state == RecordState::Verified)
+        })
 }
 
 fn next_check(states: &[RecordState], seconds: f64) -> Duration {
@@ -624,6 +647,39 @@ mod tests {
         assert_eq!(of(RecordPurpose::Spf), [("example.com", SPF)]);
         assert_eq!(of(RecordPurpose::Dkim).len(), 2);
         assert_eq!(of(RecordPurpose::Dmarc), [("_dmarc.example.com", DMARC)]);
+    }
+
+    #[test]
+    fn sending_needs_spf_and_every_dkim_key() {
+        use RecordPurpose::{Dkim, Dmarc, Spf};
+        use RecordState::{Missing, Verified};
+        let of = |states: &[(RecordPurpose, RecordState)]| {
+            let findings: Vec<_> = states
+                .iter()
+                .map(|&(purpose, state)| {
+                    let expected = ExpectedRecord {
+                        purpose,
+                        name: String::new(),
+                        value: String::new(),
+                    };
+                    let finding = Finding {
+                        state,
+                        found: Vec::new(),
+                        suggestion: None,
+                    };
+                    (expected, finding)
+                })
+                .collect();
+            may_send(&findings)
+        };
+        let right = [(Spf, Verified), (Dkim, Verified), (Dkim, Verified)];
+        assert!(of(&right));
+        assert!(of(&[right.as_slice(), &[(Dmarc, Missing)]].concat()));
+        assert!(!of(&right[..1]));
+        assert!(!of(&right[1..]));
+        assert!(!of(&[(Spf, Verified), (Dkim, Verified), (Dkim, Missing)]));
+        assert!(!of(&[(Spf, Missing), (Dkim, Verified)]));
+        assert!(!of(&[(RecordPurpose::Ownership, Verified)]));
     }
 
     #[test]

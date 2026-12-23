@@ -234,6 +234,8 @@ pub struct FakeEngine {
     pub fails: Mutex<Option<MailError>>,
     /// Takes effect, but the answer never arrives.
     pub hangs: Mutex<bool>,
+    /// How long every change takes.
+    pub slow: Mutex<Option<Duration>>,
     /// Domains with mailboxes that the platform does not know.
     pub in_use: Mutex<bool>,
     /// By address.
@@ -252,7 +254,12 @@ impl FakeEngine {
 
     async fn answer(&self) {
         // A little time, so that parallel work overlaps.
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        let slow = self
+            .slow
+            .lock()
+            .unwrap()
+            .unwrap_or(Duration::from_millis(5));
+        tokio::time::sleep(slow).await;
         if *self.hangs.lock().unwrap() {
             std::future::pending::<()>().await;
         }
@@ -274,6 +281,16 @@ impl FakeEngine {
         let found = accounts.get_mut(&account.address);
         let found = found.filter(|found| found.id == account.id);
         found.map(change).ok_or(MailError::NotFound)
+    }
+
+    pub fn access(&self, address: &str) -> Option<AccountAccess> {
+        self.account(address).map(|account| account.settings.access)
+    }
+
+    /// Destinations of a forwarding address.
+    pub fn forwards(&self, address: &str) -> Option<Vec<String>> {
+        let forwarders = self.forwarders.lock().unwrap();
+        forwarders.get(address).map(|(_, to)| to.clone())
     }
 
     pub fn account(&self, address: &str) -> Option<Account> {

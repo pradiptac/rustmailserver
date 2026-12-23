@@ -1,0 +1,443 @@
+use std::collections::BTreeSet;
+
+use resellermail_audit::Action;
+use resellermail_auth::normalize_email;
+use resellermail_core::{Client, Page, PageRequest};
+use resellermail_domains::normalize_name;
+use resellermail_rbac::{Identity, Permission, ScopedTx};
+use resellermail_tenants::resolve_customer;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    Entry, MAX_DESTINATIONS, MAX_FORWARDERS, MailboxError, Mailboxes,
+    address::{Address, Owner, lock_customer, place, reserve},
+    invalid,
+    manage::{KEY_USED, valid_key},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ForwarderStatus {
+    Active,
+    /// Being removed from the mail server.
+    Deleting,
+}
+
+/// An address without a mailbox. Mail to it goes to all destinations.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Forwarder {
+    pub id: Uuid,
+    pub customer: Uuid,
+    pub domain: Uuid,
+    pub address: String,
+    pub destinations: Vec<String>,
+    pub status: ForwarderStatus,
+    /// The mail server does not have the latest change yet.
+    pub pending: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Why the last step on the mail server failed; it is repeated. Only for
+    /// the platform.
+    pub last_error: Option<String>,
+}
+
+pub struct NewForwarder {
+    pub address: String,
+    pub destinations: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ForwarderFilter {
+    pub customer: Option<Uuid>,
+    pub domain: Option<Uuid>,
+    /// Part of the address.
+    pub search: Option<String>,
+}
+
+struct Row {
+    id: Uuid,
+    customer_id: Uuid,
+    domain_id: Uuid,
+    address: String,
+    destinations: Vec<String>,
+    status: String,
+    server_work: bool,
+    created_at: OffsetDateTime,
+    last_error: Option<String>,
+}
+
+impl Row {
+    fn into_forwarder(self, platform: bool) -> Result<Forwarder, MailboxError> {
+        Ok(Forwarder {
+            id: self.id,
+            customer: self.customer_id,
+            domain: self.domain_id,
+            address: self.address,
+            destinations: self.destinations,
+            status: match self.status.as_str() {
+                "active" => ForwarderStatus::Active,
+                "deleting" => ForwarderStatus::Deleting,
+                _ => return Err(MailboxError::Data("forwarder status")),
+            },
+            pending: self.server_work,
+            created_at: self.created_at,
+            last_error: self.last_error.filter(|_| platform),
+        })
+    }
+}
+
+async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
+    let scope = tx.scope().filter();
+    sqlx::query_as!(
+        Row,
+        r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
+               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.status AS "status!", f.server_work AS "server_work!",
+               f.created_at AS "created_at!", f.last_error
+           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
+           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3
+               OR f.customer_id IN (
+                   SELECT c.id FROM customer.customers c
+                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
+                   WHERE h.ancestor_id = $2))"#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(MailboxError::NotFound)?
+    .into_forwarder(scope.all)
+}
+
+/// Locks the customer and then the address, and reads it.
+async fn target(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
+    let customer = find(tx, id).await?.customer;
+    lock_customer(tx, customer).await?;
+    sqlx::query!(
+        "SELECT id FROM mail.mail_forwarders WHERE id = $1 FOR UPDATE",
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    find(tx, id).await
+}
+
+/// Complete addresses, sorted and without repetitions.
+fn parse_destinations(
+    destinations: &[String],
+    address: &Address,
+) -> Result<Vec<String>, MailboxError> {
+    let mut parsed = BTreeSet::new();
+    for destination in destinations {
+        let valid = normalize_email(destination).and_then(|text| {
+            let (local_part, domain) = text.rsplit_once('@')?;
+            let local_part = local_part.is_ascii().then_some(local_part)?;
+            Some(format!("{local_part}@{}", normalize_name(domain).ok()?))
+        });
+        let valid = valid.ok_or(invalid(
+            "destinations",
+            "Enter complete addresses, like name@example.com.",
+        ))?;
+        if valid == address.to_string() {
+            return Err(invalid(
+                "destinations",
+                "An address cannot forward to itself.",
+            ));
+        }
+        parsed.insert(valid);
+    }
+    if !(1..=MAX_DESTINATIONS).contains(&parsed.len()) {
+        return Err(invalid(
+            "destinations",
+            "Enter between one and five destinations.",
+        ));
+    }
+    Ok(parsed.into_iter().collect())
+}
+
+/// Mail goes through one forwarding address at most. The mail server stops
+/// loops here, but not those over other servers. Needs the lock on the customer.
+async fn check_chain(
+    tx: &mut ScopedTx,
+    customer: Uuid,
+    address: &str,
+    destinations: &[String],
+) -> Result<(), MailboxError> {
+    let chain = sqlx::query!(
+        r#"SELECT
+               coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS "onward!",
+               coalesce(bool_or($2 = ANY(f.destinations)), false) AS "from_other!"
+           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
+           WHERE f.customer_id = $1 AND f.status = 'active'"#,
+        customer,
+        address,
+        destinations
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if chain.onward {
+        return Err(invalid(
+            "destinations",
+            "A destination cannot be a forwarding address itself.",
+        ));
+    }
+    if chain.from_other {
+        return Err(invalid(
+            "address",
+            "Another forwarding address already sends to this one.",
+        ));
+    }
+    Ok(())
+}
+
+impl Mailboxes {
+    /// Newest first.
+    pub async fn forwarders(
+        &self,
+        actor: &Identity,
+        filter: &ForwarderFilter,
+        page: PageRequest,
+    ) -> Result<Page<Forwarder>, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        if let Some(customer) = filter.customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
+        let scope = tx.scope().filter();
+        let rows = sqlx::query_as!(
+            Row,
+            r#"
+            WITH customers AS MATERIALIZED (
+                SELECT c.id FROM customer.customers c
+                WHERE (c.id = $3
+                       OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                            WHERE ancestor_id = $2))
+            )
+            SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
+               f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.status AS "status!", f.server_work AS "server_work!",
+               f.created_at AS "created_at!", f.last_error
+            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
+            WHERE f.status <> 'deleted' AND ($1 OR f.customer_id IN (SELECT id FROM customers))
+              AND ($4::uuid IS NULL OR f.customer_id = $4)
+              AND ($5::uuid IS NULL OR f.domain_id = $5)
+              AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)
+              AND ($7::uuid IS NULL OR f.id < $7)
+            ORDER BY f.id DESC LIMIT $8
+            "#,
+            scope.all,
+            scope.reseller,
+            scope.customer,
+            filter.customer,
+            filter.domain,
+            filter.search.as_deref(),
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let page = Page::from_rows(rows, page.limit, |row| row.id);
+        Ok(Page {
+            items: page
+                .items
+                .into_iter()
+                .map(|row| row.into_forwarder(scope.all))
+                .collect::<Result<_, _>>()?,
+            next: page.next,
+        })
+    }
+
+    pub async fn forwarder(&self, actor: &Identity, id: Uuid) -> Result<Forwarder, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        let forwarder = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(forwarder)
+    }
+
+    /// `key` as for [`Mailboxes::create`].
+    pub async fn create_forwarder(
+        &self,
+        actor: &Identity,
+        new: NewForwarder,
+        key: Option<&str>,
+        client: &Client,
+    ) -> Result<Forwarder, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        valid_key(key)?;
+        let address = Address::parse(&new.address)?;
+        let destinations = parse_destinations(&new.destinations, &address)?;
+        let place = place(&mut tx, &address.domain).await?;
+        let known = sqlx::query!(
+            "SELECT id, domain_id, local_part, status, destinations FROM mail.mail_forwarders
+             WHERE customer_id = $1 AND request_key = $2",
+            place.customer,
+            key
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(known) = known {
+            let same = known.domain_id == place.domain
+                && known.local_part == address.local_part
+                && known.status == "active"
+                && known.destinations == destinations;
+            return if same {
+                find(&mut tx, known.id).await
+            } else {
+                Err(KEY_USED)
+            };
+        }
+        let count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM mail.mail_forwarders
+               WHERE domain_id = $1 AND status <> 'deleted'"#,
+            place.domain
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if count >= MAX_FORWARDERS {
+            return Err(MailboxError::Conflict(
+                "A domain can have at most 20 forwarding addresses.",
+            ));
+        }
+        check_chain(&mut tx, place.customer, &address.to_string(), &destinations).await?;
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO mail.mail_forwarders
+                 (id, customer_id, domain_id, local_part, destinations, request_key)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+            id,
+            place.customer,
+            place.domain,
+            address.local_part,
+            &destinations,
+            key
+        )
+        .execute(tx.conn())
+        .await?;
+        let name = std::slice::from_ref(&address.local_part);
+        if !reserve(&mut tx, place, Owner::Forwarder(id), name).await? {
+            return Err(MailboxError::Conflict("This address is already in use."));
+        }
+        let forwarder = find(&mut tx, id).await?;
+        let detail = json!({"address": forwarder.address, "destinations": destinations});
+        let entry = Entry {
+            actor,
+            resource: ("forwarder", id),
+            customer: place.customer,
+            client,
+        };
+        entry
+            .record(&mut tx, Action::ForwarderCreated, detail)
+            .await?;
+        tx.commit().await?;
+        Ok(forwarder)
+    }
+
+    /// Replaces all destinations.
+    pub async fn set_destinations(
+        &self,
+        actor: &Identity,
+        id: Uuid,
+        destinations: &[String],
+        client: &Client,
+    ) -> Result<Forwarder, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = target(&mut tx, id).await?;
+        if before.status == ForwarderStatus::Deleting {
+            return Err(MailboxError::Conflict("This address is being deleted."));
+        }
+        let destinations = parse_destinations(destinations, &Address::parse(&before.address)?)?;
+        if destinations == before.destinations {
+            return Ok(before);
+        }
+        check_chain(&mut tx, before.customer, "", &destinations).await?;
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders
+             SET destinations = $2, revision = revision + 1, next_run_at = now()
+             WHERE id = $1",
+            id,
+            &destinations
+        )
+        .execute(tx.conn())
+        .await?;
+        let detail = json!({
+            "address": before.address,
+            "from": before.destinations,
+            "to": destinations,
+        });
+        let entry = Entry {
+            actor,
+            resource: ("forwarder", id),
+            customer: before.customer,
+            client,
+        };
+        entry
+            .record(&mut tx, Action::ForwarderChanged, detail)
+            .await?;
+        let after = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    /// The address is free again once the mail server has removed it.
+    pub async fn delete_forwarder(
+        &self,
+        actor: &Identity,
+        id: Uuid,
+        client: &Client,
+    ) -> Result<(), MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let before = target(&mut tx, id).await?;
+        if before.status == ForwarderStatus::Deleting {
+            return Ok(());
+        }
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()
+             WHERE id = $1",
+            id
+        )
+        .execute(tx.conn())
+        .await?;
+        let entry = Entry {
+            actor,
+            resource: ("forwarder", id),
+            customer: before.customer,
+            client,
+        };
+        let detail = json!({"address": before.address});
+        entry
+            .record(&mut tx, Action::ForwarderDeletionRequested, detail)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destinations_have_one_form_and_a_limit() {
+        let sales = Address::parse("sales@example.com").unwrap();
+        let of = |texts: &[&str]| {
+            let texts: Vec<String> = texts.iter().map(|&text| text.into()).collect();
+            parse_destinations(&texts, &sales).ok()
+        };
+        assert_eq!(
+            of(&["B@Example.org", "a+x@münchen.example", "b@example.org"]).unwrap(),
+            ["a+x@xn--mnchen-3ya.example", "b@example.org"]
+        );
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["Sales@example.com"]), None);
+        assert_eq!(of(&["nobody"]), None);
+        assert_eq!(of(&["ä@example.org"]), None);
+        let many: Vec<String> = (0..6).map(|n| format!("n{n}@example.org")).collect();
+        assert!(parse_destinations(&many[..5], &sales).is_ok());
+        assert!(parse_destinations(&many, &sales).is_err());
+    }
+}

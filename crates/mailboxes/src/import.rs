@@ -1,0 +1,477 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use resellermail_audit::Action;
+use resellermail_auth::AuthError;
+use resellermail_core::Client;
+use resellermail_crypto::random_bytes;
+use resellermail_rbac::{Identity, Permission};
+use secrecy::{ExposeSecret, SecretString};
+use serde::Serialize;
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    Entry, MAX_MAILBOXES, MIB, MailboxError, Mailboxes,
+    address::{Place, place},
+    invalid,
+    manage::{KEY_USED, Source, Spec, check_room, insert, valid_key},
+};
+
+/// More than that would not fit a customer anyway.
+const MAX_ROWS: usize = MAX_MAILBOXES as usize;
+const COLUMNS: [&str; 5] = ["address", "name", "password", "quota_mb", "aliases"];
+
+/// How far an import is.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Import {
+    pub id: Uuid,
+    pub customer: Uuid,
+    pub total: i32,
+    /// Of these, how many the mail server has.
+    pub done: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct ImportedMailbox {
+    pub id: Uuid,
+    pub address: String,
+    /// Generated, because the row had none. Shown only in this answer.
+    pub password: Option<String>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct ImportResult {
+    #[serde(flatten)]
+    pub import: Import,
+    /// In the order of the rows. Empty if this repeats an earlier request.
+    pub mailboxes: Vec<ImportedMailbox>,
+}
+
+struct Line {
+    /// As a spreadsheet counts: the header is row 1.
+    number: usize,
+    spec: Spec,
+    password: SecretString,
+    generated: bool,
+}
+
+/// Errors by `row.column`, so that everything can be corrected at once.
+#[derive(Default)]
+struct Problems(BTreeMap<String, &'static str>);
+
+impl Problems {
+    fn add(&mut self, row: usize, column: &str, message: &'static str) {
+        self.0.entry(format!("{row}.{column}")).or_insert(message);
+    }
+    fn check(self) -> Result<(), MailboxError> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(MailboxError::Rows(self.0))
+        }
+    }
+}
+
+/// Around 100 random bits, without characters that look alike.
+fn generate_password() -> Result<SecretString, MailboxError> {
+    const LETTERS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let mut text = String::new();
+    for (index, byte) in random_bytes::<20>()?.into_iter().enumerate() {
+        if index > 0 && index % 5 == 0 {
+            text.push('-');
+        }
+        text.push(char::from(LETTERS[usize::from(byte % 32)]));
+    }
+    Ok(text.into())
+}
+
+/// Reads the whole file and checks everything that needs no database.
+fn parse(text: &str) -> Result<Vec<Line>, MailboxError> {
+    let malformed = || invalid("csv", "This is not a valid CSV file in UTF-8.");
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Spreadsheets in some languages separate with semicolons.
+    let header = text.lines().next().unwrap_or_default();
+    let delimiter = if header.contains(';') { b';' } else { b',' };
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .trim(csv::Trim::Headers)
+        .from_reader(text.as_bytes());
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(|_| malformed())?
+        .iter()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let known = headers.iter().all(|name| COLUMNS.contains(&name.as_str()));
+    let once = headers.iter().collect::<BTreeSet<_>>().len() == headers.len();
+    if !known || !once || !headers.iter().any(|name| name == "address") {
+        return Err(invalid(
+            "csv",
+            "The first row must name the columns: address, and if needed name, password, quota_mb \
+             and aliases.",
+        ));
+    }
+    let mut lines = Vec::new();
+    let mut problems = Problems::default();
+    let mut names = BTreeSet::new();
+    for (index, record) in reader.records().enumerate() {
+        let record = record.map_err(|_| malformed())?;
+        if index >= MAX_ROWS {
+            return Err(invalid("csv", "Import at most 200 mailboxes at a time."));
+        }
+        let number = index + 2;
+        let cell = |column: &str| {
+            let position = headers.iter().position(|name| name == column)?;
+            record.get(position).filter(|text| !text.trim().is_empty())
+        };
+        let quota = match cell("quota_mb").map(|text| text.trim().parse::<i64>()) {
+            None => None,
+            Some(Ok(megabytes)) => Some(megabytes.saturating_mul(MIB)),
+            Some(Err(_)) => {
+                problems.add(number, "quota_mb", "Enter a whole number of megabytes.");
+                None
+            }
+        };
+        let aliases: Vec<String> = cell("aliases")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let address = cell("address").unwrap_or_default();
+        let spec = match Spec::new(address, cell("name"), quota, &aliases) {
+            Ok(spec) => spec,
+            Err(MailboxError::Invalid { field, message }) => {
+                let column = match field {
+                    "display_name" => "name",
+                    "quota_bytes" => "quota_mb",
+                    other => other,
+                };
+                problems.add(number, column, message);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for (column, name) in std::iter::once(("address", &spec.address.local_part))
+            .chain(spec.aliases.iter().map(|name| ("aliases", name)))
+        {
+            if !names.insert((spec.address.domain.clone(), name.clone())) {
+                problems.add(number, column, "This address appears twice.");
+            }
+        }
+        let given = cell("password");
+        lines.push(Line {
+            number,
+            spec,
+            password: match given {
+                Some(text) => text.into(),
+                None => generate_password()?,
+            },
+            generated: given.is_none(),
+        });
+    }
+    problems.check()?;
+    if lines.is_empty() {
+        return Err(invalid("csv", "The file has no mailboxes."));
+    }
+    Ok(lines)
+}
+
+async fn find(tx: &mut resellermail_rbac::ScopedTx, id: Uuid) -> Result<Import, MailboxError> {
+    let scope = tx.scope().filter();
+    sqlx::query_as!(
+        Import,
+        r#"SELECT i.id, i.customer_id AS customer, i.total, i.created_at,
+                  (SELECT count(*) FROM mail.mailboxes m
+                   WHERE m.import_id = i.id AND m.applied_revision IS NOT NULL) AS "done!"
+           FROM mail.mailbox_imports i
+           WHERE i.id = $4 AND ($1 OR i.customer_id = $3 OR i.customer_id IN (
+               SELECT c.id FROM customer.customers c
+               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
+               WHERE h.ancestor_id = $2))"#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(MailboxError::NotFound)
+}
+
+impl Mailboxes {
+    pub async fn import_state(&self, actor: &Identity, id: Uuid) -> Result<Import, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        let import = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(import)
+    }
+
+    /// Creates all mailboxes of a CSV file, or none if a row has an error.
+    pub async fn import(
+        &self,
+        actor: &Identity,
+        csv: &SecretString,
+        key: Option<&str>,
+        client: &Client,
+    ) -> Result<ImportResult, MailboxError> {
+        actor.require(Permission::MailboxesManage)?;
+        valid_key(key)?;
+        let lines = parse(csv.expose_secret())?;
+        // Everything once before the expensive hashes, and again afterwards.
+        if let Some(import) = self.admit_import(actor, &lines, key).await?.2 {
+            return Ok(repeated(import));
+        }
+        let mut problems = Problems::default();
+        for line in lines.iter().filter(|line| !line.generated) {
+            match self
+                .auth
+                .check_password(&line.password, line.spec.context())
+                .await
+            {
+                Err(AuthError::WeakPassword(message)) => {
+                    problems.add(line.number, "password", message);
+                }
+                result => result?,
+            }
+        }
+        problems.check()?;
+        // One after the other, so that sign-ins still get their turn.
+        let mut hashes = Vec::with_capacity(lines.len());
+        for line in &lines {
+            hashes.push(self.auth.hash_password(&line.password).await?);
+        }
+
+        let (mut tx, places, existing) = self.admit_import(actor, &lines, key).await?;
+        if let Some(import) = existing {
+            return Ok(repeated(import));
+        }
+        let customer = common_customer(&places)?;
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO mail.mailbox_imports (id, customer_id, request_key, total)
+             VALUES ($1, $2, $3, $4)",
+            id,
+            customer,
+            key,
+            i32::try_from(lines.len()).unwrap_or(i32::MAX)
+        )
+        .execute(tx.conn())
+        .await?;
+        let mut mailboxes = Vec::with_capacity(lines.len());
+        for (position, (line, hash)) in lines.iter().zip(&hashes).enumerate() {
+            let place = places
+                .get(&line.spec.address.domain)
+                .ok_or(MailboxError::Data("domain of an import"))?;
+            let source = Source {
+                import: Some(id),
+                request_key: None,
+                position,
+            };
+            // The names were free under the same locks.
+            let mailbox = insert(&mut tx, *place, &line.spec, hash, &source)
+                .await?
+                .ok_or(MailboxError::Data("address of an import"))?;
+            mailboxes.push(ImportedMailbox {
+                id: mailbox.as_uuid(),
+                address: line.spec.address.to_string(),
+                password: line
+                    .generated
+                    .then(|| line.password.expose_secret().to_owned()),
+            });
+        }
+        let addresses: Vec<&str> = mailboxes.iter().map(|m| m.address.as_str()).collect();
+        let entry = Entry {
+            actor,
+            resource: ("mailbox_import", id),
+            customer,
+            client,
+        };
+        let detail = json!({"addresses": addresses});
+        entry
+            .record(&mut tx, Action::MailboxesImported, detail)
+            .await?;
+        let import = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(ImportResult { import, mailboxes })
+    }
+
+    /// Locks and checks all domains, or finds the import that this request
+    /// already started.
+    async fn admit_import(
+        &self,
+        actor: &Identity,
+        lines: &[Line],
+        key: Option<&str>,
+    ) -> Result<
+        (
+            resellermail_rbac::ScopedTx,
+            BTreeMap<String, Place>,
+            Option<Import>,
+        ),
+        MailboxError,
+    > {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let mut places = BTreeMap::new();
+        let mut problems = Problems::default();
+        let mut refused: BTreeMap<&str, &'static str> = BTreeMap::new();
+        for line in lines {
+            let domain = line.spec.address.domain.as_str();
+            if places.contains_key(domain) {
+                continue;
+            }
+            if let Some(message) = refused.get(domain) {
+                problems.add(line.number, "address", message);
+                continue;
+            }
+            match place(&mut tx, domain).await {
+                Ok(place) => {
+                    places.insert(domain.to_owned(), place);
+                    // Before another customer is locked: two imports would
+                    // otherwise wait for each other.
+                    common_customer(&places)?;
+                }
+                Err(MailboxError::Invalid { message, .. } | MailboxError::Conflict(message)) => {
+                    refused.insert(domain, message);
+                    problems.add(line.number, "address", message);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        problems.check()?;
+        let customer = common_customer(&places)?;
+        let known = sqlx::query!(
+            "SELECT id, total FROM mail.mailbox_imports WHERE customer_id = $1 AND request_key = $2",
+            customer,
+            key
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(known) = known {
+            if usize::try_from(known.total).ok() != Some(lines.len()) {
+                return Err(KEY_USED);
+            }
+            let import = find(&mut tx, known.id).await?;
+            return Ok((tx, places, Some(import)));
+        }
+        let mut problems = Problems::default();
+        for (domain, place) in &places {
+            let taken: BTreeSet<String> = sqlx::query_scalar!(
+                "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
+                place.domain
+            )
+            .fetch_all(tx.conn())
+            .await?
+            .into_iter()
+            .collect();
+            for line in lines.iter().filter(|l| l.spec.address.domain == *domain) {
+                if taken.contains(&line.spec.address.local_part) {
+                    problems.add(line.number, "address", "This address is already in use.");
+                }
+                if line.spec.aliases.iter().any(|name| taken.contains(name)) {
+                    problems.add(line.number, "aliases", "An alias is already in use.");
+                }
+            }
+        }
+        problems.check()?;
+        check_room(
+            &mut tx,
+            customer,
+            i64::try_from(lines.len()).unwrap_or(i64::MAX),
+        )
+        .await?;
+        Ok((tx, places, None))
+    }
+}
+
+const fn repeated(import: Import) -> ImportResult {
+    ImportResult {
+        import,
+        mailboxes: Vec::new(),
+    }
+}
+
+fn common_customer(places: &BTreeMap<String, Place>) -> Result<Uuid, MailboxError> {
+    let customers: BTreeSet<Uuid> = places.values().map(|place| place.customer).collect();
+    match customers.first() {
+        Some(customer) if customers.len() == 1 => Ok(*customer),
+        _ => Err(invalid(
+            "csv",
+            "All addresses must belong to the same customer.",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problems(text: &str) -> Vec<String> {
+        match parse(text) {
+            Err(MailboxError::Rows(rows)) => rows.into_keys().collect(),
+            Err(MailboxError::Invalid { field, .. }) => vec![field.to_owned()],
+            Err(error) => panic!("{error}"),
+            Ok(_) => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn reads_what_spreadsheets_write() {
+        let text = "\u{feff}Address;Name;Quota_MB;aliases;password\r\n\
+                    Anna@example.com;\"Berg; \"\"Anna\"\"\";2048;info sales;orbit lantern 42\r\n\
+                    ben@example.com;;;;\r\n";
+        let lines = parse(text).ok().unwrap();
+        let anna = &lines[0];
+        assert_eq!(anna.spec.address.to_string(), "anna@example.com");
+        assert_eq!(anna.spec.display_name.as_deref(), Some("Berg; \"Anna\""));
+        assert_eq!(anna.spec.quota_bytes, 2048 * MIB);
+        assert_eq!(anna.spec.aliases, ["info", "sales"]);
+        assert_eq!(anna.password.expose_secret(), "orbit lantern 42");
+        assert!(!anna.generated);
+        let ben = &lines[1];
+        assert_eq!((ben.number, ben.generated), (3, true));
+        assert_eq!(ben.spec.quota_bytes, crate::DEFAULT_QUOTA);
+    }
+
+    #[test]
+    fn names_every_wrong_cell() {
+        assert_eq!(
+            problems(
+                "address,quota_mb,aliases\nanna@example.com,many,\nben,,\ncarla@example.com,5,\n\
+                 dora@example.com,,anna\n"
+            ),
+            ["2.quota_mb", "3.address", "4.quota_mb", "5.aliases"]
+        );
+    }
+
+    #[test]
+    fn refuses_other_files() {
+        for text in [
+            "",
+            "address\n",
+            "name\nAnna\n",
+            "address,admin\na@example.com,yes\n",
+            "address,address\na@example.com,b@example.com\n",
+            "address,name\na@example.com\n",
+        ] {
+            assert_eq!(problems(text), ["csv"], "{text}");
+        }
+        let rows = |count: usize| {
+            let rows: String = (0..count).map(|n| format!("n{n}@example.com\n")).collect();
+            format!("address\n{rows}")
+        };
+        assert!(problems(&rows(200)).is_empty());
+        assert_eq!(problems(&rows(201)), ["csv"]);
+    }
+
+    #[test]
+    fn generated_passwords_differ() {
+        let passwords: BTreeSet<String> = (0..50)
+            .map(|_| generate_password().unwrap().expose_secret().to_owned())
+            .collect();
+        assert_eq!(passwords.len(), 50);
+        assert!(passwords.iter().all(|password| password.len() == 23));
+    }
+}

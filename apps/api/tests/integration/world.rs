@@ -24,6 +24,7 @@ use resellermail_domains::{Domains, Pace, ReservedNames, Worker};
 use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
+use resellermail_mailboxes::Lane;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_rbac::Db;
@@ -365,6 +366,30 @@ impl World {
         }
     }
 
+    /// As if the window of every limit of this user had passed.
+    pub async fn reset_limits(&self, user: Uuid) {
+        let mut redis = redis::Client::open(env("TEST_REDIS_URL"))
+            .unwrap()
+            .get_multiplexed_async_connection()
+            .await
+            .unwrap();
+        for limit in [
+            "search",
+            "mailbox",
+            "create",
+            "check",
+            "cloudflare",
+            "queue",
+        ] {
+            let key = format!("limit:{limit}:{user}");
+            let _: () = redis::cmd("DEL")
+                .arg(key)
+                .query_async(&mut redis)
+                .await
+                .unwrap();
+        }
+    }
+
     /// Checks the mail server once, as the worker does, and returns the ID of
     /// its node.
     pub async fn check_node(&self) -> Uuid {
@@ -387,6 +412,11 @@ impl World {
             .unwrap()
     }
 
+    pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
+        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+    }
+
     pub fn worker(&self) -> Worker {
         let resolver = Resolver::new(&DnsSettings {
             endpoints: [0, 1].map(|n| format!("{}/dns/{n}", self.internet.url)),
@@ -406,12 +436,21 @@ impl World {
     pub async fn provision(&self) {
         let worker = self.worker();
         while worker.run_once().await.unwrap() {}
+        let worker = self.mailbox_worker();
+        for lane in [Lane::Urgent, Lane::Mailboxes, Lane::Rest] {
+            while worker.run_once(lane).await.unwrap() {}
+        }
     }
 
-    /// The same after the waiting time of every domain.
+    /// The same after every waiting time.
     pub async fn provision_later(&self) {
-        self.sql("UPDATE mail.domains SET next_run_at = now(), leased_until = NULL")
-            .await;
+        for table in ["domains", "mailboxes", "mail_forwarders"] {
+            let sql = format!("UPDATE mail.{table} SET next_run_at = now(), leased_until = NULL");
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&self.root)
+                .await
+                .unwrap();
+        }
         self.provision().await;
     }
 

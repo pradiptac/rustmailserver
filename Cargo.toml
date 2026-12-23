@@ -25,6 +25,7 @@ resellermail-users = { path = "crates/users" }
 resellermail-tenants = { path = "crates/tenants" }
 resellermail-dns = { path = "crates/dns" }
 resellermail-domains = { path = "crates/domains" }
+resellermail-mailboxes = { path = "crates/mailboxes" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
@@ -36,6 +37,7 @@ async-trait = "0.1.92"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 axum = "0.8.9"
 base64 = "0.23"
+csv = "1"
 config = { version = "0.15.27", default-features = false }
 ipnet = "2.12"
 ipnetwork = "0.21"

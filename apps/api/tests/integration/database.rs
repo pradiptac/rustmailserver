@@ -6,7 +6,7 @@ use resellermail_rbac::{Permission, Role, TenantKind};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::matrix::active_domain;
+use crate::matrix::{active_domain, mail_in};
 use crate::world::{Home, User, World};
 
 async fn scoped(w: &World, scope: &str) -> Transaction<'static, Postgres> {
@@ -37,7 +37,8 @@ async fn every_table_with_tenant_data_is_protected_and_empty_without_a_scope() {
     w.sign_in(&tree.master_admin).await;
     w.sign_in(&tree.customer_admin).await;
     let node = w.check_node().await;
-    active_domain(&w, tree.customer, node).await;
+    let domain = active_domain(&w, tree.customer, node).await;
+    mail_in(&w, tree.customer, domain).await;
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT format('%s.%s', n.nspname, c.relname), c.relrowsecurity
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -152,6 +153,77 @@ async fn policies_alone_separate_tenants() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn policies_alone_separate_mail() {
+    let w = World::new().await;
+    let (a, b) = (w.tree().await, w.tree().await);
+    let node = w.check_node().await;
+    let mut domains = Vec::new();
+    for customer in [a.customer, b.customer] {
+        let domain = active_domain(&w, customer, node).await;
+        mail_in(&w, customer, domain).await;
+        domains.push(domain);
+    }
+    let tables = [
+        ("mail.domains", 1),
+        ("mail.mailboxes", 1),
+        ("mail.mail_forwarders", 1),
+        ("mail.addresses", 2),
+        ("mail.mailbox_imports", 1),
+        ("mail.mailbox_usage_snapshots", 1),
+        ("mail.mailbox_details", 1),
+    ];
+    for (scope, sees) in [
+        (format!("customer:{}", a.customer), true),
+        (format!("reseller:{}", a.reseller), true),
+        (format!("reseller:{}", a.master), true),
+        (format!("reseller:{}", a.sibling), false),
+        (format!("customer:{}", a.reseller), false),
+    ] {
+        for (table, rows) in tables {
+            let mut tx = scoped(&w, &scope).await;
+            let sql = format!("SELECT customer_id FROM {table}");
+            let seen: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+            let expected = if sees { vec![a.customer; rows] } else { vec![] };
+            assert_eq!(seen, expected, "{scope}: {table}");
+        }
+    }
+
+    // Nothing can be created for, or moved to, someone else.
+    let scope = format!("customer:{}", a.customer);
+    for sql in [
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+         VALUES (gen_random_uuid(), $1, $2, 'eve', 1)",
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations)
+         VALUES (gen_random_uuid(), $1, $2, 'eve', '{eve@example.org}')",
+        "UPDATE mail.mailboxes SET customer_id = $1, domain_id = $2",
+    ] {
+        let mut tx = scoped(&w, &scope).await;
+        let result = sqlx::query(sql)
+            .bind(b.customer)
+            .bind(domains[1])
+            .execute(&mut *tx)
+            .await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("row-level security"), "{sql}: {error}");
+    }
+    // Nor in the domain of someone else, even by the platform itself.
+    let mut tx = scoped(&w, "system").await;
+    let mixed = sqlx::query(
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+         VALUES (gen_random_uuid(), $1, $2, 'eve', 1)",
+    )
+    .bind(a.customer)
+    .bind(domains[1])
+    .execute(&mut *tx)
+    .await;
+    assert!(mixed.unwrap_err().to_string().contains("foreign key"));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn history_cannot_be_rewritten() {
     let w = World::new().await;
     let tree = w.tree().await;
@@ -171,6 +243,10 @@ async fn history_cannot_be_rewritten() {
         "DELETE FROM infrastructure.mail_nodes",
         "UPDATE monitoring.mail_node_checks SET reachable = true",
         "DELETE FROM customer.customers",
+        "DELETE FROM mail.domains",
+        "DELETE FROM mail.mailboxes",
+        "DELETE FROM mail.mail_forwarders",
+        "DELETE FROM mail.mailbox_imports",
         "UPDATE identity.roles SET mfa_required = false",
         "INSERT INTO reseller.reseller_hierarchy
              SELECT a.id, b.id, 1 FROM reseller.resellers a, reseller.resellers b",

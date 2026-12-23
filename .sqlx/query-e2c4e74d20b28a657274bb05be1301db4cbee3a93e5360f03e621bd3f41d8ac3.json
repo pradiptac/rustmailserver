@@ -1,0 +1,253 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\"\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domain_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "suspension_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "suspension_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "purge_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "purge_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "quota_bytes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "quota_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "used_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "used_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "missing_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "missing_since"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "import_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "import_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "server_work!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "server_work"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "domain_suspended!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "domain_suspended"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "access!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "access"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "aliases"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e2c4e74d20b28a657274bb05be1301db4cbee3a93e5360f03e621bd3f41d8ac3"
+}

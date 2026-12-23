@@ -43,6 +43,8 @@ struct Row {
     verified_at: Option<OffsetDateTime>,
     mail_node_id: Option<Uuid>,
     last_error: Option<String>,
+    sending_since: Option<OffsetDateTime>,
+    unknown_mailboxes: i32,
 }
 
 impl Row {
@@ -66,6 +68,8 @@ impl Row {
             expires_at: (status == DomainStatus::Pending && !self.name_taken).then_some(expires),
             mail_node: self.mail_node_id.filter(|_| platform),
             last_error: self.last_error.filter(|_| platform),
+            sending_since: self.sending_since,
+            unknown_mailboxes: platform.then_some(self.unknown_mailboxes),
         })
     }
 }
@@ -81,7 +85,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
                        AND coalesce(r.failing_since > now() - interval '24 hours', true))
                    FROM mail.domain_dns_records r
                    WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-                  d.created_at, d.verified_at, d.mail_node_id, d.last_error
+                  d.created_at, d.verified_at, d.mail_node_id, d.last_error,
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
            FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id
            WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3
                OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
@@ -144,7 +149,8 @@ async fn select(
                            AND coalesce(r.failing_since > now() - interval '24 hours', true))
                        FROM mail.domain_dns_records r
                        WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-                      d.created_at, d.verified_at, d.mail_node_id, d.last_error
+                      d.created_at, d.verified_at, d.mail_node_id, d.last_error,
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
                FROM mail.domains d
                WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)
                  AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
@@ -183,7 +189,8 @@ async fn select(
                     AND coalesce(r.failing_since > now() - interval '24 hours', true))
                 FROM mail.domain_dns_records r
                 WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-               d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error
+               d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error,
+                  d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!"
         FROM page d ORDER BY d.id DESC
         "#,
         scope.all,
@@ -497,6 +504,19 @@ impl Domains {
             .await?;
             Action::DomainDeleted
         } else {
+            // New addresses need a lock on the domain, so none can slip in.
+            let used = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM mail.addresses WHERE domain_id = $1) AS "used!""#,
+                id.as_uuid()
+            )
+            .fetch_one(tx.conn())
+            .await?;
+            if used {
+                return Err(DomainError::Conflict(
+                    "This domain still has mailboxes or forwarding addresses. Mailboxes that were \
+                     deleted count until they are destroyed.",
+                ));
+            }
             sqlx::query!(
                 "UPDATE mail.domains SET status = 'deleting', next_run_at = now() WHERE id = $1",
                 id.as_uuid()

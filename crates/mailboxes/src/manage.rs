@@ -1,0 +1,749 @@
+use resellermail_audit::Action;
+use resellermail_core::{Client, MailboxId, Page, PageRequest};
+use resellermail_rbac::{Identity, Permission, ScopedTx};
+use resellermail_tenants::{SuspensionReason, resolve_customer};
+use secrecy::SecretString;
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    DEFAULT_QUOTA, Entry, KEEP_DAYS, MAX_MAILBOXES, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess,
+    MailboxError, MailboxStatus, Mailboxes,
+    address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
+    invalid,
+};
+
+pub struct NewMailbox {
+    pub address: String,
+    pub display_name: Option<String>,
+    pub password: SecretString,
+    /// 1 GiB if absent.
+    pub quota_bytes: Option<i64>,
+    pub aliases: Vec<String>,
+}
+
+/// Fields to change; `None` leaves one as it is and an empty name removes it.
+#[derive(Clone, Debug, Default)]
+pub struct Changes {
+    pub display_name: Option<String>,
+    pub quota_bytes: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MailboxFilter {
+    pub status: Option<MailboxStatus>,
+    pub customer: Option<Uuid>,
+    pub domain: Option<Uuid>,
+    pub import: Option<Uuid>,
+    /// Part of the address.
+    pub search: Option<String>,
+}
+
+struct Row {
+    id: Uuid,
+    customer_id: Uuid,
+    domain_id: Uuid,
+    address: String,
+    display_name: Option<String>,
+    state: String,
+    suspension_reason: Option<String>,
+    purge_at: Option<OffsetDateTime>,
+    quota_bytes: i64,
+    used_bytes: Option<i64>,
+    checked_at: Option<OffsetDateTime>,
+    missing_since: Option<OffsetDateTime>,
+    import_id: Option<Uuid>,
+    created_at: OffsetDateTime,
+    server_work: bool,
+    last_error: Option<String>,
+    domain_suspended: bool,
+    access: String,
+    aliases: Vec<String>,
+}
+
+impl Row {
+    fn into_mailbox(self, platform: bool) -> Result<Mailbox, MailboxError> {
+        Ok(Mailbox {
+            id: self.id,
+            customer: self.customer_id,
+            domain: self.domain_id,
+            address: self.address,
+            display_name: self.display_name,
+            aliases: self.aliases,
+            status: MailboxStatus::parse(&self.state)?,
+            access: MailboxAccess::parse(&self.access)?,
+            domain_suspended: self.domain_suspended,
+            pending: self.server_work,
+            suspension_reason: self
+                .suspension_reason
+                .as_deref()
+                .map(SuspensionReason::parse)
+                .transpose()?,
+            quota_bytes: self.quota_bytes,
+            used_bytes: self.used_bytes,
+            checked_at: self.checked_at,
+            created_at: self.created_at,
+            purge_at: self.purge_at,
+            import: self.import_id,
+            missing_since: self.missing_since.filter(|_| platform),
+            last_error: self.last_error.filter(|_| platform),
+        })
+    }
+}
+
+async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, MailboxError> {
+    let scope = tx.scope().filter();
+    sqlx::query_as!(
+        Row,
+        r#"SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
+               address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
+               quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
+               created_at AS "created_at!", server_work AS "server_work!", last_error,
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+           FROM mail.mailbox_details
+           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (
+               SELECT c.id FROM customer.customers c
+               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id
+               WHERE h.ancestor_id = $2))"#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        id
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(MailboxError::NotFound)?
+    .into_mailbox(scope.all)
+}
+
+/// Newest first. Two queries for the same reason as for domains.
+async fn select(
+    tx: &mut ScopedTx,
+    filter: &MailboxFilter,
+    page: PageRequest,
+) -> Result<Vec<Row>, sqlx::Error> {
+    let scope = tx.scope().filter();
+    let status = filter.status.map(MailboxStatus::as_str);
+    if scope.all && filter.customer.is_none() {
+        return sqlx::query_as!(
+            Row,
+            r#"SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
+               address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
+               quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
+               created_at AS "created_at!", server_work AS "server_work!", last_error,
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+               FROM mail.mailbox_details
+               WHERE ($1::text IS NULL OR state = $1)
+                 AND ($2::uuid IS NULL OR domain_id = $2)
+                 AND ($3::uuid IS NULL OR import_id = $3)
+                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
+                 AND ($5::uuid IS NULL OR id < $5)
+               ORDER BY id DESC LIMIT $6"#,
+            status,
+            filter.domain,
+            filter.import,
+            filter.search.as_deref(),
+            page.before,
+            page.limit + 1,
+        )
+        .fetch_all(tx.conn())
+        .await;
+    }
+    sqlx::query_as!(
+        Row,
+        r#"
+        WITH customers AS MATERIALIZED (
+            SELECT c.id FROM customer.customers c
+            WHERE ($1 OR c.id = $3
+                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
+                                        WHERE ancestor_id = $2))
+              AND ($4::uuid IS NULL OR c.id = $4)
+        )
+        SELECT id AS "id!", customer_id AS "customer_id!", domain_id AS "domain_id!",
+               address AS "address!", display_name, state AS "state!", suspension_reason, purge_at,
+               quota_bytes AS "quota_bytes!", used_bytes, checked_at, missing_since, import_id,
+               created_at AS "created_at!", server_work AS "server_work!", last_error,
+               domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!"
+        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (
+                  SELECT * FROM mail.mailbox_details
+                  WHERE customer_id = t.id
+                    AND ($5::text IS NULL OR state = $5)
+                    AND ($6::uuid IS NULL OR domain_id = $6)
+                    AND ($7::uuid IS NULL OR import_id = $7)
+                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
+                    AND ($9::uuid IS NULL OR id < $9)
+                  ORDER BY id DESC LIMIT $10) m) found
+        ORDER BY id DESC LIMIT $10
+        "#,
+        scope.all,
+        scope.reseller,
+        scope.customer,
+        filter.customer,
+        status,
+        filter.domain,
+        filter.import,
+        filter.search.as_deref(),
+        page.before,
+        page.limit + 1,
+    )
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// Finds and locks a mailbox. The second value is the authority of whoever
+/// suspended it.
+async fn target(tx: &mut ScopedTx, id: MailboxId) -> Result<(Mailbox, Option<i16>), MailboxError> {
+    // Lock first: what is read afterwards is then current. Row-level security
+    // already limits this statement to the scope.
+    let rank = sqlx::query_scalar!(
+        "SELECT suspension_rank FROM mail.mailboxes WHERE id = $1 FOR UPDATE",
+        id.as_uuid()
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(MailboxError::NotFound)?;
+    Ok((find(tx, id.as_uuid()).await?, rank))
+}
+
+fn may_lift(actor: &Identity, rank: Option<i16>) -> Result<(), MailboxError> {
+    if rank.is_some_and(|rank| rank > actor.authority()) {
+        return Err(MailboxError::Forbidden(
+            "This mailbox was suspended by someone above you. Ask them to change it.",
+        ));
+    }
+    Ok(())
+}
+
+fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
+    match mailbox.status {
+        MailboxStatus::Deleting => Err(MailboxError::Conflict(
+            "This mailbox is deleted. Restore it first.",
+        )),
+        MailboxStatus::Purging => Err(MailboxError::Conflict("This mailbox is being destroyed.")),
+        _ => Ok(()),
+    }
+}
+
+/// An empty name is none.
+pub(crate) fn valid_name(name: &str) -> Result<Option<String>, MailboxError> {
+    let name = name.trim();
+    if name.chars().count() > 200 || name.chars().any(char::is_control) {
+        return Err(invalid(
+            "display_name",
+            "Enter a name of up to 200 characters.",
+        ));
+    }
+    Ok((!name.is_empty()).then(|| name.to_owned()))
+}
+
+pub(crate) fn valid_quota(bytes: i64) -> Result<i64, MailboxError> {
+    if (MIN_QUOTA..=MAX_QUOTA).contains(&bytes) {
+        return Ok(bytes);
+    }
+    Err(invalid(
+        "quota_bytes",
+        "A mailbox can have between 10 MiB and 10 GiB.",
+    ))
+}
+
+/// A mailbox that passed all checks which need no database.
+pub(crate) struct Spec {
+    pub address: Address,
+    pub display_name: Option<String>,
+    pub quota_bytes: i64,
+    pub aliases: Vec<String>,
+}
+
+impl Spec {
+    pub fn new(
+        address: &str,
+        display_name: Option<&str>,
+        quota_bytes: Option<i64>,
+        aliases: &[String],
+    ) -> Result<Self, MailboxError> {
+        let address = Address::parse(address)?;
+        Ok(Self {
+            display_name: valid_name(display_name.unwrap_or_default())?,
+            quota_bytes: valid_quota(quota_bytes.unwrap_or(DEFAULT_QUOTA))?,
+            aliases: parse_aliases(aliases, &address)?,
+            address,
+        })
+    }
+
+    /// Words that make its password guessable.
+    pub fn context(&self) -> Vec<String> {
+        let mut words = vec![self.address.to_string()];
+        words.extend(self.display_name.clone());
+        words
+    }
+}
+
+/// Needs the lock of [`place`].
+pub(crate) async fn check_room(
+    tx: &mut ScopedTx,
+    customer: Uuid,
+    more: i64,
+) -> Result<(), MailboxError> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM mail.mailboxes
+           WHERE customer_id = $1 AND status <> 'deleted'"#,
+        customer
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if count + more > MAX_MAILBOXES {
+        return Err(MailboxError::Conflict(
+            "A customer can have at most 200 mailboxes, including deleted ones that can still be \
+             restored.",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) struct Source<'a> {
+    pub import: Option<Uuid>,
+    pub request_key: Option<&'a str>,
+    /// Position in an import. Later ones start later, so that a large import
+    /// does not hold up single mailboxes of others.
+    pub position: usize,
+}
+
+/// `None` if the address or an alias is taken; the transaction must then not be
+/// committed.
+pub(crate) async fn insert(
+    tx: &mut ScopedTx,
+    place: Place,
+    spec: &Spec,
+    password_hash: &str,
+    source: &Source<'_>,
+) -> Result<Option<MailboxId>, MailboxError> {
+    let id = MailboxId::new();
+    sqlx::query!(
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
+             quota_bytes, password_hash, import_id, request_key, next_run_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10))",
+        id.as_uuid(),
+        place.customer,
+        place.domain,
+        spec.address.local_part,
+        spec.display_name,
+        spec.quota_bytes,
+        password_hash,
+        source.import,
+        source.request_key,
+        f64::from(u32::try_from(source.position).unwrap_or(u32::MAX)) * 0.2
+    )
+    .execute(tx.conn())
+    .await?;
+    let name = std::slice::from_ref(&spec.address.local_part);
+    let free = reserve(tx, place, Owner::Mailbox(id.as_uuid()), name).await?
+        && reserve(tx, place, Owner::Alias(id.as_uuid()), &spec.aliases).await?;
+    Ok(free.then_some(id))
+}
+
+const TAKEN: MailboxError =
+    MailboxError::Conflict("This address or one of the aliases is already in use.");
+pub(crate) const KEY_USED: MailboxError =
+    MailboxError::Conflict("This Idempotency-Key was already used for another request.");
+
+pub(crate) fn valid_key(key: Option<&str>) -> Result<(), MailboxError> {
+    if key.is_some_and(|key| key.is_empty() || key.len() > 100) {
+        return Err(invalid(
+            "Idempotency-Key",
+            "Use between 1 and 100 characters.",
+        ));
+    }
+    Ok(())
+}
+
+/// Tells the worker about a change of the settings. Blocking is `urgent`.
+async fn touch(tx: &mut ScopedTx, id: MailboxId, urgent: bool) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.mailboxes
+         SET revision = revision + 1, urgent = urgent OR $2, next_run_at = now()
+         WHERE id = $1",
+        id.as_uuid(),
+        urgent
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+impl Mailboxes {
+    pub async fn list(
+        &self,
+        actor: &Identity,
+        filter: &MailboxFilter,
+        page: PageRequest,
+    ) -> Result<Page<Mailbox>, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        if let Some(customer) = filter.customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
+        let platform = tx.scope().filter().all;
+        let rows = select(&mut tx, filter, page).await?;
+        tx.commit().await?;
+        let page = Page::from_rows(rows, page.limit, |row| row.id);
+        Ok(Page {
+            items: page
+                .items
+                .into_iter()
+                .map(|row| row.into_mailbox(platform))
+                .collect::<Result<_, _>>()?,
+            next: page.next,
+        })
+    }
+
+    pub async fn get(&self, actor: &Identity, id: MailboxId) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        let mailbox = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        Ok(mailbox)
+    }
+
+    /// `key` comes from the client: with the same one, a repeated request
+    /// returns the mailbox of the first.
+    pub async fn create(
+        &self,
+        actor: &Identity,
+        new: NewMailbox,
+        key: Option<&str>,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        actor.require(Permission::MailboxesManage)?;
+        valid_key(key)?;
+        let spec = Spec::new(
+            &new.address,
+            new.display_name.as_deref(),
+            new.quota_bytes,
+            &new.aliases,
+        )?;
+        // Everything once before the expensive hash, and again afterwards.
+        if let Some(mailbox) = self.admit(actor, &spec, key).await?.2 {
+            return Ok(mailbox);
+        }
+        self.auth
+            .check_password(&new.password, spec.context())
+            .await?;
+        let hash = self.auth.hash_password(&new.password).await?;
+        let (mut tx, place, existing) = self.admit(actor, &spec, key).await?;
+        if let Some(mailbox) = existing {
+            return Ok(mailbox);
+        }
+        let source = Source {
+            import: None,
+            request_key: key,
+            position: 0,
+        };
+        let id = insert(&mut tx, place, &spec, &hash, &source)
+            .await?
+            .ok_or(TAKEN)?;
+        let mailbox = find(&mut tx, id.as_uuid()).await?;
+        let detail = json!({
+            "address": mailbox.address,
+            "aliases": mailbox.aliases,
+            "quota_bytes": mailbox.quota_bytes,
+        });
+        self.finish(tx, actor, &mailbox, client, Action::MailboxCreated, detail)
+            .await
+    }
+
+    /// Where the mailbox goes, or the one that this request already created.
+    async fn admit(
+        &self,
+        actor: &Identity,
+        spec: &Spec,
+        key: Option<&str>,
+    ) -> Result<(ScopedTx, Place, Option<Mailbox>), MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let place = place(&mut tx, &spec.address.domain).await?;
+        let known = sqlx::query!(
+            "SELECT id, domain_id, local_part, status FROM mail.mailboxes
+             WHERE customer_id = $1 AND request_key = $2",
+            place.customer,
+            key
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(known) = known {
+            let same = known.domain_id == place.domain
+                && known.local_part == spec.address.local_part
+                && known.status != "deleted";
+            if !same {
+                return Err(KEY_USED);
+            }
+            let mailbox = find(&mut tx, known.id).await?;
+            return Ok((tx, place, Some(mailbox)));
+        }
+        check_room(&mut tx, place.customer, 1).await?;
+        let mut names = spec.aliases.clone();
+        names.push(spec.address.local_part.clone());
+        let taken = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM mail.addresses
+                              WHERE domain_id = $1 AND local_part = ANY($2)) AS "taken!""#,
+            place.domain,
+            &names
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if taken {
+            return Err(TAKEN);
+        }
+        Ok((tx, place, None))
+    }
+
+    pub async fn change(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        changes: Changes,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        not_deleted(&before)?;
+        let name = match &changes.display_name {
+            Some(name) => valid_name(name)?,
+            None => before.display_name.clone(),
+        };
+        let quota = match changes.quota_bytes {
+            Some(bytes) => valid_quota(bytes)?,
+            None => before.quota_bytes,
+        };
+        if quota < before.quota_bytes && before.used_bytes.is_some_and(|used| used > quota) {
+            return Err(invalid(
+                "quota_bytes",
+                "The mailbox already holds more than that.",
+            ));
+        }
+        if name == before.display_name && quota == before.quota_bytes {
+            return Ok(before);
+        }
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET display_name = $2, quota_bytes = $3 WHERE id = $1",
+            id.as_uuid(),
+            name,
+            quota
+        )
+        .execute(tx.conn())
+        .await?;
+        touch(&mut tx, id, false).await?;
+        let detail = json!({
+            "address": before.address,
+            "from": {"display_name": before.display_name, "quota_bytes": before.quota_bytes},
+            "to": {"display_name": name, "quota_bytes": quota},
+        });
+        self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
+            .await
+    }
+
+    /// Replaces all aliases.
+    pub async fn set_aliases(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        aliases: &[String],
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let mailbox = find(&mut tx, id.as_uuid()).await?;
+        lock_customer(&mut tx, mailbox.customer).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        not_deleted(&before)?;
+        let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
+        let place = Place {
+            customer: before.customer,
+            domain: before.domain,
+        };
+        sqlx::query!(
+            "DELETE FROM mail.addresses WHERE mailbox_id = $1 AND alias",
+            id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
+        if !reserve(&mut tx, place, Owner::Alias(id.as_uuid()), &wanted).await? {
+            return Err(TAKEN);
+        }
+        let after = find(&mut tx, id.as_uuid()).await?;
+        if after.aliases == before.aliases {
+            return Ok(before);
+        }
+        touch(&mut tx, id, false).await?;
+        let detail = json!({
+            "address": before.address,
+            "from": {"aliases": before.aliases},
+            "to": {"aliases": after.aliases},
+        });
+        self.finish(tx, actor, &before, client, Action::MailboxChanged, detail)
+            .await
+    }
+
+    /// Sets a new password. All mail programs have to sign in again.
+    pub async fn reset_password(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        password: &SecretString,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let mailbox = find(&mut tx, id.as_uuid()).await?;
+        tx.commit().await?;
+        not_deleted(&mailbox)?;
+        let mut context = vec![mailbox.address.clone()];
+        context.extend(mailbox.display_name);
+        self.auth.check_password(password, context).await?;
+        let hash = self.auth.hash_password(password).await?;
+
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        not_deleted(&before)?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now()
+             WHERE id = $1",
+            id.as_uuid(),
+            hash
+        )
+        .execute(tx.conn())
+        .await?;
+        let detail = json!({"address": before.address});
+        let action = Action::MailboxPasswordReset;
+        self.finish(tx, actor, &before, client, action, detail)
+            .await
+    }
+
+    /// Suspending again replaces the reason and, if the caller stands higher,
+    /// who can lift it.
+    pub async fn suspend(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        reason: SuspensionReason,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (before, rank) = target(&mut tx, id).await?;
+        not_deleted(&before)?;
+        may_lift(actor, rank)?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET suspension_reason = $2, suspension_rank = $3 WHERE id = $1",
+            id.as_uuid(),
+            reason.as_str(),
+            actor.authority()
+        )
+        .execute(tx.conn())
+        .await?;
+        touch(&mut tx, id, true).await?;
+        let detail = json!({"address": before.address, "reason": reason});
+        self.finish(tx, actor, &before, client, Action::MailboxSuspended, detail)
+            .await
+    }
+
+    /// Takes a deletion back, or otherwise lifts the suspension. A mailbox that
+    /// was suspended when it was deleted is suspended again.
+    pub async fn restore(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (before, rank) = target(&mut tx, id).await?;
+        let action = match before.status {
+            MailboxStatus::Purging => {
+                return Err(MailboxError::Conflict("This mailbox is being destroyed."));
+            }
+            MailboxStatus::Deleting => {
+                sqlx::query!(
+                    "UPDATE mail.mailboxes SET purge_at = NULL WHERE id = $1",
+                    id.as_uuid()
+                )
+                .execute(tx.conn())
+                .await?;
+                Action::MailboxDeletionCancelled
+            }
+            _ if before.suspension_reason.is_none() => return Ok(before),
+            _ => {
+                may_lift(actor, rank)?;
+                sqlx::query!(
+                    "UPDATE mail.mailboxes SET suspension_reason = NULL, suspension_rank = NULL
+                     WHERE id = $1",
+                    id.as_uuid()
+                )
+                .execute(tx.conn())
+                .await?;
+                Action::MailboxRestored
+            }
+        };
+        touch(&mut tx, id, false).await?;
+        let detail = json!({"address": before.address});
+        self.finish(tx, actor, &before, client, action, detail)
+            .await
+    }
+
+    /// Closes the mailbox at once and destroys it after 30 days, or right away
+    /// if `permanent`. The address stays taken until then. As deleting makes
+    /// room for a new mailbox without the suspension, and ends evidence of
+    /// abuse, it needs the authority to lift every suspension.
+    pub async fn delete(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+        permanent: bool,
+        client: &Client,
+    ) -> Result<Mailbox, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
+        let (before, rank) = target(&mut tx, id).await?;
+        let again = before.status == MailboxStatus::Deleting && !permanent;
+        if again || before.status == MailboxStatus::Purging {
+            return Ok(before);
+        }
+        may_lift(actor, rank)?;
+        let customer = sqlx::query_scalar!(
+            "SELECT status_rank FROM customer.customers WHERE id = $1",
+            before.customer
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if customer.is_some_and(|rank| rank > actor.authority()) {
+            return Err(MailboxError::Forbidden(
+                "This customer was suspended by someone above you. Ask them to delete the mailbox.",
+            ));
+        }
+        sqlx::query!(
+            "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2) WHERE id = $1",
+            id.as_uuid(),
+            if permanent { 0 } else { KEEP_DAYS }
+        )
+        .execute(tx.conn())
+        .await?;
+        touch(&mut tx, id, true).await?;
+        let detail = json!({"address": before.address, "permanent": permanent});
+        let action = Action::MailboxDeletionRequested;
+        self.finish(tx, actor, &before, client, action, detail)
+            .await
+    }
+
+    async fn finish(
+        &self,
+        mut tx: ScopedTx,
+        actor: &Identity,
+        mailbox: &Mailbox,
+        client: &Client,
+        action: Action,
+        detail: serde_json::Value,
+    ) -> Result<Mailbox, MailboxError> {
+        let entry = Entry {
+            actor,
+            resource: ("mailbox", mailbox.id),
+            customer: mailbox.customer,
+            client,
+        };
+        entry.record(&mut tx, action, detail).await?;
+        let mailbox = find(&mut tx, mailbox.id).await?;
+        tx.commit().await?;
+        Ok(mailbox)
+    }
+}

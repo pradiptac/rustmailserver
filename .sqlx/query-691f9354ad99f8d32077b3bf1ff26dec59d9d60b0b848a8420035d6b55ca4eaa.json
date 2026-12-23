@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.last_error\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n               ORDER BY d.id DESC LIMIT $4",
+  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\"\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n               ORDER BY d.id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -118,6 +118,28 @@
             "name": "last_error"
           }
         }
+      },
+      {
+        "ordinal": 11,
+        "name": "sending_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "sending_since"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "unknown_mailboxes!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "unknown_mailboxes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -139,8 +161,10 @@
       false,
       true,
       true,
-      true
+      true,
+      true,
+      false
     ]
   },
-  "hash": "4832e4ea5b92299a79d472682f655b1b72658094b63ff18d8f2039524d5df850"
+  "hash": "691f9354ad99f8d32077b3bf1ff26dec59d9d60b0b848a8420035d6b55ca4eaa"
 }

@@ -13,6 +13,7 @@ use resellermail_api_common::{
 };
 use resellermail_auth::Auth;
 use resellermail_domains::Domains;
+use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
 use resellermail_tenants::Tenants;
 use resellermail_users::Users;
@@ -40,6 +41,7 @@ pub struct AppState {
     pub users: Users,
     pub tenants: Tenants,
     pub domains: Domains,
+    pub mailboxes: Mailboxes,
     pub nodes: Nodes,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
@@ -57,6 +59,7 @@ impl AppState {
         Self {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth)),
+            mailboxes: Mailboxes::new(Arc::clone(&auth)),
             domains,
             nodes,
             auth,

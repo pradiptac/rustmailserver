@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                   SELECT d.id FROM mail.domains d\n                   JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                   WHERE n.name = $1 AND d.status = 'active'\n                     AND (d.mailboxes_compared_at IS NULL\n                          OR d.mailboxes_compared_at <= now() - interval '1 day')\n                   ORDER BY d.mailboxes_compared_at NULLS FIRST\n                   LIMIT 1 FOR NO KEY UPDATE OF d SKIP LOCKED\n               )\n               UPDATE mail.domains d SET mailboxes_compared_at = now() - interval '23 hours'\n               FROM due WHERE d.id = due.id\n               RETURNING d.id, d.name, d.engine_id AS \"engine_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "engine_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "752e5afbd1cba2f9258e8d82352c2762b57c092ebcdaa7563f8c1278edcfcd14"
+}

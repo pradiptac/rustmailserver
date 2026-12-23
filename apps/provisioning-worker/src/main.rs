@@ -20,19 +20,25 @@ async fn main() -> anyhow::Result<()> {
             .as_ref()
             .context("the worker needs mail.base_url and mail.api_key")?;
         let ca = resellermail_runtime::mail_ca(mail)?;
-        let engine = StalwartEngine::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
+        let engine = Arc::new(StalwartEngine::new(
+            &mail.base_url,
+            mail.api_key.clone(),
+            ca.as_deref(),
+        )?);
+        let db = Db::new(pool);
         let resolver = Resolver::new(&DnsSettings {
             endpoints: settings.dns.resolver_urls()?,
             ..DnsSettings::default()
         })?;
-        let worker = Worker::new(
-            Db::new(pool),
-            Arc::new(engine),
+        let domains = Worker::new(
+            db.clone(),
+            engine.clone(),
             resolver,
             &mail.node_name,
             Pace::default(),
         );
-        Ok(work(worker, IDLE))
+        let mailboxes = resellermail_mailboxes::Worker::new(db, engine, &mail.node_name);
+        Ok(work(domains, mailboxes, IDLE))
     })
     .await
 }

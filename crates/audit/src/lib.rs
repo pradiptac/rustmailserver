@@ -68,6 +68,19 @@ actions! {
     // Written before Cloudflare is asked.
     DomainCloudflareRequested = "domain.cloudflare_requested", "admin";
     DomainCloudflareFailed = "domain.cloudflare_failed", "admin";
+    MailboxCreated = "mailbox.created", "admin";
+    MailboxChanged = "mailbox.changed", "admin";
+    MailboxPasswordReset = "mailbox.password_reset", "security";
+    MailboxSuspended = "mailbox.suspended", "admin";
+    MailboxRestored = "mailbox.restored", "admin";
+    MailboxDeletionRequested = "mailbox.deletion_requested", "admin";
+    MailboxDeletionCancelled = "mailbox.deletion_cancelled", "admin";
+    MailboxDeleted = "mailbox.deleted", "admin";
+    MailboxesImported = "mailbox.imported", "admin";
+    ForwarderCreated = "forwarder.created", "admin";
+    ForwarderChanged = "forwarder.changed", "admin";
+    ForwarderDeletionRequested = "forwarder.deletion_requested", "admin";
+    ForwarderDeleted = "forwarder.deleted", "admin";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

@@ -1,0 +1,205 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT m.id, m.customer_id, v.address AS \"address!\", m.local_part,\n                        m.display_name, m.quota_bytes, \n                        ARRAY(SELECT a.local_part FROM mail.addresses a\n                              WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS \"aliases!\",\n                        v.access AS \"access!\", d.engine_id AS \"domain_engine_id!\", m.engine_id,\n                        m.password_hash, m.revision, m.server_work, m.failures, m.next_run_at,\n                        m.status = 'purging' AS \"purging!\",\n                        extract(epoch FROM m.purge_at - now())::float8 AS seconds_left\n                    FROM mail.mailboxes m\n                    JOIN mail.mailbox_details v ON v.id = m.id\n                    JOIN mail.domains d ON d.id = m.domain_id\n                    WHERE m.id = $1\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "quota_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "quota_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "access!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "access"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "domain_engine_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "password_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "password_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "server_work",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "server_work"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "next_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "next_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "purging!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "seconds_left",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "e90beecc477797a9086d061589f834705120232db8c6e716f3529ed5c16b0fc3"
+}

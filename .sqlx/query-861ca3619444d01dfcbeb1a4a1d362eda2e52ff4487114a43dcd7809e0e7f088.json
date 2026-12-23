@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET sending_since = now()\n                 WHERE id = $1 AND status = 'active' AND sending_since IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "861ca3619444d01dfcbeb1a4a1d362eda2e52ff4487114a43dcd7809e0e7f088"
+}

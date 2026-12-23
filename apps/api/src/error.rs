@@ -3,6 +3,7 @@ use resellermail_auth::AuthError;
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
+use resellermail_mailboxes::MailboxError;
 use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
 use resellermail_tenants::TenantError;
@@ -101,6 +102,21 @@ impl From<DomainError> for Failure {
             DomainError::Invalid { field, message } => ApiError::invalid(field, message),
             DomainError::Rbac(error) => return error.into(),
             DomainError::Cloudflare(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<MailboxError> for Failure {
+    fn from(error: MailboxError) -> Self {
+        Self(match error {
+            MailboxError::NotFound => not_found(),
+            MailboxError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
+            MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
+            MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
+            MailboxError::Rbac(error) => return error.into(),
+            MailboxError::Auth(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

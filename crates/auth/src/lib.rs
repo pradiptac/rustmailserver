@@ -116,6 +116,24 @@ impl Auth {
         &self.portal_url
     }
 
+    /// Checks a new password by the rules for users. `context` holds words that
+    /// make it guessable, such as the address it is for.
+    pub async fn check_password(
+        &self,
+        password: &secrecy::SecretString,
+        context: Vec<String>,
+    ) -> Result<(), AuthError> {
+        self.hasher.check_policy(password, context).await
+    }
+
+    /// Argon2id hash in the form that the mail server accepts as well.
+    pub async fn hash_password(
+        &self,
+        password: &secrecy::SecretString,
+    ) -> Result<String, AuthError> {
+        self.hasher.hash(password).await
+    }
+
     /// Queues an email about an account in the caller's transaction.
     pub async fn notify(
         &self,

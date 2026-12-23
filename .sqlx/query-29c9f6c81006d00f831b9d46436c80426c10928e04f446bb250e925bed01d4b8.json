@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.addresses\n             (domain_id, customer_id, local_part, mailbox_id, forwarder_id, alias)\n         SELECT $1, $2, name, $4, $5, $6 FROM unnest($3::text[]) name\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29c9f6c81006d00f831b9d46436c80426c10928e04f446bb250e925bed01d4b8"
+}

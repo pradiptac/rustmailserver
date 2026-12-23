@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_usage_snapshots\n             WHERE mailbox_id = $1 AND day < (now() AT TIME ZONE 'UTC')::date - $2::int",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb952ee2085b176e038f4e3cedaa5d2bb2892be0a38a18c5e5cff895fe6653bc"
+}

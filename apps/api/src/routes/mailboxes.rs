@@ -1,0 +1,333 @@
+use axum::{extract::State, http::StatusCode};
+use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
+use resellermail_core::MailboxId;
+use resellermail_mailboxes::{
+    Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus, NewMailbox,
+};
+use secrecy::SecretString;
+use serde::Deserialize;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::resellers::Suspend;
+use crate::{
+    app::AppState,
+    error::Result,
+    extract::{Body, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
+    limits,
+};
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    status: Option<MailboxStatus>,
+    customer: Option<Uuid>,
+    domain: Option<Uuid>,
+    import: Option<Uuid>,
+    /// Part of the address, in any case.
+    search: Option<String>,
+}
+
+/// Mailboxes in your scope, newest first.
+#[utoipa::path(get, path = "/api/v1/mailboxes", tag = "mailboxes", params(ListParams),
+    security(("access_token" = [])),
+    responses((status = 200, body = ListResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn list(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Params(params): Params<ListParams>,
+) -> Result<ListResponse<Mailbox>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::SEARCH, &who).await?;
+    let page = page_request(params.limit, params.cursor)?;
+    let filter = MailboxFilter {
+        status: params.status,
+        customer: params.customer,
+        domain: params.domain,
+        import: params.import,
+        search: params.search.filter(|text| !text.is_empty()),
+    };
+    let page = state.mailboxes.list(&actor, &filter, page).await?;
+    Ok(ListResponse {
+        data: page.items,
+        page: PageInfo {
+            next_cursor: page.next,
+        },
+    })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CreateMailbox {
+    /// Complete address. The domain must be active.
+    address: String,
+    display_name: Option<String>,
+    /// Stored only as a hash.
+    #[schema(value_type = String, format = Password)]
+    password: SecretString,
+    /// 1 GiB if absent, at most 10 GiB.
+    quota_bytes: Option<i64>,
+    /// At most 20 further names in the same domain.
+    #[serde(default)]
+    aliases: Vec<String>,
+}
+
+/// Create a mailbox.
+///
+/// The mail server gets it in the background: the mailbox is `provisioning`
+/// until then. With the same `Idempotency-Key`, a repeated request returns the
+/// mailbox of the first.
+#[utoipa::path(post, path = "/api/v1/mailboxes", tag = "mailboxes",
+    params(("Idempotency-Key" = Option<String>, Header)), request_body = CreateMailbox,
+    security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn create(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    IdempotencyKey(key): IdempotencyKey,
+    Body(body): Body<CreateMailbox>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX, &who).await?;
+    let new = NewMailbox {
+        address: body.address,
+        display_name: body.display_name,
+        password: body.password,
+        quota_bytes: body.quota_bytes,
+        aliases: body.aliases,
+    };
+    let data = state
+        .mailboxes
+        .create(&actor, new, key.as_deref(), &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Mailbox>), (status = 404, body = ApiError)))]
+pub async fn get(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.get(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeMailbox {
+    /// Empty to remove it.
+    display_name: Option<String>,
+    /// Not below what the mailbox already holds.
+    quota_bytes: Option<i64>,
+}
+
+/// Change the name or the size of a mailbox.
+#[utoipa::path(patch, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = ChangeMailbox, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn change(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<ChangeMailbox>,
+) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let changes = Changes {
+        display_name: body.display_name,
+        quota_bytes: body.quota_bytes,
+    };
+    let data = state.mailboxes.change(&actor, id, changes, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteParams {
+    /// Destroy it now. This cannot be undone.
+    #[serde(default)]
+    permanent: bool,
+}
+
+/// Delete a mailbox.
+///
+/// It is closed at once: nobody can sign in, and mail to it is refused. It can
+/// be restored for 30 days and is then destroyed with all mail.
+#[utoipa::path(delete, path = "/api/v1/mailboxes/{id}", tag = "mailboxes",
+    params(("id" = Uuid, Path), DeleteParams), security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn delete(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Params(params): Params<DeleteParams>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .delete(&actor, id, params.permanent, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct SetAliases {
+    /// At most 20 names in the domain of the mailbox, complete or without the
+    /// part after @.
+    aliases: Vec<String>,
+}
+
+/// Replace the aliases of a mailbox.
+#[utoipa::path(put, path = "/api/v1/mailboxes/{id}/aliases", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = SetAliases, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn set_aliases(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<SetAliases>,
+) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .set_aliases(&actor, id, &body.aliases, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct NewPassword {
+    #[schema(value_type = String, format = Password)]
+    password: SecretString,
+}
+
+/// Set a new password for a mailbox.
+///
+/// Mail programs are signed out within seconds. The audit log shows who did
+/// it, also to the customer.
+#[utoipa::path(post, path = "/api/v1/mailboxes/{id}/password", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = NewPassword, security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn reset_password(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<NewPassword>,
+) -> Result<(StatusCode, ApiResponse<Mailbox>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_PASSWORD, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .reset_password(&actor, id, &body.password, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// Suspend a mailbox.
+///
+/// Nobody can sign in or send. Incoming mail is still stored, except with the
+/// reason `abuse`: then it is refused.
+#[utoipa::path(post, path = "/api/v1/mailboxes/{id}/suspend", tag = "mailboxes",
+    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn suspend(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<Suspend>,
+) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .suspend(&actor, id, body.reason, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+/// Take a deletion back, or lift a suspension.
+///
+/// A deleted mailbox returns to the state it had: if it was suspended, it is
+/// suspended again.
+#[utoipa::path(post, path = "/api/v1/mailboxes/{id}/restore", tag = "mailboxes",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Mailbox>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn restore(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<ApiResponse<Mailbox>> {
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.restore(&actor, id, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ImportMailboxes {
+    /// CSV with a header row. Columns: `address`, and if needed `name`,
+    /// `password`, `quota_mb` and `aliases` (separated by spaces). At most 200
+    /// rows, all of one customer.
+    #[schema(value_type = String)]
+    csv: SecretString,
+}
+
+/// Create many mailboxes from a CSV file.
+///
+/// All rows are checked first. If one has an error nothing is created, and
+/// `fields` names each wrong cell as `row.column`, with the header as row 1.
+/// Missing passwords are generated and appear only in this answer. A repeated
+/// request with the same `Idempotency-Key` creates nothing and has no passwords.
+#[utoipa::path(post, path = "/api/v1/mailboxes/import", tag = "mailboxes",
+    params(("Idempotency-Key" = Option<String>, Header)), request_body = ImportMailboxes,
+    security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<ImportResult>), (status = 403, body = ApiError),
+              (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn import(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    IdempotencyKey(key): IdempotencyKey,
+    Body(body): Body<ImportMailboxes>,
+) -> Result<(StatusCode, ApiResponse<ImportResult>)> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::IMPORT, &who).await?;
+    let data = state
+        .mailboxes
+        .import(&actor, &body.csv, key.as_deref(), &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// How far an import is.
+#[utoipa::path(get, path = "/api/v1/mailboxes/imports/{id}", tag = "mailboxes",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<Import>), (status = 404, body = ApiError)))]
+pub async fn import_state(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    Id(id): Id,
+) -> Result<ApiResponse<Import>> {
+    let data = state.mailboxes.import_state(&actor, id).await?;
+    Ok(ApiResponse { data })
+}

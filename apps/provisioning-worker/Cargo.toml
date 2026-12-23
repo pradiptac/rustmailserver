@@ -14,6 +14,7 @@ anyhow.workspace = true
 resellermail-dns.workspace = true
 resellermail-domains.workspace = true
 resellermail-mail-engine.workspace = true
+resellermail-mailboxes.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 tokio.workspace = true

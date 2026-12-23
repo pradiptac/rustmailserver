@@ -9,6 +9,7 @@ mod database;
 mod domains;
 mod internet;
 mod mail_nodes;
+mod mailboxes;
 mod matrix;
 mod sign_in;
 mod staff;

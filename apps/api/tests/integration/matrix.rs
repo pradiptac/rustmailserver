@@ -19,6 +19,9 @@ enum Kind {
     Customer,
     MailNode,
     Domain,
+    Mailbox,
+    Forwarder,
+    Import,
 }
 
 enum Access {
@@ -40,7 +43,7 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, Domain, MailNode, Reseller, User};
+    use Kind::{Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, User};
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -192,11 +195,11 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "POST /api/v1/domains/{id}/suspend",
-            On(Domain, "domains:manage", reason),
+            On(Domain, "domains:manage", reason.clone()),
         ),
         (
             "POST /api/v1/domains/{id}/restore",
-            On(Domain, "domains:manage", none),
+            On(Domain, "domains:manage", none.clone()),
         ),
         (
             "POST /api/v1/domains/{id}/cloudflare/preview",
@@ -209,6 +212,63 @@ fn routes() -> BTreeMap<&'static str, Access> {
                 "domains:manage",
                 json!({"token": TOKEN, "fingerprint": "x"}),
             ),
+        ),
+        ("GET /api/v1/mailboxes", Permission),
+        ("POST /api/v1/mailboxes", Permission),
+        ("POST /api/v1/mailboxes/import", Permission),
+        ("GET /api/v1/forwarders", Permission),
+        ("POST /api/v1/forwarders", Permission),
+        (
+            "GET /api/v1/mailboxes/imports/{id}",
+            On(Import, "mailboxes:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}",
+            On(Mailbox, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/mailboxes/{id}",
+            On(
+                Mailbox,
+                "mailboxes:manage",
+                json!({"display_name": "Changed"}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/mailboxes/{id}/aliases",
+            On(Mailbox, "mailboxes:manage", json!({"aliases": ["info"]})),
+        ),
+        (
+            "POST /api/v1/mailboxes/{id}/password",
+            On(Mailbox, "mailboxes:manage", json!({"password": PASSWORD})),
+        ),
+        (
+            "POST /api/v1/mailboxes/{id}/suspend",
+            On(Mailbox, "mailboxes:manage", reason),
+        ),
+        (
+            "POST /api/v1/mailboxes/{id}/restore",
+            On(Mailbox, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/forwarders/{id}",
+            On(Forwarder, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/forwarders/{id}",
+            On(
+                Forwarder,
+                "mailboxes:manage",
+                json!({"destinations": ["new@example.org"]}),
+            ),
+        ),
+        (
+            "DELETE /api/v1/forwarders/{id}",
+            On(Forwarder, "mailboxes:manage", none),
         ),
     ])
 }
@@ -289,6 +349,14 @@ fn mentions() -> Vec<(&'static str, Access)> {
             "GET /api/v1/domains?customer={id}",
             On(Customer, "domains:read", Value::Null),
         ),
+        (
+            "GET /api/v1/mailboxes?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/forwarders?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
     ]
 }
 
@@ -328,7 +396,8 @@ fn any_body(route: &str) -> Value {
     json!({"email": "a@example.com", "password": PASSWORD, "current_password": PASSWORD,
            "code": "000000", "token": "x", "display_name": "A", "role": "CUSTOMER_STAFF",
            "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
-           "fingerprint": "x"})
+           "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
+           "csv": ""})
 }
 
 #[tokio::test]
@@ -406,6 +475,10 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'node ' || t::text FROM infrastructure.mail_nodes t
          UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
          UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
+         UNION ALL SELECT 'mailbox ' || t::text FROM mail.mailboxes t
+         UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
+         UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
+         UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -429,6 +502,52 @@ struct Scene {
     customer_of: BTreeMap<Uuid, Uuid>,
     /// An active domain of each customer.
     domain_of: BTreeMap<Uuid, Uuid>,
+    /// Its mailbox, forwarding address and import.
+    mail_of: BTreeMap<Uuid, Mail>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Mail {
+    pub mailbox: Uuid,
+    pub forwarder: Uuid,
+    pub import: Uuid,
+}
+
+/// As the worker leaves them, without a mail server.
+pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
+    let mail = Mail {
+        mailbox: Uuid::now_v7(),
+        forwarder: Uuid::now_v7(),
+        import: Uuid::now_v7(),
+    };
+    for sql in [
+        "INSERT INTO mail.mailbox_imports (id, customer_id, total) VALUES ($5, $1, 1)",
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status,
+             engine_id, applied_revision, import_id, next_run_at)
+         VALUES ($3, $1, $2, 'anna', 1073741824, 'active', 'a1', 1, $5, now() + interval '1 day')",
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations,
+             engine_id, on_server, applied_revision, next_run_at)
+         VALUES ($4, $1, $2, 'team', '{out@example.org}', 'f1', true, 1, now() + interval '1 day')",
+        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, forwarder_id)
+         VALUES ($2, $1, 'anna', $3, NULL), ($2, $1, 'team', NULL, $4)",
+        "INSERT INTO mail.mailbox_usage_snapshots
+             (mailbox_id, customer_id, day, used_bytes, quota_bytes)
+         VALUES ($3, $1, '2026-01-01', 1, 2)",
+    ] {
+        // Every statement has the same parameters, whether it needs them or not.
+        let sql =
+            format!("WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid) {sql}");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(customer)
+            .bind(domain)
+            .bind(mail.mailbox)
+            .bind(mail.forwarder)
+            .bind(mail.import)
+            .execute(&w.root)
+            .await
+            .unwrap();
+    }
+    mail
 }
 
 /// As the worker leaves it, without a mail server.
@@ -486,9 +605,11 @@ async fn scene(w: &World) -> Scene {
             .unwrap();
     let customer_of: BTreeMap<Uuid, Uuid> = customer_of.into_iter().collect();
     let mail_node = w.check_node().await;
-    let mut domain_of = BTreeMap::new();
+    let (mut domain_of, mut mail_of) = (BTreeMap::new(), BTreeMap::new());
     for customer in customer_of.values().copied().collect::<BTreeSet<_>>() {
-        domain_of.insert(customer, active_domain(w, customer, mail_node).await);
+        let domain = active_domain(w, customer, mail_node).await;
+        domain_of.insert(customer, domain);
+        mail_of.insert(customer, mail_in(w, customer, domain).await);
     }
     Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
@@ -496,6 +617,7 @@ async fn scene(w: &World) -> Scene {
         mail_node,
         customer_of,
         domain_of,
+        mail_of,
         a,
         b,
         direct,
@@ -513,6 +635,9 @@ struct Caller<'a> {
     customers: BTreeSet<Uuid>,
     mail_nodes: BTreeSet<Uuid>,
     domains: BTreeSet<Uuid>,
+    mailboxes: BTreeSet<Uuid>,
+    forwarders: BTreeSet<Uuid>,
+    imports: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -525,6 +650,9 @@ impl Caller<'_> {
             Kind::Customer => &self.customers,
             Kind::MailNode => &self.mail_nodes,
             Kind::Domain => &self.domains,
+            Kind::Mailbox => &self.mailboxes,
+            Kind::Forwarder => &self.forwarders,
+            Kind::Import => &self.imports,
         }
     }
 
@@ -535,7 +663,7 @@ impl Caller<'_> {
     }
 }
 
-/// Permissions by role, as the plans of Phases 2 to 4 have them.
+/// Permissions by role, as the plans of Phases 2 to 5 have them.
 const SUPER: &[&str] = &[
     "users:read",
     "users:manage",
@@ -549,6 +677,8 @@ const SUPER: &[&str] = &[
     "mail-queue:manage",
     "domains:read",
     "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
 ];
 const MASTER: &[&str] = &[
     "users:read",
@@ -561,6 +691,8 @@ const MASTER: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
 ];
 const RESELLER: &[&str] = &[
     "users:read",
@@ -572,6 +704,8 @@ const RESELLER: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
 ];
 const SUPPORT: &[&str] = &[
     "users:read",
@@ -581,12 +715,14 @@ const SUPPORT: &[&str] = &[
     "customers:read",
     "mail-nodes:read",
     "domains:read",
+    "mailboxes:read",
 ];
 const STAFF: &[&str] = &[
     "users:read",
     "resellers:read",
     "customers:read",
     "domains:read",
+    "mailboxes:read",
 ];
 const CUSTOMER: &[&str] = &[
     "users:read",
@@ -595,6 +731,8 @@ const CUSTOMER: &[&str] = &[
     "audit:read",
     "domains:read",
     "domains:manage",
+    "mailboxes:read",
+    "mailboxes:manage",
 ];
 
 impl Scene {
@@ -638,6 +776,15 @@ impl Scene {
                     .into_iter()
                     .collect(),
                 domains: customers.iter().map(|id| self.domain_of[id]).collect(),
+                mailboxes: customers
+                    .iter()
+                    .map(|id| self.mail_of[id].mailbox)
+                    .collect(),
+                forwarders: customers
+                    .iter()
+                    .map(|id| self.mail_of[id].forwarder)
+                    .collect(),
+                imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
             };
@@ -786,6 +933,10 @@ async fn foreign_ids_do_not_exist() {
     let tenants = [scene.resellers(), scene.customers()].concat();
     let nodes = vec![scene.mail_node];
     let domains: Vec<Uuid> = scene.domain_of.values().copied().collect();
+    let mail = |id: fn(&Mail) -> Uuid| scene.mail_of.values().map(id).collect::<Vec<Uuid>>();
+    let mailboxes = mail(|mail| mail.mailbox);
+    let forwarders = mail(|mail| mail.forwarder);
+    let imports = mail(|mail| mail.import);
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -794,6 +945,7 @@ async fn foreign_ids_do_not_exist() {
         let before = state_of(&w).await;
         for (route, kind, needs, body) in naming_requests() {
             let allowed = caller.holds.contains(&needs);
+            w.reset_limits(caller.user.id).await;
             let route = caller.fill(route);
             let body = match body {
                 Value::Null => Value::Null,
@@ -816,6 +968,9 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Reseller | Kind::Customer => &tenants,
                 Kind::MailNode => &nodes,
                 Kind::Domain => &domains,
+                Kind::Mailbox => &mailboxes,
+                Kind::Forwarder => &forwarders,
+                Kind::Import => &imports,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -898,6 +1053,13 @@ async fn lists_contain_exactly_the_scope() {
                 Some("reseller"),
             ),
             ("/api/v1/domains", "domains:read", Kind::Domain, None),
+            ("/api/v1/mailboxes", "mailboxes:read", Kind::Mailbox, None),
+            (
+                "/api/v1/forwarders",
+                "mailboxes:read",
+                Kind::Forwarder,
+                None,
+            ),
         ] {
             if !caller.holds.contains(&needs) {
                 w.get(path)
@@ -944,7 +1106,14 @@ async fn the_same_requests_work_inside_the_scope() {
                 continue;
             }
             let in_path = route.contains("/{id}");
+            let fresh_mail = async || {
+                let domain = active_domain(&w, a.customer, scene.mail_node).await;
+                mail_in(&w, a.customer, domain).await
+            };
             let id = match kind {
+                Kind::Mailbox => fresh_mail().await.mailbox,
+                Kind::Forwarder => fresh_mail().await.forwarder,
+                Kind::Import => fresh_mail().await.import,
                 Kind::User if route.ends_with("/permissions") => {
                     let home = Home::Reseller(a.reseller);
                     w.user(home, "RESELLER_STAFF").await.id
@@ -981,6 +1150,10 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Customer, "restore") => {
                     Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
                 }
+                (Kind::Mailbox, "restore") => Some(
+                    "UPDATE mail.mailboxes SET suspension_reason = 'abuse', suspension_rank = 0
+                     WHERE id = $1",
+                ),
                 (Kind::Domain, "restore") => Some(
                     "UPDATE mail.domains SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",

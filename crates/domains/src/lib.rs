@@ -12,7 +12,7 @@ mod name;
 mod work;
 
 pub use manage::{DomainFilter, NewDomain};
-pub use name::ReservedNames;
+pub use name::{ReservedNames, normalize as normalize_name};
 pub use work::{Pace, Worker};
 
 use resellermail_core::{Client, CustomerId, DomainId};
@@ -124,6 +124,9 @@ pub struct Domain {
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub verified_at: Option<OffsetDateTime>,
+    /// Since when its mailboxes may send: SPF and DKIM were right once.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub sending_since: Option<OffsetDateTime>,
     /// When a claim without proof ends.
     #[serde(with = "time::serde::rfc3339::option")]
     pub expires_at: Option<OffsetDateTime>,
@@ -132,6 +135,8 @@ pub struct Domain {
     /// Why the last step on the mail server failed; it is repeated. Only for
     /// the platform.
     pub last_error: Option<String>,
+    /// How many mailboxes only the mail server knows. Only for the platform.
+    pub unknown_mailboxes: Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]

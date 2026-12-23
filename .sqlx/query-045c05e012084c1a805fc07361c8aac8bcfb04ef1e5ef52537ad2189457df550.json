@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mailbox_usage_snapshots\n                 (mailbox_id, customer_id, day, used_bytes, quota_bytes)\n             VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date, $3, $4)\n             ON CONFLICT (mailbox_id, day) DO UPDATE\n                 SET used_bytes = excluded.used_bytes, quota_bytes = excluded.quota_bytes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "045c05e012084c1a805fc07361c8aac8bcfb04ef1e5ef52537ad2189457df550"
+}
