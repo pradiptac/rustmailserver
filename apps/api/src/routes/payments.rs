@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, IdempotencyKey, Params, SignedIn, page_request},
     limits,
 };
 
@@ -26,11 +26,11 @@ pub struct ListParams {
 ///
 /// Resellers do not see what a customer paid the platform directly.
 #[utoipa::path(get, path = "/api/v1/payments", tag = "payments", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Payment>), (status = 403, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Payment>> {
     let who = actor.user_id.to_string();
@@ -50,12 +50,12 @@ pub async fn list(
 }
 
 #[utoipa::path(get, path = "/api/v1/payments/{id}", tag = "payments",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Payment>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Payment>> {
     let data = state.payments.get(&actor, id).await?;
@@ -113,11 +113,11 @@ pub struct RequestParams {
 /// The page for paying is made in the background: `url` is there once the
 /// request is `open`.
 #[utoipa::path(get, path = "/api/v1/payment-requests", tag = "payments", params(RequestParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<PaymentRequest>), (status = 403, body = ApiError)))]
 pub async fn requests(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<RequestParams>,
 ) -> Result<ListResponse<PaymentRequest>> {
     let who = actor.user_id.to_string();
@@ -136,12 +136,12 @@ pub async fn requests(
 }
 
 #[utoipa::path(get, path = "/api/v1/payment-requests/{id}", tag = "payments",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<PaymentRequest>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn request(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<PaymentRequest>> {
     let data = state.payments.request(&actor, id).await?;

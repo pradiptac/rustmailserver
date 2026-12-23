@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM mail.mailboxes\n           WHERE customer_id = $1 AND status <> 'deleted'",
+  "query": "SELECT count(*) AS \"count!\" FROM mail.mailboxes\n               WHERE customer_id = $1 AND status <> 'deleted'",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "234587d8277393b1fa8c2066fd7041a2cb967ba6bf237b1cf073f3bb43c4811a"
+  "hash": "6799a9520355c517cadc51b797497fec2207159292a467a06a84248e5e51a692"
 }

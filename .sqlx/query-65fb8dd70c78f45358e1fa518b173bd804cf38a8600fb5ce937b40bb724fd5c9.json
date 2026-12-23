@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ($2::uuid IS NULL OR EXISTS (\n                       SELECT 1 FROM reseller.resellers\n                       WHERE id = $2 AND parent_id IS NOT DISTINCT FROM $1))\n              AND ($3::uuid IS NULL OR EXISTS (\n                       SELECT 1 FROM customer.customers\n                       WHERE id = $3 AND reseller_id IS NOT DISTINCT FROM $1)) AS \"below!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "below!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "65fb8dd70c78f45358e1fa518b173bd804cf38a8600fb5ce937b40bb724fd5c9"
+}

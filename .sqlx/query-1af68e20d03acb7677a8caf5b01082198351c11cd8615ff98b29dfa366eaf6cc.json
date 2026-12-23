@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT plan_id, interval, extra_mailboxes FROM billing.subscriptions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "plan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "interval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "interval"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "extra_mailboxes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.subscriptions",
+            "name": "extra_mailboxes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1af68e20d03acb7677a8caf5b01082198351c11cd8615ff98b29dfa366eaf6cc"
+}
