@@ -80,7 +80,7 @@ export function CustomerDetails({ id }: { id: string }) {
                   ["Customer since", date(data.created_at)],
                 ]} />
               </Card>
-              {billing && <Subscriptions customer={id} section />}
+              {billing && <Subscriptions customer={id} section closed={data.status === "closed"} />}
             </>
           ),
         },

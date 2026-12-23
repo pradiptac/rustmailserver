@@ -26,10 +26,12 @@ export function outlook(row: Subscription) {
   return row.status === "active" ? `Renews on ${date(row.period_end)}` : `Paid until ${date(lastDay(row.period_end))}`;
 }
 
-export function Subscriptions({ customer, reseller, section }: {
+export function Subscriptions({ customer, reseller, section, closed }: {
   customer?: string;
   reseller?: string;
   section?: boolean;
+  /** The customer has left, so nothing can be ordered. */
+  closed?: boolean;
 }) {
   const me = useMe();
   const links = useLinks();
@@ -75,7 +77,7 @@ export function Subscriptions({ customer, reseller, section }: {
       title="Subscriptions"
       hint="What your customers have, and when it is renewed. Prices are without tax."
       actions={
-        links.order && may(me, "billing:manage") && !running && !list.loading && (
+        links.order && !closed && may(me, "billing:manage") && !running && !list.loading && (
           <Link href={links.order(customer)} className={`btn btn-sm ${section ? "" : "btn-primary"}`}>
             <Plus className="size-4" aria-hidden />
             New subscription
