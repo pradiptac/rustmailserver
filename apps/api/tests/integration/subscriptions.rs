@@ -978,6 +978,66 @@ async fn days_before_an_early_renewal_are_charged_as_well() {
     books_are_right(&s.w).await;
 }
 
+/// Otherwise a cheaper plan would make the days cheaper that were used already.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_unpaid_subscription_is_not_changed() {
+    let s = Shop::new().await;
+    let id = s.subscribed().await;
+    period(&s.w, id, 10, 20).await;
+    s.change(&s.reseller, id, s.choice(s.big, 0))
+        .await
+        .expect(200);
+    s.change(&s.reseller, id, s.choice(s.small, 0))
+        .await
+        .expect(200);
+    let mut yearly = s.choice(s.big, 0);
+    yearly["interval"] = json!("year");
+    let path = format!("/subscriptions/{id}/change");
+    period(&s.w, id, 34, -4).await;
+    // Also before the worker has noticed that the period is over.
+    for status in ["active", "grace"] {
+        let sql = format!("UPDATE billing.subscriptions SET status = '{status}' WHERE id = $1");
+        run(&s.w, &sql, id).await;
+        for choice in [s.choice(s.small, 0), s.choice(s.big, 1), yearly.clone()] {
+            let quote = s.quote(&s.reseller, id, choice.clone()).await;
+            let quote = quote.expect_error(409, "CONFLICT").body;
+            assert!(quote.to_string().contains("not paid"), "{quote}");
+            let mut body = choice;
+            body["amount_minor"] = json!(0);
+            let reply = send(&s.w, &s.reseller, "POST", &path, body).await;
+            assert_eq!(reply.expect_error(409, "CONFLICT").body, quote);
+        }
+    }
+    // Taking a waiting change back makes nothing cheaper.
+    assert!(s.read(&s.reseller, id).await["next"].is_object());
+    let back = s.change(&s.reseller, id, s.choice(s.big, 0)).await;
+    assert_eq!(back.expect(200).data()["next"], Value::Null);
+
+    let path = format!("/subscriptions/{id}/cancel");
+    send(&s.w, &s.reseller, "POST", &path, Value::Null)
+        .await
+        .expect(200);
+    let before = balance(&s.w, s.t.reseller).await;
+    let again = s.order(&s.reseller, s.choice(s.small, 0)).await;
+    let again = id_of(&again.expect(201));
+    let (end, anchor): (Date, i16) =
+        sqlx::query_as("SELECT period_end, anchor_day FROM billing.subscriptions WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.w.root)
+            .await
+            .unwrap();
+    let unpaid = Period::after(end, u8::try_from(anchor).unwrap(), Interval::Month).unwrap();
+    let used = share(210_100, 4, unpaid.days());
+    assert!(
+        charges(&s.w, again)
+            .await
+            .contains(&("grace".to_owned(), false, used))
+    );
+    assert_eq!(balance(&s.w, s.t.reseller).await, before - 100_100 - used);
+    books_are_right(&s.w).await;
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn parallel_changes_are_all_paid() {
@@ -1048,12 +1108,6 @@ async fn days_after_the_end_stay_owed() {
     )
     .await;
     assert_eq!(limits(&s.w, customer).await.0, "unpaid");
-    // During the grace period nothing is added at once.
-    let quote = s
-        .quote(&s.reseller, id, s.choice(s.small, 1))
-        .await
-        .expect(200);
-    assert_eq!(quote.data()["effect"], "renewal");
     let path = "/subscriptions/preview";
     send(&s.w, &s.reseller, "POST", path, s.choice(s.small, 0))
         .await

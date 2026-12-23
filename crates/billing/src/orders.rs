@@ -674,13 +674,20 @@ impl Caller {
                 too_much: None,
             });
         }
+        // A cheaper plan would also make the days cheaper that were used already.
+        let Some(running) = open.running(today) else {
+            return Err(BillingError::Conflict(
+                "This subscription is not paid. Pay it before you change it, or cancel it and \
+                 order again.",
+            ));
+        };
         if open.is.plan != wanted.plan {
             is_offered(conn, wanted.plan).await?;
         }
         let more = is_more(conn, self.customer, open.id, wanted)
             .await
             .map_err(|error| self.explain(error))?;
-        if more && let Some(running) = open.running(today) {
+        if more {
             let rest = Period {
                 start: today,
                 ..running
