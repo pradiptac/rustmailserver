@@ -426,6 +426,22 @@ async fn another_amount_or_currency_is_for_a_person() {
     assert_eq!(s.w.razorpay.calls("POST /payments/:id/refund"), 0);
 }
 
+/// Anybody with access to the account can make a link with our reference.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn another_link_with_our_reference_is_for_a_person() {
+    let s = shop().await;
+    let request = s.top_up(1_000).await;
+    let payment = s.w.razorpay.pay(request);
+    let event = s.w.razorpay.payment_event("payment.captured", &payment);
+    s.w.razorpay.books.lock().unwrap().pages[0].id = "plink_NotOurs0000000".into();
+    notify(&s.w, &event).await;
+    s.w.work_on_payments().await;
+    assert_eq!(s.payment(&payment).await["outcome"], "unmatched");
+    assert_eq!(s.told().await, ["A payment could not be assigned"]);
+    assert_eq!(s.balance().await, 0);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_payment_for_something_unknown_is_for_a_person() {
@@ -744,6 +760,28 @@ async fn money_for_an_old_version_goes_back() {
     assert_eq!(s.request(o.request).await["status"], "cancelled");
 }
 
+/// Moving withdraws the request. Should one be left, it is worth nothing.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_customer_of_a_reseller_starts_nothing_by_paying() {
+    let s = shop().await;
+    let o = order(&s).await;
+    sqlx::query("UPDATE customer.customers SET reseller_id = $2 WHERE id = $1")
+        .bind(o.customer)
+        .bind(s.t.master)
+        .execute(&s.w.root)
+        .await
+        .unwrap();
+    let payment = s.w.razorpay.pay(o.request);
+    notify(&s.w, &s.w.razorpay.link_paid(o.request, &payment)).await;
+    s.w.work_on_payments().await;
+    s.w.work_on_payments_later().await;
+    let row = s.payment(&payment).await;
+    assert_eq!(row["outcome"], "unapplied");
+    assert_eq!(row["refunds"][0]["status"], "done");
+    assert_eq!(status(&s, o.subscription).await, "pending");
+}
+
 // Refunds -----------------------------------------------------------------
 
 #[tokio::test]
@@ -792,6 +830,27 @@ async fn a_refund_takes_unused_money_once() {
     assert_eq!(s.balance().await, 0);
     assert!(s.told().await.is_empty());
     books_are_right(&s.w).await;
+}
+
+/// The wallet holds enough, but it came from another payment.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn no_payment_is_refunded_beyond_its_amount() {
+    let s = shop().await;
+    let (_, id) = s.paid(1_000).await;
+    s.paid(5_000).await;
+    s.refund(id, "a", json!({"amount_minor": 1_001}))
+        .await
+        .expect_error(409, "CONFLICT");
+    s.refund(id, "b", json!({"amount_minor": 600}))
+        .await
+        .expect(202);
+    s.refund(id, "c", json!({"amount_minor": 401}))
+        .await
+        .expect_error(409, "CONFLICT");
+    let rest = s.refund(id, "d", json!({})).await.expect(202);
+    assert_eq!(rest.data()["amount_minor"], 400);
+    assert_eq!(s.balance().await, 5_000);
 }
 
 #[tokio::test]
