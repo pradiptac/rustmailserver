@@ -67,6 +67,11 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
             }))
         }
     }));
+    let vouchers = worker.clone();
+    loops.spawn(repeat(HOUR, move || {
+        let worker = vouchers.clone();
+        async move { worker.write_missing_vouchers().await.map(|()| false) }
+    }));
     loops.spawn(repeat(DAY, move || {
         let worker = worker.clone();
         // Nothing more to do today, whatever the result.

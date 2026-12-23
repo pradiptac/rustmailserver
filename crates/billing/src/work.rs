@@ -119,6 +119,40 @@ impl Worker {
         documents::monthly(&self.db, day).await
     }
 
+    /// Writes the receipt vouchers that could not be written when a person entered
+    /// the money.
+    pub async fn write_missing_vouchers(&self) -> Result<(), sqlx::Error> {
+        let mut after = Uuid::nil();
+        loop {
+            let mut tx = self.db.begin_system().await?;
+            // Only if vouchers were switched on when the money came.
+            let entries = sqlx::query_scalar!(
+                "SELECT l.id FROM reseller.wallet_ledger l
+                 JOIN reseller.resellers r ON r.id = l.reseller_id
+                 WHERE l.kind = 'manual_payment' AND r.parent_id IS NULL AND l.id > $1
+                   AND NOT EXISTS (SELECT 1 FROM billing.documents d WHERE d.ledger_entry_id = l.id)
+                   AND (SELECT t.receipt_vouchers AND t.gstin IS NOT NULL
+                        FROM billing.tax_settings t
+                        WHERE t.valid_from <= (l.created_at AT TIME ZONE 'Asia/Kolkata')::date
+                        ORDER BY t.valid_from DESC, t.id DESC LIMIT 1)
+                 ORDER BY l.id LIMIT 100",
+                after
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            tx.commit().await?;
+            let Some(last) = entries.last() else {
+                return Ok(());
+            };
+            after = *last;
+            for entry in entries {
+                let mut tx = self.db.begin_system().await?;
+                documents::try_manual_payment(tx.conn(), entry).await?;
+                tx.commit().await?;
+            }
+        }
+    }
+
     /// Compares every balance with the sum of its ledger.
     pub async fn compare_books(&self) -> Result<bool, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;

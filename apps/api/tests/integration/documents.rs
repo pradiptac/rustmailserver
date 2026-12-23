@@ -686,6 +686,36 @@ async fn vouchers_can_be_switched_off() {
     assert!(stored(&w).await.is_empty());
 }
 
+/// Also if the rate has changed and vouchers were switched off since.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_late_voucher_of_a_top_up_has_the_tax_of_its_day() {
+    let w = World::new().await;
+    platform(&w).await;
+    let t = w.tree().await;
+    let payment = top_up(&w, t.master, 1180).await;
+    assert!(issue!(&w, for_top_up, payment).is_err());
+    w.sql(
+        "UPDATE billing.payments SET created_at = created_at - interval '3 days';
+         INSERT INTO billing.tax_settings (id, valid_from, legal_name, address, state_code, gstin,
+             sac, rate_bp, receipt_vouchers, created_by)
+         SELECT gen_random_uuid(), billing.today() - 1, 'New', address, state_code, gstin, sac,
+             500, false, created_by FROM billing.tax_settings",
+    )
+    .await;
+    profile(&w, t.master, "Master", "29").await;
+    let voucher = issue!(&w, for_top_up, payment).unwrap();
+    assert!(voucher.is_some());
+    let written: (i64, bool) = sqlx::query_as(
+        "SELECT igst_minor, issued_on = billing.today() FROM billing.documents WHERE id = $1",
+    )
+    .bind(voucher)
+    .fetch_one(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(written, (180, true));
+}
+
 async fn credit(w: &World, token: &str, key: &str, body: Value) -> Reply {
     w.post("/api/v1/credit-notes", body)
         .token(token)

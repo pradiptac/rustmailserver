@@ -8,7 +8,7 @@ use resellermail_core::CustomerId;
 use resellermail_rbac::{Db, Tenant};
 use serde_json::json;
 use sqlx::{Acquire, PgConnection};
-use time::{Date, Duration};
+use time::{Date, Duration, format_description::well_known::Iso8601};
 use uuid::Uuid;
 
 use crate::{
@@ -26,6 +26,12 @@ use crate::{
 const PAY_BEFORE_DAYS: i64 = 7;
 /// The provider does not accept less.
 const MIN_PAYMENT: i64 = 100;
+/// Notice of the message before the block, followed by its day.
+const LAST_DAY: &str = "last_day:";
+/// Notice that a payment link was still open when the block was due, with the day.
+const SETTLING: &str = "settling:";
+/// Until then the worker for payments has asked the provider.
+const SETTLE_SECONDS: f64 = 300.0;
 /// How often an unpaid renewal is tried again without a reason.
 const RETRY_SECONDS: f64 = 3600.0;
 
@@ -224,7 +230,10 @@ impl Visit<'_> {
             };
             self.tell(conn, self.payer, &notice).await?;
         }
-        let paying = left <= PAY_BEFORE_DAYS && self.is_direct() && !self.open.cancelled;
+        // Paying starts the new plan, so another one waits for the end of what is
+        // already paid.
+        let same = self.target.is_none_or(|target| target == self.open.is);
+        let paying = left <= PAY_BEFORE_DAYS && self.is_direct() && !self.open.cancelled && same;
         let mut error = None;
         if paying {
             let (wanted, lines) = match self.offer(conn).await {
@@ -268,11 +277,17 @@ impl Visit<'_> {
 
     /// `None` if a new period has begun.
     async fn renew(&mut self, conn: &mut PgConnection) -> Result<Option<Next>, BillingError> {
-        let problem = match self.pay(conn).await? {
+        let over = (self.today - self.period.end).whole_days();
+        // Nobody is blocked without a message on an earlier day, not even if the
+        // worker was down all the time.
+        let warned = self.noted_on(LAST_DAY)?;
+        let due = self.open.status != Status::Blocked
+            && over >= GRACE_DAYS
+            && warned.is_some_and(|day| day < self.today);
+        let problem = match self.pay(conn, !due).await? {
             None => return Ok(None),
             Some(problem) => problem,
         };
-        let over = (self.today - self.period.end).whole_days();
         let next = Next {
             seconds: Some(RETRY_SECONDS),
             day: self.today + Duration::days(1),
@@ -281,9 +296,13 @@ impl Visit<'_> {
         if self.open.status == Status::Blocked {
             return Ok(Some(next));
         }
-        // Nobody is blocked without a message the day before, not even if the
-        // worker was down all the time.
-        if over >= GRACE_DAYS && self.told("last_day") {
+        if due {
+            if self.may_be_paid(conn).await? {
+                return Ok(Some(Next {
+                    seconds: Some(SETTLE_SECONDS),
+                    ..next
+                }));
+            }
             self.block(conn, problem).await?;
             return Ok(Some(next));
         }
@@ -297,7 +316,11 @@ impl Visit<'_> {
             self.audit(conn, Action::SubscriptionUnpaid, json!({}))
                 .await?;
         }
-        let last_day = over >= GRACE_DAYS - 1 && self.once(conn, "last_day").await?;
+        let last_day = over >= GRACE_DAYS - 1 && warned.is_none();
+        if last_day {
+            let notice = format!("{LAST_DAY}{}", self.today);
+            self.once(conn, &notice).await?;
+        }
         let failed = self.once(conn, "failed").await?;
         let blocked_on = self.block_day();
         if last_day {
@@ -321,6 +344,32 @@ impl Visit<'_> {
             self.tell(conn, other, &notice).await?;
         }
         Ok(Some(next))
+    }
+
+    /// Whether a link for this renewal is still open: perhaps it was paid and
+    /// nobody told us. Has the provider asked at once. Only on one day, so that
+    /// an outage of the provider does not put the block off for ever.
+    async fn may_be_paid(&mut self, conn: &mut PgConnection) -> Result<bool, BillingError> {
+        let since = self.noted_on(SETTLING)?;
+        if since.is_some_and(|day| day < self.today) {
+            return Ok(false);
+        }
+        let open = sqlx::query!(
+            "UPDATE billing.payment_requests SET next_run_at = now()
+             WHERE subscription_id = $1 AND subscription_version = $2 AND purpose = 'renewal'
+               AND status IN ('creating', 'open')",
+            self.open.id,
+            self.open.version
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+            > 0;
+        if open && since.is_none() {
+            let notice = format!("{SETTLING}{}", self.today);
+            self.once(conn, &notice).await?;
+        }
+        Ok(open)
     }
 
     /// Day on which the subscription is blocked if nothing is paid.
@@ -359,15 +408,20 @@ impl Visit<'_> {
         self.tell(conn, self.payer, &notice).await
     }
 
-    /// Charges the next period and starts it, or says why not.
-    async fn pay(&mut self, conn: &mut PgConnection) -> Result<Option<Unpaid>, BillingError> {
+    /// Charges the next period and starts it, or says why not. A direct customer
+    /// is only asked to pay if it `may_ask`.
+    async fn pay(
+        &mut self,
+        conn: &mut PgConnection,
+        may_ask: bool,
+    ) -> Result<Option<Unpaid>, BillingError> {
         let (wanted, lines) = match self.offer(conn).await {
             Ok(offer) => offer,
             Err(error) => return Unpaid::from(error).map(Some),
         };
         if self.is_direct() && total(&lines)? > 0 {
             // After the block the customer orders again by itself.
-            if self.open.status != Status::Blocked {
+            if may_ask && self.open.status != Status::Blocked {
                 self.ask(conn, &wanted, &lines).await?;
             }
             return Ok(Some(Unpaid::Payment));
@@ -573,6 +627,16 @@ impl Visit<'_> {
             Unpaid::Payment => Problem::Payment,
             Unpaid::Platform => Problem::Seller,
         }
+    }
+
+    /// The day behind a notice that has one.
+    fn noted_on(&self, name: &str) -> Result<Option<Date>, BillingError> {
+        self.notices
+            .iter()
+            .find_map(|notice| notice.strip_prefix(name))
+            .map(|day| Date::parse(day, &Iso8601::DATE))
+            .transpose()
+            .map_err(|_| BillingError::Data("day of a notice"))
     }
 
     fn told(&self, notice: &str) -> bool {
