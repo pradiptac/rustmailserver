@@ -2,7 +2,7 @@
 
 use resellermail_audit::Action;
 use resellermail_billing::{
-    BillingError, documents, renew, subscriptions,
+    BillingError, renew, subscriptions,
     wallet::{self, Entry, EntryKind, Posted},
 };
 use resellermail_core::{CustomerId, ResellerId};
@@ -12,6 +12,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
+    papers::{self, Paper},
     provider::{Link, LinkState, Payment, ProviderError},
     work::{StepError, Worker, record, rupees},
 };
@@ -218,7 +219,7 @@ impl Worker {
                 return Err(BillingError::Data("ledger entry of a new payment").into());
             }
             renew::wake(tx.conn(), reseller).await?;
-            documents::for_top_up(tx.conn(), id).await?;
+            papers::write(tx.conn(), Paper::Voucher, id).await?;
         } else {
             give_back(tx.conn(), id, payment.amount).await?;
         }
@@ -284,7 +285,7 @@ impl Worker {
         };
         let id = insert(tx.conn(), payment, Some(request), outcome).await?;
         if applies {
-            documents::for_payment(tx.conn(), id).await?;
+            papers::write(tx.conn(), Paper::Invoice, id).await?;
         } else {
             give_back(tx.conn(), id, payment.amount).await?;
         }

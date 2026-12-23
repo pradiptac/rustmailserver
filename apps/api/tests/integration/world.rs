@@ -438,7 +438,8 @@ impl World {
 
     pub fn payment_worker(&self) -> resellermail_payments::Worker {
         let provider = Arc::new(self.razorpay.client());
-        resellermail_payments::Worker::new(Arc::clone(&self.auth), provider)
+        let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
+        resellermail_payments::Worker::new(self.auth.db().clone(), sealer, provider)
     }
 
     /// Lets the billing worker do everything about payments that is due now.
@@ -453,7 +454,8 @@ impl World {
     pub async fn work_on_payments_later(&self) {
         for table in ["payment_requests", "refunds", "payment_webhooks"] {
             let sql = format!(
-                "UPDATE billing.{table} SET next_run_at = now(), leased_until = leased_until - interval '1 hour'"
+                "UPDATE billing.{table} SET next_run_at = now(),
+                     leased_until = leased_until - interval '1 hour'"
             );
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .execute(&self.root)

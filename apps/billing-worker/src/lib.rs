@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
 use resellermail_billing::work::Worker;
+use resellermail_payments::Lane;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
 
@@ -29,6 +30,20 @@ impl HealthCheck for BooksCheck {
     }
 }
 
+/// Payment links, refunds and what the payment provider reports. Can be dropped
+/// like [`work`].
+pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> anyhow::Result<()> {
+    let mut loops = JoinSet::new();
+    for lane in Lane::ALL {
+        let worker = worker.clone();
+        loops.spawn(repeat(idle, move || {
+            let worker = worker.clone();
+            async move { worker.run_once(lane).await }
+        }));
+    }
+    first_end(loops).await
+}
+
 /// Runs until it is dropped, which is safe at any point: whatever was being
 /// worked on becomes due again.
 pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
@@ -45,7 +60,11 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
         // Nothing more to do today, whatever the result.
         async move { worker.compare_books().await.map(|_| false) }
     }));
-    // They never end, except by a panic. The process then starts anew.
+    first_end(loops).await
+}
+
+/// They never end, except by a panic. The process then starts anew.
+async fn first_end(mut loops: JoinSet<anyhow::Result<()>>) -> anyhow::Result<()> {
     loops
         .join_next()
         .await

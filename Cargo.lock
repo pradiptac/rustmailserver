@@ -2006,9 +2006,11 @@ dependencies = [
  "resellermail-api-common",
  "resellermail-billing",
  "resellermail-crypto",
+ "resellermail-payments",
  "resellermail-rbac",
  "resellermail-runtime",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

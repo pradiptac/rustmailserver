@@ -15,6 +15,7 @@
 mod disputes;
 mod http;
 mod links;
+mod papers;
 mod provider;
 mod razorpay;
 mod refunds;

@@ -1077,6 +1077,112 @@ async fn a_dispute_can_make_a_balance_negative_and_come_first() {
     books_are_right(&s.w).await;
 }
 
+// Documents ---------------------------------------------------------------
+
+async fn papers(s: &Shop) -> Vec<String> {
+    sqlx::query_scalar("SELECT kind FROM billing.documents ORDER BY created_at, id")
+        .fetch_all(&s.w.root)
+        .await
+        .unwrap()
+}
+
+/// Money counts even if its document cannot be written yet.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_missing_address_never_loses_money() {
+    let s = shop().await;
+    let o = order(&s).await;
+    let top_up = s.top_up(11_800).await;
+    // Kept aside: this is what the buyers enter later.
+    s.w.sql(
+        "ALTER TABLE billing.profile_versions DROP CONSTRAINT profile_versions_profile_id_fkey;
+         CREATE TABLE public.kept AS SELECT * FROM billing.profiles;
+         CREATE TABLE public.kept_versions AS SELECT * FROM billing.profile_versions;
+         DELETE FROM billing.profile_versions; DELETE FROM billing.profiles",
+    )
+    .await;
+    let mut paid = Vec::new();
+    for request in [top_up, o.request] {
+        let payment = s.w.razorpay.pay(request);
+        notify(&s.w, &s.w.razorpay.link_paid(request, &payment)).await;
+        paid.push(payment);
+    }
+    s.w.work_on_payments().await;
+    assert_eq!(s.balance().await, 11_800);
+    assert_eq!(status(&s, o.subscription).await, "active");
+    let id = s.payment(&paid[0]).await["id"].as_str().unwrap().to_owned();
+    s.refund(id.parse().unwrap(), "a", json!({"amount_minor": 1_180}))
+        .await
+        .expect(202);
+    s.w.work_on_payments().await;
+    let row = s.payment(&paid[0]).await;
+    assert_eq!(row["refunds"][0]["status"], "done");
+    assert_eq!(s.balance().await, 10_620);
+    assert_eq!(papers(&s).await, [""; 0]);
+    let worker = s.w.payment_worker();
+    worker.write_missing_documents().await.unwrap();
+    assert_eq!(papers(&s).await, [""; 0]);
+
+    s.w.sql("INSERT INTO billing.profiles SELECT * FROM public.kept")
+        .await;
+    for _ in 0..2 {
+        worker.write_missing_documents().await.unwrap();
+        assert_eq!(
+            papers(&s).await,
+            ["invoice", "receipt_voucher", "refund_voucher"]
+        );
+    }
+    books_are_right(&s.w).await;
+}
+
+/// Without vouchers there is nothing to write later either.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn documents_are_written_with_the_money() {
+    let s = shop().await;
+    let (_, id) = s.paid(11_800).await;
+    s.refund(id, "a", json!({"amount_minor": 1_180}))
+        .await
+        .expect(202);
+    s.w.work_on_payments().await;
+    let o = order(&s).await;
+    let payment = s.w.razorpay.pay(o.request);
+    notify(&s.w, &s.w.razorpay.link_paid(o.request, &payment)).await;
+    s.w.work_on_payments().await;
+    let written = ["receipt_voucher", "refund_voucher", "invoice"];
+    assert_eq!(papers(&s).await, written);
+    s.w.sql("UPDATE billing.tax_settings SET receipt_vouchers = false")
+        .await;
+    s.paid(1_000).await;
+    s.w.payment_worker()
+        .write_missing_documents()
+        .await
+        .unwrap();
+    assert_eq!(papers(&s).await, written);
+}
+
+/// Somebody is told if a notification is never understood.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_notification_that_is_given_up_is_reported() {
+    let s = shop().await;
+    let request = s.top_up(1_000).await;
+    let payment = s.w.razorpay.pay(request);
+    let event = s.w.razorpay.payment_event("payment.captured", &payment);
+    notify(&s.w, &event).await;
+    sqlx::query("UPDATE billing.payment_webhooks SET failures = 11")
+        .execute(&s.w.root)
+        .await
+        .unwrap();
+    s.w.razorpay
+        .next("GET /payments/:id", Fault::Status(StatusCode::BAD_GATEWAY));
+    s.w.work_on_payments().await;
+    assert_eq!(s.told().await, ["A payment notification was given up"]);
+    // The link still leads to the money.
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 1_000);
+}
+
 // Who sees and does what --------------------------------------------------
 
 #[tokio::test]

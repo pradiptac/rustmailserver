@@ -10,16 +10,21 @@
 //! buying also charges resellers above the user.
 
 pub mod charge;
+pub mod credit_notes;
 pub mod documents;
 pub mod emails;
+pub mod gstin;
 pub mod money;
 pub mod orders;
 pub mod period;
 pub mod plans;
 pub mod prices;
+pub mod profiles;
 pub mod quote;
 pub mod renew;
 pub mod requests;
+pub mod settings;
+pub mod statements;
 pub mod subscriptions;
 pub mod tax;
 pub mod tenants;
@@ -32,7 +37,7 @@ use std::sync::Arc;
 use resellermail_audit::Action;
 use resellermail_auth::{Auth, AuthError};
 use resellermail_core::Client;
-use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx};
+use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::TenantError;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -69,6 +74,16 @@ pub enum BillingError {
     Database(#[from] sqlx::Error),
     #[error("unexpected value in the database: {0}")]
     Data(&'static str),
+}
+
+/// For what others may not even see, although their role has the permission for
+/// their own business.
+pub(crate) fn only_platform(actor: &Identity) -> Result<(), BillingError> {
+    if actor.tenant == Tenant::Platform {
+        Ok(())
+    } else {
+        Err(BillingError::Forbidden("Only the platform can do this."))
+    }
 }
 
 impl From<TenantError> for BillingError {

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO billing.document_items (document_id, position, charge_id, description,\n                 sac, tax_rate_bp, net_minor, cgst_minor, sgst_minor, igst_minor)\n             SELECT $1, * FROM unnest($2::smallint[], $3::uuid[], $4::text[], $5::text[],\n                 $6::integer[], $7::bigint[], $8::bigint[], $9::bigint[], $10::bigint[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2Array",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9543c5c633658a2bd2af39b13b4c1217ab73e9a2412c7fcee3f05215759f517"
+}

@@ -1,0 +1,199 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.created_at,\n                  coalesce(($1 AND c.seller_id IS NULL) OR c.seller_id = $2, false) AS \"sale!\",\n                  c.buyer_reseller_id,\n                  (SELECT u.id FROM billing.subscriptions s\n                   JOIN customer.customers u ON u.id = s.customer_id\n                   WHERE s.id = c.subscription_id AND ($1 OR u.id = $3\n                       OR u.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                            WHERE ancestor_id = $2))) AS customer,\n                  c.kind, c.description, c.period_start, c.period_end, c.net_minor, c.tax_rate_bp,\n                  c.cgst_minor, c.sgst_minor, c.igst_minor, c.total_minor,\n                  (SELECT i.document_id FROM billing.document_items i WHERE i.charge_id = c.id)\n                      AS invoice\n           FROM billing.charges c\n           WHERE (($1 AND c.seller_id IS NULL) OR c.seller_id = $2 OR c.buyer_reseller_id = $2\n                  OR c.buyer_customer_id = $3)\n             AND ($4::uuid IS NULL OR c.buyer_reseller_id = $4)\n             AND ($5::date IS NULL\n                  OR (c.created_at >= $5::date::timestamp AT TIME ZONE 'Asia/Kolkata'\n                      AND c.created_at < ($5::date + interval '1 month')\n                          AT TIME ZONE 'Asia/Kolkata'))\n             AND ($6::uuid IS NULL OR c.id < $6)\n           ORDER BY c.id DESC LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "buyer_reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "buyer_reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "period_start",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "period_start"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "period_end",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "net_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "net_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "tax_rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "tax_rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "cgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "cgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "sgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "sgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "igst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "igst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "total_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.charges",
+            "name": "total_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "invoice",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "1ffa872fd81a3c6dad922e83b4a8f027a89d3c24cc4fa69322f9101f1c4a1ffb"
+}

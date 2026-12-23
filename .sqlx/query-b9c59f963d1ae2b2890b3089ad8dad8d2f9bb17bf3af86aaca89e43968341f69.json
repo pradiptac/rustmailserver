@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.description, i.sac, i.tax_rate_bp, i.net_minor, i.cgst_minor, i.sgst_minor,\n                  i.igst_minor,\n                  (SELECT coalesce(sum(n.net_minor), 0)::bigint\n                   FROM billing.documents d JOIN billing.document_items n ON n.document_id = d.id\n                   WHERE d.corrects_id = i.document_id AND n.position = i.position)\n                      AS \"credited!\"\n           FROM billing.document_items i WHERE i.document_id = $1 AND i.position = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sac",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "sac"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tax_rate_bp",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "tax_rate_bp"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "net_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "net_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "cgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sgst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "sgst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "igst_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.document_items",
+            "name": "igst_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "credited!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b9c59f963d1ae2b2890b3089ad8dad8d2f9bb17bf3af86aaca89e43968341f69"
+}

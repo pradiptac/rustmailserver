@@ -35,9 +35,9 @@ pub async fn platform_can_sell(w: &World) {
     sqlx::query(
         "INSERT INTO billing.tax_settings (id, valid_from, legal_name, address, state_code, gstin,
              sac, rate_bp, created_by)
-         VALUES (gen_random_uuid(), '2020-01-01', 'P', 'Street 2', '27', '27AAAAA0000A1Z5',
-             '998315', 1800, $1)
-         ON CONFLICT (valid_from) DO NOTHING",
+         SELECT gen_random_uuid(), '2020-01-01', 'P', 'Street 2', '27', '27AAAAA0000A1Z5',
+             '998315', 1800, $1
+         WHERE NOT EXISTS (SELECT 1 FROM billing.tax_settings)",
     )
     .bind(someone)
     .execute(&w.root)

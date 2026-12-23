@@ -4,7 +4,7 @@
 
 use resellermail_audit::{Action, Event};
 use resellermail_billing::{
-    BillingError, documents, renew,
+    BillingError, renew,
     wallet::{self, Entry, EntryKind, Posted},
 };
 use resellermail_core::{Client, CustomerId};
@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     Payments, Refund,
+    papers::{self, Paper},
     provider::{ProviderError, Refund as Found, RefundState, reference},
     settle::{lock_wallet, seller_of_wallet},
     view,
@@ -492,7 +493,7 @@ impl Worker {
         done: bool,
     ) -> Result<(), StepError> {
         if done {
-            documents::for_refund(conn, row.id).await?;
+            papers::write(conn, Paper::RefundVoucher, row.id).await?;
         } else {
             return_to_wallet(conn, paid, row.id, EntryKind::RefundReturned).await?;
             let text = format!(

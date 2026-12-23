@@ -4,8 +4,8 @@ use std::{
 };
 
 use resellermail_audit::{Action, Event};
-use resellermail_auth::Auth;
 use resellermail_billing::BillingError;
+use resellermail_crypto::Sealer;
 use resellermail_notifications::{Job, Message, enqueue};
 use resellermail_rbac::{Db, Tenant};
 use serde_json::Value;
@@ -44,7 +44,8 @@ impl Lane {
 /// and dropped at any point.
 #[derive(Clone)]
 pub struct Worker {
-    pub(crate) auth: Arc<Auth>,
+    db: Db,
+    sealer: Arc<Sealer>,
     pub(crate) provider: Arc<dyn PaymentProvider>,
     cleaned: Arc<Mutex<Option<Instant>>>,
 }
@@ -111,16 +112,18 @@ struct Claimed {
 }
 
 impl Worker {
-    pub fn new(auth: Arc<Auth>, provider: Arc<dyn PaymentProvider>) -> Self {
+    /// `sealer` is for emails, which the notification worker reads.
+    pub fn new(db: Db, sealer: Sealer, provider: Arc<dyn PaymentProvider>) -> Self {
         Self {
-            auth,
+            db,
+            sealer: Arc::new(sealer),
             provider,
             cleaned: Arc::default(),
         }
     }
 
-    pub(crate) fn db(&self) -> &Db {
-        self.auth.db()
+    pub(crate) const fn db(&self) -> &Db {
+        &self.db
     }
 
     /// Does what is due first. `false` if there is nothing. `Err` means that the
@@ -188,6 +191,21 @@ impl Worker {
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
+        if last && error.is_some() {
+            let mut tx = self.db().begin_system().await?;
+            let text = format!(
+                "Razorpay reported \"{}\", but it could not be processed. If it was about money \
+                 that arrived, it may be missing here. Compare the payments with Razorpay.\n\n\
+                 Notification on the platform: {}",
+                claimed.event, claimed.id
+            );
+            let subject = "A payment notification was given up";
+            if let Err(error) = self.tell_staff(tx.conn(), subject, &text).await {
+                tracing::error!(%error, "cannot tell anybody");
+            } else {
+                tx.commit().await?;
+            }
+        }
         Ok(true)
     }
 
@@ -220,6 +238,7 @@ impl Worker {
             }
             *cleaned = Some(Instant::now());
         }
+        self.write_missing_documents().await?;
         self.erase_old_notifications().await
     }
 
@@ -260,7 +279,7 @@ impl Worker {
                 subject: subject.to_owned(),
                 text: format!("{text}\n"),
             };
-            enqueue(conn, self.auth.sealer(), None, &Job::Message(message)).await?;
+            enqueue(conn, &self.sealer, None, &Job::Message(message)).await?;
         }
         Ok(())
     }

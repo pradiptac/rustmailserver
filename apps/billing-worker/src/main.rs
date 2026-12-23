@@ -1,12 +1,14 @@
-//! Billing worker: renews subscriptions, blocks those that stay unpaid, and
-//! compares the wallets with their ledgers.
+//! Billing worker: renews subscriptions, blocks those that stay unpaid,
+//! compares the wallets with their ledgers, and collects and returns money
+//! online.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use resellermail_billing::{emails::Emails, work::Worker};
-use resellermail_billing_worker::{BooksCheck, work};
+use resellermail_billing_worker::{BooksCheck, collect, work};
 use resellermail_crypto::Sealer;
+use resellermail_payments::Razorpay;
 use resellermail_rbac::Db;
 
 const IDLE: Duration = Duration::from_secs(2);
@@ -18,10 +20,37 @@ async fn main() -> anyhow::Result<()> {
             .emails
             .as_ref()
             .context("the worker needs emails.encryption_keys and emails.portal_url")?;
-        let emails = Emails::new(Sealer::new(&emails.encryption_keys)?, &emails.portal_url);
-        let worker = Worker::new(Db::new(pool), emails);
+        let sealer = || Sealer::new(&emails.encryption_keys);
+        let payments = match settings.razorpay.key() {
+            Some((id, secret)) => {
+                let provider = Razorpay::new(&settings.razorpay.api_url, id, secret.clone())?;
+                let db = Db::new(pool.clone());
+                Some(resellermail_payments::Worker::new(
+                    db,
+                    sealer()?,
+                    Arc::new(provider),
+                ))
+            }
+            None => {
+                tracing::info!("no razorpay.key_id: online payment is off");
+                None
+            }
+        };
+        let payments = async move {
+            match payments {
+                Some(payments) => collect(payments, IDLE).await,
+                None => std::future::pending().await,
+            }
+        };
+        let worker = Worker::new(Db::new(pool), Emails::new(sealer()?, &emails.portal_url));
         let check = Box::new(BooksCheck(worker.clone()));
-        Ok((work(worker, IDLE), vec![check as _]))
+        let jobs = async move {
+            tokio::select! {
+                ended = work(worker, IDLE) => ended,
+                ended = payments => ended,
+            }
+        };
+        Ok((jobs, vec![check as _]))
     })
     .await
 }
