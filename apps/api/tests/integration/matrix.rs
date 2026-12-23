@@ -23,6 +23,7 @@ enum Kind {
     Forwarder,
     Import,
     TopUp,
+    ApiKey,
 }
 
 enum Access {
@@ -44,7 +45,9 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// caller's own reseller, `{own}` a customer of the caller, `{new}` is unique,
 /// `{message}` a message in the mail queue.
 fn routes() -> BTreeMap<&'static str, Access> {
-    use Kind::{Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, TopUp, User};
+    use Kind::{
+        ApiKey, Customer, Domain, Forwarder, Import, MailNode, Mailbox, Reseller, TopUp, User,
+    };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
     let reason = json!({"reason": "admin"});
@@ -301,14 +304,20 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "GET /api/v1/wallets/top-ups/{id}",
-            On(TopUp, "billing:read", none),
+            On(TopUp, "billing:read", none.clone()),
+        ),
+        ("GET /api/v1/api-keys", Permission),
+        ("POST /api/v1/api-keys", Permission),
+        (
+            "DELETE /api/v1/api-keys/{id}",
+            On(ApiKey, "api-keys:manage", none),
         ),
     ])
 }
 
 /// Requests that name a tenant in the body or in a filter.
 fn mentions() -> Vec<(&'static str, Access)> {
-    use Kind::{Customer, Reseller};
+    use Kind::{Customer, Reseller, User};
     let invite = |kind: &str, role: &str| {
         json!({"email": "{new}@example.com", "display_name": "N", "role": role,
                "tenant": {"kind": kind, "id": "{id}"}})
@@ -390,6 +399,10 @@ fn mentions() -> Vec<(&'static str, Access)> {
             "GET /api/v1/forwarders?customer={id}",
             On(Customer, "mailboxes:read", Value::Null),
         ),
+        (
+            "GET /api/v1/api-keys?user={id}",
+            On(User, "api-keys:manage", Value::Null),
+        ),
     ]
 }
 
@@ -435,7 +448,7 @@ fn any_body(route: &str) -> Value {
            "permissions": [], "kind": "reseller", "name": "A", "reason": "admin", "reseller": null,
            "fingerprint": "x", "address": "a@example.com", "aliases": [], "destinations": [],
            "csv": "", "direction": "credit", "amount_minor": 100, "reference": "x",
-           "credit_limit_minor": 0})
+           "credit_limit_minor": 0, "expires_at": "2030-01-01T00:00:00Z"})
 }
 
 #[tokio::test]
@@ -499,6 +512,105 @@ async fn every_route_needs_a_complete_session_and_its_permission() {
     }
 }
 
+/// Everything an API key is for. A route that is missing here refuses keys.
+const FOR_API_KEYS: &[&str] = &[
+    "GET /api/v1/audit-logs",
+    "GET /api/v1/customers",
+    "POST /api/v1/customers",
+    "GET /api/v1/customers/{id}",
+    "PATCH /api/v1/customers/{id}",
+    "POST /api/v1/customers/{id}/suspend",
+    "POST /api/v1/customers/{id}/restore",
+    "POST /api/v1/customers/{id}/close",
+    "GET /api/v1/resellers",
+    "POST /api/v1/resellers",
+    "GET /api/v1/resellers/{id}",
+    "PATCH /api/v1/resellers/{id}",
+    "POST /api/v1/resellers/{id}/suspend",
+    "POST /api/v1/resellers/{id}/restore",
+    "POST /api/v1/resellers/{id}/close",
+    "GET /api/v1/mail-nodes",
+    "GET /api/v1/mail-nodes/{id}",
+    "GET /api/v1/domains",
+    "POST /api/v1/domains",
+    "GET /api/v1/domains/{id}",
+    "DELETE /api/v1/domains/{id}",
+    "POST /api/v1/domains/{id}/check",
+    "POST /api/v1/domains/{id}/suspend",
+    "POST /api/v1/domains/{id}/restore",
+    "POST /api/v1/domains/{id}/cloudflare/preview",
+    "POST /api/v1/domains/{id}/cloudflare/apply",
+    "GET /api/v1/mailboxes",
+    "POST /api/v1/mailboxes",
+    "POST /api/v1/mailboxes/import",
+    "GET /api/v1/mailboxes/imports/{id}",
+    "GET /api/v1/mailboxes/{id}",
+    "PATCH /api/v1/mailboxes/{id}",
+    "DELETE /api/v1/mailboxes/{id}",
+    "PUT /api/v1/mailboxes/{id}/aliases",
+    "POST /api/v1/mailboxes/{id}/suspend",
+    "POST /api/v1/mailboxes/{id}/restore",
+    "GET /api/v1/forwarders",
+    "POST /api/v1/forwarders",
+    "GET /api/v1/forwarders/{id}",
+    "PATCH /api/v1/forwarders/{id}",
+    "DELETE /api/v1/forwarders/{id}",
+];
+
+/// The key of a super administrator, with everything a key can have and even
+/// with what it cannot, as if someone had written that into the database.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_api_key_reaches_only_the_routes_meant_for_it() {
+    let w = World::new().await;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    w.sign_in(&admin).await; // sets up the second factor
+    let key = w.api_key(admin.id, &["audit:read"]).await;
+    w.sql(
+        "UPDATE identity.api_keys
+         SET permissions = ARRAY(SELECT code FROM identity.permissions)",
+    )
+    .await;
+    // Below the routes there is a second barrier.
+    let found = w.auth.authenticate_key(&key, w.ip).await.unwrap();
+    let identity = found.unwrap().1.unwrap();
+    assert!(identity.permissions.iter().all(|p| p.for_api_keys()));
+    assert!(w.auth.sessions(&identity).await.is_err());
+
+    let document = w.get("/api/v1/openapi.json").send().await.expect(200).body;
+    for (route, access) in routes() {
+        if matches!(access, Public) {
+            continue;
+        }
+        let meant = FOR_API_KEYS.contains(&route);
+        let (method, path) = route.split_once(' ').unwrap();
+        let security = &document["paths"][path][method.to_lowercase()]["security"];
+        let documented = security
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scheme| scheme.get("api_key").is_some());
+        assert_eq!(documented, meant, "documentation of {route}");
+
+        let reply = send(&w, route, Uuid::now_v7(), Some(&key), &any_body(route)).await;
+        if meant {
+            assert!(
+                reply.status.is_success() || [404, 422].contains(&reply.status.as_u16()),
+                "{route}: {} {}",
+                reply.status,
+                reply.body
+            );
+        } else {
+            let reply = reply.expect_error(403, "FORBIDDEN");
+            let message = reply.body["error"]["message"].as_str().unwrap();
+            assert!(message.contains("API key"), "{route}: {message}");
+        }
+    }
+    for route in FOR_API_KEYS {
+        assert!(routes().contains_key(route), "{route} does not exist");
+    }
+}
+
 /// Everything that a refused request must not change: all tenants, users and
 /// permissions, and the number of emails and audit entries.
 async fn state_of(w: &World) -> Vec<String> {
@@ -510,6 +622,7 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'permission ' || t::text FROM identity.user_permissions t
          UNION ALL SELECT 'mfa ' || t::text FROM identity.mfa_settings t
          UNION ALL SELECT format('session %s %s', id, revoked_at) FROM identity.user_sessions
+         UNION ALL SELECT 'key ' || t::text FROM identity.api_keys t
          UNION ALL SELECT 'node ' || t::text FROM infrastructure.mail_nodes t
          UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
          UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
@@ -547,6 +660,25 @@ struct Scene {
     mail_of: BTreeMap<Uuid, Mail>,
     /// A top-up of each reseller, although only masters can ask for one.
     top_up_of: BTreeMap<Uuid, Uuid>,
+    /// An API key of each user.
+    key_of: BTreeMap<Uuid, Uuid>,
+}
+
+/// An API key that nobody knows the secret of.
+async fn key_row(w: &World, user: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO identity.api_keys
+             (id, user_id, name, prefix, secret_hash, permissions, expires_at)
+         VALUES ($1, $2, 'K', 'rm_live_abcdef', sha256($1::text::bytea), '{domains:read}',
+                 now() + interval '1 day')",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
 }
 
 #[derive(Clone, Copy)]
@@ -671,7 +803,7 @@ async fn scene(w: &World) -> Scene {
         .unwrap();
         top_up_of.insert(reseller, id);
     }
-    Scene {
+    let mut scene = Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
         mail_node,
@@ -684,7 +816,13 @@ async fn scene(w: &World) -> Scene {
         direct,
         master_staff,
         full_staff,
+        key_of: BTreeMap::new(),
+    };
+    let users: Vec<Uuid> = scene.users().iter().map(|user| user.id).collect();
+    for user in users {
+        scene.key_of.insert(user, key_row(w, user).await);
     }
+    scene
 }
 
 /// Someone who sends requests, and exactly what the plan lets them see.
@@ -700,11 +838,20 @@ struct Caller<'a> {
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
     top_ups: BTreeSet<Uuid>,
+    api_keys: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
 
 impl Caller<'_> {
+    /// `holds` is shared with staff who were given permissions, but some are
+    /// for administrators only.
+    fn may(&self, needs: &str) -> bool {
+        let admin =
+            !["SUPPORT_AGENT", "RESELLER_STAFF", "CUSTOMER_STAFF"].contains(&self.user.role);
+        self.holds.contains(&needs) || (admin && needs == "api-keys:manage")
+    }
+
     fn sees(&self, kind: Kind) -> &BTreeSet<Uuid> {
         match kind {
             Kind::User => &self.users,
@@ -716,6 +863,7 @@ impl Caller<'_> {
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
             Kind::TopUp => &self.top_ups,
+            Kind::ApiKey => &self.api_keys,
         }
     }
 
@@ -875,6 +1023,7 @@ impl Scene {
                     .iter()
                     .map(|id| self.mail_of[id].forwarder)
                     .collect(),
+                api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
                 top_ups: resellers.iter().map(|id| self.top_up_of[id]).collect(),
                 home: resellers.first().copied().unwrap_or_default(),
@@ -1030,6 +1179,7 @@ async fn foreign_ids_do_not_exist() {
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
     let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
+    let api_keys: Vec<Uuid> = scene.key_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
@@ -1037,7 +1187,7 @@ async fn foreign_ids_do_not_exist() {
         let token = w.sign_in(caller.user).await;
         let before = state_of(&w).await;
         for (route, kind, needs, body) in naming_requests() {
-            let allowed = caller.holds.contains(&needs);
+            let allowed = caller.may(needs);
             w.reset_limits(caller.user.id).await;
             let route = caller.fill(route);
             let body = match body {
@@ -1065,6 +1215,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
                 Kind::TopUp => &top_ups,
+                Kind::ApiKey => &api_keys,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1155,7 +1306,7 @@ async fn lists_contain_exactly_the_scope() {
                 None,
             ),
         ] {
-            if !caller.holds.contains(&needs) {
+            if !caller.may(needs) {
                 w.get(path)
                     .token(&token)
                     .send()
@@ -1196,7 +1347,7 @@ async fn the_same_requests_work_inside_the_scope() {
         let token = w.sign_in(caller.user).await;
         for (route, kind, needs, body) in naming_requests() {
             let to_master = body["tenant"]["kind"] == "master";
-            if !caller.holds.contains(&needs) || (to_master && !master) {
+            if !caller.may(needs) || (to_master && !master) {
                 continue;
             }
             // Only a master pays the platform online.
@@ -1229,6 +1380,10 @@ async fn the_same_requests_work_inside_the_scope() {
                 Kind::Reseller if to_master || !body["parent"].is_null() => a.master,
                 Kind::Reseller if master && route.ends_with("/move") => a.sibling,
                 Kind::Reseller => a.reseller,
+                Kind::ApiKey => {
+                    let home = Home::Customer(a.customer);
+                    key_row(&w, w.user(home, "CUSTOMER_ADMIN").await.id).await
+                }
                 Kind::MailNode => scene.mail_node,
                 Kind::Domain => active_domain(&w, a.customer, scene.mail_node).await,
             };

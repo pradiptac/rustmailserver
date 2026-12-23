@@ -123,15 +123,20 @@ pub struct Event<'a> {
     pub tenant: Tenant,
     /// `None` for server commands and workers.
     pub client: Option<&'a Client>,
-    /// Never put secrets here.
+    /// An object. Never put secrets here.
     pub detail: serde_json::Value,
 }
 
+/// Adds `api_key_id` to `detail` if the transaction belongs to a request with an
+/// API key.
 pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO audit.audit_logs (id, category, action, actor_user_id, resource_type,
              resource_id, reseller_id, customer_id, ip, request_id, detail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb
+             || CASE WHEN current_setting('app.api_key', true) <> ''
+                     THEN jsonb_build_object('api_key_id', current_setting('app.api_key', true))
+                     ELSE '{}' END)",
         Uuid::now_v7(),
         event.action.category(),
         event.action.as_str(),
@@ -222,8 +227,8 @@ pub async fn search(
     } else {
         // Takes the newest entries of each visible tenant through its index.
         // One condition over all tenants would read the log of the whole
-        // platform. Address and IP of an actor outside the scope, such as
-        // platform staff, stay hidden.
+        // platform. Address, IP and API key of an actor outside the scope, such
+        // as platform staff, stay hidden.
         sqlx::query_as!(
             Entry,
             r#"
@@ -262,7 +267,8 @@ pub async fn search(
                a.customer_id AS "customer_id?",
                CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN host(a.ip) END AS "ip?",
                CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.request_id END AS "request_id?",
-               a.detail AS "detail!"
+               CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN a.detail
+                    ELSE a.detail - 'api_key_id' END AS "detail!"
         FROM newest a LEFT JOIN identity.users u ON u.id = a.actor_user_id
              AND (u.reseller_id IN (SELECT id FROM resellers)
                   OR u.customer_id IN (SELECT id FROM customers))

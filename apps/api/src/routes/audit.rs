@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Params, SignedIn, page_request},
+    extract::{Caller, Params, page_request},
     limits,
 };
 
@@ -33,11 +33,11 @@ pub struct AuditParams {
 
 /// Search the audit log of your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/audit-logs", tag = "audit", params(AuditParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Entry>), (status = 403, body = ApiError)))]
 pub async fn search(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<AuditParams>,
 ) -> Result<ListResponse<Entry>> {
     actor.require(Permission::AuditRead)?;

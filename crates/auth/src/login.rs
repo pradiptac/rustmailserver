@@ -209,11 +209,11 @@ impl Auth {
         }
         let mut tx = self.db.begin_system().await?;
         let refresh = self
-            .activate(&mut tx, identity.session_id, &user, client)
+            .activate(&mut tx, sessions::of(identity)?, &user, client)
             .await?;
         tx.commit().await?;
         Ok(Tokens {
-            access: self.jwt.issue(identity.user_id, identity.session_id)?,
+            access: self.jwt.issue(identity.user_id, sessions::of(identity)?)?,
             refresh: Some(refresh),
         })
     }
@@ -234,7 +234,7 @@ impl Auth {
                    revoke_reason = CASE WHEN mfa_failures + 1 >= $2 THEN 'mfa_guessing' END
                WHERE id = $1 AND revoked_at IS NULL
                RETURNING revoked_at IS NOT NULL AS "ended!""#,
-            identity.session_id.as_uuid(),
+            sessions::of(identity)?.as_uuid(),
             MAX_CODE_FAILURES
         )
         .fetch_optional(tx.conn())

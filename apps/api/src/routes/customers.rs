@@ -10,7 +10,7 @@ use super::resellers::{ChangeTenant, Suspend};
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, ClientInfo, Id, Params, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
     limits,
 };
 
@@ -28,12 +28,12 @@ pub struct ListParams {
 
 /// Customers in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/customers", tag = "customers", params(ListParams),
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError)))]
 pub async fn list(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Customer>> {
     let who = actor.user_id.to_string();
@@ -64,13 +64,13 @@ pub struct CreateCustomer {
 
 /// Create a customer.
 #[utoipa::path(post, path = "/api/v1/customers", tag = "customers", request_body = CreateCustomer,
-    security(("access_token" = [])),
+    security(("access_token" = []), ("api_key" = [])),
     responses((status = 201, body = ApiResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn create(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Body(body): Body<CreateCustomer>,
 ) -> Result<(StatusCode, ApiResponse<Customer>)> {
@@ -87,11 +87,11 @@ pub async fn create(
 }
 
 #[utoipa::path(get, path = "/api/v1/customers/{id}", tag = "customers",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 404, body = ApiError)))]
 pub async fn get(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     Id(id): Id,
 ) -> Result<ApiResponse<Customer>> {
     let id = CustomerId::from_uuid(id);
@@ -101,12 +101,12 @@ pub async fn get(
 
 /// Change name or contact. Absent fields stay as they are.
 #[utoipa::path(patch, path = "/api/v1/customers/{id}", tag = "customers",
-    params(("id" = Uuid, Path)), request_body = ChangeTenant, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = ChangeTenant, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 404, body = ApiError),
               (status = 422, body = ApiError)))]
 pub async fn change(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<ChangeTenant>,
@@ -121,12 +121,12 @@ pub async fn change(
 
 /// Stop sign-in for the customer's users.
 #[utoipa::path(post, path = "/api/v1/customers/{id}/suspend", tag = "customers",
-    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = [])),
+    params(("id" = Uuid, Path)), request_body = Suspend, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn suspend(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
     Body(body): Body<Suspend>,
@@ -141,12 +141,12 @@ pub async fn suspend(
 
 /// Undo a suspension or closure.
 #[utoipa::path(post, path = "/api/v1/customers/{id}/restore", tag = "customers",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn restore(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Customer>> {
@@ -157,12 +157,12 @@ pub async fn restore(
 
 /// Close a customer. Keeps all data.
 #[utoipa::path(post, path = "/api/v1/customers/{id}/close", tag = "customers",
-    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Customer>), (status = 403, body = ApiError),
               (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn close(
     State(state): State<AppState>,
-    SignedIn(actor): SignedIn,
+    Caller(actor): Caller,
     ClientInfo(client): ClientInfo,
     Id(id): Id,
 ) -> Result<ApiResponse<Customer>> {

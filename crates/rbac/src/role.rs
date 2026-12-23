@@ -61,6 +61,32 @@ text_enum!(TenantKind {
 });
 
 impl Permission {
+    /// Whether an API key may have this. Users, other keys, money and the
+    /// messages of other people need someone who is signed in.
+    pub const fn for_api_keys(self) -> bool {
+        match self {
+            Self::AuditRead
+            | Self::ResellersRead
+            | Self::ResellersManage
+            | Self::CustomersRead
+            | Self::CustomersManage
+            | Self::DomainsRead
+            | Self::DomainsManage
+            | Self::MailboxesRead
+            | Self::MailboxesManage
+            | Self::MailNodesRead
+            | Self::BillingRead => true,
+            Self::UsersRead
+            | Self::UsersManage
+            | Self::UsersSupport
+            | Self::MailQueueManage
+            | Self::BillingManage
+            | Self::PlansManage
+            | Self::WalletsManage
+            | Self::ApiKeysManage => false,
+        }
+    }
+
     /// Whether an administrator may give this to a single person with `role`,
     /// on top of what the role includes.
     pub const fn grantable(self, role: Role, tenant: TenantKind) -> bool {
