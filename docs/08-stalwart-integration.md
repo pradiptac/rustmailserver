@@ -60,7 +60,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 
 They keep one stolen password from putting the server's IP address on blocklists. The mail server enforces them, because all mail passes there, whatever program sent it. `scripts/stalwart_bootstrap.py limits` sets them as `x:MtaInboundThrottle`, which works in the Community edition. The rule names the recipient, so the server counts each one and not only messages, over SMTP and JMAP. It counts by account and not by address, so aliases share the limit of their mailbox. The live test proves this and the hourly limit of a mailbox over SMTP.
 
-The limits are the same for everyone. Limits by plan follow with Phase 6. **Forwarded mail is not covered,** see below.
+The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. **Forwarded mail is not covered,** see below.
 
 ## Forwarding
 

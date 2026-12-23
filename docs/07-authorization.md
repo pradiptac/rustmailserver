@@ -33,6 +33,11 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `domains:manage` | yes | | yes | yes | + | yes | |
 | `mailboxes:read` | yes | yes | yes | yes | yes | yes | + |
 | `mailboxes:manage` | yes | | yes | yes | + | yes | + |
+| `billing:read` | yes | yes | yes | yes | + | yes | + |
+| `billing:manage` | yes | | yes | yes | + | yes | |
+| `plans:manage` | yes | | yes | yes | | | |
+| `wallets:manage` | yes | | yes | | | | |
+| `api-keys:manage` | yes | | yes | yes | | yes | |
 | `mail-nodes:read` | yes | yes | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
 
@@ -44,7 +49,7 @@ A permission opens a kind of action; scope and rank still limit it. `RESELLER_AD
 - They work from the next request on, and a change of role clears them.
 - Whoever has at least one needs two-step verification. Without it, open sessions can only set it up, and nobody can turn it off while they have a permission. See [06](06-authentication.md).
 - Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
-- Staff of a customer can get only the two permissions for mailboxes. They do not see the domains.
+- Staff of a customer can get only `billing:read` and the two permissions for mailboxes. They do not see the domains.
 - Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 
 ## Making the check hard to forget
@@ -108,7 +113,16 @@ The reason does not decide who can lift a suspension. One for `abuse` set by the
 - **Deletion** needs the authority to lift the suspension of the mailbox and of its customer. Otherwise a new mailbox under the same address would lift it, and evidence of abuse would be gone.
 - **Only a person deletes a mailbox.** It can be restored for 30 days, so that a mistake can be undone. Whoever may manage mailboxes can also destroy it at once. No status of a customer or reseller ever leads to deletion.
 - **A new password** can be set by everyone with `mailboxes:manage`, also by the reseller, who could then read the mail. The audit log shows it to the customer.
-- **Limits:** 200 mailboxes per customer, including deleted ones that can still be restored. From Phase 6 the plan decides.
+- **Limits** come from the plan. Deleted mailboxes that can still be restored count.
+
+## Billing
+
+- **A seller deals only with those right below it:** sets their prices, keeps their wallets, enters their payments. Nobody changes their own price, balance or credit limit.
+- **Only the platform** makes plans, refunds, credit notes and tax settings.
+- **A customer** orders for itself only if it is directly under the platform.
+- **After the check in the caller's scope,** an order goes on in the scope `system` in the same transaction, because it charges levels the caller must not see. What comes back is filtered again: own amounts only.
+- **Audit entries of a customer have no amounts,** because they move with it to another reseller.
+- **The billing block** is lifted by payment only, and payment lifts nothing else, see [13](13-billing.md#subscriptions).
 
 ## Moving a customer
 
@@ -120,7 +134,7 @@ Needs `customers:manage`, and both the customer and the new reseller in the call
 | New reseller | The customer, its users, domains, mailboxes and whole history. Email and IP address of actors outside its scope are hidden |
 | A master above both | Everything, as before |
 
-The customer keeps its own status. A suspension of the previous reseller no longer reaches it. Taking it out of a suspended or closed reseller therefore needs the authority to lift that suspension.
+The customer keeps its own status and its paid period. The new reseller and everyone above it must sell the plan. What the old one was charged stays with the old one. A suspension of the previous reseller no longer reaches it. Taking it out of a suspended or closed reseller therefore needs the authority to lift that suspension.
 
 ## Cancelling an invitation
 

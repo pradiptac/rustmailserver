@@ -9,13 +9,15 @@
 | `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
 | `mail-admin` | API, monitoring and provisioning workers, Stalwart | no |
-| `edge` | API, provisioning worker, portal, Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
+| `edge` | API, provisioning and billing workers, portal, Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
 
 `dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`.
 
 [Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, and all mail that the mail node sends to outside addresses, so none reaches a real person. In production the mail node delivers directly.
 
-The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
+The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`, the billing worker `api.razorpay.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
+
+**Razorpay** is optional: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (billing worker only) and `RAZORPAY_WEBHOOK_SECRET` (API only) in `.env`, see [13](13-billing.md#setting-it-up). Razorpay cannot reach a development machine; the worker then finds payments by asking, within minutes.
 
 The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. Configuration refuses plain HTTP when it is `production`, as well as a portal address without HTTPS and SMTP without TLS.
 

@@ -21,13 +21,14 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `dns` | 4 | Looks records up at two resolvers, compares them by meaning, sets them at Cloudflare. Knows no tenants |
 | `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
 | `mailboxes` | 5 | Mailboxes, aliases, forwarding addresses and CSV import for users; the steps of the provisioning worker, comparison included. One crate, because all share the addresses and the locks |
-| `plans`, `subscriptions`, `billing`, `payments`, `wallet` | 6 | Money |
+| `billing` | 6 | Plans, prices, subscriptions, wallets, tax documents; the steps of the billing worker for renewals. One crate, because one transaction touches all of them |
+| `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `mail-nodes` | 8 | Placement, migration; extends `nodes` |
 | `usage`, `monitoring`, `abuse` | 9 | Operations |
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. The loops of `monitoring-worker` and `provisioning-worker` are libraries, so that the integration tests can use them.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. `billing` uses `tenants`; `tenants` reports closing and moving to it through the trait `tenants::Billing`. `payments` uses `billing`, never the other way round. `mailboxes` and `domains` read the limits of a plan through the database function `billing.limits`. The loops of `monitoring-worker`, `provisioning-worker` and `billing-worker` are libraries, so that the integration tests can use them.
 
 ## Rules
 

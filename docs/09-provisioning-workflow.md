@@ -71,10 +71,11 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 | `access` | When | Sign-in | Sending | Incoming mail |
 |---|---|---|---|---|
 | `refused` | Mailbox deleted; mailbox or customer suspended for `abuse`, also if the customer was closed afterwards | no | no | refused |
-| `blocked` | Mailbox or customer suspended for `billing` or `admin`; customer closed without a suspension for `abuse` | no | no | stored |
+| `blocked` | Mailbox or customer suspended for `billing` or `admin`; subscription blocked or ended; customer closed without a suspension for `abuse` | no | no | stored |
 | `no_sending` | SPF and all DKIM keys of the domain were never right | yes | no | stored |
 | `full` | Otherwise | yes | yes | stored |
 
+- **An unpaid subscription** blocks through a column of its own, see [13](13-billing.md#subscriptions). Forwarding addresses keep working.
 - **Billing keeps mail coming in,** so that a late payment costs nobody mail. There is no second stage that refuses mail later.
 - **Abuse stops everything at once,** in both directions. For a customer it also removes the forwarding addresses from the mail server; restoring the customer brings them back.
 - **A suspended reseller** changes nothing for the mail of its customers.

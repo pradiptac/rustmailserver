@@ -2,7 +2,7 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 5 implemented, waiting for acceptance; the test of Phase 4 with a real domain is still open.** The API manages resellers, customers, staff permissions, domains and mailboxes, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. Customers prove that they own a domain, get its DNS records checked, and can set them at Cloudflare. In their domains they create mailboxes, aliases and forwarding addresses, one by one or from a CSV file; the mail server limits how much each may send. The API also watches the mail server and its queue of waiting messages. The portal has no screens for this yet, and there is no billing. Mail from and to the internet has not been tested yet. Not ready for production.
+**Status: Phase 6 implemented, waiting for acceptance. Still open: the test of Phase 4 with a real domain, and online payment with a real Razorpay test account.** The API manages resellers, customers, staff permissions, domains and mailboxes, on top of sign-in with two-step verification, roles, tenant isolation and an audit trail. Customers prove that they own a domain, get its DNS records checked, and can set them at Cloudflare. In their domains they create mailboxes, aliases and forwarding addresses, one by one or from a CSV file; the mail server limits how much each may send. The API also watches the mail server and its queue of waiting messages. Plans, prices per seller, subscriptions, prepaid wallets, GST invoices, online payment through Razorpay and API keys complete it. The portal has no screens for this yet. Mail from and to the internet has not been tested yet. Not ready for production.
 
 ## Start
 
@@ -63,6 +63,7 @@ scripts/test-environment.sh    # restarts services briefly
 [Deployment](docs/10-docker-deployment.md) ·
 [Security](docs/11-security-assessment.md) ·
 [Plan](docs/12-development-plan.md) ·
+[Billing](docs/13-billing.md) ·
 [Open questions](docs/assumptions.md)
 
 ## Claude Code plugins

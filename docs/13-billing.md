@@ -1,0 +1,118 @@
+# 13. Billing
+
+Plans, prices, subscriptions, wallets, online payment and tax documents (Phase 6). Tables are in [04](04-database-schema.md#billing-phase-6), endpoints in [05](05-api-specification.md#billing).
+
+Money is in whole paise. A day is a day in India. Prices exclude GST.
+
+## Who pays whom
+
+| Buyer | Pays | How | Document of the platform |
+|---|---|---|---|
+| Master, or reseller directly under the platform | the platform | Wallet, topped up online or entered by the platform after a bank transfer | Invoice each month |
+| Reseller under a master | the master | Wallet kept by the master, who enters payments | None. The master is the seller and invoices itself |
+| Customer directly under the platform | the platform | Payment link per period | Invoice per payment |
+| Customer of a reseller | the reseller | Outside the platform; its price is only shown | None |
+
+One subscription is charged at every level above the customer in one transaction, each at the price of its own seller. If one wallet is too low, nobody is charged. Nobody learns the prices, names or balances of the levels above: the message then is only that the provider cannot deliver at the moment.
+
+The reseller orders for its customers. They cannot do it themselves, because that would spend its wallet.
+
+## Plans and prices
+
+- What a plan includes never changes after creation. Another offer is a new plan; the old one is retired and keeps running for whoever has it.
+- A seller sets a price for all its buyers or for a single one, which wins, and may give the plan a name of its own. Without a price at every level, a plan is not for sale.
+- A price is never changed, only ended and replaced. A running period keeps the price it was sold at, also for what is added to it.
+
+## Subscriptions
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: ordered, to be paid online
+  [*] --> active: ordered, wallet charged
+  pending --> active: paid
+  active --> active: renewed
+  active --> grace: period over, not paid
+  grace --> active: paid within 7 days
+  grace --> blocked: not paid
+  blocked --> active: paid
+  active --> ended: cancelled, closed
+  grace --> ended: cancelled, closed
+  blocked --> ended: cancelled, closed
+```
+
+| Situation | Rule |
+|---|---|
+| More: no limit and no price falls, same interval | At once, charged by day until the period ends; online, once paid |
+| Every other change | At the next renewal, if the use fits by then. Otherwise the old plan is renewed and a message is sent |
+| Paid within 7 days | The new period follows the old one |
+| Paid after the block | The new period starts on the day of payment, and the 7 days are charged too. Paying late never saves money |
+| Unpaid, blocked | What exists stays; nothing can be added |
+| Cancelled | Ends with the period, without a refund. Used unpaid days stay owed and are charged with the next order |
+| Customer moves | The paid period stays valid; the new chain pays the next one and must sell the plan. Old charges stay with the old seller |
+| No subscription | Up to 10 domains can be prepared; no mailboxes or forwarding addresses |
+| Customer from before Phase 6 | Keeps the old limits until its first subscription (`billing_exempt`) |
+
+**The billing block is not a suspension.** It has a column of its own on the customer, and the strictest of both decides about the mail. Payment lifts only the billing block, and restoring a customer never lifts it. Mail of a blocked customer keeps arriving and is stored, forwarding addresses keep working, and its users can still sign in to pay. Nothing is ever deleted because of an unpaid bill.
+
+**Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks.
+
+## Wallet
+
+- Only the database function `reseller.post_wallet_entry` changes a balance: it locks the wallet, checks the credit limit, writes the ledger and updates the balance. The application has no right to write either table.
+- The ledger is append-only. A correction is a new entry, and the same reference is booked once per kind.
+- Whoever is right above the reseller keeps its wallet: enters payments, corrections and the credit limit. Nobody changes their own.
+- Only a lost dispute, or money that left at Razorpay directly, may push a balance below the credit limit: it is gone, whether we book it or not.
+- The billing worker compares every balance with its ledger regularly. A difference makes its readiness check fail and is logged; nothing is corrected automatically.
+
+**Lock order, everywhere:** customer, subscription, resellers from the bottom up, wallets from the bottom up, then payment request, refund or dispute, then the number series.
+
+## Online payment (Razorpay)
+
+```mermaid
+sequenceDiagram
+  participant B as Buyer
+  participant A as API
+  participant P as PostgreSQL
+  participant W as Billing worker
+  participant R as Razorpay
+  B->>A: order or top-up (Idempotency-Key)
+  A->>P: payment request
+  W->>R: create payment link
+  W->>P: address of the link
+  B->>R: pays on Razorpay's page
+  R->>A: notification, signed
+  A->>P: stored as received
+  W->>R: is that true?
+  W->>P: payment, ledger or subscription, document
+```
+
+- **A notification is only a hint.** The worker asks Razorpay what happened. So order and repetition do not matter, a leaked webhook secret cannot credit money, and payments whose notification was lost are found as well. The exception are disputes, which Razorpay does not let us ask for in a confirmed way: a forged one could only take money from a wallet or return what a dispute took.
+- **One credit per payment.** Reference, amount and currency must match our request; otherwise nothing is credited and the administrators get an email.
+- **A payment that comes too late or twice** gives nothing and is refunded in full. Each request belongs to one version of the subscription.
+- **Keys:** only the billing worker has the key that can move money. The API has only the webhook secret.
+- **Refund of a top-up:** at most what is left of the payment and unused in the wallet. The wallet is debited first; the money returns to it only after Razorpay has certainly refused.
+- **Card data** never reaches us; Razorpay hosts the payment page.
+- Without keys, everything except online payment works.
+
+### Setting it up
+
+1. In the Razorpay dashboard, in test mode, create an API key.
+2. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` into `.env`.
+3. Create a webhook to `https://<your host>/api/v1/webhooks/razorpay` for all events of payment links, payments, refunds and disputes. Put its secret into `RAZORPAY_WEBHOOK_SECRET`. When you change it, keep the old one in `RAZORPAY_PREVIOUS_WEBHOOK_SECRET` for a day.
+4. Run `scripts/dev-up.sh` again.
+
+## Tax documents
+
+- CGST and SGST if seller and buyer are in the same state, IGST otherwise. The tax is calculated and stored with each charge; an invoice only adds up.
+- The state of a buyer is needed before its first payment. A GSTIN is checked for form, check digit and state.
+- Company data, rate and service code (`sac`) are settings with a start date. Without a GSTIN of the platform no tax is charged.
+- Numbers have no gaps, start again on 1 April, and have at most 16 characters.
+- Each document holds seller, buyer and amounts as they were. Nothing changes it afterwards; corrections are credit notes.
+- **Advances:** a payment into a wallet gets a receipt voucher, and invoices refer to the vouchers they use up. `receipt_vouchers` in the tax settings switches that off.
+- Money counts whether or not its document can be written. A missing one is written later, within the hour.
+
+**An accountant has to confirm** vouchers for wallet money, the code 998315 and the rounding before the first real invoice.
+
+## Not included
+
+PDF files and screens (Phase 7), payouts, billing of end customers for resellers, automatic debits, coupons, trials, other currencies, e-invoicing, exports, sending limits by plan.

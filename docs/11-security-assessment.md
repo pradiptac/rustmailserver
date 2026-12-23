@@ -27,8 +27,15 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Internal errors reveal details | Generic message, details only in the log | Done |
 | Database takeover through the API | Runtime role without DDL; separate databases | Done |
 | Audit tampering | Insert-only privileges | Done |
-| Double spending | Row lock, unique reference, balance constraints | Planned, 6 |
-| Forged or repeated payment webhook | Signature over the raw body, unique event ID | Planned, 6 |
+| Double spending | One database function changes balances: row lock, unique reference, credit limit; parallel charges tested | Done |
+| Forged or repeated payment webhook | Signature over the raw body; the worker asks Razorpay before anything is credited; one row per payment | Done against a simulated Razorpay |
+| Razorpay key leaks | Held by the billing worker only, which has no way in from outside | Done |
+| Payment without an effect, or an effect without payment | Request, amount and currency compared; what does not fit is refunded or reported | Done against a simulated Razorpay |
+| Reseller gives itself a balance, credit or price | Checks in code; the row policies refuse it as well | Done |
+| Buyer learns prices of the levels above | Own amounts only, neutral messages, names of plans per seller | Done |
+| Unpaid customer lifts a block for abuse by paying | Two separate blocks, the strictest counts | Done |
+| API key leaks | Limited permissions, never money, users or keys; expiry, networks, email to the owner, revocation at once | Done |
+| Fault in calculation goes unnoticed | Balances are compared with the ledger; the readiness check reports a difference | Done; alert in 9 |
 | Outbound spam from one customer hurts everyone | 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, enforced by the mail server; no sending before SPF and DKIM were right; suspension for abuse stops mail in both directions | Done; signals planned, 9 |
 | One customer keeps the mail server busy so that others wait | Changes limited per user, repeated suspensions do nothing, blocking has its own loop, all others take turns | Done |
 | Forwarding addresses pass spam on or are used to send in bulk | Five destinations, 20 addresses per domain, no chains inside a customer, also not through `name+anything`. Forwarded mail is not covered by the sending limits, and loops through other servers end only by hop counts | Partly; 9 |

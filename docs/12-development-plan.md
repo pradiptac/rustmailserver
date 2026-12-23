@@ -16,7 +16,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 4 are approved. Phase 5 is implemented, waiting for acceptance.
+**Status:** Phases 0 to 5 are approved. Phase 6 is implemented, waiting for acceptance.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -29,11 +29,11 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 4 | **Open**, at the latest with the first real mail server: add a real domain, prove it, publish its records at Cloudflare, and see all of them `verified` |
 | 4, 5 | First real mail server: prove that mail from other customers to a suspended domain comes back with 550, and send and receive mail through the published records |
 | 5 | **Open:** deleting a mailbox does not cancel mail that waits for it in the queue, see [08](08-stalwart-integration.md#queue) |
-| 6 | Limits come from the plan: today 200 mailboxes per customer, 20 forwarding addresses per domain and the sending limits are the same for everyone |
 | 7 | Webmail sends from one IP address and hits the server's limit of five messages per second |
-| 6 | An unpaid subscription suspends the customer for `billing`; the mail follows by itself, see [09](09-provisioning-workflow.md#access). Payment must lift only that, never a suspension for abuse |
+| 6 | **Open:** pay, notify and refund for real in Razorpay's test mode. Also unknown until then: a payment on an expired link, and how long repeated requests are recognised |
+| 6 | **Open:** an accountant confirms vouchers for wallet money, service code and rounding, before the first real invoice |
 | 9 | Limit forwarded mail, which the sending limits do not cover, and decide whether to rewrite its sender |
-| 6 | Moving a customer must also settle wallet, prices and subscription. Today it changes only the owner, so this phase has to extend or restrict it |
+| 7 | Invoices as PDF; screens for plans, wallets and payment |
 | 7 | Reseller settings: the row policy lets nobody write their own reseller, so changing own contact data needs a deliberate exception |
 
 ## Differences from the blueprint
@@ -62,3 +62,13 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | Table `mail.mail_aliases` | Aliases are rows in `mail.addresses` | That table has every address already and makes it unique |
 | Import of up to 500 rows | 200 | A customer can have at most 200 mailboxes until Phase 6 |
 | Comparison finds unknown forwarding addresses | Only unknown mailboxes | `x:MailingList/query` cannot filter by domain |
+
+## Differences from the approved plan of Phase 6
+
+| Plan | Here | Why |
+|---|---|---|
+| Tables `invoices`, `credit_notes` | One table `documents` | Vouchers, invoices and credit notes have the same content and rules |
+| Table `subscription_changes` | Columns `next_*` of the subscription | Only one change can wait |
+| | `profile_versions`, `document_advances` | Invoices about earlier months need the earlier address; invoices name the advances they use |
+| Changing plans | Only name, description and status | Nobody loses what they paid for |
+| One kind of manual entry | `payment` and `correction` | Only money that arrived gets a voucher |

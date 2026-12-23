@@ -14,6 +14,8 @@ flowchart LR
   W --> RD
   W -->|DNS over HTTPS| D[Public resolvers]
   API -->|customer's token, one request| CF[Cloudflare]
+  W -->|billing worker only| RP[Razorpay]
+  RP -->|signed notifications| API
   W -->|JMAP, private network| S1[Stalwart node 01]
   W -->|JMAP, private network| S2[Stalwart node 02]
   S1 --> D1[(stalwart_mail_node01)]
@@ -29,6 +31,7 @@ flowchart LR
 | Mail changes go through workers, not API requests | A mail node may be slow or down. The API records intent and answers at once. Exceptions are the mail queue and Cloudflare, where someone waits for the answer. |
 | PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox. |
 | `MailEngine` trait between platform and Stalwart | Business code never sees Stalwart types, so upgrades are contained in one crate. |
+| Payment behind a `PaymentProvider` trait, asked by the worker | A notification is only a hint, so nobody can credit money by forging one. See [13](13-billing.md#online-payment-razorpay) |
 | One Stalwart database per node | Independent Stalwart servers cannot share one database. This refines the blueprint's single `stalwart_mail`. |
 | Stalwart built from source without `enterprise` | No proprietary code in our image. See [08](08-stalwart-integration.md). |
 | daisyUI for every portal | Product decision of 2026-12-22, replacing shadcn/ui. Its themes are CSS variables, which is what reseller branding needs. |

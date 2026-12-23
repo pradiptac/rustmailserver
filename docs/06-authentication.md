@@ -14,9 +14,19 @@
 | Enumeration | Login gives the same answer and takes the same time for unknown addresses. The API only queues a reset request; the worker looks the address up. |
 | Revocation | Session, role and tenant status are read from PostgreSQL on every request, so blocking someone works at once. |
 | Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. A cancelled invitation deletes the user and frees the address. The token is in the URL fragment, which never reaches a server log. |
-| API keys | Phase 6 (**proposal**): `rm_live_<prefix>_<secret>`, hashed, scoped, optional network list. |
+| API keys | `rm_live_` and 256 random bits, shown once, stored as SHA-256. See [below](#api-keys). |
 
 **When MFA becomes mandatory in an open session.** The rule (`Identity::mfa_required`) is checked on every request. A session without a second factor then answers `MFA_REQUIRED` and `/me` reports the stage `mfa_setup`. The user enters the password, sets up MFA and goes on with new tokens. The password is needed because, unlike right after a sign-in, someone else may sit at the open browser. If the permissions are taken away first, the session works again.
+
+## API keys
+
+- A key acts for the person who made it, with the permissions chosen for it, and **never more than that person has at this moment**. If they are blocked, lose a permission or leave, the key follows at once.
+- Never possible with a key: users, passwords of accounts, other keys, the mail queue, moving customers, and everything that moves money. Reading wallets, invoices and subscriptions is possible.
+- It expires after a year at most, and can be limited to networks. At most 20 usable keys per person.
+- People of resellers can always use keys, those of customers while a plan with API access is paid.
+- Creating one needs a complete session, with the second factor where it is mandatory, and the password. The owner gets an email, so that a key made by somebody else is noticed.
+- When an administrator ends all sessions of a person or resets their second factor, all their keys are revoked too.
+- The audit log names the key that was used.
 
 ## Keys
 

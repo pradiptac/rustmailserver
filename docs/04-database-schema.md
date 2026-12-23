@@ -59,8 +59,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | `attempt_delays` | Growing delay per hashed address or user |
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
 | `outgoing_emails` | Encrypted queue; the content is erased once handled |
-
-`api_keys` follows with Phase 6.
+| `api_keys` | Phase 6. SHA-256 of the key, its first characters to recognise it, permissions, networks, expiry. Belongs to a user |
 
 ## Domains (Phase 4)
 
@@ -91,43 +90,41 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 - **One function decides access:** `mail.mailbox_access` turns suspension, deletion, status of the customer and `sending_since` into `full`, `no_sending`, `blocked` or `refused`. The worker and the view `mail.mailbox_details`, which the API reads, both use it, so what is shown is what is applied. The rules are in [09](09-provisioning-workflow.md#access).
 - **Triggers pass changes on:** a new status or suspension reason of a customer raises the revision of its mailboxes and forwarding addresses, and `sending_since` that of the mailboxes of the domain. Whoever changes a customer, by whatever way, cannot forget its mail.
 - **Mailbox, address and domain belong to the same customer,** enforced by foreign keys that include `customer_id`.
-- **Locks:** from the customer down to the domain (`FOR SHARE`) and the mailbox. The lock on the customer keeps parallel requests within its 200 mailboxes and a domain's 20 forwarding addresses; the one on the domain keeps it from being deleted while an address is added.
+- **Locks:** from the customer down to the domain (`FOR SHARE`) and the mailbox. The lock on the customer keeps parallel requests within the limits of the plan; the one on the domain keeps it from being deleted while an address is added.
 - **`request_key`** is the `Idempotency-Key` of the client, unique per customer.
 
 Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 ## Billing (Phase 6)
 
-```sql
-CREATE TABLE reseller.reseller_wallets (
-    reseller_id uuid PRIMARY KEY REFERENCES reseller.resellers,
-    currency char(3) NOT NULL DEFAULT 'INR',
-    balance_minor bigint NOT NULL DEFAULT 0,
-    credit_limit_minor bigint NOT NULL DEFAULT 0 CHECK (credit_limit_minor >= 0),
-    CHECK (balance_minor >= -credit_limit_minor)
-);
+`migrations/0012_billing.sql`. The rules behind it are in [13](13-billing.md). A seller is a reseller, or `NULL` for the platform.
 
-CREATE TABLE reseller.wallet_ledger (
-    id uuid PRIMARY KEY,
-    sequence bigint GENERATED ALWAYS AS IDENTITY,
-    reseller_id uuid NOT NULL REFERENCES reseller.reseller_wallets,
-    type text NOT NULL,
-    credit_minor bigint NOT NULL DEFAULT 0 CHECK (credit_minor >= 0),
-    debit_minor bigint NOT NULL DEFAULT 0 CHECK (debit_minor >= 0),
-    balance_before_minor bigint NOT NULL,
-    balance_after_minor bigint NOT NULL,
-    reference text NOT NULL,
-    description text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (reseller_id, type, reference),    -- a repeated charge is refused
-    CHECK ((credit_minor = 0) <> (debit_minor = 0)),
-    CHECK (balance_after_minor = balance_before_minor + credit_minor - debit_minor)
-);
-```
+| Table | Key points |
+|---|---|
+| `billing.plans` | What a plan includes. Only name, description and status can change |
+| `billing.prices` | Per plan, interval, seller and, if wanted, single buyer. Never changed, only ended; one current price each |
+| `billing.subscriptions` | At most one per customer that has not ended. `next_*`: ordered for the next period. `version` counts every change; an open payment belongs to one version. `notices`: messages sent about this period. Worker columns as for domains |
+| `billing.subscription_prices` | What each level was sold the running period at |
+| `billing.charges` | One per level, with tax. Unique per subscription, seller and reference, such as `renewal:2026-04-01`, so nothing is charged twice |
+| `reseller.reseller_wallets` | Balance and credit limit. Opened by a trigger with each reseller |
+| `reseller.wallet_ledger` | Append-only. Balance before and after, unique reference per kind, unique `request_key` |
+| `billing.payment_requests` | What we asked to be paid online. For a subscription at most one open at a time, with the charges it pays |
+| `billing.payments` | Money that arrived: one row per payment of the provider. Only one can be `applied` per request |
+| `billing.refunds`, `billing.disputes` | Money that went back |
+| `billing.payment_webhooks` | Notifications, stored before anything else; unique by the hash of their content. Bodies are erased after 90 days |
+| `billing.tax_settings` | The platform as a seller, with a start date. Only new rows |
+| `billing.profiles`, `billing.profile_versions` | Address, state and GSTIN of a buyer, and every earlier version, for invoices about earlier months |
+| `billing.documents`, `billing.document_items` | Invoices, credit notes, receipt and refund vouchers. Each charge is on one invoice only |
+| `billing.document_advances` | Which vouchers an invoice uses up |
+| `billing.number_series` | Last number per kind and financial year, because sequences leave gaps |
 
-A charge locks the wallet row (`SELECT ... FOR UPDATE`), inserts the ledger row and updates the balance in one transaction. `platform_app` may only insert and select on the ledger; corrections are new entries.
-
-`payment_webhooks` has `UNIQUE (provider, provider_event_id)`. The event is stored before it is processed, so a repeated notification has no effect. Other tables: `plans`, `plan_features`, `subscriptions`, `subscription_items`, `invoices`, `invoice_items`, `payments`, `credit_notes`, `tax_configurations`. Invoice numbers come from a locked per-year counter, because GST numbering must be consecutive and PostgreSQL sequences leave gaps.
+- **Append-only** for the application: ledger, charges, payments, documents and tax settings.
+- **Balances** change only through `reseller.post_wallet_entry`, which runs with the rights of the owner and only in the scope `system`. The application cannot write the ledger or a balance itself, only a credit limit.
+- **Reading and writing have separate policies.** Outside `system` and `platform`, a reseller can write only its own prices and the addresses of tenants it sees. It could otherwise give itself a balance or a price if one check in the code were missing.
+- **What belongs to a customer directly** (payments, invoices, charges by the platform) is shown to that customer only, so that moving it reveals nothing to its new reseller.
+- **`billing.limits(customer)`** says what a customer may have. The answer is valid as long as the customer is locked; every change of a subscription takes the same lock.
+- **Customer:** `billing_blocked_at`, `billing_exempt` and `billing_owed_days`. The trigger that passes a status on to the mail also watches the first.
+- **Lock order:** see [13](13-billing.md#wallet).
 
 ## Infrastructure, monitoring, audit
 
@@ -144,8 +141,8 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 |---|---|
 | `system` | Everything. For sign-in, links, workers and server commands. |
 | `platform` | Everything except attempt counters |
-| `reseller:<id>` | The reseller, those below it, their customers, and all their users, domains and mailboxes |
-| `customer:<id>` | The customer, its users, domains and mailboxes |
+| `reseller:<id>` | The reseller, those below it, their customers, and all their users, domains, mailboxes, subscriptions, wallets and prices |
+| `customer:<id>` | The customer, its users, domains, mailboxes, subscription and own payments |
 | missing or unknown | Nothing |
 
 Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.

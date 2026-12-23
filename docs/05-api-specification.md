@@ -18,6 +18,12 @@ The generated contract is served at `/api/v1/openapi.json`. This page fixes the 
 | `/api/v1/mailboxes/...` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
+| `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
+| `/api/v1/wallets/...` | Balance, ledger, top-ups, corrections, credit limit |
+| `/api/v1/payments`, `/payment-requests` | Money that arrived or is asked for, refunds |
+| `/api/v1/invoices`, `/charges`, `/credit-notes`, `/billing-profiles`, `/tax-settings` | Tax documents and addresses |
+| `/api/v1/api-keys` | Access for programs |
+| `POST /api/v1/webhooks/razorpay` | Notifications of the payment provider |
 | `GET /api/v1/audit-logs` | Search by action, actor, resource and time |
 
 Handlers are registered through their OpenAPI description, so an endpoint missing from the contract cannot exist.
@@ -57,7 +63,7 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /domains` | Filters `status`, `customer`, `search` (part of the name) |
-| `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, or has 50 unproven ones. Says nothing about other customers with the same name |
+| `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `GET /domains/{id}` | With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
@@ -77,10 +83,10 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /mailboxes` | Filters `status`, `customer`, `domain`, `import`, `search` (part of the address) |
-| `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, 10 MiB to 10 GiB) and `aliases`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the customer has 200 mailboxes |
+| `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows) and `aliases`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name` and `quota_bytes`, not below what the mailbox holds |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
-| `PUT /mailboxes/{id}/aliases` | Replaces the whole list, at most 20, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
+| `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
@@ -92,7 +98,7 @@ Paths are below `/api/v1`.
 - **`pending`** is `true` until the mail server has the latest change. `used_bytes` is from the last check (`checked_at`), at most a day old while the server answers.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
-- **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer, because it can have no more mailboxes. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
+- **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists share the limit of audit searches.
 - **Audit:** `mailbox.created`, `.changed`, `.password_reset`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
 
@@ -101,11 +107,49 @@ Paths are below `/api/v1`.
 | Endpoint | Notes |
 |---|---|
 | `GET /forwarders` | Filters `customer`, `domain`, `search` |
-| `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. At most 20 per domain |
+| `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. How many per domain, the plan says |
 | `GET`, `PATCH /forwarders/{id}` | `PATCH` replaces all destinations |
 | `DELETE /forwarders/{id}` | `204`. `deleting` until the mail server has removed it. Cannot be restored |
 
 A destination cannot be a forwarding address of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
+
+### Billing
+
+What happens and why is in [13](13-billing.md).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /plans`, `/plans/{id}` | What is offered to you, at your price and under your seller's name. The platform sees all |
+| `POST /plans`, `PATCH /plans/{id}` | Platform only. `PATCH` changes name, description and `status` (`active`, `retired`) |
+| `GET /prices`, `POST /prices`, `DELETE /prices/{id}` | Your own prices. `POST` replaces the current one for the same buyer. Without `reseller` or `customer` it is for everybody directly below you |
+| `POST /subscriptions/preview`, `/subscriptions/{id}/preview` | What an order or a change costs you, `effect` (`now`, `payment`, `renewal`), and in `too_much` why it does not fit |
+| `POST /subscriptions`, `/subscriptions/{id}/change` | `amount_minor` repeats the preview; `409` if it has changed |
+| `POST /subscriptions/{id}/cancel`, `/resume` | At the end of the period, or at once if it is over. `resume` takes it back |
+| `GET /subscriptions`, `/subscriptions/{id}` | Filters `customer`, `status`. `payment.url` is where a direct customer pays |
+| `GET /wallets/{reseller}`, `/entries` | Balance, credit limit, ledger |
+| `POST /wallets/{reseller}/top-ups` | Online, for wallets kept by the platform. `GET /wallets/top-ups/{id}` returns the address to pay at |
+| `POST /wallets/{reseller}/adjustments` | `kind` is `payment` (money arrived outside) or `correction`. By whoever is right above |
+| `PUT /wallets/{reseller}/credit-limit` | The same |
+| `GET /payments`, `/payment-requests` | `outcome`: `applied`, `unapplied` (paid back), `unmatched` (the platform looks into it) |
+| `POST /payments/{id}/refund` | Platform only; what is left of a top-up |
+| `GET /invoices`, `/invoices/{id}`, `/charges` | Documents of the platform. `/charges` is also the statement for resellers of a master |
+| `POST /credit-notes` | Platform only |
+| `GET`, `PUT /billing-profiles/{tenant}` | Address, state, GSTIN |
+| `GET`, `POST /tax-settings` | Platform only; valid from a day |
+
+- **A payment link** exists a few seconds after the order: read the resource again until `url` is there.
+- **Errors about levels above you** say only that your provider cannot deliver at the moment.
+- **Webhook:** `403` for a wrong signature, `404` while online payment is not set up. Everything signed is answered with `2xx` at once, because processing comes later.
+
+### API keys
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api-keys` | `name`, `permissions`, `expires_at` (at most a year), your `password`, `networks` if wanted. The key `rm_live_...` appears only in this answer |
+| `GET /api-keys` | Your own, or with `user` those of somebody you manage |
+| `DELETE /api-keys/{id}` | Works from the next request on |
+
+Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
 
 ### Mail nodes
 
@@ -130,7 +174,7 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 - **Request ID:** `x-request-id` on every response and log line.
 - **Pagination:** `?limit=50&cursor=...`, at most 200. Cursors, because offsets skip rows while data changes.
 - **Filter and sort:** `?status=active&sort=-created_at`, from a fixed list per endpoint.
-- **Idempotency:** `Idempotency-Key` (1 to 100 characters) is optional when creating mailboxes, imports and forwarding addresses. The same key returns what the first request created, an import without the passwords. `409` if it was used for something else: another address of a mailbox, another address or other destinations of a forwarding address, another number of rows of an import. Other differences are not noticed. Phase 6 requires the key where money moves.
+- **Idempotency:** `Idempotency-Key` (1 to 100 characters) is optional when creating mailboxes, imports and forwarding addresses. The same key returns what the first request created, an import without the passwords. `409` if it was used for something else: another address of a mailbox, another address or other destinations of a forwarding address, another number of rows of an import. Other differences are not noticed. **Where money moves it is required:** orders, changes, top-ups, wallet entries, refunds and credit notes.
 - **Asynchronous work:** the answer is the resource itself; read it again until `pending` is `false`. There are no job IDs.
 - **Someone else's resource is `404`,** not `403`, so that IDs cannot be probed.
 
@@ -138,6 +182,5 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/plans`, `/subscriptions`, `/invoices`, `/payments`, `/wallet`, API keys | 6 | catalogue, renewals, webhooks, ledger, access for programs |
 | `/mail-nodes` | 8 | register, maintenance, drain, migrate |
 | `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |

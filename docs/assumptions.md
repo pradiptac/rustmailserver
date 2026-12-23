@@ -21,6 +21,7 @@
 | Assumption | How | Phase |
 |---|---|---|
 | Mail from and to the internet is delivered | First real mail server with port 25 open | before the first external customer |
+| Razorpay behaves as documented | Test mode with real test keys | before the first online payment |
 | A domain can move between nodes without losing mail | Trial with Stalwart's migration tooling | 8 |
 | PostgreSQL as mail store is fast enough | Load test with realistic mailboxes; compare RocksDB | before 8 |
 | An existing JMAP webmail works with this version | Trial of candidates | 7 |
@@ -36,13 +37,16 @@
 | Suspended for abuse | Incoming mail is refused too, and forwarding addresses are removed until the customer is restored |
 | Suspended reseller | Mail of its customers keeps working |
 | When may a domain send? | Once SPF and all DKIM keys were right. Later DNS faults do not stop it |
+| Who pays whom | Resellers prepay a wallet and collect from their customers themselves; customers directly under the platform pay online |
+| Unit of price | A package with included mailboxes, and a price for each further one |
+| Unpaid renewal | 7 days in which everything works, then blocked for billing; mail is still stored |
 | Mailbox missing on the mail server | Reported, never created anew: an empty one would hide the loss |
 
 ## Decisions needed from the business
 
 | Question | Needed by |
 |---|---|
-| GST details: registration, place of supply, invoice series; does the platform bill end customers or only resellers? | 6 |
+| Company name, address and GSTIN; an accountant's word on vouchers for wallet money, code 998315 and rounding | before the first real invoice |
 | Domain and hosting provider for the first real mail server, port 25 open | the open tests of Phases 4 and 5 |
 | Service that sends the platform's own emails | before the first external user |
 | Legal review of AGPL obligations | before launch |
