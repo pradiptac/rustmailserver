@@ -95,22 +95,24 @@ async fn another_owners_domain_is_never_adopted() {
 
 #[tokio::test]
 async fn object_errors_inside_http_200_are_reported() {
-    let server = server(vec![(
-        "x:Account/set",
-        reply(
-            "x:Account/set",
-            json!({"notUpdated": {"b": {"type": "forbidden", "description": "no"}}}),
-        ),
-    )])
+    let refusal = json!({"notUpdated": {"b": {"type": "forbidden", "description": "no"}}});
+    let server = server(vec![
+        ("x:Account/get", account("bob@example.test")),
+        ("x:Account/set", reply("x:Account/set", refusal)),
+    ])
     .await;
+    let bob = AccountRef {
+        id: "b".into(),
+        address: "bob@example.test".into(),
+    };
+    let settings = AccountSettings {
+        display_name: None,
+        quota_bytes: 1,
+        aliases: Vec::new(),
+        access: AccountAccess::Full,
+    };
     let error = engine(&server)
-        .update_account(
-            &EngineAccountId("b".into()),
-            UpdateAccountRequest {
-                quota_bytes: Some(1),
-                ..Default::default()
-            },
-        )
+        .configure_account(&bob, &settings)
         .await
         .unwrap_err();
     assert_eq!(error, MailError::Forbidden("no".into()));
@@ -137,20 +139,62 @@ async fn method_and_http_errors_are_classified() {
     }
 }
 
+fn account(address: &str) -> ResponseTemplate {
+    reply(
+        "x:Account/get",
+        json!({"list": [{"id": "b", "emailAddress": address, "domainId": "c",
+            "permissions": {"@type": "Inherit"}}], "notFound": []}),
+    )
+}
+
 #[tokio::test]
 async fn deleting_a_missing_account_succeeds() {
-    let server = server(vec![(
-        "x:Account/set",
-        reply(
-            "x:Account/set",
-            json!({"notDestroyed": {"b": {"type": "notFound"}}}),
+    let gone = json!({"notDestroyed": {"b": {"type": "notFound"}}});
+    let bob = AccountRef {
+        id: "b".into(),
+        address: "bob@example.test".into(),
+    };
+    let missing = reply("x:Account/get", json!({"list": [], "notFound": ["b"]}));
+    for script in [
+        vec![("x:Account/get", missing)],
+        vec![
+            ("x:Account/get", account("bob@example.test")),
+            ("x:Account/set", reply("x:Account/set", gone)),
+        ],
+        // The ID belongs to someone else by now: no deletion is sent.
+        vec![("x:Account/get", account("carol@example.test"))],
+    ] {
+        let server = server(script).await;
+        engine(&server).delete_account(&bob).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn accounts_are_listed_across_pages() {
+    let page = |ids: &[&str]| reply("x:Account/query", json!({"ids": ids}));
+    let server = server(vec![
+        ("x:Account/query", page(&["a", "b"])),
+        ("x:Account/query", page(&["c"])),
+        ("x:Account/query", page(&[])),
+        (
+            "x:Account/get",
+            reply(
+                "x:Account/get",
+                json!({"list": [{"emailAddress": "a@x.test"}, {"emailAddress": "b@x.test"},
+                    {"emailAddress": "c@x.test"}]}),
+            ),
         ),
-    )])
+    ])
     .await;
-    engine(&server)
-        .delete_account(&EngineAccountId("b".into()))
-        .await
-        .unwrap();
+    let domain = EngineDomainId("d".into());
+    let found = engine(&server).list_accounts(&domain).await.unwrap();
+    assert_eq!(found, ["a@x.test", "b@x.test", "c@x.test"]);
+    let requests = server.received_requests().await.unwrap();
+    let positions: Vec<Value> = requests[..3]
+        .iter()
+        .map(|r| r.body_json::<Value>().unwrap()["methodCalls"][0][1]["position"].clone())
+        .collect();
+    assert_eq!(positions, [0, 2, 3]);
 }
 
 fn linked(objects: &[(&str, &str)]) -> ResponseTemplate {
@@ -253,8 +297,8 @@ async fn a_domain_is_switched_and_names_its_owner() {
     );
 }
 
-fn forwarder(owner_ref: uuid::Uuid) -> CreateForwarderRequest {
-    CreateForwarderRequest {
+fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
+    ForwarderRequest {
         domain_id: EngineDomainId("c".into()),
         local_part: "Sales".into(),
         owner_ref,
@@ -288,12 +332,9 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
             ("x:MailingList/get", list_of(actual)),
         ])
         .await;
-        let result = engine(&server).create_forwarder(forwarder(owner)).await;
+        let result = engine(&server).provide_forwarder(forwarder(owner)).await;
         if adopted {
-            let result = result.unwrap();
-            assert!(!result.created);
-            assert_eq!(result.value.address, "sales@example.test");
-            assert_eq!(result.value.destinations, ["anna@example.test"]);
+            assert_eq!(result, Ok(EngineForwarderId("l".into())));
         } else {
             assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
         }
@@ -301,10 +342,20 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
 }
 
 #[tokio::test]
+async fn a_foreign_forwarder_is_never_deleted() {
+    let list = list_of(uuid::Uuid::new_v4());
+    let server = server(vec![("x:MailingList/get", list)]).await;
+    engine(&server)
+        .delete_forwarder(&EngineForwarderId("l".into()), uuid::Uuid::new_v4())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn address_of_a_mailbox_cannot_become_a_forwarder() {
     let server = server(vec![("x:MailingList/set", taken_by("Account"))]).await;
     let result = engine(&server)
-        .create_forwarder(forwarder(uuid::Uuid::new_v4()))
+        .provide_forwarder(forwarder(uuid::Uuid::new_v4()))
         .await;
     assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
 }
@@ -313,19 +364,14 @@ async fn address_of_a_mailbox_cannot_become_a_forwarder() {
 async fn forwarder_needs_valid_destinations() {
     // No call may reach the server.
     let server = server(vec![]).await;
-    let id = EngineForwarderId("l".into());
     for destinations in [vec![], vec!["nobody".to_owned()], vec!["a b@x.test".into()]] {
         let created = engine(&server)
-            .create_forwarder(CreateForwarderRequest {
-                destinations: destinations.clone(),
+            .provide_forwarder(ForwarderRequest {
+                destinations,
                 ..forwarder(uuid::Uuid::new_v4())
             })
             .await;
         assert!(matches!(created, Err(MailError::InvalidInput { .. })));
-        let set = engine(&server)
-            .set_forwarder_destinations(&id, &destinations)
-            .await;
-        assert!(matches!(set, Err(MailError::InvalidInput { .. })));
     }
 }
 

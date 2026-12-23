@@ -7,9 +7,13 @@ use crate::{DnsRecord, MailError};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EngineDomainId(pub String);
 
-/// Identifier assigned by the mail server to an account.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct EngineAccountId(pub String);
+/// An account on the mail server. Every call compares the address first: the
+/// server gives the ID of a deleted account to a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountRef {
+    pub id: String,
+    pub address: String,
+}
 
 /// Result of an idempotent creation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,53 +45,41 @@ pub struct EngineDomain {
 pub struct CreateAccountRequest {
     pub domain_id: EngineDomainId,
     pub local_part: String,
+    /// Platform ID of the mailbox. Marks the account until
+    /// [`MailEngine::configure_account`] is called for the first time.
+    pub owner_ref: Uuid,
+    /// The password or, better, its Argon2id hash.
     pub password: SecretString,
-    pub display_name: Option<String>,
     pub quota_bytes: u64,
 }
 
-/// Fields left as `None` are not changed.
-#[derive(Clone, Debug, Default)]
-pub struct UpdateAccountRequest {
-    pub display_name: Option<String>,
-    pub quota_bytes: Option<u64>,
-}
-
+/// Everything the platform decides about an account, except the password.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountAlias {
-    pub local_part: String,
-    pub domain_id: EngineDomainId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EngineAccount {
-    pub id: EngineAccountId,
-    pub address: String,
+pub struct AccountSettings {
     pub display_name: Option<String>,
-    pub usage: AccountUsage,
-    pub aliases: Vec<AccountAlias>,
+    pub quota_bytes: u64,
+    /// Further names in the same domain.
+    pub aliases: Vec<String>,
     pub access: AccountAccess,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AccountUsage {
+pub struct AccountState {
     pub used_bytes: u64,
-    /// `None` means unlimited.
-    pub quota_bytes: Option<u64>,
+    /// The server had other settings than the wanted ones.
+    pub changed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SuspensionLevel {
-    /// Sign-in and sending are blocked; incoming mail is still stored.
-    AccessBlocked,
-    /// Incoming mail is refused too. Senders receive permanent bounces.
-    FullyBlocked,
-}
-
+/// From open to closed. Changing it closes all connections of the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountAccess {
-    Active,
-    Suspended(SuspensionLevel),
+    Full,
+    /// Reading and receiving, but no sending.
+    NoSending,
+    /// Nobody can sign in or send; incoming mail is still stored.
+    Blocked,
+    /// Incoming mail is refused too. Senders receive permanent bounces.
+    Refused,
 }
 
 /// Identifier assigned by the mail server to a forwarding address.
@@ -96,19 +88,12 @@ pub struct EngineForwarderId(pub String);
 
 /// An address without a mailbox that passes mail on to others.
 #[derive(Clone, Debug)]
-pub struct CreateForwarderRequest {
+pub struct ForwarderRequest {
     pub domain_id: EngineDomainId,
     pub local_part: String,
     /// Platform ID of the address, an ownership marker as for domains.
     pub owner_ref: Uuid,
     /// Addresses on this server or outside.
-    pub destinations: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EngineForwarder {
-    pub id: EngineForwarderId,
-    pub address: String,
     pub destinations: Vec<String>,
 }
 
@@ -143,52 +128,48 @@ pub trait MailEngine: Send + Sync {
     /// forwarding addresses, and then changes nothing.
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError>;
 
+    /// The account starts closed ([`AccountAccess::Refused`]).
     async fn create_account(
         &self,
         request: CreateAccountRequest,
-    ) -> Result<Provisioned<EngineAccount>, MailError>;
-    async fn get_account(&self, id: &EngineAccountId) -> Result<EngineAccount, MailError>;
-    async fn update_account(
+    ) -> Result<Provisioned<AccountRef>, MailError>;
+    /// Finds an account that was created but never configured.
+    async fn find_new_account(
         &self,
-        id: &EngineAccountId,
-        request: UpdateAccountRequest,
-    ) -> Result<(), MailError>;
-    /// Replaces the whole alias list.
-    async fn set_aliases(
+        domain_id: &EngineDomainId,
+        local_part: &str,
+        owner_ref: Uuid,
+    ) -> Result<Option<AccountRef>, MailError>;
+    /// Changes what differs. Access goes first, so nothing else can hold up a
+    /// suspension.
+    async fn configure_account(
         &self,
-        id: &EngineAccountId,
-        aliases: &[AccountAlias],
-    ) -> Result<(), MailError>;
-    async fn reset_password(
+        account: &AccountRef,
+        settings: &AccountSettings,
+    ) -> Result<AccountState, MailError>;
+    /// Takes the password or its Argon2id hash. Closes all connections.
+    async fn set_password(
         &self,
-        id: &EngineAccountId,
+        account: &AccountRef,
         password: &SecretString,
     ) -> Result<(), MailError>;
-    async fn get_account_usage(&self, id: &EngineAccountId) -> Result<AccountUsage, MailError>;
-    /// Also moves an already suspended account to the given level.
-    async fn suspend_account(
-        &self,
-        id: &EngineAccountId,
-        level: SuspensionLevel,
-    ) -> Result<(), MailError>;
-    async fn restore_account(&self, id: &EngineAccountId) -> Result<(), MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called.
-    async fn delete_account(&self, id: &EngineAccountId) -> Result<(), MailError>;
+    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError>;
+    /// Addresses of all accounts in a domain, without aliases.
+    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError>;
 
-    /// A repeated call finds its own address and leaves its destinations alone.
+    /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside
     /// destinations and only the sender's DKIM signature vouches for the mail.
-    async fn create_forwarder(
+    async fn provide_forwarder(
         &self,
-        request: CreateForwarderRequest,
-    ) -> Result<Provisioned<EngineForwarder>, MailError>;
-    async fn get_forwarder(&self, id: &EngineForwarderId) -> Result<EngineForwarder, MailError>;
-    /// Replaces all destinations.
-    async fn set_forwarder_destinations(
+        request: ForwarderRequest,
+    ) -> Result<EngineForwarderId, MailError>;
+    /// Does nothing if the ID belongs to another owner by now.
+    async fn delete_forwarder(
         &self,
         id: &EngineForwarderId,
-        destinations: &[String],
+        owner_ref: Uuid,
     ) -> Result<(), MailError>;
-    async fn delete_forwarder(&self, id: &EngineForwarderId) -> Result<(), MailError>;
 }

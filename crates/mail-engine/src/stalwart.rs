@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -6,10 +6,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    AccountAccess, AccountAlias, AccountUsage, CreateAccountRequest, CreateDomainRequest,
-    CreateForwarderRequest, DnsRecord, EngineAccount, EngineAccountId, EngineDomain,
-    EngineDomainId, EngineForwarder, EngineForwarderId, MailEngine, MailError, Provisioned,
-    SuspensionLevel, UpdateAccountRequest,
+    AccountAccess, AccountRef, AccountSettings, AccountState, CreateAccountRequest,
+    CreateDomainRequest, DnsRecord, EngineDomain, EngineDomainId, EngineForwarderId,
+    ForwarderRequest, MailEngine, MailError, Provisioned,
     client::{JmapClient, ignore_missing},
     dns,
 };
@@ -24,6 +23,8 @@ const ACCOUNT_PROPERTIES: [&str; 8] = [
     "credentials",
     "domainId",
 ];
+/// The server returns at most this many objects at a time.
+const PAGE: usize = 200;
 
 const AUTHENTICATE: &str = "authenticate";
 const EMAIL_SEND: &str = "emailSend";
@@ -46,6 +47,7 @@ struct RawDomain {
 struct RawAccount {
     id: String,
     email_address: String,
+    domain_id: String,
     description: Option<String>,
     #[serde(default)]
     quotas: BTreeMap<String, u64>,
@@ -76,20 +78,9 @@ struct RawCredential {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawForwarder {
-    id: String,
     email_address: String,
     description: Option<String>,
     recipients: BTreeMap<String, bool>,
-}
-
-impl From<RawForwarder> for EngineForwarder {
-    fn from(raw: RawForwarder) -> Self {
-        Self {
-            id: EngineForwarderId(raw.id),
-            address: raw.email_address,
-            destinations: raw.recipients.into_keys().collect(),
-        }
-    }
 }
 
 type PermissionSet = BTreeMap<String, bool>;
@@ -115,36 +106,14 @@ enum Permissions {
 }
 
 impl Permissions {
-    fn access(&self) -> AccountAccess {
-        let (Self::Merge {
-            disabled_permissions: disabled,
-            ..
-        }
-        | Self::Replace {
-            disabled_permissions: disabled,
-            ..
-        }) = self
-        else {
-            return AccountAccess::Active;
-        };
-        if !disabled.contains_key(AUTHENTICATE) {
-            AccountAccess::Active
-        } else if disabled.contains_key(EMAIL_RECEIVE) {
-            AccountAccess::Suspended(SuspensionLevel::FullyBlocked)
-        } else {
-            AccountAccess::Suspended(SuspensionLevel::AccessBlocked)
-        }
-    }
-
-    /// Changes only the three permissions that express suspension and keeps
-    /// any other customisation of the account.
+    /// Changes only the three permissions that express access and keeps any
+    /// other customisation of the account.
     fn with_access(self, access: AccountAccess) -> Self {
         let blocked: &[&str] = match access {
-            AccountAccess::Active => &[],
-            AccountAccess::Suspended(SuspensionLevel::AccessBlocked) => &[AUTHENTICATE, EMAIL_SEND],
-            AccountAccess::Suspended(SuspensionLevel::FullyBlocked) => {
-                &[AUTHENTICATE, EMAIL_SEND, EMAIL_RECEIVE]
-            }
+            AccountAccess::Full => &[],
+            AccountAccess::NoSending => &[EMAIL_SEND],
+            AccountAccess::Blocked => &[AUTHENTICATE, EMAIL_SEND],
+            AccountAccess::Refused => &[AUTHENTICATE, EMAIL_SEND, EMAIL_RECEIVE],
         };
         let apply = |mut disabled: PermissionSet| {
             for permission in [AUTHENTICATE, EMAIL_SEND, EMAIL_RECEIVE] {
@@ -195,32 +164,11 @@ impl From<RawDomain> for EngineDomain {
     }
 }
 
-impl From<RawAccount> for EngineAccount {
+impl From<RawAccount> for AccountRef {
     fn from(raw: RawAccount) -> Self {
         Self {
-            usage: raw.usage(),
-            access: raw.permissions.access(),
-            id: EngineAccountId(raw.id),
+            id: raw.id,
             address: raw.email_address,
-            display_name: raw.description,
-            aliases: raw
-                .aliases
-                .into_values()
-                .filter(|alias| alias.enable)
-                .map(|alias| AccountAlias {
-                    local_part: alias.name,
-                    domain_id: EngineDomainId(alias.domain_id),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl RawAccount {
-    fn usage(&self) -> AccountUsage {
-        AccountUsage {
-            used_bytes: self.used_disk_quota,
-            quota_bytes: self.quotas.get("maxDiskQuota").copied(),
         }
     }
 }
@@ -346,19 +294,14 @@ impl StalwartEngine {
         self.client.get("Account", id, &ACCOUNT_PROPERTIES).await
     }
 
-    async fn set_access(
-        &self,
-        id: &EngineAccountId,
-        access: AccountAccess,
-    ) -> Result<(), MailError> {
-        let current = self.raw_account(&id.0).await?.permissions;
-        let wanted = current.clone().with_access(access);
-        if wanted == current {
-            return Ok(());
+    /// The account, if the ID still belongs to this address.
+    async fn own_account(&self, account: &AccountRef) -> Result<RawAccount, MailError> {
+        let found = self.raw_account(&account.id).await?;
+        if found.email_address == account.address {
+            Ok(found)
+        } else {
+            Err(MailError::NotFound)
         }
-        self.client
-            .update("Account", &id.0, json!({"permissions": wanted}))
-            .await
     }
 }
 
@@ -381,15 +324,10 @@ fn adopt_domain(existing: RawDomain, marker: &str) -> Result<Provisioned<EngineD
     })
 }
 
-fn adopt_account(
-    existing: RawAccount,
-    request: &CreateAccountRequest,
-) -> Result<Provisioned<EngineAccount>, MailError> {
-    if existing.usage().quota_bytes != Some(request.quota_bytes)
-        || existing.description != request.display_name
-    {
+fn adopt_account(existing: RawAccount, marker: &str) -> Result<Provisioned<AccountRef>, MailError> {
+    if existing.description.as_deref() != Some(marker) {
         return Err(MailError::Conflict(format!(
-            "account {} exists with different settings",
+            "account {} belongs to another owner",
             existing.email_address
         )));
     }
@@ -504,21 +442,22 @@ impl MailEngine for StalwartEngine {
     async fn create_account(
         &self,
         request: CreateAccountRequest,
-    ) -> Result<Provisioned<EngineAccount>, MailError> {
+    ) -> Result<Provisioned<AccountRef>, MailError> {
         let local_part = normalize_local_part(&request.local_part)?;
-        check_quota(request.quota_bytes)?;
+        let quota = check_quota(request.quota_bytes)?;
+        let marker = owner_marker(request.owner_ref);
         let domain_id = request.domain_id.0.as_str();
         if let Some(existing) = self.lookup_account(domain_id, &local_part).await? {
-            return adopt_account(existing, &request);
+            return adopt_account(existing, &marker);
         }
         let value = json!({
             "@type": "User",
             "name": local_part,
             "domainId": domain_id,
-            "description": request.display_name,
+            "description": marker,
             "roles": {"@type": "User"},
-            "permissions": {"@type": "Inherit"},
-            "quotas": {"maxDiskQuota": request.quota_bytes},
+            "permissions": Permissions::Inherit.with_access(AccountAccess::Refused),
+            "quotas": {"maxDiskQuota": quota},
             "credentials": {
                 "0": {"@type": "Password", "secret": request.password.expose_secret()}
             },
@@ -530,7 +469,7 @@ impl MailEngine for StalwartEngine {
             }),
             Err(error) if may_exist(&error) => {
                 match self.lookup_account(domain_id, &local_part).await {
-                    Ok(Some(existing)) => adopt_account(existing, &request),
+                    Ok(Some(existing)) => adopt_account(existing, &marker),
                     _ => Err(error),
                 }
             }
@@ -538,60 +477,88 @@ impl MailEngine for StalwartEngine {
         }
     }
 
-    async fn get_account(&self, id: &EngineAccountId) -> Result<EngineAccount, MailError> {
-        self.raw_account(&id.0).await.map(Into::into)
+    async fn find_new_account(
+        &self,
+        domain_id: &EngineDomainId,
+        local_part: &str,
+        owner_ref: Uuid,
+    ) -> Result<Option<AccountRef>, MailError> {
+        let local_part = normalize_local_part(local_part)?;
+        let found = self.lookup_account(&domain_id.0, &local_part).await?;
+        let marker = owner_marker(owner_ref);
+        Ok(found
+            .filter(|account| account.description.as_ref() == Some(&marker))
+            .map(Into::into))
     }
 
-    async fn update_account(
+    async fn configure_account(
         &self,
-        id: &EngineAccountId,
-        request: UpdateAccountRequest,
-    ) -> Result<(), MailError> {
+        account: &AccountRef,
+        settings: &AccountSettings,
+    ) -> Result<AccountState, MailError> {
+        let quota = check_quota(settings.quota_bytes)?;
+        let current = self.own_account(account).await?;
+        let mut state = AccountState {
+            used_bytes: current.used_disk_quota,
+            changed: false,
+        };
+        let permissions = current.permissions.clone().with_access(settings.access);
+        if permissions != current.permissions {
+            let patch = json!({"permissions": permissions});
+            self.client.update("Account", &account.id, patch).await?;
+            state.changed = true;
+        }
+
         let mut patch = serde_json::Map::new();
-        if let Some(display_name) = request.display_name {
-            patch.insert("description".into(), display_name.into());
+        if current.description != settings.display_name {
+            patch.insert("description".into(), json!(settings.display_name));
         }
-        if let Some(quota) = request.quota_bytes {
-            patch.insert("quotas/maxDiskQuota".into(), check_quota(quota)?.into());
+        if current.quotas.get("maxDiskQuota") != Some(&quota) {
+            patch.insert("quotas/maxDiskQuota".into(), quota.into());
         }
-        if patch.is_empty() {
-            return Ok(());
-        }
-        self.client
-            .update("Account", &id.0, Value::Object(patch))
-            .await
-    }
-
-    async fn set_aliases(
-        &self,
-        id: &EngineAccountId,
-        aliases: &[AccountAlias],
-    ) -> Result<(), MailError> {
-        let aliases = aliases
+        let wanted: BTreeSet<String> = settings
+            .aliases
             .iter()
-            .enumerate()
-            .map(|(index, alias)| {
-                let raw = RawAlias {
-                    name: normalize_local_part(&alias.local_part)?,
-                    domain_id: alias.domain_id.0.clone(),
-                    enable: true,
-                };
-                Ok((index.to_string(), raw))
-            })
-            .collect::<Result<BTreeMap<_, _>, MailError>>()?;
-        self.client
-            .update("Account", &id.0, json!({"aliases": aliases}))
-            .await
+            .map(|name| normalize_local_part(name))
+            .collect::<Result<_, _>>()?;
+        let same_domain = |alias: &RawAlias| alias.enable && alias.domain_id == current.domain_id;
+        let existing: BTreeSet<String> = current
+            .aliases
+            .values()
+            .map(|alias| alias.name.clone())
+            .collect();
+        if existing != wanted || !current.aliases.values().all(same_domain) {
+            let aliases: BTreeMap<String, RawAlias> = wanted
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let alias = RawAlias {
+                        name,
+                        domain_id: current.domain_id.clone(),
+                        enable: true,
+                    };
+                    (index.to_string(), alias)
+                })
+                .collect();
+            patch.insert("aliases".into(), json!(aliases));
+        }
+        if !patch.is_empty() {
+            self.client
+                .update("Account", &account.id, Value::Object(patch))
+                .await?;
+            state.changed = true;
+        }
+        Ok(state)
     }
 
-    async fn reset_password(
+    async fn set_password(
         &self,
-        id: &EngineAccountId,
+        account: &AccountRef,
         password: &SecretString,
     ) -> Result<(), MailError> {
         // App passwords share this list, so find the slot of the real password.
-        let account = self.raw_account(&id.0).await?;
-        let slot = account
+        let current = self.own_account(account).await?;
+        let slot = current
             .credentials
             .iter()
             .find(|(_, credential)| credential.kind == "Password")
@@ -603,85 +570,87 @@ impl MailEngine for StalwartEngine {
             password.expose_secret().into(),
         );
         self.client
-            .update("Account", &id.0, Value::Object(patch))
+            .update("Account", &account.id, Value::Object(patch))
             .await
     }
 
-    async fn get_account_usage(&self, id: &EngineAccountId) -> Result<AccountUsage, MailError> {
-        Ok(self.raw_account(&id.0).await?.usage())
+    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError> {
+        match self.own_account(account).await {
+            Ok(_) => ignore_missing(self.client.destroy("Account", &account.id).await),
+            result => ignore_missing(result.map(drop)),
+        }
     }
 
-    async fn suspend_account(
+    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Address {
+            email_address: String,
+        }
+        let filter = json!({"domainId": domain_id.0});
+        let ids = self.client.query_all("Account", filter, PAGE).await?;
+        let mut addresses = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<Address> = self
+                .client
+                .get_many("Account", ids, &["emailAddress"])
+                .await?;
+            addresses.extend(found.into_iter().map(|account| account.email_address));
+        }
+        Ok(addresses)
+    }
+
+    async fn provide_forwarder(
         &self,
-        id: &EngineAccountId,
-        level: SuspensionLevel,
-    ) -> Result<(), MailError> {
-        self.set_access(id, AccountAccess::Suspended(level)).await
-    }
-
-    async fn restore_account(&self, id: &EngineAccountId) -> Result<(), MailError> {
-        self.set_access(id, AccountAccess::Active).await
-    }
-
-    async fn delete_account(&self, id: &EngineAccountId) -> Result<(), MailError> {
-        ignore_missing(self.client.destroy("Account", &id.0).await)
-    }
-
-    async fn create_forwarder(
-        &self,
-        request: CreateForwarderRequest,
-    ) -> Result<Provisioned<EngineForwarder>, MailError> {
+        request: ForwarderRequest,
+    ) -> Result<EngineForwarderId, MailError> {
         let marker = owner_marker(request.owner_ref);
+        let recipients = destination_set(&request.destinations)?;
         let value = json!({
             "name": normalize_local_part(&request.local_part)?,
             "domainId": request.domain_id.0,
             "description": marker,
-            "recipients": destination_set(&request.destinations)?,
+            "recipients": recipients,
         });
         // Addresses cannot be searched for exactly, but a refusal names the
         // object that has the address.
-        let (id, created) = match self.client.try_create("MailingList", value).await? {
-            Ok(id) => (id, true),
-            Err(refused) => match &refused.object_id {
-                Some(existing)
-                    if refused.kind == "primaryKeyViolation"
-                        && existing.object == "MailingList" =>
-                {
-                    (existing.id.clone(), false)
-                }
-                _ => return Err((*refused).into()),
-            },
+        let refused = match self.client.try_create("MailingList", value).await? {
+            Ok(id) => return Ok(EngineForwarderId(id)),
+            Err(refused) => refused,
         };
-        let forwarder = self.raw_forwarder(&id).await?;
-        if forwarder.description.as_deref() != Some(&marker) {
+        let id = match &refused.object_id {
+            Some(existing)
+                if refused.kind == "primaryKeyViolation" && existing.object == "MailingList" =>
+            {
+                existing.id.clone()
+            }
+            _ => return Err((*refused).into()),
+        };
+        let existing = self.raw_forwarder(&id).await?;
+        if existing.description.as_deref() != Some(&marker) {
             return Err(MailError::Conflict(format!(
                 "address {} belongs to another owner",
-                forwarder.email_address
+                existing.email_address
             )));
         }
-        Ok(Provisioned {
-            value: forwarder.into(),
-            created,
-        })
+        if existing.recipients != recipients {
+            let patch = json!({"recipients": recipients});
+            self.client.update("MailingList", &id, patch).await?;
+        }
+        Ok(EngineForwarderId(id))
     }
 
-    async fn get_forwarder(&self, id: &EngineForwarderId) -> Result<EngineForwarder, MailError> {
-        self.raw_forwarder(&id.0).await.map(Into::into)
-    }
-
-    async fn set_forwarder_destinations(
+    async fn delete_forwarder(
         &self,
         id: &EngineForwarderId,
-        destinations: &[String],
+        owner_ref: Uuid,
     ) -> Result<(), MailError> {
-        let recipients = destination_set(destinations)?;
-        self.client
-            .update("MailingList", &id.0, json!({"recipients": recipients}))
-            .await
-    }
-
-    async fn delete_forwarder(&self, id: &EngineForwarderId) -> Result<(), MailError> {
-        ignore_missing(self.client.destroy("MailingList", &id.0).await)
+        match self.raw_forwarder(&id.0).await {
+            Ok(found) if found.description == Some(owner_marker(owner_ref)) => {
+                ignore_missing(self.client.destroy("MailingList", &id.0).await)
+            }
+            result => ignore_missing(result.map(drop)),
+        }
     }
 }
 
@@ -689,44 +658,56 @@ impl MailEngine for StalwartEngine {
 mod tests {
     use super::*;
 
-    const ACCESS: AccountAccess = AccountAccess::Suspended(SuspensionLevel::AccessBlocked);
-    const FULL: AccountAccess = AccountAccess::Suspended(SuspensionLevel::FullyBlocked);
+    use AccountAccess::{Blocked, Full, NoSending, Refused};
 
-    #[test]
-    fn suspension_round_trips_to_inherit() {
-        for level in [ACCESS, FULL] {
-            let suspended = Permissions::Inherit.with_access(level);
-            assert_eq!(suspended.access(), level);
-            assert_eq!(
-                suspended.with_access(AccountAccess::Active),
-                Permissions::Inherit
-            );
+    fn blocked(permissions: &Permissions) -> Vec<&str> {
+        match permissions {
+            Permissions::Inherit => Vec::new(),
+            Permissions::Merge {
+                disabled_permissions,
+                ..
+            }
+            | Permissions::Replace {
+                disabled_permissions,
+                ..
+            } => disabled_permissions.keys().map(String::as_str).collect(),
         }
     }
 
     #[test]
-    fn lowering_the_level_allows_receiving_again() {
-        let permissions = Permissions::Inherit.with_access(FULL).with_access(ACCESS);
-        assert_eq!(permissions.access(), ACCESS);
+    fn each_level_replaces_the_one_before() {
+        let levels: [(AccountAccess, &[&str]); 4] = [
+            (Refused, &[AUTHENTICATE, EMAIL_RECEIVE, EMAIL_SEND]),
+            (Blocked, &[AUTHENTICATE, EMAIL_SEND]),
+            (NoSending, &[EMAIL_SEND]),
+            (Full, &[]),
+        ];
+        for (before, _) in levels {
+            for (access, expected) in levels {
+                let permissions = Permissions::Inherit.with_access(before).with_access(access);
+                assert_eq!(blocked(&permissions), expected, "{before:?} to {access:?}");
+            }
+        }
+        assert_eq!(
+            Permissions::Inherit.with_access(Refused).with_access(Full),
+            Permissions::Inherit
+        );
     }
 
     #[test]
-    fn suspension_keeps_unrelated_permissions() {
+    fn unrelated_permissions_stay() {
         let custom = Permissions::Merge {
             enabled_permissions: PermissionSet::new(),
             disabled_permissions: [("pop3Authenticate".to_owned(), true)].into(),
         };
-        let restored = custom
-            .clone()
-            .with_access(FULL)
-            .with_access(AccountAccess::Active);
+        let restored = custom.clone().with_access(Refused).with_access(Full);
         assert_eq!(restored, custom);
     }
 
     #[test]
     fn permissions_use_the_wire_format() {
         assert_eq!(
-            serde_json::to_value(Permissions::Inherit.with_access(ACCESS)).unwrap(),
+            serde_json::to_value(Permissions::Inherit.with_access(Blocked)).unwrap(),
             json!({
                 "@type": "Merge",
                 "enabledPermissions": {},

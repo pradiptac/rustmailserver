@@ -37,10 +37,12 @@ if [[ "${1:-}" == "--build" ]] || ! exists resellermail/admin-portal:dev; then
   scripts/build-images.sh portal
 fi
 
-# All keys are issued together. An environment from before a key existed gets a
-# new set; its mail data is not touched.
+# All keys are issued together. An environment from before a key existed, or with
+# an older setup of the mail node, gets a new set; its mail data is not touched.
+# Raise the number when stalwart_bootstrap.py sets something new.
+mail_setup=2
 mail_keys="$(grep -cE '^STALWART_(API|QUEUE|MONITOR)_KEY=.' .env || true)"
-if [[ "$mail_keys" != 3 ]]; then
+if [[ "$mail_keys" != 3 ]] || ! grep -qx "STALWART_SETUP=$mail_setup" .env; then
   echo "==> Setting up the mail node"
   # Without the variable the container is recreated and the administrator gone.
   # Must also happen when a step fails; if it cannot, the server is stopped.
@@ -61,12 +63,17 @@ if [[ "$mail_keys" != 3 ]]; then
   compose restart stalwart
   compose up -d --wait stalwart
   python3 scripts/stalwart_bootstrap.py relay mailpit:1025
+  python3 scripts/stalwart_bootstrap.py limits
   keys="$(python3 scripts/stalwart_bootstrap.py create-keys)"
   # Replaced in one step: an interrupted run leaves an incomplete set, which
   # the next run renews.
   (
     umask 077
-    { grep -vE '^STALWART_(API|QUEUE|MONITOR)_KEY=' .env; echo "$keys"; } > .env.new
+    {
+      grep -vE '^STALWART_((API|QUEUE|MONITOR)_KEY|SETUP)=' .env
+      echo "$keys"
+      echo "STALWART_SETUP=$mail_setup"
+    } > .env.new
   )
   mv .env.new .env
   trap - EXIT

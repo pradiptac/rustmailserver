@@ -34,6 +34,14 @@ fn port(name: &str) -> u16 {
     env(name).parse().unwrap()
 }
 
+fn argon2id(password: &str) -> String {
+    use argon2::password_hash::PasswordHasher;
+    argon2::Argon2::default()
+        .hash_password(password.as_bytes())
+        .unwrap()
+        .to_string()
+}
+
 /// Messages in INBOX, or the server's refusal.
 fn inbox(user: &str, password: &str) -> Result<usize, String> {
     let tls = native_tls::TlsConnector::builder()
@@ -181,83 +189,118 @@ async fn domain_and_mailbox_lifecycle() {
     assert!(records.iter().any(|r| r.value.starts_with("v=spf1")));
     assert!(records.iter().any(|r| r.value.starts_with("v=DMARC1")));
 
-    // Mailboxes.
+    // Mailboxes. Created closed, and opened by the first settings.
     let account = |local_part: &str| CreateAccountRequest {
         domain_id: domain.id.clone(),
         local_part: local_part.into(),
+        owner_ref: Uuid::new_v4(),
         password: SecretString::from(PASSWORD),
-        display_name: Some(format!("Test {local_part}")),
         quota_bytes: 10 * MIB,
     };
+    let settings = AccountSettings {
+        display_name: Some("Test".into()),
+        quota_bytes: 10 * MIB,
+        aliases: Vec::new(),
+        access: AccountAccess::Full,
+    };
     let alice_account = engine.create_account(account("alice")).await.unwrap().value;
-    let created = engine.create_account(account("bob")).await.unwrap();
-    assert!(created.created);
-    assert_eq!(created.value.address, bob);
-    let bob_id = created.value.id.clone();
-    let again = engine.create_account(account("bob")).await.unwrap();
-    assert!(!again.created);
-    assert_eq!(again.value.id, bob_id);
-    let mismatch = engine
-        .create_account(CreateAccountRequest {
-            quota_bytes: MIB,
-            ..account("bob")
-        })
-        .await;
-    assert!(matches!(mismatch, Err(MailError::Conflict(_))));
-
-    // Real mail flow, and usage that follows it.
-    let before = engine.get_account_usage(&bob_id).await.unwrap();
-    assert_eq!(before.quota_bytes, Some(10 * MIB));
-    send(&alice, PASSWORD, &bob, "one".into()).unwrap();
-    wait_for_inbox(&bob, PASSWORD, 1);
-    let after = engine.get_account_usage(&bob_id).await.unwrap();
-    assert!(after.used_bytes > before.used_bytes);
-
-    // Alias.
     engine
-        .set_aliases(
-            &bob_id,
-            &[AccountAlias {
-                local_part: "sales".into(),
-                domain_id: domain.id.clone(),
-            }],
-        )
+        .configure_account(&alice_account, &settings)
         .await
         .unwrap();
-    send(
-        &alice,
-        PASSWORD,
-        &format!("sales@{domain_name}"),
-        "two".into(),
-    )
-    .unwrap();
-    wait_for_inbox(&bob, PASSWORD, 2);
-
-    // Stage 1: no sign-in, no sending, mail is still stored.
-    let access = SuspensionLevel::AccessBlocked;
-    engine.suspend_account(&bob_id, access).await.unwrap();
-    engine.suspend_account(&bob_id, access).await.unwrap();
+    let request = account("bob");
+    let created = engine.create_account(request.clone()).await.unwrap();
+    assert!(created.created);
+    assert_eq!(created.value.address, bob);
+    let bob_account = created.value;
+    assert!(inbox(&bob, PASSWORD).is_err());
+    let again = engine.create_account(request.clone()).await.unwrap();
+    assert!(!again.created);
+    assert_eq!(again.value, bob_account);
+    let find = |owner_ref| engine.find_new_account(&domain.id, "bob", owner_ref);
+    assert_eq!(find(request.owner_ref).await, Ok(Some(bob_account.clone())));
+    assert_eq!(find(Uuid::new_v4()).await, Ok(None));
+    let stolen = engine.create_account(account("bob")).await;
+    assert!(matches!(stolen, Err(MailError::Conflict(_))), "{stolen:?}");
+    let state = engine.configure_account(&bob_account, &settings).await;
+    assert!(state.unwrap().changed);
+    let before = engine
+        .configure_account(&bob_account, &settings)
+        .await
+        .unwrap();
+    assert!(!before.changed);
+    let mut listed = engine.list_accounts(&domain.id).await.unwrap();
+    listed.sort();
+    assert_eq!(listed, [alice.clone(), bob.clone()]);
+    // An ID that now belongs to another address changes nothing.
+    let reused = AccountRef {
+        address: format!("carol@{domain_name}"),
+        ..bob_account.clone()
+    };
+    let password = SecretString::from(NEW_PASSWORD);
     assert_eq!(
-        engine.get_account(&bob_id).await.unwrap().access,
-        AccountAccess::Suspended(access)
+        engine.configure_account(&reused, &settings).await,
+        Err(MailError::NotFound)
     );
+    assert_eq!(
+        engine.set_password(&reused, &password).await,
+        Err(MailError::NotFound)
+    );
+    engine.delete_account(&reused).await.unwrap();
+
+    // Real mail flow, and usage that follows it.
+    send(&alice, PASSWORD, &bob, "one".into()).unwrap();
+    wait_for_inbox(&bob, PASSWORD, 1);
+    let after = engine.configure_account(&bob_account, &settings).await;
+    assert!(after.unwrap().used_bytes > before.used_bytes);
+
+    // Alias.
+    let settings = AccountSettings {
+        aliases: vec!["sales".into(), "Info".into()],
+        ..settings.clone()
+    };
+    for changed in [true, false] {
+        let state = engine.configure_account(&bob_account, &settings).await;
+        assert_eq!(state.unwrap().changed, changed);
+    }
+    let sales = format!("sales@{domain_name}");
+    send(&alice, PASSWORD, &sales, "two".into()).unwrap();
+    wait_for_inbox(&bob, PASSWORD, 2);
+    let with_access = |access| AccountSettings {
+        access,
+        ..settings.clone()
+    };
+
+    // No sending, but reading.
+    let set_access = async |access| {
+        let settings = with_access(access);
+        engine.configure_account(&bob_account, &settings).await
+    };
+    set_access(AccountAccess::NoSending).await.unwrap();
+    assert!(send(&bob, PASSWORD, &alice, "blocked".into()).is_err());
+    assert_eq!(inbox(&bob, PASSWORD), Ok(2));
+
+    // Blocked: no sign-in, no sending, mail is still stored.
+    set_access(AccountAccess::Blocked).await.unwrap();
+    assert!(!set_access(AccountAccess::Blocked).await.unwrap().changed);
     assert!(inbox(&bob, PASSWORD).is_err());
     assert!(send(&bob, PASSWORD, &alice, "blocked".into()).is_err());
     send(&alice, PASSWORD, &bob, "three".into()).unwrap();
     settle();
 
-    // Stage 2: mail is refused and bounces to the sender.
-    engine
-        .suspend_account(&bob_id, SuspensionLevel::FullyBlocked)
-        .await
-        .unwrap();
+    // Refused: mail bounces to the sender. An alias that cannot be set does
+    // not stop the change of access.
+    let bad = AccountSettings {
+        aliases: vec!["alice".into()],
+        ..with_access(AccountAccess::Refused)
+    };
+    assert!(engine.configure_account(&bob_account, &bad).await.is_err());
     assert!(inbox(&bob, PASSWORD).is_err());
     let _ = send(&alice, PASSWORD, &bob, "lost".into());
     wait_for_inbox(&alice, PASSWORD, 1);
 
-    // Restore: stage 1 mail is there, stage 2 mail is not.
-    engine.restore_account(&bob_id).await.unwrap();
-    engine.restore_account(&bob_id).await.unwrap();
+    // Restore: mail from the blocked time is there, refused mail is not.
+    set_access(AccountAccess::Full).await.unwrap();
     wait_for_inbox(&bob, PASSWORD, 3);
     send(&alice, PASSWORD, &bob, "four".into()).unwrap();
     wait_for_inbox(&bob, PASSWORD, 4);
@@ -275,15 +318,13 @@ async fn domain_and_mailbox_lifecycle() {
     wait_for_inbox(&bob, PASSWORD, 4);
 
     // Quota is enforced on delivery.
-    let used = engine.get_account_usage(&bob_id).await.unwrap().used_bytes;
+    let used = set_access(AccountAccess::Full).await.unwrap().used_bytes;
+    let tight = AccountSettings {
+        quota_bytes: used + 1000,
+        ..settings.clone()
+    };
     engine
-        .update_account(
-            &bob_id,
-            UpdateAccountRequest {
-                quota_bytes: Some(used + 1000),
-                ..Default::default()
-            },
-        )
+        .configure_account(&bob_account, &tight)
         .await
         .unwrap();
     let _ = send(&alice, PASSWORD, &bob, "x".repeat(60).repeat(500));
@@ -303,11 +344,9 @@ async fn domain_and_mailbox_lifecycle() {
     assert_eq!(recipient.status, DeliveryStatus::Delayed);
     queue.cancel_message(&waiting.messages[0].id).await.unwrap();
 
-    // Password reset.
-    engine
-        .reset_password(&bob_id, &SecretString::from(NEW_PASSWORD))
-        .await
-        .unwrap();
+    // Password reset, with a hash as the platform does it.
+    let hash = SecretString::from(argon2id(NEW_PASSWORD));
+    engine.set_password(&bob_account, &hash).await.unwrap();
     assert!(inbox(&bob, PASSWORD).is_err());
     assert_eq!(inbox(&bob, NEW_PASSWORD), Ok(4));
 
@@ -316,11 +355,14 @@ async fn domain_and_mailbox_lifecycle() {
         engine.delete_domain(&domain.id).await,
         Err(MailError::InUse)
     );
-    engine.delete_account(&bob_id).await.unwrap();
-    engine.delete_account(&bob_id).await.unwrap();
+    engine.delete_account(&bob_account).await.unwrap();
+    engine.delete_account(&bob_account).await.unwrap();
     assert!(inbox(&bob, NEW_PASSWORD).is_err());
-    assert_eq!(engine.get_account(&bob_id).await, Err(MailError::NotFound));
-    engine.delete_account(&alice_account.id).await.unwrap();
+    assert_eq!(
+        engine.configure_account(&bob_account, &settings).await,
+        Err(MailError::NotFound)
+    );
+    engine.delete_account(&alice_account).await.unwrap();
     engine.delete_domain(&domain.id).await.unwrap();
     engine.delete_domain(&domain.id).await.unwrap();
     assert_eq!(engine.find_domain(&domain_name).await, Ok(None));
@@ -373,7 +415,7 @@ async fn eventually<T: std::fmt::Debug, F: Future<Output = T>>(
 struct Fixture {
     engine: StalwartEngine,
     domain: EngineDomain,
-    accounts: Vec<EngineAccountId>,
+    accounts: Vec<AccountRef>,
 }
 
 impl Fixture {
@@ -395,10 +437,18 @@ impl Fixture {
                 domain_id: domain.id.clone(),
                 local_part: (*local_part).into(),
                 password: SecretString::from(PASSWORD),
-                display_name: None,
+                owner_ref: Uuid::new_v4(),
                 quota_bytes: 10 * MIB,
             };
-            accounts.push(engine.create_account(request).await.unwrap().value.id);
+            let account = engine.create_account(request).await.unwrap().value;
+            let open = AccountSettings {
+                display_name: None,
+                quota_bytes: 10 * MIB,
+                aliases: Vec::new(),
+                access: AccountAccess::Full,
+            };
+            engine.configure_account(&account, &open).await.unwrap();
+            accounts.push(account);
         }
         Self {
             engine,
@@ -418,8 +468,8 @@ impl Fixture {
     }
 
     async fn remove(self) {
-        for id in &self.accounts {
-            self.engine.delete_account(id).await.unwrap();
+        for account in &self.accounts {
+            self.engine.delete_account(account).await.unwrap();
         }
         self.engine.delete_domain(&self.domain.id).await.unwrap();
     }
@@ -440,23 +490,20 @@ async fn forwarding_address_lifecycle() {
     let outside = format!("{}@outside.example", Uuid::new_v4().simple());
     eventually("DKIM keys", || world.dkim_keys(), |n| *n == 2).await;
 
-    let request = CreateForwarderRequest {
+    let request = ForwarderRequest {
         domain_id: world.domain.id.clone(),
         local_part: "Sales".into(),
         owner_ref: Uuid::new_v4(),
         destinations: vec![anna.clone(), ben.clone(), outside.clone()],
     };
-    let created = engine.create_forwarder(request.clone()).await.unwrap();
-    assert!(created.created);
-    let sales = created.value;
-    assert_eq!(sales.address, world.address("sales"));
-    let again = engine.create_forwarder(request.clone()).await.unwrap();
-    assert!(!again.created);
-    assert_eq!(again.value, sales);
+    let sales = world.address("sales");
+    let id = engine.provide_forwarder(request.clone()).await.unwrap();
+    let again = engine.provide_forwarder(request.clone()).await.unwrap();
+    assert_eq!(again, id);
     // Neither another owner nor a mailbox loses its address.
     for (local_part, owner_ref) in [("sales", Uuid::new_v4()), ("anna", request.owner_ref)] {
         let taken = engine
-            .create_forwarder(CreateForwarderRequest {
+            .provide_forwarder(ForwarderRequest {
                 local_part: local_part.into(),
                 owner_ref,
                 ..request.clone()
@@ -464,43 +511,40 @@ async fn forwarding_address_lifecycle() {
             .await;
         assert!(matches!(taken, Err(MailError::Conflict(_))), "{taken:?}");
     }
+    engine.delete_forwarder(&id, Uuid::new_v4()).await.unwrap();
 
     // One message reaches both mailboxes and the outside address.
-    send(&alice, PASSWORD, &sales.address, "forwarded".into()).unwrap();
+    send(&alice, PASSWORD, &sales, "forwarded".into()).unwrap();
     wait_for_inbox(&anna, PASSWORD, 1);
     wait_for_inbox(&ben, PASSWORD, 1);
     // Searched by content: the header still names the forwarding address.
     let received = eventually(
         "outside copy",
-        || arrived_outside(&sales.address),
+        || arrived_outside(&sales),
         |found| !found.is_empty(),
     )
     .await;
     assert_eq!(received.len(), 1);
-    let id = received[0]["ID"].as_str().unwrap();
-    let headers = mailpit("GET", &format!("message/{id}/headers"), None).await;
+    let message = received[0]["ID"].as_str().unwrap();
+    let headers = mailpit("GET", &format!("message/{message}/headers"), None).await;
     // Why SPF fails at outside destinations: the sender stays the original one.
     let return_path = headers["Return-Path"][0].as_str().unwrap();
     assert!(return_path.contains(&alice), "{headers}");
     assert!(headers.get("Dkim-Signature").is_some(), "{headers}");
 
     // New destinations replace the old ones.
-    let only_ben = [ben.clone()];
     for _ in 0..2 {
-        engine
-            .set_forwarder_destinations(&sales.id, &only_ben)
-            .await
-            .unwrap();
+        let only_ben = ForwarderRequest {
+            destinations: vec![ben.clone()],
+            ..request.clone()
+        };
+        assert_eq!(engine.provide_forwarder(only_ben).await.unwrap(), id);
     }
-    assert_eq!(
-        engine.get_forwarder(&sales.id).await.unwrap().destinations,
-        only_ben
-    );
-    send(&alice, PASSWORD, &sales.address, "second".into()).unwrap();
+    send(&alice, PASSWORD, &sales, "second".into()).unwrap();
     wait_for_inbox(&ben, PASSWORD, 2);
     settle();
     assert_eq!(inbox(&anna, PASSWORD), Ok(1));
-    assert_eq!(arrived_outside(&sales.address).await.len(), 1);
+    assert_eq!(arrived_outside(&sales).await.len(), 1);
 
     // A remaining forwarding address protects the domain and its keys.
     for id in &world.accounts[1..] {
@@ -513,12 +557,9 @@ async fn forwarding_address_lifecycle() {
     );
     assert_eq!(world.dkim_keys().await, 2);
 
-    engine.delete_forwarder(&sales.id).await.unwrap();
-    engine.delete_forwarder(&sales.id).await.unwrap();
-    assert_eq!(
-        engine.get_forwarder(&sales.id).await,
-        Err(MailError::NotFound)
-    );
+    let owner = request.owner_ref;
+    engine.delete_forwarder(&id, owner).await.unwrap();
+    engine.delete_forwarder(&id, owner).await.unwrap();
     world.remove().await;
 }
 
@@ -526,22 +567,20 @@ async fn forwarding_address_lifecycle() {
 #[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
 async fn deleted_forwarding_address_refuses_mail() {
     let world = Fixture::new(&["alice", "anna"]).await;
-    let sales = world
-        .engine
-        .create_forwarder(CreateForwarderRequest {
-            domain_id: world.domain.id.clone(),
-            local_part: "sales".into(),
-            owner_ref: Uuid::new_v4(),
-            destinations: vec![world.address("anna")],
-        })
-        .await
-        .unwrap()
-        .value;
+    let sales = world.address("sales");
+    let request = ForwarderRequest {
+        domain_id: world.domain.id.clone(),
+        local_part: "sales".into(),
+        owner_ref: Uuid::new_v4(),
+        destinations: vec![world.address("anna")],
+    };
+    let owner = request.owner_ref;
+    let id = world.engine.provide_forwarder(request).await.unwrap();
     let alice = world.address("alice");
-    send(&alice, PASSWORD, &sales.address, "one".into()).unwrap();
+    send(&alice, PASSWORD, &sales, "one".into()).unwrap();
     wait_for_inbox(&world.address("anna"), PASSWORD, 1);
-    world.engine.delete_forwarder(&sales.id).await.unwrap();
-    let refused = send(&alice, PASSWORD, &sales.address, "two".into());
+    world.engine.delete_forwarder(&id, owner).await.unwrap();
+    let refused = send(&alice, PASSWORD, &sales, "two".into());
     assert!(refused.unwrap_err().contains("550"));
     world.remove().await;
 }
@@ -653,5 +692,68 @@ async fn queue_is_watched_retried_and_cancelled() {
     assert_eq!(inbox(&bob, PASSWORD), Ok(1), "delivered twice");
     // The sender of a cancelled message is not told.
     assert_eq!(inbox(&alice, PASSWORD), Ok(0));
+    world.remove().await;
+}
+
+/// Offers recipients without sending a message, and counts the accepted ones.
+fn offer(user: &str, sender: &str, recipients: usize) -> usize {
+    use lettre::transport::smtp::{
+        authentication::Mechanism,
+        client::SmtpConnection,
+        commands::{Mail, Rcpt},
+        extension::ClientId,
+    };
+    pace();
+    let tls = TlsParameters::builder("localhost".into())
+        .dangerous_accept_invalid_certs(true)
+        .dangerous_accept_invalid_hostnames(true)
+        .build()
+        .unwrap();
+    let mut smtp = SmtpConnection::connect(
+        ("127.0.0.1", port("LIVE_SMTPS_PORT")),
+        Some(Duration::from_secs(15)),
+        &ClientId::default(),
+        Some(&tls),
+        None,
+    )
+    .unwrap();
+    let login = Credentials::new(user.into(), PASSWORD.into());
+    smtp.auth(&[Mechanism::Plain], &login).unwrap();
+    let mail = Mail::new(Some(sender.parse().unwrap()), vec![]);
+    smtp.command(mail).unwrap();
+    let mut accepted = 0;
+    for _ in 0..recipients {
+        let to = format!("{}@outside.example", Uuid::new_v4().simple());
+        match smtp.command(Rcpt::new(to.parse().unwrap(), vec![])) {
+            Ok(_) => accepted += 1,
+            Err(error) => {
+                assert!(error.to_string().contains("Rate limit"), "{error}");
+                break;
+            }
+        }
+    }
+    accepted
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn a_mailbox_reaches_100_recipients_an_hour() {
+    let world = Fixture::new(&["alice", "bob"]).await;
+    let (alice, bob) = (world.address("alice"), world.address("bob"));
+    let with_alias = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: vec!["sales".into()],
+        access: AccountAccess::Full,
+    };
+    let engine = &world.engine;
+    engine
+        .configure_account(&world.accounts[0], &with_alias)
+        .await
+        .unwrap();
+    assert_eq!(offer(&alice, &alice, 60), 60);
+    // Another name of the same mailbox does not start anew.
+    assert_eq!(offer(&alice, &world.address("sales"), 60), 40);
+    assert_eq!(offer(&bob, &bob, 1), 1);
     world.remove().await;
 }

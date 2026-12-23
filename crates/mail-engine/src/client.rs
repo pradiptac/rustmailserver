@@ -210,6 +210,28 @@ impl JmapClient {
         Ok(response.ids)
     }
 
+    /// All matches, read in pages.
+    pub async fn query_all(
+        &self,
+        object: &str,
+        filter: Value,
+        page: usize,
+    ) -> Result<Vec<String>, MailError> {
+        let mut ids: Vec<String> = Vec::new();
+        loop {
+            let response: QueryResponse = self
+                .call(
+                    &format!("x:{object}/query"),
+                    json!({"filter": filter, "position": ids.len(), "limit": page}),
+                )
+                .await?;
+            if response.ids.is_empty() {
+                return Ok(ids);
+            }
+            ids.extend(response.ids);
+        }
+    }
+
     /// Like [`Self::query`], lowest `sort` first and with the number of all
     /// matches.
     pub async fn query_total(

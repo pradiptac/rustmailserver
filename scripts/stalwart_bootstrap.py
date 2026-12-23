@@ -4,6 +4,7 @@
 init        completes bootstrap mode: PostgreSQL store, host name, log output
 relay       development only: sends all outside mail to the host given as
             HOST:PORT, so that test mail never leaves the machine
+limits      limits how many recipients a signed-in sender reaches
 create-keys creates the control-plane service account and its API keys, and
             prints them as NAME=secret lines; everything that gave access to
             the account before stops working
@@ -22,6 +23,16 @@ DOMAIN = os.environ.get("STALWART_PLATFORM_DOMAIN", "platform.test")
 HOSTNAME = os.environ.get("STALWART_HOSTNAME", f"mail.{DOMAIN}")
 SERVICE_ACCOUNT = "svc-control-plane"
 ACCOUNT_DESCRIPTION = "ResellerMail control plane"
+
+
+HOUR = 60 * 60 * 1000
+# Recipients accepted from signed-in senders: description, key, count, period in
+# milliseconds. Counted by account and not by address, so aliases share a limit.
+LIMITS = (
+    ("ResellerMail: mailbox per hour", "authenticatedAs", 100, HOUR),
+    ("ResellerMail: mailbox per day", "authenticatedAs", 500, 24 * HOUR),
+    ("ResellerMail: domain per hour", "senderDomain", 1000, HOUR),
+)
 
 
 def call(method, arguments):
@@ -111,6 +122,27 @@ def relay(target):
         {"update": {"singleton": {"route/else": "'relay'"}}},
     )
     print("outside mail goes to", target)
+
+
+def limits():
+    """Takes effect when the server restarts."""
+    known = call("x:MtaInboundThrottle/get", {"ids": None})["list"]
+    ids = {entry["description"]: entry["id"] for entry in known}
+    for description, key, count, period in LIMITS:
+        limit = {
+            "enable": True,
+            "description": description,
+            "key": {key: True},
+            # Naming the recipient makes the server count each of them, not
+            # only messages.
+            "match": {"else": "!is_empty(authenticated_as) && !is_empty(rcpt)"},
+            "rate": {"count": count, "period": period},
+        }
+        if description in ids:
+            call("x:MtaInboundThrottle/set", {"update": {ids[description]: limit}})
+        else:
+            call("x:MtaInboundThrottle/set", {"create": {"new": limit}})
+    print("sending is limited")
 
 
 def service_account():
@@ -207,6 +239,7 @@ if __name__ == "__main__":
     commands = {
         "init": (init, 0),
         "relay": (relay, 1),
+        "limits": (limits, 0),
         "create-keys": (create_keys, 0),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))

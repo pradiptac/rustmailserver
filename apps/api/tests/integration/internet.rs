@@ -1,5 +1,5 @@
 //! The outside world of the domain tests: two DNS resolvers, Cloudflare with one
-//! zone, and a mail server that keeps its domains in memory.
+//! zone, and a mail server that keeps its data in memory.
 
 use std::{
     collections::BTreeMap,
@@ -14,7 +14,7 @@ use axum::{
     routing::{get, post},
 };
 use resellermail_mail_engine::*;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -216,6 +216,17 @@ async fn change_records(
     answer(json!({"deletes": [], "patches": [], "puts": [], "posts": added}))
 }
 
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub id: String,
+    /// The owner marker, until the first settings arrive.
+    pub new_for: Option<Uuid>,
+    /// As the platform sent it.
+    pub password: String,
+    pub settings: AccountSettings,
+    pub used_bytes: u64,
+}
+
 #[derive(Default)]
 pub struct FakeEngine {
     pub domains: Mutex<BTreeMap<String, EngineDomain>>,
@@ -223,8 +234,11 @@ pub struct FakeEngine {
     pub fails: Mutex<Option<MailError>>,
     /// Takes effect, but the answer never arrives.
     pub hangs: Mutex<bool>,
-    /// Domains with mailboxes.
+    /// Domains with mailboxes that the platform does not know.
     pub in_use: Mutex<bool>,
+    /// By address.
+    pub accounts: Mutex<BTreeMap<String, Account>>,
+    pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
     /// DKIM keys that exist so far.
     pub keys: Mutex<Option<usize>>,
     pub calls: Mutex<Vec<String>>,
@@ -242,6 +256,28 @@ impl FakeEngine {
         if *self.hangs.lock().unwrap() {
             std::future::pending::<()>().await;
         }
+    }
+
+    fn address(&self, domain: &EngineDomainId, local_part: &str) -> Result<String, MailError> {
+        let domains = self.domains.lock().unwrap();
+        let domain = domains.values().find(|found| found.id == *domain);
+        let name = &domain.ok_or(MailError::NotFound)?.name;
+        Ok(format!("{local_part}@{name}"))
+    }
+
+    fn with_account<T>(
+        &self,
+        account: &AccountRef,
+        change: impl FnOnce(&mut Account) -> T,
+    ) -> Result<T, MailError> {
+        let mut accounts = self.accounts.lock().unwrap();
+        let found = accounts.get_mut(&account.address);
+        let found = found.filter(|found| found.id == account.id);
+        found.map(change).ok_or(MailError::NotFound)
+    }
+
+    pub fn account(&self, address: &str) -> Option<Account> {
+        self.accounts.lock().unwrap().get(address).cloned()
     }
 
     pub fn has(&self, name: &str) -> Option<bool> {
@@ -350,59 +386,128 @@ impl MailEngine for FakeEngine {
     }
     async fn create_account(
         &self,
-        _: CreateAccountRequest,
-    ) -> Result<Provisioned<EngineAccount>, MailError> {
-        unimplemented!()
+        request: CreateAccountRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError> {
+        let address = self.address(&request.domain_id, &request.local_part)?;
+        self.called(format!("create {address}"))?;
+        let result = {
+            let mut accounts = self.accounts.lock().unwrap();
+            let created = !accounts.contains_key(&address);
+            let account = accounts.entry(address.clone()).or_insert_with(|| Account {
+                id: Uuid::new_v4().to_string(),
+                new_for: Some(request.owner_ref),
+                password: request.password.expose_secret().into(),
+                settings: AccountSettings {
+                    display_name: None,
+                    quota_bytes: request.quota_bytes,
+                    aliases: Vec::new(),
+                    access: AccountAccess::Refused,
+                },
+                used_bytes: 0,
+            });
+            if account.new_for == Some(request.owner_ref) {
+                let id = account.id.clone();
+                Ok(Provisioned {
+                    value: AccountRef { id, address },
+                    created,
+                })
+            } else {
+                Err(MailError::Conflict("belongs to another owner".into()))
+            }
+        };
+        self.answer().await;
+        result
     }
-    async fn get_account(&self, _: &EngineAccountId) -> Result<EngineAccount, MailError> {
-        unimplemented!()
-    }
-    async fn update_account(
+    async fn find_new_account(
         &self,
-        _: &EngineAccountId,
-        _: UpdateAccountRequest,
+        domain_id: &EngineDomainId,
+        local_part: &str,
+        owner_ref: Uuid,
+    ) -> Result<Option<AccountRef>, MailError> {
+        let address = self.address(domain_id, local_part)?;
+        self.called(format!("find {address}"))?;
+        let accounts = self.accounts.lock().unwrap();
+        let found = accounts.get(&address);
+        Ok(found
+            .filter(|account| account.new_for == Some(owner_ref))
+            .map(|account| AccountRef {
+                id: account.id.clone(),
+                address,
+            }))
+    }
+    async fn configure_account(
+        &self,
+        account: &AccountRef,
+        settings: &AccountSettings,
+    ) -> Result<AccountState, MailError> {
+        self.called(format!("configure {}", account.address))?;
+        let state = self.with_account(account, |found| {
+            let changed = found.settings != *settings;
+            found.settings = settings.clone();
+            found.new_for = None;
+            AccountState {
+                used_bytes: found.used_bytes,
+                changed,
+            }
+        });
+        self.answer().await;
+        state
+    }
+    async fn set_password(
+        &self,
+        account: &AccountRef,
+        password: &SecretString,
     ) -> Result<(), MailError> {
-        unimplemented!()
+        self.called(format!("password {}", account.address))?;
+        let result = self.with_account(account, |found| {
+            found.password = password.expose_secret().into();
+        });
+        self.answer().await;
+        result
     }
-    async fn reset_password(&self, _: &EngineAccountId, _: &SecretString) -> Result<(), MailError> {
-        unimplemented!()
+    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError> {
+        self.called(format!("delete {}", account.address))?;
+        self.accounts
+            .lock()
+            .unwrap()
+            .retain(|_, found| found.id != account.id);
+        self.answer().await;
+        Ok(())
     }
-    async fn set_aliases(&self, _: &EngineAccountId, _: &[AccountAlias]) -> Result<(), MailError> {
-        unimplemented!()
+    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError> {
+        let end = self.address(domain_id, "")?;
+        self.called(format!("list {end}"))?;
+        let accounts = self.accounts.lock().unwrap();
+        Ok(accounts
+            .keys()
+            .filter(|address| address.ends_with(&end))
+            .cloned()
+            .collect())
     }
-    async fn suspend_account(
+    async fn provide_forwarder(
         &self,
-        _: &EngineAccountId,
-        _: SuspensionLevel,
+        request: ForwarderRequest,
+    ) -> Result<EngineForwarderId, MailError> {
+        let address = self.address(&request.domain_id, &request.local_part)?;
+        self.called(format!("provide {address}"))?;
+        self.forwarders
+            .lock()
+            .unwrap()
+            .insert(address.clone(), (request.owner_ref, request.destinations));
+        self.answer().await;
+        Ok(EngineForwarderId(address))
+    }
+    async fn delete_forwarder(
+        &self,
+        id: &EngineForwarderId,
+        owner_ref: Uuid,
     ) -> Result<(), MailError> {
-        unimplemented!()
-    }
-    async fn restore_account(&self, _: &EngineAccountId) -> Result<(), MailError> {
-        unimplemented!()
-    }
-    async fn delete_account(&self, _: &EngineAccountId) -> Result<(), MailError> {
-        unimplemented!()
-    }
-    async fn get_account_usage(&self, _: &EngineAccountId) -> Result<AccountUsage, MailError> {
-        unimplemented!()
-    }
-    async fn create_forwarder(
-        &self,
-        _: CreateForwarderRequest,
-    ) -> Result<Provisioned<EngineForwarder>, MailError> {
-        unimplemented!()
-    }
-    async fn get_forwarder(&self, _: &EngineForwarderId) -> Result<EngineForwarder, MailError> {
-        unimplemented!()
-    }
-    async fn set_forwarder_destinations(
-        &self,
-        _: &EngineForwarderId,
-        _: &[String],
-    ) -> Result<(), MailError> {
-        unimplemented!()
-    }
-    async fn delete_forwarder(&self, _: &EngineForwarderId) -> Result<(), MailError> {
-        unimplemented!()
+        self.called(format!("delete {}", id.0))?;
+        self.forwarders
+            .lock()
+            .unwrap()
+            .retain(|address, (owner, _)| *address != id.0 || *owner != owner_ref);
+        self.answer().await;
+        Ok(())
     }
 }

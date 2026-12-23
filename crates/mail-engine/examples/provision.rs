@@ -22,7 +22,7 @@ async fn main() -> anyhow::Result<()> {
         None,
     )?;
 
-    // A fixed marker, so that running the example twice is harmless.
+    // A fixed marker, so that a failed run can be repeated.
     let owner_ref = uuid::Uuid::nil();
     let domain = engine
         .create_domain(CreateDomainRequest { name, owner_ref })
@@ -35,10 +35,17 @@ async fn main() -> anyhow::Result<()> {
             password: std::env::var("MAILBOX_PASSWORD")
                 .context("MAILBOX_PASSWORD is not set")?
                 .into(),
-            display_name: None,
+            owner_ref,
             quota_bytes: 1024 * 1024 * 1024,
         })
         .await?;
+    let settings = AccountSettings {
+        display_name: None,
+        quota_bytes: 1024 * 1024 * 1024,
+        aliases: Vec::new(),
+        access: AccountAccess::Full,
+    };
+    engine.configure_account(&account.value, &settings).await?;
     println!(
         "mailbox {} created={}",
         account.value.address, account.created
