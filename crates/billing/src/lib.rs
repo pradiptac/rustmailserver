@@ -44,6 +44,9 @@ pub enum BillingError {
     /// the seller has to complete something.
     #[error("the billing address is missing")]
     NoProfile(Buyer),
+    /// Its seller does not offer this to the buyer. The same care applies.
+    #[error("not for sale")]
+    NoPrice(Buyer),
     #[error(transparent)]
     Rbac(#[from] RbacError),
     #[error(transparent)]
