@@ -154,7 +154,7 @@ fn bulwark(sites: &[Site], mail_url: &str) -> Value {
         .iter()
         .map(|site| {
             json!({"id": server_id(site), "label": site.host, "url": site.origin,
-                   "internalUrl": mail_url})
+                   "internalUrl": mail_url, "oauth": {"issuerUrl": mail_url}})
         })
         .collect();
     json!({"domainBranding": branding, "jmapServers": servers})
@@ -263,7 +263,7 @@ fn logos(sites: &[Site]) -> impl Iterator<Item = &LiveLogo> {
 }
 
 /// Readers see the old file or the new one, never a part.
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     let new = path.with_extension("new");
     std::fs::write(&new, text)?;
     std::fs::rename(new, path)
@@ -348,6 +348,7 @@ mod tests {
             mail_url: "http://stalwart:8080".into(),
             config_dir: made("webmail"),
             proxy_dir: made("proxy"),
+            domains_dir: made("domains"),
         }
     }
 
@@ -465,6 +466,8 @@ mod tests {
         .enumerate()
         {
             let server = &config["jmapServers"][index];
+            // Where Bulwark renews tokens. The browser never sees it.
+            assert_eq!(server["oauth"], json!({"issuerUrl": "http://stalwart:8080"}));
             assert_eq!(server["url"], origin);
             assert_eq!(server["internalUrl"], "http://stalwart:8080");
             assert_eq!(

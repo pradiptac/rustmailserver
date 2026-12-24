@@ -1,11 +1,13 @@
 // The webmail in a real browser against the running development environment, and
 // what its address lets through. Needs Playwright:
 //   node scripts/test-webmail.mjs [folder for screenshots]
-//   ONLY=people,borders,bans,brands,twoSteps runs some parts.
+//   ONLY=people,borders,bans,brands,nodes,twoSteps runs some parts.
+// `nodes` needs two mail servers: scripts/dev-up.sh --nodes 2
 // Creates its own customer and administrator, and removes and blocks them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { createRequire } from "node:module";
 
@@ -16,6 +18,9 @@ const RUN = randomUUID().slice(0, 8);
 const ANNA = `anna@w${RUN}.example`;
 const BEN = `ben@w${RUN}.example`;
 const EVE = `eve@x${RUN}.example`;
+// On the second mail server, and on a domain that moves there.
+const CARA = `cara@y${RUN}.example`;
+const FAY = `fay@v${RUN}.example`;
 
 const docker = (...args) =>
   execFileSync("docker", args, {
@@ -87,14 +92,14 @@ const settled = (id) =>
     return !mailbox.pending && mailbox;
   });
 
-async function makeMailbox(address) {
+async function makeMailbox(address, node = "node01") {
   const name = address.split("@")[1];
   if (sql(`SELECT count(*) FROM mail.domains WHERE name = '${name}'`) === "0") {
     const { id } = await call("POST", "/domains", { customer, name }, 201);
     // The domain does not exist, so nobody can prove or check anything.
     sql(`UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(),
          leased_until = NULL, sending_since = now(),
-         mail_node_id = (SELECT id FROM infrastructure.mail_nodes LIMIT 1) WHERE id = '${id}'`);
+         mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = '${node}') WHERE id = '${id}'`);
     await until("domain", async () => (await call("GET", `/domains/${id}`)).status === "active");
   }
   const { id } = await call("POST", "/mailboxes", { address, password: PASSWORD }, 202);
@@ -385,6 +390,129 @@ async function brands() {
   step("a brand that is switched off has none");
 }
 
+/** Management of a mail server, with a key of the move worker and from its network. */
+function manage(node, method, args) {
+  const settings = Object.fromEntries(
+    readFileSync(new URL("../.env.move", import.meta.url), "utf8").trim().split("\n")
+      .map((line) => line.split(/=(.*)/s)),
+  );
+  const [url, key] = ["BASE_URL", "PROVISIONING_KEY"]
+    .map((name) => settings[`RM__MOVE_NODES__${node.toUpperCase()}__${name}`]);
+  const body = { using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], methodCalls: [[method, args, "0"]] };
+  const config = `url = "${url}/jmap/"\nheader = "Authorization: Bearer ${key}"\n` +
+    `header = "Content-Type: application/json"\ndata = ${JSON.stringify(JSON.stringify(body))}\n`;
+  const reply = execFileSync("docker", ["compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml",
+    "exec", "-T", "api", "curl", "-sS", "-m", "30", "-K", "-"],
+  { cwd: new URL("..", import.meta.url), encoding: "utf8", input: config });
+  const [, result] = JSON.parse(reply).methodResponses[0];
+  assert(result.created || result.destroyed, reply);
+  return result.created?.new.id;
+}
+
+/** Puts a message into the inbox without sending it. */
+async function put(user, subject) {
+  const accountId = await accountOf(user);
+  const { list } = await jmap(user, "Mailbox/get", { accountId, ids: null });
+  const inbox = list.find(({ role }) => role === "inbox").id;
+  const email = { mailboxIds: { [inbox]: true }, subject, from: [{ email: user }],
+    bodyValues: { t: { value: "Hello" } }, textBody: [{ partId: "t", type: "text/plain" }] };
+  const made = await jmap(user, "Email/set", { accountId, create: { email } });
+  assert(made.created, JSON.stringify(made));
+}
+
+/** Customers of two mail servers at the same address. */
+async function nodes() {
+  const page = await open(CARA);
+  await write(page, ANNA, "From the second server");
+  await until("mail to Anna", async () => (await subjects(ANNA)).includes("From the second server"));
+  const other = await open(ANNA);
+  await write(other, CARA, "From the first server");
+  await page.getByText("From the first server").first().waitFor({ timeout: 60_000 });
+  await other.context().close();
+  step("people of two servers sign in at one address and write to each other");
+
+  // The same answer for a wrong password on each server and for a domain that nobody has.
+  const answers = [];
+  for (const user of [ANNA, CARA, `anna@unknown${RUN}.example`]) {
+    const { status, headers, text } = await raw("/jmap/session", { user, password: "wrong" });
+    delete headers.date;
+    answers.push(JSON.stringify([status, headers, text]));
+  }
+  assert.equal(JSON.parse(answers[0])[0], 401);
+  assert.deepEqual(answers, Array(3).fill(answers[0]));
+  step("an answer does not tell which domains exist");
+
+  const letters = [...RUN].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+  const { id: reseller } = await call("POST", "/resellers", { kind: "reseller", name: `Nodes ${RUN}` }, 201);
+  const look = { name: `Theta ${letters}`, color: "#b91c1c", subdomain: `t${letters}` };
+  await call("PUT", `/brands/${reseller}`, look);
+  const host = `t${letters}-mail.localhost:${PROXY}`;
+  await until("the webmail of the brand", async () =>
+    (await raw("/api/config", { headers: { host } })).status === 200);
+  const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+  const otpUrl = `otpauth://totp/Mail:${CARA}?secret=${secret}&issuer=Mail&algorithm=SHA1&digits=6&period=30`;
+  const on = await jmap(CARA, "x:AccountPassword/set", {
+    accountId: await accountOf(CARA),
+    update: { singleton: { currentSecret: PASSWORD, otpAuth: { otpUrl, otpCode: totp(secret) } } },
+  });
+  assert(on.updated, JSON.stringify(on));
+  for (const origin of [`http://${host}`, WEBMAIL]) {
+    const branded = await open(CARA, origin, () => totp(secret));
+    await branded.reload();
+    await branded.getByText("From the first server").first().waitFor();
+    assert.match(branded.url(), /mail\/folder/);
+    await branded.context().close();
+    // The same code is not accepted twice.
+    if (origin !== WEBMAIL) await sleep(30_000 - (Date.now() % 30_000));
+  }
+  await page.context().close();
+  await call("POST", `/resellers/${reseller}/close`);
+  step("two-step sign-in on the second server, also at the address of a new brand");
+
+  // The move itself is not part of this: a mailbox of the same name waits there.
+  await put(FAY, "Only on the old server");
+  const [name, domain] = FAY.split("@");
+  const domainId = manage("node02", "x:Domain/set", {
+    create: { new: { name: domain, dkimManagement: { "@type": "Manual" } } },
+  });
+  let account;
+  try {
+    const credentials = { 0: { "@type": "Password", secret: PASSWORD } };
+    account = manage("node02", "x:Account/set", {
+      create: { new: { "@type": "User", name, domainId, credentials } },
+    });
+    const before = await open(FAY);
+    // An upload to the first server is under way meanwhile.
+    const size = 2_000_000;
+    const own = await accountOf(ANNA);
+    let finish;
+    const upload = new Promise((resolve, reject) => {
+      const authorization = `Basic ${Buffer.from(`${ANNA}:${PASSWORD}`).toString("base64")}`;
+      const sent = request({ host: "127.0.0.1", port: PROXY, path: `/jmap/upload/${own}/`, method: "POST",
+        headers: { host: HOST, authorization, "content-type": "application/octet-stream", "content-length": size } },
+      (reply) => { reply.resume(); reply.on("end", () => resolve(reply.statusCode)); });
+      sent.on("error", reject);
+      sent.write(Buffer.alloc(size / 2, 1));
+      finish = () => sent.end(Buffer.alloc(size / 2, 2));
+    });
+    sql(`UPDATE mail.domains SET mail_node_id =
+         (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02') WHERE name = '${domain}'`);
+    await until("the new server", async () => (await subjects(FAY)).length === 0, 15);
+    await put(FAY, "Only on the new server");
+    finish();
+    assert.equal(await upload, 200);
+    await before.goto(WEBMAIL);
+    await before.getByText("Only on the new server").first().waitFor();
+    await before.context().close();
+  } finally {
+    sql(`UPDATE mail.domains SET mail_node_id =
+         (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01') WHERE name = '${domain}'`);
+    if (account) manage("node02", "x:Account/set", { destroy: [account] });
+    manage("node02", "x:Domain/set", { destroy: [domainId] });
+  }
+  step("a domain that moved is open at its new server within seconds; nothing under way breaks");
+}
+
 let customer;
 const ids = {};
 await signIn();
@@ -392,10 +520,15 @@ try {
   ({ id: customer } = await call("POST", "/customers", { name: `Webmail ${RUN}` }, 201));
   sql(`UPDATE customer.customers SET billing_exempt = true WHERE id = '${customer}'`);
   for (const address of [ANNA, BEN, EVE]) ids[address] = await makeMailbox(address);
+  const chosen = (name) => process.env.ONLY?.split(",").includes(name) ?? true;
+  if (chosen("nodes")) {
+    ids[CARA] = await makeMailbox(CARA, "node02");
+    ids[FAY] = await makeMailbox(FAY);
+  }
   // Two-step sign-in comes last: Ben's password alone opens nothing afterwards.
-  const parts = { people, borders, bans, brands, twoSteps };
+  const parts = { people, borders, bans, brands, nodes, twoSteps };
   for (const [name, part] of Object.entries(parts)) {
-    if (process.env.ONLY?.split(",").includes(name) ?? true) await part();
+    if (chosen(name)) await part();
   }
 } finally {
   await browser.close();

@@ -46,5 +46,9 @@ jobs:
       - run: python3 scripts/test-mailboxes.py
       - run: python3 scripts/test-billing.py
       - run: scripts/test-environment.sh
+      # Added to an environment that has data, as in production.
+      - run: scripts/dev-up.sh --nodes 2
+      - run: python3 scripts/test-nodes.py
+      - run: scripts/test-environment.sh
       - if: failure()
         run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200

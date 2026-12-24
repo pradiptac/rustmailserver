@@ -115,11 +115,33 @@ Known limits:
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
 - **To lift a ban early,** destroy the `x:BlockedIp` and run the action `ReloadBlockedIps`. None of our keys may do that; it needs the recovery administrator.
 
+## Several mail servers
+
+Each has its own database, queue, certificates and bans; Stalwart Community has no cluster for this. `stalwart_bootstrap.py peers` tells a server about the others:
+
+| Setting | Why |
+|---|---|
+| `x:MtaRoute` with the name of each other server | Where mail for a moved domain goes |
+| Lookup list `moved` (domain, name of the server), first rule in `x:MtaOutboundStrategy.route` and `x:MtaStageRcpt.allowRelaying` | A server that a domain has left accepts its mail and passes it on, and relays nothing else. A move adds one entry (`x:MemoryLookupKeyValue`) and runs `ReloadLookupStores`; no restart. Without entries nothing changes |
+| `x:MtaTlsStrategy` `nodes` for this mail | TLS with a valid certificate, or the mail waits. Stalwart's own strategy accepts any certificate, or none, on the second try |
+| `x:AllowedIp` for their addresses | Mail to unknown addresses, passed on, would ban the other server after 100 |
+| Lookup list `nodes`, "Sender IP throttle", `x:MtaStageRcpt.maxFailures` and `waitOnFail` | Otherwise 5 connections a second, 5 seconds for each unknown recipient, and the end of the connection after 5 of them. Honest mail in the same connection would wait |
+| Rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
+
+**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A forged header gains nothing: "spam" weighs more than "ham". An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
+
+An update of Stalwart's spam rules adds and changes rules by name and deletes none (`apply_upstream` in `spam_classifier.rs`), so ours stay. If they are ever missing, repeat `scripts/add-node.sh`.
+
+- **`waitOnFail` must be more than zero.** With `0s` the expression counts as failed, and Stalwart waits 30 seconds.
+- **A rule that cannot be evaluated** falls back to the route named `default`. In development that is Mailpit, so no mistake can send mail to the internet.
+
 ## Webmail
 
 [Bulwark](https://github.com/bulwarkmail/webmail) 1.25.1, unmodified, AGPL-3.0. It speaks JMAP; the browser signs in at the mail server with the address and password of the mailbox.
 
 The JMAP endpoint serves mail and management. All 140 `x:*` objects of this version were tried as a mail user: only things of the own mailbox answer (password, app passwords, rules, masked addresses, calendar settings and the like), everything else is `forbidden`. Other mailboxes are `accountNotFound`, and names of others cannot be searched. `scripts/test-webmail.mjs` keeps the important ones.
+
+People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files.
 
 How it is set up and updated: [10](10-docker-deployment.md#webmail).
 
@@ -134,6 +156,10 @@ How it is set up and updated: [10](10-docker-deployment.md#webmail).
 | `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient | Monitoring worker |
 
 Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key. That is why the API does not have it: what a user asks for goes through the database to the worker. A new mailbox password goes that way only as a hash.
+
+Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
+
+**The move worker** has an account of its own, `svc-moves`, because an account has room for five keys and expired ones count. `create-move-keys` issues one key that reads every mailbox and switches `includeSecrets`, and one for provisioning, both limited to given networks (`allowedIps`). They are in `.env.move` and in no running process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 

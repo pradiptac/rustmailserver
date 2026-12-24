@@ -6,11 +6,13 @@
 
 mod health;
 mod queue;
+mod route;
 
 use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 pub use health::{CHECK_INTERVAL, Failure, LastCheck, MailNode, Node, NodeState, check, clean_up};
 pub use queue::{DeliveryStatus, Queue, QueueFilter, QueuedMessage, QueuedRecipient};
+pub use route::servers_of_domains;
 
 use resellermail_mail_engine::{MailError, MailQueue};
 use resellermail_rbac::{Db, Identity, Permission, RbacError, ScopedTx};

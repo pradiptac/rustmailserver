@@ -3761,6 +3761,7 @@ dependencies = [
  "anyhow",
  "resellermail-brands",
  "resellermail-config",
+ "resellermail-nodes",
  "resellermail-rbac",
  "resellermail-runtime",
  "serde_json",

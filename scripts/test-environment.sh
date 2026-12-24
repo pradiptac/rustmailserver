@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks properties of the running development environment: database
-# isolation, readiness reporting, credential scope and clean logs.
-# Briefly stops PostgreSQL, Redis and Stalwart.
+# isolation, readiness reporting, credential scope and clean logs, with one mail
+# server or two. Briefly stops PostgreSQL, Redis and Stalwart.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
@@ -22,6 +22,18 @@ out="$(try_db platform_app "$app" stalwart_mail_node01 'SELECT 1')" && fail "app
 grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
 out="$(try_db stalwart_node01 "$stalwart" resellermail_platform 'SELECT 1')" && fail "Stalwart role reached the platform database"
 grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+two=""
+if [[ -n "$(value STALWART_NODE02_URL)" ]]; then
+  two=yes
+  second="$(value STALWART_NODE02_DB_PASSWORD)"
+  try_db stalwart_node02 "$second" stalwart_mail_node02 'SELECT 1' >/dev/null || fail "second Stalwart role cannot connect"
+  for other in "stalwart_node02 $second resellermail_platform" "stalwart_node02 $second stalwart_mail_node01" \
+    "stalwart_node01 $stalwart stalwart_mail_node02" "platform_app $app stalwart_mail_node02"; do
+    # shellcheck disable=SC2086
+    out="$(try_db $other 'SELECT 1')" && fail "$other"
+    grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+  done
+fi
 pass "databases are isolated in both directions"
 out="$(try_db platform_app "$app" resellermail_platform 'CREATE TABLE identity.x (i int)')" && fail "app role can create tables"
 grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
@@ -72,9 +84,11 @@ declare -A passed
 for service in $(compose config --services | grep -vx migrate); do
   passed[$service]="$(docker inspect "$(compose ps -q "$service")")" || fail "cannot inspect $service"
 done
-for key in API QUEUE MONITOR; do [[ -n "$(value "STALWART_${key}_KEY")" ]] || fail "no $key key"; done
+pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR)
+[[ -z "$two" ]] || pairs+=(provisioning-worker:NODE02_API api:NODE02_QUEUE monitoring-worker:NODE02_MONITOR)
+for pair in "${pairs[@]}"; do [[ -n "$(value "STALWART_${pair##*:}_KEY")" ]] || fail "no ${pair##*:} key"; done
 holds() { [[ "${passed[$1]}" == *"$(value "STALWART_$2_KEY")"* ]]; }
-for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
+for pair in "${pairs[@]}"; do
   service="${pair%%:*}" own="${pair##*:}"
   holds "$service" "$own" || fail "$service lacks its key"
   for other in "${!passed[@]}"; do
@@ -83,6 +97,18 @@ for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
   done
 done
 pass "each mail key is held by one process; the API has none for provisioning"
+# They open every mailbox. The move worker is started only when it is needed.
+if [[ -s .env.move ]]; then
+  [[ "$(stat -c %a .env.move)" == 600 ]] || fail "others can read .env.move"
+  git check-ignore -q .env.move || fail "git does not ignore .env.move"
+  while IFS='=' read -r name secret; do
+    [[ "$name" == *_KEY ]] || continue
+    for other in "${!passed[@]}"; do
+      [[ "$other" == move-worker || "${passed[$other]}" != *"$secret"* ]] || fail "$other holds $name"
+    done
+  done < .env.move
+  pass "no running process but the move worker holds a key that opens mailboxes"
+fi
 # The secrets of Razorpay are optional.
 for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET; do
   service="${pair%%:*}" secret="$(value "${pair##*:}")"
@@ -102,32 +128,71 @@ for other in "${!passed[@]}"; do
 done
 pass "the secret of the webmail sessions is held by the webmail only"
 
-# Whoever reaches this port can claim any address as that of the client.
-reaches() { # service
-  compose exec -T "$1" curl -s -o /dev/null -m 3 "http://$mail_ip:8080/healthz/live"
-}
-for service in api provisioning-worker monitoring-worker billing-worker notification-worker usage-worker; do
-  mail_ip="" state=closed
-  # By address: a name that is not found says little about the way there.
-  for mail_ip in $(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' \
-    "$(compose ps -q stalwart)"); do
-    reaches "$service" && state=open
-  done
-  case "$service" in
-    api | provisioning-worker | monitoring-worker) wanted=open ;;
-    *) wanted=closed ;;
+# Whoever reaches this port can claim any address as that of the client. By
+# address: a name that is not found says little about the way there.
+reaches() { # service address port
+  local request="exec 3<>/dev/tcp/$2/$3" run=(bash -c)
+  case "$1" in
+    # No bash there.
+    webmail) run=(node -e) request="require('net').connect($3, '$2').on('connect', () => process.exit(0)).on('error', () => process.exit(1))" ;;
+    proxy) run=(sh -c) request="nc -z -w 3 $2 $3" ;;
   esac
-  [[ "$state" == "$wanted" ]] || fail "the way from $service to the mail server is $state"
+  timeout 5 docker compose --env-file .env -f infrastructure/compose/dev.yml exec -T "$1" "${run[@]}" "$request" >/dev/null 2>&1
+}
+addresses() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(compose ps -q "$1")"; }
+ways() { # from to port: open or closed
+  local address
+  for address in $(addresses "$2"); do
+    if reaches "$1" "$address" "$3"; then echo open; return; fi
+  done
+  echo closed
+}
+mail_servers=(stalwart ${two:+stalwart2})
+for server in "${mail_servers[@]}"; do
+  for service in api provisioning-worker monitoring-worker webmail-gateway \
+    billing-worker notification-worker usage-worker webmail proxy; do
+    case "$service" in
+      api | provisioning-worker | monitoring-worker | webmail-gateway) wanted=open ;;
+      *) wanted=closed ;;
+    esac
+    state="$(ways "$service" "$server" 8080)"
+    [[ "$state" == "$wanted" ]] || fail "the way from $service to the HTTP port of $server is $state"
+  done
 done
-pass "of our processes, only those with a mail key reach the HTTP port of the mail server"
+pass "only processes with a mail key and the gateway of the webmail reach the HTTP port of a mail server"
 for service in webmail proxy; do
+  [[ "$(ways "$service" webmail-gateway 8080)" == open ]] || fail "$service does not reach the gateway"
+done
+for target in "postgres 5432" "redis 6379" "api 8000"; do
+  # shellcheck disable=SC2086
+  [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"
+done
+pass "the gateway reaches the mail servers and nothing else"
+
+# A key of ours is no way into the webmail, whatever address somebody claims.
+webmail="$(compose port proxy 8080)"
+through() { # authorization, more options of curl
+  curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: webmail.localhost:${webmail##*:}" \
+    -H "Authorization: $1" "${@:2}" "http://$webmail/jmap/session"
+}
+inside="$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}={{$n.IPAddress}} {{end}}' \
+  "$(compose ps -q api)" | tr ' ' '\n' | sed -n 's/.*mail-admin=//p')"
+for name in STALWART_API_KEY $([[ -s .env.move ]] && grep -o '^[A-Z0-9_]*_KEY' .env.move); do
+  key="$(cat .env .env.move 2>/dev/null | sed -n "s/^$name=//p")"
+  code="$(through "Bearer $key" -H "X-Forwarded-For: $inside")"
+  [[ "$code" == 401 ]] || fail "$name through the webmail: $code"
+done
+pass "no key of ours works through the webmail"
+for service in webmail webmail-gateway proxy; do
   state="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.Config.User}} {{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' \
     "$(compose ps -q "$service")")"
   [[ "$state" == "true [ALL] "* && "$state" != *docker.sock* ]] || fail "$service: $state"
   [[ "$(compose exec -T "$service" id -u)" != 0 ]] || fail "$service runs as root"
 done
-pass "webmail and proxy run read-only, without root, capabilities or a way to Docker"
-[[ -z "$(compose exec -T stalwart printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active"
+pass "webmail, gateway and proxy run read-only, without root, capabilities or a way to Docker"
+for server in "${mail_servers[@]}"; do
+  [[ -z "$(compose exec -T "$server" printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active on $server"
+done
 pass "recovery administrator is gone"
 
 ready() { curl -s --noproxy '*' -m 10 -w ' %{http_code}' "$api/health/ready"; }
@@ -152,12 +217,31 @@ for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
 [[ "$(ready)" == *' 200' ]] || fail "did not recover: $(ready)"
 pass "readiness recovers"
 
+# Passwords and tokens on their way through the gateway, right and wrong ones.
+through "Basic $(printf 'someone@gateway-probe.example:gateway-probe-password' | base64 -w0)" >/dev/null
+through "Bearer sw1.gateway-probe-token.$(printf 'someone@gateway-probe.example' | base64 -w0)" >/dev/null
+compose exec -T webmail node -e '
+  const send = (path, type, body) => fetch(`http://webmail-gateway:8080${path}?gateway-probe-query`,
+    { method: "POST", headers: { "content-type": type }, body });
+  Promise.all([
+    send("/api/auth", "application/json", JSON.stringify({ type: "authCode",
+      accountName: "someone@gateway-probe.example", accountSecret: "gateway-probe-password" })),
+    send("/auth/token", "application/x-www-form-urlencoded",
+      "grant_type=refresh_token&refresh_token=sw1.gateway-probe-token.eA"),
+  ]).catch(() => process.exit(1))' || fail "the webmail cannot reach the gateway"
+[[ "$(compose logs --no-log-prefix webmail-gateway | grep -c '^\(GET /jmap\|POST /a[a-z]*\) ')" -ge 4 ]] \
+  || fail "the gateway does not log requests"
+compose logs --no-color webmail-gateway | grep -qE 'gateway-probe|@|sw1|c29tZW9uZ' && fail "the gateway logs who signs in"
+pass "the gateway logs requests without people, passwords and tokens"
+
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
-  [[ "$name" == STALWART_SETUP || "$name" == DEV_* ]] && continue # no secrets
+  case "$name" in # no secrets
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | RM__MOVE_NODES__*_URL) continue ;;
+  esac
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
-done < .env
+done < <(cat .env .env.move 2>/dev/null)
 grep -qF -- "$(value AUTH_ENCRYPTION_KEYS | cut -d: -f2)" <<<"$logs" && fail "encryption key appears in the logs"
 grep -q 'live-test-' <<<"$logs" && fail "mailbox password appears in the logs"
 # Passwords, access tokens, links and cookies of scripts/test-portal.mjs and

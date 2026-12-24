@@ -111,12 +111,15 @@ impl MailSettings {
 pub struct WebmailSettings {
     /// How the reverse proxy reaches the webmail.
     pub server_url: String,
-    /// How the reverse proxy and the webmail reach the mail server.
+    /// How the reverse proxy and the webmail reach the mail servers: through the
+    /// gateway, which knows the server of each domain.
     pub mail_url: String,
     /// The webmail reads this directory.
     pub config_dir: PathBuf,
     /// The reverse proxy reads this directory.
     pub proxy_dir: PathBuf,
+    /// The gateway reads this directory.
+    pub domains_dir: PathBuf,
 }
 
 #[derive(Clone, Debug, Deserialize)]
