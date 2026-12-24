@@ -9,6 +9,7 @@ use ipnet::IpNet;
 use resellermail_api_common::{
     error,
     health::{self, Checks},
+    http_metrics::measure,
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
@@ -197,6 +198,7 @@ pub fn router(state: AppState, checks: Checks) -> Router {
         .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(TraceLayer::new_for_http().make_span_with(request_span))
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeUuidRequestId))
+        .layer(axum::middleware::from_fn(measure))
 }
 
 /// Query strings are left out because they may carry personal data.

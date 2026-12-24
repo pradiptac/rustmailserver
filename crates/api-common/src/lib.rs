@@ -3,6 +3,7 @@
 
 pub mod error;
 pub mod health;
+pub mod http_metrics;
 pub mod request_id;
 pub mod response;
 

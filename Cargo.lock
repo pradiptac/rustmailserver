@@ -3359,6 +3359,7 @@ version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
+ "resellermail-metrics",
  "serde",
  "serde_json",
  "tokio",

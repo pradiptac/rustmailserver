@@ -134,7 +134,7 @@ const FIGURES: [Definition; 10] = [
         "api_requests",
         Unit::RequestsPerMinute,
         "",
-        "60 * sum(rate(resellermail_http_request_duration_seconds_count[$window]))",
+        "60 * sum(rate(resellermail_http_request_duration_seconds_count{route!~\"/health.*\"}[$window]))",
     ),
     of(
         "api_errors",
