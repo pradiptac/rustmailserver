@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 # Starts the development environment. Safe to run again at any time.
-#   --build   rebuild the platform and portal images first
+#   --build     rebuild the platform and portal images first
+#   --nodes 2   start a second mail server, now and from now on
+# A second environment on the same machine: docs/10-docker-deployment.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+build='' wanted_nodes=''
+while (($#)); do
+  case "$1" in
+    --build) build=yes ;;
+    --nodes) wanted_nodes="${2:-}"; shift ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift || { echo "--nodes needs a number" >&2; exit 2; }
+done
 
 for tool in docker openssl python3; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
@@ -35,30 +47,58 @@ setting() { # name default
 DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)" DEV_SUBNET="$(setting DEV_SUBNET 10.213)"
 export DEV_IMAGE_TAG DEV_SUBNET
 
+nodes=(node01)
+case "$wanted_nodes" in
+  '' | 1 | 2) ;;
+  *) echo "One or two mail servers, not $wanted_nodes" >&2; exit 2 ;;
+esac
+has_second="$(grep -c '^STALWART_NODE02_URL=.' .env || true)"
+if [[ "$wanted_nodes" == 1 && "$has_second" != 0 ]]; then
+  echo "The second mail server may hold mail, so it stays." >&2
+  exit 1
+fi
+if [[ "$wanted_nodes" == 2 || "$has_second" != 0 ]]; then
+  nodes+=(node02)
+  add STALWART_NODE02_DB_PASSWORD secret
+  add STALWART_NODE02_URL echo http://stalwart2:8080
+  add STALWART_NODE02_HOSTNAME echo mail2.localhost
+  add MAIL_NAMES_ZONE echo mailzone.test
+  # Compose reads it from .env, so every script sees both servers.
+  add COMPOSE_PROFILES echo node02
+fi
+
 echo "==> Images"
 exists() { docker image inspect "$1" >/dev/null 2>&1; }
 exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
 exists resellermail/webmail:1.25.1 || scripts/build-images.sh webmail
-if [[ "${1:-}" == "--build" ]] || ! exists "resellermail/platform:$DEV_IMAGE_TAG"; then
+if [[ -n "$build" ]] || ! exists "resellermail/platform:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh platform
 fi
-if [[ "${1:-}" == "--build" ]] || ! exists "resellermail/customer-portal:$DEV_IMAGE_TAG"; then
+if [[ -n "$build" ]] || ! exists "resellermail/customer-portal:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh portal
 fi
 
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=3
-mail_keys="$(grep -cE '^STALWART_(API|QUEUE|MONITOR)_KEY=.' .env || true)"
-if [[ "$mail_keys" != 3 ]] || ! grep -qx "STALWART_SETUP=$mail_setup" .env; then
-  echo "==> Setting up the mail node"
+mail_setup=4
+incomplete=()
+for node in "${nodes[@]}"; do
+  prefix=STALWART
+  [[ "$node" == node01 ]] || prefix="STALWART_${node^^}"
+  keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR)_KEY=." .env || true)"
+  [[ "$keys" == 3 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
+done
+if ((${#incomplete[@]})); then
+  echo "==> Setting up mail servers: ${incomplete[*]}"
+  service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
+  mapfile -t services < <(for node in "${nodes[@]}"; do service "$node"; done)
   # Without the variable the container is recreated and the administrator gone.
   # Must also happen when a step fails; if it cannot, the server is stopped.
   end_recovery() {
     unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_PASSWORD
     rm -f .env.new
-    compose up -d --wait stalwart || { compose stop stalwart; return 1; }
+    compose up -d --wait "${services[@]}" || { compose stop "${services[@]}"; return 1; }
   }
   trap end_recovery EXIT
   # Containers that stay while Compose changes their networks lose their names in
@@ -66,31 +106,57 @@ if [[ "$mail_keys" != 3 ]] || ! grep -qx "STALWART_SETUP=$mail_setup" .env; then
   compose down --remove-orphans
   recovery_password="$(secret)"
   export STALWART_RECOVERY_ADMIN="recovery:$recovery_password"
-  compose up -d --wait postgres stalwart
-  port="$(compose port stalwart 8080)"
-  export STALWART_URL="http://$port" STALWART_RECOVERY_PASSWORD="$recovery_password"
+  compose up -d --wait postgres "${services[@]}"
+  export STALWART_RECOVERY_PASSWORD="$recovery_password"
 
-  python3 scripts/stalwart_bootstrap.py init
-  # The server leaves bootstrap mode only when it restarts.
-  compose restart stalwart
-  compose up -d --wait stalwart
-  python3 scripts/stalwart_bootstrap.py relay mailpit:1025
-  python3 scripts/stalwart_bootstrap.py limits
-  # Our processes, and this machine, whose tests fail to sign in on purpose.
-  python3 scripts/stalwart_bootstrap.py bans \
-    "$DEV_SUBNET.1.0/24" "$DEV_SUBNET.2.1" "$DEV_SUBNET.3.1"
-  keys="$(python3 scripts/stalwart_bootstrap.py create-keys)"
-  # Replaced in one step: an interrupted run leaves an incomplete set, which
-  # the next run renews.
-  (
-    umask 077
-    {
-      grep -vE '^STALWART_((API|QUEUE|MONITOR)_KEY|SETUP)=' .env
-      echo "$keys"
-      echo "STALWART_SETUP=$mail_setup"
-    } > .env.new
-  )
-  mv .env.new .env
+  restart_node() {
+    compose restart "$(service "$1")"
+    compose up -d --wait "$(service "$1")"
+  }
+  psql_as_admin() {
+    compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD postgres psql -U postgres "$@"
+  }
+  export -f compose service restart_node psql_as_admin
+  # As in production: each server has one for its own name and for the permanent
+  # names of all domains, because a domain can move to it.
+  certificates() {
+    (
+      umask 077
+      mkdir -p .certificates
+      zone="$(setting MAIL_NAMES_ZONE '')"
+      cd .certificates
+      curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
+      [[ -s ca.crt ]] || openssl req -x509 "${curve[@]}" -subj "/CN=ResellerMail development" \
+        -keyout ca.key -out ca.crt 2>/dev/null
+      for name in "node01 mail.platform.test" "node02 node02.platform.test"; do
+        read -r node host <<<"$name"
+        [[ -s "$node.crt" ]] || openssl req -x509 "${curve[@]}" -subj "/CN=$host" \
+          -addext "subjectAltName=DNS:$host,DNS:*.$zone" \
+          -addext "basicConstraints=critical,CA:FALSE" \
+          -CA ca.crt -CAkey ca.key -keyout "$node.key" -out "$node.crt" 2>/dev/null
+      done
+    )
+  }
+  {
+    echo "node01 http://$(compose port stalwart 8080) mail.platform.test $DEV_SUBNET.2.11 http://stalwart:8080"
+    if [[ "${#nodes[@]}" == 2 ]]; then
+      echo "node02 http://$(compose port stalwart2 8080) node02.platform.test $DEV_SUBNET.2.12 http://stalwart2:8080"
+      export DEV_DNS="$DEV_SUBNET.2.53" MAIL_CERTIFICATES=.certificates MAIL_AUTHORITY=.certificates/ca.crt
+      certificates
+    fi
+  } > .mail-nodes
+  # Never banned: our processes, and this machine, whose tests fail to sign in on
+  # purpose.
+  MAIL_TRUSTED="$DEV_SUBNET.1.0/24 $DEV_SUBNET.2.1 $DEV_SUBNET.3.1" \
+    MAIL_MOVE_FROM="$DEV_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
+    STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
+    scripts/add-node.sh "${incomplete[@]}"
+  for node in "${incomplete[@]}"; do
+    name=STALWART_SETUP
+    [[ "$node" == node01 ]] || name="STALWART_${node^^}_SETUP"
+    sed -i "/^$name=/d" .env
+    echo "$name=$mail_setup" >> .env
+  done
   trap - EXIT
   end_recovery
 fi
@@ -112,6 +178,22 @@ Ready.
   API health       http://$(compose port api 8000)/health/ready
   OpenAPI          http://$(compose port api 8000)/api/v1/openapi.json
 EOF
+
+# Known since the monitoring worker runs. In reality an administrator enters the
+# address and lets the server take domains.
+address=11
+for node in "${nodes[@]}"; do
+  for _ in $(seq 60); do
+    known="$(compose exec -T postgres psql -U postgres -d resellermail_platform -qtAc \
+      "UPDATE infrastructure.mail_nodes SET ipv4 = coalesce(ipv4, '$DEV_SUBNET.2.$address'),
+         status = CASE WHEN status = 'new' AND ipv4 IS NULL THEN 'active' ELSE status END
+       WHERE name = '$node' RETURNING 1")"
+    [[ -z "$known" ]] || break
+    sleep 1
+  done
+  [[ -n "$known" ]] || { echo "The platform does not know the mail server $node" >&2; exit 1; }
+  address=$((address + 1))
+done
 
 admins="$(compose exec -T postgres psql -U postgres -d resellermail_platform -tAc \
   "SELECT count(*) FROM identity.user_roles WHERE role = 'SUPER_ADMIN'")"

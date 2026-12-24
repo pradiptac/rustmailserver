@@ -4,23 +4,40 @@
 init        completes bootstrap mode: PostgreSQL store, host name, log output
 relay       development only: sends all outside mail to the host given as
             HOST:PORT, so that test mail never leaves the machine
+dns         development only: asks the DNS server with the given address, and
+            delivers to the domains it knows as in reality
 limits      limits how many recipients a sender reaches
 bans        takes the address of webmail users from the reverse proxy, gives
             bans an end, and never bans the given addresses and networks
+peers       makes the other mail servers known, each given as
+            NAME=HOST=ADDRESS[,ADDRESS]: passes mail for moved domains on to
+            them, and neither bans nor slows them down. Always after relay and
+            dns. The certificate of HOST must be valid, except with
+            STALWART_PEER_CERTIFICATES=any
+certificate installs a certificate from the PEM files CERTIFICATE KEY
+webmail     lets the webmail sign people in who use a second step
 create-keys creates the control-plane service account and its API keys, and
             prints them as NAME=secret lines; everything that gave access to
             the account before stops working
+create-move-keys creates the two accounts of the move worker, each with one key, the
+            same way. They work only from the given addresses and networks
+            and open every mailbox
 
-All can be repeated. Reads STALWART_URL and STALWART_RECOVERY_PASSWORD.
+All can be repeated, and take effect when the server restarts. Reads
+STALWART_URL, STALWART_RECOVERY_PASSWORD, and STALWART_NODE, the name of the
+server (node01). For init also STALWART_HOSTNAME, STALWART_PLATFORM_DOMAIN,
+STALWART_DB_HOST and STALWART_DB_PORT.
 """
 
 import base64
+import ipaddress
 import json
 import os
 import secrets
 import sys
 import urllib.request
 
+NODE = os.environ.get("STALWART_NODE", "node01")
 DOMAIN = os.environ.get("STALWART_PLATFORM_DOMAIN", "platform.test")
 HOSTNAME = os.environ.get("STALWART_HOSTNAME", f"mail.{DOMAIN}")
 SERVICE_ACCOUNT = "svc-control-plane"
@@ -111,10 +128,10 @@ def init():
                     "generateDkimKeys": True,
                     "dataStore": {
                         "@type": "PostgreSql",
-                        "host": "postgres",
-                        "port": 5432,
-                        "database": "stalwart_mail_node01",
-                        "authUsername": "stalwart_node01",
+                        "host": os.environ.get("STALWART_DB_HOST", "postgres"),
+                        "port": int(os.environ.get("STALWART_DB_PORT", "5432")),
+                        "database": f"stalwart_mail_{NODE}",
+                        "authUsername": f"stalwart_{NODE}",
                         "authSecret": {
                             "@type": "EnvironmentVariable",
                             "variableName": "STALWART_DB_PASSWORD",
@@ -133,8 +150,17 @@ def init():
     print("bootstrapped")
 
 
+def provide(kind, name, value, by="name", **only_new):
+    """Creates the object that `by` finds under this name, or changes it."""
+    known = call(f"x:{kind}/get", {"ids": None})["list"]
+    found = [entry["id"] for entry in known if entry[by] == name]
+    if found:
+        call(f"x:{kind}/set", {"update": {found[0]: value}})
+    else:
+        call(f"x:{kind}/set", {"create": {"new": {by: name, **only_new, **value}}})
+
+
 def relay(target):
-    """Takes effect when the server restarts."""
     host, port = target.rsplit(":", 1)
     route = {
         "description": "Development: outside mail goes to a mail catcher",
@@ -143,22 +169,44 @@ def relay(target):
         "implicitTls": False,
         "allowInvalidCerts": True,
     }
-    known = call("x:MtaRoute/get", {"ids": None})["list"]
-    found = [r["id"] for r in known if r["name"] == "relay"]
-    if found:
-        call("x:MtaRoute/set", {"update": {found[0]: route}})
-    else:
-        new = {"@type": "Relay", "name": "relay", **route}
-        call("x:MtaRoute/set", {"create": {"new": new}})
+    # The server uses "default" if it cannot find out where a message goes, for
+    # example while DNS does not answer. Nothing may leave the machine then.
+    for name in ("relay", "default"):
+        provide("MtaRoute", name, route, **{"@type": "Relay"})
     call(
         "x:MtaOutboundStrategy/set",
-        {"update": {"singleton": {"route/else": "'relay'"}}},
+        {"update": {"singleton": {"route": routes(HERE, otherwise="'relay'")}}},
     )
     print("outside mail goes to", target)
 
 
+def routes(*rules, otherwise):
+    match = {str(i): {"if": a, "then": b} for i, (a, b) in enumerate(rules)}
+    return {"match": match, "else": otherwise}
+
+
+HERE = ("is_local_domain(rcpt_domain)", "'local'")
+
+
+def dns(address):
+    server = {"address": address, "port": 53, "protocol": "udp"}
+    resolver = {"@type": "Custom", "servers": {"0": server}}
+    call("x:DnsResolver/set", {"update": {"singleton": resolver}})
+    known = ("!is_empty(dns_query(rcpt_domain, 'mx'))", "'mx'")
+    strategy = {
+        "route": routes(HERE, known, otherwise="'relay'"),
+        # The certificates here are our own.
+        "tls": {"match": {}, "else": "'invalid-tls'"},
+    }
+    call("x:MtaOutboundStrategy/set", {"update": {"singleton": strategy}})
+    # The server loads the rules of its spam filter from GitHub. Tests must not
+    # depend on that, so they get the few scores they need, with the same values.
+    for tag, score in (("SPF_FAIL", 1.0), ("DMARC_POLICY_REJECT", 4.0), ("GTUBE_TEST", 100.0)):
+        provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+    print("mail goes to the servers that", address, "names")
+
+
 def limits():
-    """Takes effect when the server restarts."""
     known = call("x:MtaInboundThrottle/get", {"ids": None})["list"]
     ids = {entry["description"]: entry["id"] for entry in known}
     for description, keys, condition, count, period in LIMITS:
@@ -176,8 +224,18 @@ def limits():
     print("sending is limited")
 
 
+def never_ban(reason, addresses):
+    """These, and none from before that had the same reason."""
+    known = call("x:AllowedIp/get", {"ids": None})["list"]
+    ours = {entry["address"]: entry["id"] for entry in known if entry["reason"] == reason}
+    if stale := [ours[address] for address in ours if address not in addresses]:
+        call("x:AllowedIp/set", {"destroy": stale})
+    for address in set(addresses) - set(ours):
+        new = {"address": address, "reason": reason}
+        call("x:AllowedIp/set", {"create": {"new": new}})
+
+
 def bans(*trusted):
-    """Takes effect when the server restarts."""
     # The last entry of X-Forwarded-For, which our proxy writes. Whoever reaches
     # the HTTP port without the proxy can claim any address: keep it private.
     source = {"clientIpSource": "xForwardedFor", "forwardedHops": 1}
@@ -196,14 +254,7 @@ def bans(*trusted):
         rules[f"{name}Period"] = length
     call("x:Security/set", {"update": {"singleton": rules}})
 
-    reason = "ResellerMail: own processes"
-    known = call("x:AllowedIp/get", {"ids": None})["list"]
-    ours = {entry["address"]: entry["id"] for entry in known if entry["reason"] == reason}
-    if stale := [ours[address] for address in ours if address not in trusted]:
-        call("x:AllowedIp/set", {"destroy": stale})
-    for address in set(trusted) - set(ours):
-        new = {"address": address, "reason": reason}
-        call("x:AllowedIp/set", {"create": {"new": new}})
+    never_ban("ResellerMail: own processes", trusted)
 
     # From before bans had an end. Those that a person made stay.
     endless = [
@@ -216,11 +267,146 @@ def bans(*trusted):
     print(f"bans end; never banned: {' '.join(trusted)}")
 
 
-def service_account():
+PEER = "ResellerMail: another mail server"
+# Domains that moved to another server, by name of that server. The move worker
+# adds and removes them.
+MOVED = "key_exists('moved', rcpt_domain)"
+
+
+def peers(*others):
+    others = [other.split("=") for other in others]
+    for name, host, _ in others:
+        # Without a valid certificate for this name, the message waits.
+        route = {
+            "description": PEER,
+            "host": host,
+            "port": 25,
+            "implicitTls": False,
+            "allowInvalidCerts": False,
+        }
+        provide("MtaRoute", name, route, **{"@type": "Relay"})
+    names = [name for name, _, _ in others]
+    known = call("x:MtaRoute/get", {"ids": None})["list"]
+    gone = [
+        entry["id"]
+        for entry in known
+        if entry.get("description") == PEER and entry["name"] not in names
+    ]
+    if gone:
+        call("x:MtaRoute/set", {"destroy": gone})
+
+    # Stalwart accepts any certificate, or none, when it tries a second time.
+    # Between our servers it does not.
+    strict = {
+        "description": PEER,
+        "allowInvalidCerts": os.environ.get("STALWART_PEER_CERTIFICATES") == "any",
+        "startTls": "require",
+        "dane": "disable",
+        "mtaSts": "disable",
+    }
+    provide("MtaTlsStrategy", "nodes", strict)
+    strategy = call("x:MtaOutboundStrategy/get", {"ids": ["singleton"]})["list"][0]
+    change = {}
+    for part, then in (("route", "key_get('moved', rcpt_domain)"), ("tls", "'nodes'")):
+        # What else is there stays.
+        rules = [rule for rule in strategy[part]["match"].values() if rule["if"] != MOVED]
+        rules.insert(0, {"if": MOVED, "then": then})
+        match = {str(i): rule for i, rule in enumerate(rules)}
+        change[part] = {"match": match, "else": strategy[part]["else"]}
+    call("x:MtaOutboundStrategy/set", {"update": {"singleton": change}})
+    accept = {
+        "match": {"0": {"if": MOVED, "then": "true"}},
+        "else": "!is_empty(authenticated_as)",
+    }
+    # One connection carries several messages. If it ended after a few unknown
+    # recipients, honest mail in it would wait for the next try. (Zero is not a valid
+    # time here; Stalwart would wait 30 seconds.)
+    stage = call("x:MtaStageRcpt/get", {"ids": ["singleton"]})["list"][0]
+    ours = "key_exists('nodes', remote_ip)"
+    patient = {
+        name: {"match": {"0": {"if": ours, "then": value}}, "else": stage[name]["else"]}
+        for name, value in (("maxFailures", "10000"), ("waitOnFail", "1ms"))
+    }
+    change = {"allowRelaying": accept, **patient}
+    call("x:MtaStageRcpt/set", {"update": {"singleton": change}})
+
+    addresses = [
+        str(ipaddress.ip_address(address))
+        for _, _, all_of_it in others
+        for address in all_of_it.split(",")
+    ]
+    never_ban(PEER, addresses)
+    # Stalwart's own rule, by its name: five connections per second.
+    known = call("x:MemoryLookupKeyValue/get", {"ids": None})["list"]
+    ours = {entry["key"]: entry["id"] for entry in known if entry["namespace"] == "nodes"}
+    if stale := [ours[key] for key in ours if key not in addresses]:
+        call("x:MemoryLookupKeyValue/set", {"destroy": stale})
+    for address in set(addresses) - set(ours):
+        new = {"namespace": "nodes", "key": address, "value": "1", "isGlobPattern": False}
+        call("x:MemoryLookupKeyValue/set", {"create": {"new": new}})
+    provide(
+        "MtaInboundThrottle",
+        "Sender IP throttle",
+        {"match": {"else": "!key_exists('nodes', remote_ip)"}},
+        by="description",
+        enable=True,
+        key={"remoteIp": True},
+        rate={"count": 5, "period": 1000},
+    )
+    # Passed-on mail comes from the address of our server, so SPF fails and an honest
+    # sender would land in junk. The first server has judged the mail already. A
+    # sender who writes "ham" himself gains nothing: "spam" weighs more. Updates of
+    # Stalwart's rules leave rules with other names alone.
+    for tag, verdict, score in (("RM_NODE_SPAM", "spam", 200.0), ("RM_NODE_HAM", "ham", -100.0)):
+        found = (
+            f"name_lower == 'x-spam-score' && starts_with(value_lower, '{verdict},')"
+            " && key_exists('nodes', remote_ip)"
+        )
+        rule = {
+            "enable": True,
+            "priority": 2000,
+            "condition": {"match": {"0": {"if": found, "then": f"'{tag}'"}}, "else": "false"},
+        }
+        provide("SpamRule", tag, rule, **{"@type": "Header"})
+        provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+    # The default is 100. A move adds a flag to each message, and every server can
+    # become its target.
+    call("x:Email/set", {"update": {"singleton": {"maxFlagsPerEmail": 101}}})
+    print("other mail servers:", " ".join(names) or "none")
+
+
+def certificate(chain, key):
+    with open(chain) as file:
+        public = file.read()
+    with open(key) as file:
+        private = file.read()
+    known = [entry["id"] for entry in call("x:Certificate/get", {"ids": None})["list"]]
+    new = {
+        "certificate": {"@type": "Text", "value": public},
+        "privateKey": {"@type": "Text", "secret": private},
+    }
+    call("x:Certificate/set", {"create": {"new": new}})
+    if known:
+        call("x:Certificate/set", {"destroy": known})
+    print("certificate installed")
+
+
+def webmail():
+    client = {
+        "description": "ResellerMail webmail",
+        # Bulwark's own, see STALWART_LOOPBACK_REDIRECT_URI there. No browser is
+        # ever sent to it, so new addresses of the webmail change nothing here.
+        "redirectUris": {"http://127.0.0.1/bulwark-webmail/callback": True},
+        "scopes": {name: True for name in ("mail", "contacts", "calendars", "files")},
+        "grantTypes": {"authorizationCode": True, "refreshToken": True},
+    }
+    provide("OAuthClient", "resellermail-webmail", client, by="clientId")
+    print("the webmail can sign people in")
+
+
+def service_account(name, description):
     domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
-    found = call(
-        "x:Account/query", {"filter": {"name": SERVICE_ACCOUNT, "domainId": domain}}
-    )["ids"]
+    found = call("x:Account/query", {"filter": {"name": name, "domainId": domain}})["ids"]
     if found:
         return found[0]
     created = call(
@@ -229,11 +415,11 @@ def service_account():
             "create": {
                 "new": {
                     "@type": "User",
-                    "name": SERVICE_ACCOUNT,
+                    "name": name,
                     "domainId": domain,
-                    "description": ACCOUNT_DESCRIPTION,
+                    "description": description,
                     "roles": {"@type": "Admin"},
-                    # Nobody keeps this password; only the API key is used.
+                    # Nobody keeps this password; only the API keys are used.
                     "credentials": {
                         "0": {"@type": "Password", "secret": secrets.token_urlsafe(48)}
                     },
@@ -248,40 +434,23 @@ def permissions(objects, operations):
     return {f"sys{name}{operation}": True for name in objects for operation in operations}
 
 
-def create_keys():
-    account = service_account()
+def provisioning():
     # Stalwart lets a caller manage only accounts whose permissions it holds
     # itself. The provisioning key therefore gets the User role plus the objects
     # we manage, which also means it cannot create or change administrators.
     roles = call("x:Role/get", {"ids": None})["list"]
     user = next(r for r in roles if r["description"] == "User")["enabledPermissions"]
-    keys = {
-        "STALWART_API_KEY": (
-            "ResellerMail control plane",
-            {
-                **user,
-                **permissions(
-                    ("Domain", "Account", "DkimSignature", "MailingList"),
-                    ("Get", "Query", "Create", "Update", "Destroy"),
-                ),
-            },
-        ),
-        # Whoever may "get" a queued message may also download its content;
-        # Stalwart has no separate permission. Only the API gets this key.
-        "STALWART_QUEUE_KEY": (
-            "ResellerMail queue",
-            {
-                "authenticate": True,
-                **permissions(("QueuedMessage",), ("Get", "Query", "Update", "Destroy")),
-            },
-        ),
-        # Can count waiting messages, also by sender or recipient, but not read
-        # them. Stalwart has no narrower permission.
-        "STALWART_MONITOR_KEY": (
-            "ResellerMail monitoring",
-            {"authenticate": True, **permissions(("QueuedMessage",), ("Query",))},
+    return {
+        **user,
+        **permissions(
+            ("Domain", "Account", "DkimSignature", "MailingList"),
+            ("Get", "Query", "Create", "Update", "Destroy"),
         ),
     }
+
+
+def replace_keys(account, keys, prefix, addresses=()):
+    """Prints the new ones. An account has room for five."""
     # Secrets are shown only once, so new keys are needed each time. All old
     # access goes, not only our own keys: whoever stole the provisioning key may
     # have made further ones with it.
@@ -291,28 +460,100 @@ def create_keys():
             stale = [entry["id"] for entry in old]
             call(f"x:{kind}/set", {"accountId": account, "destroy": stale})
     for name, (description, allowed) in keys.items():
-        created = call(
-            "x:ApiKey/set",
+        new = {
+            "description": description,
+            "permissions": {"@type": "Replace", "permissions": allowed},
+        }
+        if addresses:
+            new["allowedIps"] = {address: True for address in addresses}
+        created = call("x:ApiKey/set", {"accountId": account, "create": {"new": new}})
+        print(f"{prefix}{name}={created['created']['new']['secret']}")
+
+
+def create_keys():
+    keys = {
+        "API_KEY": ("ResellerMail control plane", provisioning()),
+        # Whoever may "get" a queued message may also download its content;
+        # Stalwart has no separate permission. Only the API gets this key.
+        "QUEUE_KEY": (
+            "ResellerMail queue",
             {
-                "accountId": account,
-                "create": {
-                    "new": {
-                        "description": description,
-                        "permissions": {"@type": "Replace", "permissions": allowed},
-                    }
-                },
+                "authenticate": True,
+                **permissions(("QueuedMessage",), ("Get", "Query", "Update", "Destroy")),
             },
-        )
-        print(f"{name}={created['created']['new']['secret']}")
+        ),
+        # Can count waiting messages, also by sender or recipient, but not read
+        # them. Stalwart has no narrower permission.
+        "MONITOR_KEY": (
+            "ResellerMail monitoring",
+            {"authenticate": True, **permissions(("QueuedMessage",), ("Query",))},
+        ),
+    }
+    prefix = "STALWART_" if NODE == "node01" else f"STALWART_{NODE.upper()}_"
+    replace_keys(service_account(SERVICE_ACCOUNT, ACCOUNT_DESCRIPTION), keys, prefix)
+
+
+# What the permanent key of the moving process needs, on every server: what its
+# short-lived keys get (crates/mail-engine/src/moving/keys.rs), and these three.
+MOVE_KEY = """
+authenticate impersonate unlimitedRequests unlimitedUploads
+sysApiKeyGet sysApiKeyCreate sysApiKeyDestroy
+sysSystemSettingsUpdate sysActionCreate actionReloadSettings actionReloadLookupStores
+sysDomainGet sysAccountGet sysDkimSignatureGet sysDkimSignatureQuery
+sysMemoryLookupKeyValueGet sysMemoryLookupKeyValueQuery sysMemoryLookupKeyValueCreate
+sysMemoryLookupKeyValueDestroy
+sysQueuedMessageGet sysQueuedMessageQuery
+sysMtaRouteGet sysMtaOutboundStrategyGet sysMtaStageRcptGet
+sysMaskedEmailGet sysPublicKeyGet sysPublicKeyCreate
+sysAccountSettingsGet sysAccountSettingsUpdate
+jmapBlobGet jmapEmailGet jmapEmailQuery jmapEmailImport jmapEmailUpdate jmapEmailDestroy
+jmapMailboxGet jmapMailboxCreate jmapMailboxUpdate jmapMailboxDestroy
+jmapAddressBookGet jmapAddressBookCreate jmapAddressBookUpdate jmapAddressBookDestroy
+jmapContactCardGet jmapContactCardQuery jmapContactCardCreate jmapContactCardUpdate
+jmapContactCardDestroy
+jmapCalendarGet jmapCalendarCreate jmapCalendarUpdate jmapCalendarDestroy
+jmapCalendarEventGet jmapCalendarEventQuery jmapCalendarEventCreate jmapCalendarEventUpdate
+jmapCalendarEventDestroy
+jmapFileNodeGet jmapFileNodeQuery jmapFileNodeCreate jmapFileNodeUpdate jmapFileNodeDestroy
+jmapIdentityGet jmapIdentityCreate jmapIdentityUpdate jmapIdentityDestroy
+jmapSieveScriptGet jmapSieveScriptCreate jmapSieveScriptDestroy
+jmapVacationResponseGet jmapVacationResponseUpdate
+sysMailRuleGet sysMailRuleCreate sysMailRuleDestroy
+sysBlockedSenderGet sysBlockedSenderCreate sysBlockedSenderDestroy
+sysSafeSenderGet sysSafeSenderCreate sysSafeSenderDestroy
+sysCalendarSettingsGet sysCalendarSettingsUpdate
+""".split()
+
+
+def create_move_keys(*addresses):
+    if not addresses:
+        sys.exit("create-move-keys needs the addresses of the move worker")
+    prefix = f"RM__MOVE_NODES__{NODE.upper()}__"
+    # Accounts of their own, each with one key: only then do the short-lived keys
+    # that the move worker makes inherit the restriction to addresses.
+    account = service_account("svc-move", "ResellerMail move worker")
+    # The default of 5 is not enough for several moves at a time.
+    quota = {"quotas": {"maxApiKeys": 50}}
+    call("x:Account/set", {"update": {account: quota}})
+    rights = dict.fromkeys(MOVE_KEY, True)
+    replace_keys(account, {"API_KEY": ("ResellerMail moves", rights)}, prefix, addresses)
+    account = service_account("svc-move-accounts", "ResellerMail move worker: provisioning")
+    keys = {"PROVISIONING_KEY": ("ResellerMail moves: provisioning", provisioning())}
+    replace_keys(account, keys, prefix, addresses)
 
 
 if __name__ == "__main__":
     commands = {
         "init": (init, 0),
         "relay": (relay, 1),
+        "dns": (dns, 1),
         "limits": (limits, 0),
         "bans": (bans, None),
+        "peers": (peers, None),
+        "certificate": (certificate, 2),
+        "webmail": (webmail, 0),
         "create-keys": (create_keys, 0),
+        "create-move-keys": (create_move_keys, None),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))
     if command is None or count not in (None, len(sys.argv) - 2):

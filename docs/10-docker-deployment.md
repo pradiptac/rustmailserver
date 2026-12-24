@@ -2,15 +2,16 @@
 
 ## Development
 
-`scripts/dev-up.sh` creates secrets, builds missing images, bootstraps the mail node and starts everything.
+`scripts/dev-up.sh` creates secrets, builds missing images, bootstraps the mail node and starts everything. `scripts/dev-up.sh --nodes 2` adds a second mail server, also to an environment that has mail already. It is remembered in `.env` (`COMPOSE_PROFILES=node02`).
 
 | Network | Members | Internet |
 |---|---|---|
 | `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
 | `mail-admin` | API, monitoring, provisioning and move workers, Stalwart; fixed addresses | no |
-| `mail-edge` | Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
-| `webmail` | Webmail, proxy, Stalwart | no |
+| `mail-edge` | Stalwart, Mailpit, DNS of the second server | yes; ports bind to `127.0.0.1` |
+| `webmail` | Webmail, proxy, gateway | no |
+| `mail-web` | Gateway, Stalwart | no |
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
 | `edge` | API, provisioning and billing workers, portal, Mailpit | yes; ports bind to `127.0.0.1` |
 
@@ -35,12 +36,29 @@ In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENC
 
 If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DEV_SUBNET` in `.env` before the first start.
 
+**A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DEV_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `DEV_IMAGE_TAG` if it needs other images.
+
+### Two mail servers in development
+
+They find each other as in the internet, through MX records. A small DNS server (CoreDNS) holds the records that the platform asks its customers for, read from the database every two seconds. All other mail still ends in Mailpit: the DNS server knows no other domain, and the route for everything unknown leads there.
+
+| | First | Second |
+|---|---|---|
+| Name in settings and database | `node01` | `node02` |
+| Public name in DNS | `mail.platform.test` | `node02.platform.test` |
+| SMTP and IMAP on `127.0.0.1` | 10465, 10993 | 10466, 10994 |
+
+- `python3 scripts/test-nodes.py` lets both write to each other, passes on the mail of a moved domain, and shows that they do not ban each other.
+- The zone for permanent names is `mailzone.test`, in `MAIL_NAMES_ZONE`.
+- Both have a certificate for their name and for `*.mailzone.test`, from an authority in `.certificates`. In development the servers accept any certificate from each other.
+- A process without a second server gets empty settings for it, which count as absent.
+
 ### Networks of the mail server
 
 The HTTP port of Stalwart believes the `X-Forwarded-For` header, so whoever reaches it can claim any address and get it banned.
 
 - **Development:** port 8080 is published on `127.0.0.1` for our scripts. Anybody on the machine could therefore ban an address on the development mail server. This is accepted there and only there.
-- **Production:** do not publish it at all, **and not Stalwart's port 443 either.** Only the proxy, the webmail and our processes may reach it. Our processes need fixed addresses, or a network only they are in, which goes on the allowed list with `stalwart_bootstrap.py bans <network>`. The proxy and the webmail must not be on it: visitors come through them.
+- **Production:** do not publish it at all, **and not Stalwart's port 443 either.** Only the gateway of the webmail and our processes may reach it. Our processes need fixed addresses, or a network only they are in, which goes on the allowed list with `stalwart_bootstrap.py bans <network>`. The gateway must not be on it: visitors come through it. **The keys of the move worker depend on this as well.** They open every mailbox and work only from that network, but whoever reaches the port directly could claim an address in it.
 
 `scripts/test-environment.sh` checks which of our processes reach the port.
 
@@ -85,7 +103,7 @@ A domain that serves nothing else, such as `mailzone.example`, for what is descr
 - **Before you set it,** enter the public addresses of all mail servers. `GET /mail-names` names those without.
 - **One platform per zone.** Two would overwrite each other's list for SPF.
 - **Check how many records your plan at Cloudflare allows.** Each domain needs one or two.
-- **Certificate:** mail programs connect to `<code>.<zone>`, so every mail server needs a certificate for `*.<zone>` before customers use the names.
+- **Certificate:** mail programs connect to `<code>.<zone>`, so **every** mail server needs a certificate for `*.<zone>` before customers use the names. `scripts/add-node.sh --check` asks all servers as a mail program would, and says which names are not covered. See [below](#a-further-mail-server).
 - **By hand with one server,** a wildcard `*.<zone>` with its addresses covers all domains.
 - **Changing or removing the zone** asks all customers to change their records again. Entries of the former zone stay at Cloudflare; remove them when nobody uses them any more.
 
@@ -96,18 +114,26 @@ A domain that serves nothing else, such as `mailzone.example`, for what is descr
 ```mermaid
 flowchart LR
   B[Browser] --> T[Traefik]
-  T -->|/jmap, /.well-known/jmap| S[Stalwart]
+  T -->|/jmap, /.well-known/jmap| G[Gateway]
   T -->|everything else| W[Bulwark]
-  W --> S
+  W --> G
+  G -->|by domain| S1[Stalwart node01]
+  G --> S2[Stalwart node02]
   P[(PostgreSQL)] --> U[usage-worker]
   U -->|hosts, brands, logos| W
   U -->|hosts, rules| T
+  U -->|domains| G
 ```
 
 - **The usage worker writes both configurations** every 20 seconds if a brand changed, into two volumes that the webmail and Traefik mount read-only. A new, changed or switched-off brand shows within a minute.
 - **Traefik does not get the Docker socket,** which would be the keys to the machine. It reads the rules from a file.
 - **Only known hosts answer.** Bulwark shows the list of all brands to a host it does not know. New hosts therefore get to Bulwark first and to Traefik last, and those that end the other way round.
 - **Former addresses of a brand** redirect to the current one.
+- **One address for the customers of all mail servers.** The gateway (HAProxy, `infrastructure/webmail/gateway`) reads the address of the person from the password sign-in, the token or the sign-in form, and picks the server by the domain. The second step of a two-step sign-in names nobody; there the gateway remembers the challenge (PKCE) of the first step for 15 minutes. If the server of a person is down, the person gets an error and never another server.
+- **The list of domains** comes from the usage worker as a file, every 3 seconds if it changed. A small Lua script in HAProxy looks for a new file every 2 seconds. So nobody needs access to HAProxy's control socket, it never restarts, and no upload or event stream breaks. A domain that moved is served by its new server within about 5 seconds.
+- **An unknown domain** goes to the first server and gets the same answer as a wrong password.
+- **The gateway refuses our own API keys,** whatever address the visitor claims, and logs only method, first part of the path, status, server and time.
+- **Two-step sign-in** needs an OAuth client at the mail server. Every server has the same one, `resellermail-webmail`. Its only redirect address is a fixed one of Bulwark that no browser ever opens, so new addresses of brands change nothing and no process needs the right to change clients. Bulwark asks to register a client; the gateway answers with this one. Bulwark shows the address of the gateway in `/api/config`; it is a name inside our network that nobody reaches from outside.
 - **Of the mail server only JMAP is reachable,** not its administration, sign-in pages or `/api`.
 - **Traefik overwrites `X-Forwarded-For`,** sets the usual security headers, and HSTS with HTTPS. Bulwark brings its own content security policy.
 - **Bulwark** runs read-only, without root and capabilities, without its administration, telemetry and update check. `WEBMAIL_SESSION_SECRET` encrypts "stay signed in"; a new one signs those people out.
@@ -116,9 +142,10 @@ flowchart LR
 | Setting of the usage worker | Development |
 |---|---|
 | `RM__WEBMAIL__SERVER_URL` | Bulwark as Traefik reaches it: `http://webmail:3000` |
-| `RM__WEBMAIL__MAIL_URL` | Stalwart as both reach it: `http://stalwart:8080` |
+| `RM__WEBMAIL__MAIL_URL` | The gateway as both reach it: `http://webmail-gateway:8080` |
 | `RM__WEBMAIL__CONFIG_DIR` | Volume for Bulwark |
 | `RM__WEBMAIL__PROXY_DIR` | Volume for Traefik |
+| `RM__WEBMAIL__DOMAINS_DIR` | Volume for the gateway |
 
 It also needs the addresses of the portals above.
 
@@ -130,6 +157,22 @@ Bulwark handles mail from strangers in the browser, so install security releases
 2. In `infrastructure/webmail/Dockerfile` change version, `BULWARK_SHA256` (from `SHA256SUMS` of the release), the sums of `LICENSE` and `NOTICE` if they changed, and the Node image if theirs did. Change the version in `scripts/build-images.sh`, and tag and `SOURCE_CODE_URL` in the Compose file.
 3. `scripts/build-images.sh webmail`, `scripts/dev-up.sh`, `node scripts/test-webmail.mjs`, and look at a brand.
 4. Staging, then production. The old image stays for the way back. Settings of users are in the volume `webmail-data`; back it up first.
+
+## A further mail server
+
+`scripts/add-node.sh <name>` sets it up and tells the servers that exist about it. It can be repeated at any time and changes no mail. `dev-up.sh` uses the same script.
+
+1. **Name:** letters and digits, such as `node02`. It never changes: it is part of the settings, the name in the platform, and the name of the route on the other servers.
+2. **Start** the server with a database of its own (`stalwart_mail_<name>`). The script creates database and role with `MAIL_PSQL`, or says which SQL to run. Set `STALWART_RECOVERY_ADMIN=recovery:<password>` on **all** mail servers meanwhile, and publish no HTTP port.
+3. **Certificate:** the own name of the server and `*.<zone>`, where the zone is `RM__MAIL_NAMES__ZONE`. The script refuses a certificate that does not cover both, and at the end shows what the servers really present. Get it with the DNS challenge, with a private key of its own on each server, so that a stolen key can be replaced on one server only. Put `<name>.crt` and `<name>.key` into the folder `MAIL_CERTIFICATES`; the script installs them. Run it again after each renewal.
+4. **Describe all servers** in `.mail-nodes`, one line each (see the top of the script), and run it with `STALWART_RECOVERY_PASSWORD`, `MAIL_TRUSTED`, `MAIL_MOVE_FROM` and `MAIL_CERTIFICATES`.
+5. **Start all mail servers without** `STALWART_RECOVERY_ADMIN`. The new keys are in `.env`: `STALWART_<NAME>_API_KEY` for the provisioning worker, `..._QUEUE_KEY` for the API, `..._MONITOR_KEY` for the monitoring worker, each as `RM__MAIL_NODES__<NAME>__API_KEY`, next to `BASE_URL` and `HOSTNAME`.
+6. **Gateway of the webmail:** add the server to `haproxy.cfg` (two places, marked there) and to its environment.
+7. Port 25 has to be open between all mail servers. Enter the address of the new one in the platform, which lists it for SPF. The reverse DNS name of the address must be the own name of the server.
+
+**`.env.move`** holds two keys for each server that open every mailbox, for the move worker only: `RM__MOVE_NODES__<NAME>__BASE_URL`, `..._API_KEY` and `..._PROVISIONING_KEY`. They work from the networks in `MAIL_MOVE_FROM` only. Give the file to no other process and start the move worker only for a move.
+
+What the script changes on the servers that exist: [08](08-stalwart-integration.md#several-mail-servers).
 
 ## Production (Phase 10)
 

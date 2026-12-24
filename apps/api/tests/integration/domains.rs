@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     internet::{Fails, TOKEN, ZONE},
-    world::{Home, Reply, World},
+    world::{Home, NODE, Reply, World},
 };
 
 pub async fn admin_of(w: &World, customer: Uuid) -> String {
@@ -1122,4 +1122,38 @@ async fn failures_at_cloudflare_are_told_apart() {
         .await
         .expect_error(409, "CONFLICT");
     assert_eq!(w.internet.zones.lock().unwrap().calls.len(), calls);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_webmail_learns_the_server_of_each_domain() {
+    let (w, _, token) = world().await;
+    let known = async || {
+        resellermail_nodes::servers_of_domains(w.auth.db())
+            .await
+            .unwrap()
+    };
+    add(&w, &token, "example.org").await.expect(201);
+    assert_eq!(known().await, []);
+    let id = active(&w, &token, "example.com").await;
+    assert_eq!(known().await, [("example.com".into(), NODE.into())]);
+    // It moved.
+    sqlx::query(
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname)
+         VALUES (gen_random_uuid(), 'nodeb', 'b.test')",
+    )
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE mail.domains SET mail_node_id =
+             (SELECT id FROM infrastructure.mail_nodes WHERE name = 'nodeb')
+         WHERE name = 'example.com'",
+    )
+    .execute(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(known().await, [("example.com".into(), "nodeb".into())]);
+    delete(&w, &token, &id).await.expect(204);
+    assert_eq!(known().await, []);
 }

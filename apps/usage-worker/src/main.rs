@@ -1,6 +1,8 @@
-//! Usage worker: writes the hosts and brands of the webmail. It has neither a
+//! Usage worker: writes the hosts and brands of the webmail, and the mail server of
+//! each domain. It has neither a
 //! key of the mail server nor one that reads emails to users.
 
+mod domains;
 mod webmail;
 
 use anyhow::Context;
@@ -16,11 +18,16 @@ async fn main() -> anyhow::Result<()> {
             .context("the webmail section is missing")?;
         let db = Db::new(pool);
         Ok(async move {
-            webmail::keep_written(&settings, async || {
-                let brands = resellermail_brands::live(&db).await?;
-                Ok(webmail::sites(brands, &portals)?)
-            })
-            .await
+            tokio::try_join!(
+                webmail::keep_written(&settings, async || {
+                    let brands = resellermail_brands::live(&db).await?;
+                    Ok(webmail::sites(brands, &portals)?)
+                }),
+                domains::keep_written(&settings.domains_dir, async || {
+                    Ok(resellermail_nodes::servers_of_domains(&db).await?)
+                }),
+            )?;
+            Ok(())
         })
     })
     .await

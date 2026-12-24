@@ -36,6 +36,20 @@ x-portals-env: &portals-env
   RM__PORTALS__WEBMAIL_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
   RM__PORTALS__BRAND_WEBMAIL_URL: "http://{brand}-mail.localhost:${DEV_WEBMAIL_PORT:-8090}"
 
+x-stalwart: &stalwart
+  <<: *logging
+  image: resellermail/stalwart:1.3.2-agpl
+  restart: unless-stopped
+  init: true
+  depends_on:
+    postgres: { condition: service_healthy }
+
+# A second mail server exists only after `dev-up.sh --nodes 2`. Empty values count
+# as absent, so without it the processes know one server.
+x-node02-env: &node02-env
+  RM__MAIL_NODES__NODE02__BASE_URL: ${STALWART_NODE02_URL:-}
+  RM__MAIL_NODES__NODE02__HOSTNAME: ${STALWART_NODE02_HOSTNAME:-}
+
 services:
   postgres:
     <<: *logging
@@ -73,10 +87,7 @@ services:
       retries: 20
 
   stalwart:
-    <<: *logging
-    image: resellermail/stalwart:1.3.2-agpl
-    restart: unless-stopped
-    init: true
+    <<: *stalwart
     environment:
       STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
       # Set by dev-up.sh for the bootstrap only, then removed.
@@ -86,13 +97,78 @@ services:
       - stalwart-data:/var/lib/stalwart
     # Never `edge`: whoever reaches its HTTP port can name any address as that of
     # the client. The published port is for scripts on this machine only.
-    networks: [mail-data, mail-admin, webmail, mail-edge]
+    networks:
+      mail-data:
+      mail-admin:
+      mail-web:
+      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.11" }
     ports:
       - "127.0.0.1:${DEV_MAIL_ADMIN_PORT:-18080}:8080"
       - "127.0.0.1:${DEV_SMTPS_PORT:-10465}:465"
       - "127.0.0.1:${DEV_IMAPS_PORT:-10993}:993"
+
+  stalwart2:
+    <<: *stalwart
+    profiles: [node02]
+    environment:
+      STALWART_DB_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
+      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
+    volumes:
+      - stalwart2-etc:/etc/stalwart
+      - stalwart2-data:/var/lib/stalwart
+    networks:
+      mail-data:
+      mail-admin:
+      mail-web:
+      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.12" }
+    ports:
+      - "127.0.0.1:${DEV_MAIL2_ADMIN_PORT:-18081}:8080"
+      - "127.0.0.1:${DEV_SMTPS2_PORT:-10466}:465"
+      - "127.0.0.1:${DEV_IMAPS2_PORT:-10994}:993"
+
+  # With two mail servers: the DNS in which they find each other. Everything it
+  # does not know goes to Mailpit.
+  mail-dns:
+    <<: *logging
+    image: docker.io/coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97
+    profiles: [node02]
+    restart: unless-stopped
+    read_only: true
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ../dns/Corefile:/etc/coredns/Corefile:ro
+      - mail-dns:/zone:ro
+    networks:
+      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.53" }
     depends_on:
-      postgres: { condition: service_healthy }
+      mail-dns-records: { condition: service_healthy }
+  mail-dns-records:
+    <<: *logging
+    image: docker.io/library/postgres:18
+    profiles: [node02]
+    restart: unless-stopped
+    init: true
+    entrypoint: ["/records.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: resellermail_platform
+      PGUSER: platform_app
+      PGPASSWORD: ${PLATFORM_APP_PASSWORD:?}
+      MAIL_ZONE: ${MAIL_NAMES_ZONE:-}
+      FIXED_NAMES: >-
+        mail.platform.test=${DEV_SUBNET:-10.213}.2.11
+        node02.platform.test=${DEV_SUBNET:-10.213}.2.12
+        mailpit=${DEV_SUBNET:-10.213}.2.25
+      OUTSIDE: ${DEV_SUBNET:-10.213}.2.128/25
+    volumes:
+      - ../dns/records.sh:/records.sh:ro
+      - mail-dns:/zone
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "test", "-s", "/zone/all"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
 
   migrate:
     <<: *logging
@@ -110,7 +186,7 @@ services:
     <<: *rust
     command: ["resellermail-api"]
     environment:
-      <<: [*rust-env, *auth-env, *portals-env]
+      <<: [*rust-env, *auth-env, *portals-env, *node02-env]
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
@@ -119,6 +195,7 @@ services:
       # With the ports 10993 and 10465 instead of 993 and 465.
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_QUEUE_KEY:-}
+      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_QUEUE_KEY:-}
       # Only reserved for us here.
       RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Checks what Razorpay reports. Without it, nothing can be paid online.
@@ -136,9 +213,10 @@ services:
     # `edge` for DNS lookups over HTTPS.
     networks: [data, mail-admin, edge]
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *node02-env]
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
+      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_API_KEY:-}
       RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Can redirect the mail of all customers, so no other process gets it.
       RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
@@ -174,22 +252,25 @@ services:
     command: ["resellermail-monitoring-worker"]
     networks: [data, mail-admin]
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *node02-env]
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
+      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_MONITOR_KEY:-}
   usage-worker:
     <<: *rust
     command: ["resellermail-usage-worker"]
     environment:
       <<: [*rust-env, *portals-env]
       RM__WEBMAIL__SERVER_URL: http://webmail:3000
-      RM__WEBMAIL__MAIL_URL: http://stalwart:8080
+      RM__WEBMAIL__MAIL_URL: http://webmail-gateway:8080
       RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
       RM__WEBMAIL__PROXY_DIR: /var/lib/resellermail/proxy
+      RM__WEBMAIL__DOMAINS_DIR: /var/lib/resellermail/domains
     volumes:
       - webmail-config:/var/lib/resellermail/webmail
       - proxy-config:/var/lib/resellermail/proxy
+      - webmail-domains:/var/lib/resellermail/domains
   notification-worker:
     <<: *rust
     command: ["resellermail-notification-worker"]
@@ -209,7 +290,9 @@ services:
     environment:
       # Lets tests refuse mail for a while, as a busy server would.
       MP_ENABLE_CHAOS: "true"
-    networks: [data, mail-edge]
+    networks:
+      data:
+      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.25" }
     ports: ["127.0.0.1:${DEV_MAILPIT_PORT:-8025}:8025"]
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
@@ -263,7 +346,7 @@ services:
     environment:
       # What the browser uses, and what the webmail itself uses for the same.
       JMAP_SERVER_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
-      JMAP_INTERNAL_SERVER_URL: http://stalwart:8080
+      JMAP_INTERNAL_SERVER_URL: http://webmail-gateway:8080
       # Hosts and brands, written by the usage worker.
       ADMIN_CONFIG_DIR: /config
       ADMIN_CONFIG_READONLY: "true"
@@ -287,6 +370,31 @@ services:
       - webmail-config:/config:ro
       - webmail-data:/app/data
     networks: [webmail]
+    depends_on:
+      webmail-gateway: { condition: service_healthy }
+      usage-worker: { condition: service_healthy }
+
+  # From the webmail to the mail server that holds the domain of the person. Never
+  # on a network of its own processes: browsers' requests end here.
+  webmail-gateway:
+    <<: *logging
+    image: docker.io/library/haproxy:3.2@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE01: stalwart
+      NODE02: ${STALWART_NODE02_URL:+stalwart2}
+    volumes:
+      - ../webmail/gateway:/usr/local/etc/haproxy:ro
+      - webmail-domains:/domains:ro
+    networks: [webmail, mail-web]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8404 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     depends_on:
       stalwart: { condition: service_healthy }
       usage-worker: { condition: service_healthy }
@@ -339,12 +447,18 @@ networks:
   web:
     ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.3.0/24", gateway: "${DEV_SUBNET:-10.213}.3.1" }] }
   webmail: { internal: true }
+  # From the webmail to the mail servers, for the gateway only.
+  mail-web: { internal: true }
 
 volumes:
   postgres:
   redis:
   stalwart-etc:
   stalwart-data:
+  stalwart2-etc:
+  stalwart2-data:
+  mail-dns:
   webmail-config:
   webmail-data:
   proxy-config:
+  webmail-domains:
