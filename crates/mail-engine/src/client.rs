@@ -13,12 +13,26 @@ use serde_json::{Value, json};
 
 use crate::MailError;
 
-const USING: [&str; 2] = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"];
+const MANAGEMENT: &[&str] = &["urn:ietf:params:jmap:core", "urn:stalwart:jmap"];
+/// Also what is in the mailboxes.
+const CONTENT: &[&str] = &[
+    "urn:ietf:params:jmap:core",
+    "urn:stalwart:jmap",
+    "urn:ietf:params:jmap:mail",
+    "urn:ietf:params:jmap:submission",
+    "urn:ietf:params:jmap:vacationresponse",
+    "urn:ietf:params:jmap:sieve",
+    "urn:ietf:params:jmap:contacts",
+    "urn:ietf:params:jmap:calendars",
+    "urn:ietf:params:jmap:filenode",
+    "urn:ietf:params:jmap:blob",
+];
 
 pub(crate) struct JmapClient {
     http: reqwest::Client,
-    endpoint: String,
+    base_url: String,
     api_key: SecretString,
+    using: &'static [&'static str],
 }
 
 #[derive(Deserialize)]
@@ -38,6 +52,8 @@ pub(crate) struct SetError {
     pub object_id: Option<ObjectRef>,
     #[serde(default)]
     pub linked_objects: Vec<ObjectRef>,
+    /// Of a folder, where objects of the management name `object_id`.
+    pub existing_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,13 +64,13 @@ pub(crate) struct ObjectRef {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct SetResponse {
-    created: HashMap<String, Value>,
-    updated: HashMap<String, Value>,
-    destroyed: Vec<String>,
-    not_created: HashMap<String, SetError>,
-    not_updated: HashMap<String, SetError>,
-    not_destroyed: HashMap<String, SetError>,
+pub(crate) struct SetResponse {
+    pub created: HashMap<String, Value>,
+    pub updated: HashMap<String, Value>,
+    pub destroyed: Vec<String>,
+    pub not_created: HashMap<String, SetError>,
+    pub not_updated: HashMap<String, SetError>,
+    pub not_destroyed: HashMap<String, SetError>,
 }
 
 #[derive(Deserialize)]
@@ -102,12 +118,33 @@ impl JmapClient {
         api_key: SecretString,
         ca_certificate: Option<&[u8]>,
     ) -> Result<Self, MailError> {
+        let timeout = Duration::from_secs(30);
+        Self::build(base_url, api_key, ca_certificate, MANAGEMENT, timeout)
+    }
+
+    /// For the content of mailboxes too, with time for large messages.
+    pub fn for_content(
+        base_url: &str,
+        api_key: SecretString,
+        ca_certificate: Option<&[u8]>,
+    ) -> Result<Self, MailError> {
+        let timeout = Duration::from_secs(110);
+        Self::build(base_url, api_key, ca_certificate, CONTENT, timeout)
+    }
+
+    fn build(
+        base_url: &str,
+        api_key: SecretString,
+        ca_certificate: Option<&[u8]>,
+        using: &'static [&'static str],
+        timeout: Duration,
+    ) -> Result<Self, MailError> {
         let setup = |e: reqwest::Error| MailError::Protocol(format!("HTTP client setup: {e}"));
         // Redirects and environment proxies are off so that the key is only
         // ever sent to the configured mail node.
         let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(30))
+            .timeout(timeout)
             .redirect(redirect::Policy::none())
             .no_proxy();
         if let Some(pem) = ca_certificate {
@@ -116,37 +153,29 @@ impl JmapClient {
         }
         Ok(Self {
             http: builder.build().map_err(setup)?,
-            endpoint: format!("{}/jmap/", base_url.trim_end_matches('/')),
+            base_url: base_url.trim_end_matches('/').to_owned(),
             api_key,
+            using,
         })
     }
 
     /// Bodies can hold passwords, so neither they nor raw responses are logged.
-    async fn call<T: serde::de::DeserializeOwned>(
+    pub async fn call<T: serde::de::DeserializeOwned>(
         &self,
         method: &str,
         arguments: Value,
     ) -> Result<T, MailError> {
         let response = self
             .http
-            .post(&self.endpoint)
+            .post(format!("{}/jmap/", self.base_url))
             .bearer_auth(self.api_key.expose_secret())
             .header(header::ACCEPT, "application/json")
-            .json(&json!({"using": USING, "methodCalls": [[method, arguments, "0"]]}))
+            .json(&json!({"using": self.using, "methodCalls": [[method, arguments, "0"]]}))
             .send()
             .await
             .map_err(transport)?;
 
-        match response.status() {
-            StatusCode::OK => {}
-            StatusCode::UNAUTHORIZED => return Err(MailError::Unauthorized),
-            StatusCode::FORBIDDEN => return Err(MailError::Forbidden("HTTP 403".into())),
-            status if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() => {
-                return Err(MailError::Unavailable(format!("HTTP {status}")));
-            }
-            status => return Err(MailError::Protocol(format!("HTTP {status}"))),
-        }
-
+        check_status(response.status())?;
         let envelope: Envelope = response.json().await.map_err(transport)?;
         let (name, result, _) = envelope
             .method_responses
@@ -164,6 +193,64 @@ impl JmapClient {
         }
         serde_json::from_value(result)
             .map_err(|e| MailError::Protocol(format!("{method} response: {e}")))
+    }
+
+    /// Creates, updates or destroys objects of one mailbox. `arguments` must be
+    /// an object.
+    pub async fn change(
+        &self,
+        object: &str,
+        account: &str,
+        mut arguments: Value,
+    ) -> Result<SetResponse, MailError> {
+        arguments["accountId"] = account.into();
+        self.call(&format!("{object}/set"), arguments).await
+    }
+
+    /// `None` if it is gone.
+    pub async fn download(&self, account: &str, blob: &str) -> Result<Option<Vec<u8>>, MailError> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/jmap/download/{account}/{blob}/x?accept=application/octet-stream",
+                self.base_url
+            ))
+            .bearer_auth(self.api_key.expose_secret())
+            .send()
+            .await
+            .map_err(transport)?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        check_status(response.status())?;
+        let bytes = response.bytes().await.map_err(transport)?;
+        Ok(Some(bytes.into()))
+    }
+
+    /// Returns the blob ID.
+    pub async fn upload(
+        &self,
+        account: &str,
+        content: Vec<u8>,
+        media_type: &str,
+    ) -> Result<String, MailError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Uploaded {
+            blob_id: String,
+        }
+        let response = self
+            .http
+            .post(format!("{}/jmap/upload/{account}/", self.base_url))
+            .bearer_auth(self.api_key.expose_secret())
+            .header(header::CONTENT_TYPE, media_type)
+            .body(content)
+            .send()
+            .await
+            .map_err(transport)?;
+        check_status(response.status())?;
+        let uploaded: Uploaded = response.json().await.map_err(transport)?;
+        Ok(uploaded.blob_id)
     }
 
     pub async fn get<T: serde::de::DeserializeOwned>(
@@ -334,6 +421,17 @@ pub(crate) fn ignore_missing(result: Result<(), MailError>) -> Result<(), MailEr
     match result {
         Err(MailError::NotFound) => Ok(()),
         other => other,
+    }
+}
+
+fn check_status(status: StatusCode) -> Result<(), MailError> {
+    match status {
+        status if status.is_success() => Ok(()),
+        StatusCode::UNAUTHORIZED => Err(MailError::Unauthorized),
+        StatusCode::FORBIDDEN => Err(MailError::Forbidden("HTTP 403".into())),
+        StatusCode::TOO_MANY_REQUESTS => Err(MailError::Unavailable(format!("HTTP {status}"))),
+        status if status.is_server_error() => Err(MailError::Unavailable(format!("HTTP {status}"))),
+        status => Err(MailError::Protocol(format!("HTTP {status}"))),
     }
 }
 

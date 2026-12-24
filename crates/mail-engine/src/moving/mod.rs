@@ -1,0 +1,195 @@
+//! [`Mover`] for two Stalwart servers.
+//!
+//! What this relies on was tried on running servers of version 1.3.2 and is in
+//! `docs/08-stalwart-integration.md`, "Moving a domain".
+
+mod domain;
+mod items;
+mod keys;
+mod mail;
+mod rest;
+mod secrets;
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
+
+use secrecy::SecretString;
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+use crate::{
+    Comparison, CopyStep, EngineDomainId, MailError, MoveItem, MoveJob, Mover, Movers, Progress,
+    StalwartEngine, client::JmapClient, stalwart::normalize_domain,
+};
+use keys::ShortKey;
+
+/// Access to one server.
+pub struct MoveNode {
+    /// As in the settings of the platform, and as the other servers call their
+    /// route to it.
+    pub name: String,
+    pub base_url: String,
+    /// Can open every mailbox. Used only to create and destroy short-lived keys.
+    pub move_key: SecretString,
+    /// The normal key of the platform for this server.
+    pub provisioning_key: SecretString,
+    /// An extra trusted CA in PEM format.
+    pub ca_certificate: Option<Vec<u8>>,
+}
+
+struct Node {
+    name: String,
+    base_url: String,
+    ca_certificate: Option<Vec<u8>>,
+    /// With the permanent key.
+    permanent: JmapClient,
+    engine: StalwartEngine,
+    /// Held while the server reveals secrets, so that nobody ends it for another.
+    revealing: Arc<Mutex<()>>,
+}
+
+/// Pairs of messages, one on each server, whose content was found equal. A
+/// message never changes, so this stays true, and large mailboxes need not be
+/// read as a whole each time.
+type Verified = Arc<Mutex<HashMap<Uuid, HashSet<u128>>>>;
+
+pub struct StalwartMovers {
+    nodes: BTreeMap<String, Arc<Node>>,
+    verified: Verified,
+}
+
+impl StalwartMovers {
+    pub fn new(nodes: Vec<MoveNode>) -> Result<Self, MailError> {
+        let nodes = nodes
+            .into_iter()
+            .map(|node| {
+                let ca = node.ca_certificate.as_deref();
+                let opened = Node {
+                    permanent: JmapClient::for_content(&node.base_url, node.move_key, ca)?,
+                    engine: StalwartEngine::new(&node.base_url, node.provisioning_key, ca)?,
+                    name: node.name.clone(),
+                    base_url: node.base_url,
+                    ca_certificate: node.ca_certificate,
+                    revealing: Arc::default(),
+                };
+                Ok((node.name, Arc::new(opened)))
+            })
+            .collect::<Result<_, MailError>>()?;
+        Ok(Self {
+            nodes,
+            verified: Verified::default(),
+        })
+    }
+
+    fn node(&self, name: &str) -> Result<Arc<Node>, MailError> {
+        let missing = || MailError::Conflict(format!("no settings for the mail server {name}"));
+        self.nodes.get(name).cloned().ok_or_else(missing)
+    }
+}
+
+#[async_trait::async_trait]
+impl Movers for StalwartMovers {
+    async fn tidy(&self) -> Result<(), MailError> {
+        // All servers get their turn, also if one is away.
+        let mut result = Ok(());
+        for node in self.nodes.values() {
+            if let Err(error) = node.tidy().await {
+                tracing::error!(node = node.name, %error, "cannot take back what an earlier move left");
+                result = Err(error);
+            }
+        }
+        result
+    }
+
+    async fn open(&self, job: &MoveJob) -> Result<Box<dyn Mover>, MailError> {
+        let mover = StalwartMover {
+            source: self.node(&job.source)?,
+            target: self.node(&job.target)?,
+            tag: Uuid::new_v4().simple().to_string(),
+            job: MoveJob {
+                domain: normalize_domain(&job.domain)?,
+                ..job.clone()
+            },
+            keys: Mutex::default(),
+            verified: self.verified.clone(),
+        };
+        if let Err(error) = mover.check_servers_differ().await {
+            // The keys end by themselves if this fails.
+            let _ = mover.end().await;
+            return Err(error);
+        }
+        Ok(Box::new(mover))
+    }
+}
+
+struct StalwartMover {
+    job: MoveJob,
+    /// In the names of all keys of this mover.
+    tag: String,
+    source: Arc<Node>,
+    target: Arc<Node>,
+    keys: Mutex<Vec<ShortKey>>,
+    verified: Verified,
+}
+
+#[async_trait::async_trait]
+impl Mover for StalwartMover {
+    async fn prepare_domain(&self) -> Result<EngineDomainId, MailError> {
+        self.prepare_domain_().await
+    }
+    async fn switch_target(&self, enabled: bool) -> Result<(), MailError> {
+        self.switch_target_(enabled).await
+    }
+    async fn check_item(&self, item: &MoveItem) -> Result<Option<&'static str>, MailError> {
+        self.check_item_(item).await
+    }
+    async fn prepare_item(&self, item: &MoveItem) -> Result<String, MailError> {
+        self.prepare_item_(item).await
+    }
+    async fn drop_item(&self, item: &MoveItem) -> Result<(), MailError> {
+        self.verified.lock().await.remove(&item.id);
+        self.drop_item_(item).await
+    }
+    async fn copy(&self, item: &MoveItem, _: &Progress) -> Result<CopyStep, MailError> {
+        self.copy_mail(item).await
+    }
+    async fn copy_rest(&self, item: &MoveItem) -> Result<(), MailError> {
+        self.copy_others(item).await
+    }
+    async fn compare(&self, item: &MoveItem) -> Result<Comparison, MailError> {
+        self.compare_(item).await
+    }
+    async fn finish_item(&self, item: &MoveItem) -> Result<(), MailError> {
+        self.verified.lock().await.remove(&item.id);
+        self.finish_item_(item).await
+    }
+    async fn silence(&self, item: &MoveItem, silent: bool) -> Result<(), MailError> {
+        self.silence_(item, silent).await
+    }
+    async fn redirect(&self) -> Result<(), MailError> {
+        self.redirect_().await
+    }
+    async fn settled(&self) -> Result<bool, MailError> {
+        self.settled_().await
+    }
+    async fn count_source(&self, item: &MoveItem) -> Result<u64, MailError> {
+        self.count_source_(item).await
+    }
+    async fn drained(&self) -> Result<bool, MailError> {
+        self.drained_().await
+    }
+    async fn clean_item(&self, item: &MoveItem) -> Result<(), MailError> {
+        self.clean_item_(item).await
+    }
+    async fn clean_source(&self) -> Result<(), MailError> {
+        self.clean_source_().await
+    }
+    async fn drop_target(&self) -> Result<(), MailError> {
+        self.drop_target_().await
+    }
+    async fn end(&self) -> Result<(), MailError> {
+        self.end_keys().await
+    }
+}

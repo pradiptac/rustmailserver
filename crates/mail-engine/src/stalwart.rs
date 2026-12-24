@@ -45,15 +45,15 @@ const MANAGED: [&str; 6] = [
 ];
 
 pub struct StalwartEngine {
-    client: JmapClient,
+    pub(crate) client: JmapClient,
 }
 
 #[derive(Deserialize)]
-struct RawDomain {
-    id: String,
-    name: String,
-    enable: bool,
-    description: Option<String>,
+pub(crate) struct RawDomain {
+    pub id: String,
+    pub name: String,
+    pub enable: bool,
+    pub description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -128,7 +128,7 @@ type PermissionSet = BTreeMap<String, bool>;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "@type")]
-enum Permissions {
+pub(crate) enum Permissions {
     Inherit,
     #[serde(rename_all = "camelCase")]
     Merge {
@@ -149,7 +149,7 @@ enum Permissions {
 impl Permissions {
     /// Changes only the permissions in [`MANAGED`] and keeps any other
     /// customisation of the account.
-    fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
+    pub fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
         let blocked: &[&str] = match access {
             AccountAccess::Full => &[],
             AccountAccess::NoSending => &[EMAIL_SEND],
@@ -166,12 +166,17 @@ impl Permissions {
             .into_iter()
             .filter_map(|(on, name)| (!on).then_some(name));
         let blocked: Vec<&str> = blocked.iter().copied().chain(unwanted).collect();
-        let apply = |mut disabled: PermissionSet| {
-            disabled.retain(|name, _| !MANAGED.contains(&name.as_str()));
-            disabled.extend(blocked.iter().map(|p| ((*p).to_owned(), true)));
-            disabled
+        self.disabling(&MANAGED, &blocked)
+    }
+
+    /// Of the permissions in `decided`, exactly those in `disabled` are off.
+    pub fn disabling(self, decided: &[&str], disabled: &[&str]) -> Self {
+        let apply = |mut current: PermissionSet| {
+            current.retain(|name, _| !decided.contains(&name.as_str()));
+            current.extend(disabled.iter().map(|p| ((*p).to_owned(), true)));
+            current
         };
-        let (enabled_permissions, disabled) = match self {
+        let (enabled_permissions, current) = match self {
             Self::Replace {
                 enabled_permissions,
                 disabled_permissions,
@@ -187,7 +192,7 @@ impl Permissions {
                 disabled_permissions,
             } => (enabled_permissions, disabled_permissions),
         };
-        let disabled_permissions = apply(disabled);
+        let disabled_permissions = apply(current);
         if enabled_permissions.is_empty() && disabled_permissions.is_empty() {
             Self::Inherit
         } else {
@@ -230,7 +235,7 @@ fn invalid(property: &str, message: &str) -> MailError {
 }
 
 /// Queries match names exactly, so names must be in the server's form.
-fn normalize_domain(name: &str) -> Result<String, MailError> {
+pub(crate) fn normalize_domain(name: &str) -> Result<String, MailError> {
     let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
     if name.is_empty() || !name.is_ascii() {
         return Err(invalid(
@@ -241,7 +246,7 @@ fn normalize_domain(name: &str) -> Result<String, MailError> {
     Ok(name)
 }
 
-fn normalize_local_part(name: &str) -> Result<String, MailError> {
+pub(crate) fn normalize_local_part(name: &str) -> Result<String, MailError> {
     let name = name.trim().to_lowercase();
     if name.is_empty() || name.contains('@') {
         return Err(invalid("name", "expected the part of the address before @"));
@@ -257,10 +262,26 @@ fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
     Ok(quota_bytes)
 }
 
-const OWNER_MARKER: &str = "resellermail:";
+pub(crate) const OWNER_MARKER: &str = "resellermail:";
 
-fn owner_marker(owner_ref: Uuid) -> String {
+pub(crate) fn owner_marker(owner_ref: Uuid) -> String {
     format!("{OWNER_MARKER}{owner_ref}")
+}
+
+/// Whether the server made up this address for a mailbox, to hide the real one.
+/// After a move it is an alias that the platform does not know: a masked address
+/// belongs to one server, and another cannot be told to use it again.
+pub(crate) fn is_masked(local_part: &str) -> bool {
+    // `<prefix>.<number>`, the number in base 36 from three parts: its ID with 64
+    // bits, and with 32 bits each the time that it lasts and a checksum.
+    let Some((prefix, number)) = local_part.split_once('.') else {
+        return false;
+    };
+    let Ok(number) = u128::from_str_radix(number, 36) else {
+        return false;
+    };
+    let [a, b, lasts, checksum] = [96, 64, 32, 0].map(|shift| (number >> shift) as u32);
+    !prefix.is_empty() && number != 0 && checksum == a ^ b ^ lasts
 }
 
 /// Stalwart encodes sets as objects whose values are `true`.
@@ -302,7 +323,7 @@ impl StalwartEngine {
         })
     }
 
-    async fn lookup_domain(&self, name: &str) -> Result<Option<RawDomain>, MailError> {
+    pub(crate) async fn lookup_domain(&self, name: &str) -> Result<Option<RawDomain>, MailError> {
         let ids = self
             .client
             .query("Domain", json!({"name": name}), 1)
@@ -578,11 +599,13 @@ impl MailEngine for StalwartEngine {
         if current.quotas.get("maxDiskQuota") != Some(&quota) {
             patch.insert("quotas/maxDiskQuota".into(), quota.into());
         }
-        let wanted: BTreeSet<String> = settings
+        let mut wanted: BTreeSet<String> = settings
             .aliases
             .iter()
             .map(|name| normalize_local_part(name))
             .collect::<Result<_, _>>()?;
+        let names = current.aliases.values().map(|alias| alias.name.clone());
+        wanted.extend(names.filter(|name| is_masked(name)));
         let same_domain = |alias: &RawAlias| alias.enable && alias.domain_id == current.domain_id;
         let existing: BTreeSet<String> = current
             .aliases
@@ -850,6 +873,24 @@ mod tests {
                 "disabledPermissions": {"authenticate": true, "emailSend": true}
             })
         );
+    }
+
+    #[test]
+    fn masked_addresses_are_recognised() {
+        // Made by a server.
+        assert!(is_masked("shop.aa9b6bjp1m26vgqwbwov3wpp"));
+        assert!(is_masked("xeurfws6knmqiej8.aa9b6bo5gb6qaoerdlvs4y9i"));
+        for name in [
+            "shop",
+            "shop.",
+            ".abc",
+            "john.smith",
+            "john.0",
+            "a.b.c",
+            "john.1a",
+        ] {
+            assert!(!is_masked(name), "{name}");
+        }
     }
 
     #[test]

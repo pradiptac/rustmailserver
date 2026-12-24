@@ -17,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 time.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 uuid.workspace = true
 
@@ -25,5 +26,4 @@ anyhow.workspace = true
 argon2.workspace = true
 lettre = { workspace = true, features = ["rustls", "aws-lc-rs", "rustls-native-certs"] }
 native-tls = "0.2"
-tokio.workspace = true
 wiremock = "0.6"
