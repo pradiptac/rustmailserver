@@ -64,7 +64,7 @@ function Attention({ figures }: { figures: Figures }) {
         <ul className="-my-2 divide-y divide-base-300">
           {urgent.map(({ id, summary, action }) => <Task key={id} href="/alarms" bad title={summary} hint={action} />)}
           {unknown && <Task href="/alarms" bad={false} title="The alarms could not be read" hint="There may be more that is wrong." />}
-          {others > 0 && <Task href="/alarms" bad={false} title={some(others, "important alarm is open", "important alarms are open")} hint="They do not have to be solved at once, but soon." />}
+          {others > 0 && <Task href="/alarms" bad={false} title={some(others, "important alarm is open", "important alarms are open")} hint="Not urgent, but to be solved soon." />}
           {open.map(({ count, bad, href, one, many, hint }) => <Task key={one} href={href} bad={bad} title={some(count, one, many)} hint={hint} />)}
         </ul>
       )}
