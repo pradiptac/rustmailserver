@@ -313,7 +313,7 @@ compose up -d --wait stalwart >/dev/null 2>&1
 [[ "$report" == *' 200' ]] || fail "stopping the mail server made the API unready: $report"
 pass "the API stays ready without the mail server"
 # What the monitoring collects.
-compose exec -T api curl -sf http://127.0.0.1:9000/metrics | grep -q '^resellermail_component_up{component="postgres"} 1' \
+grep -q '^resellermail_component_up{component="postgres"} 1' <<<"$(compose exec -T api curl -sf http://127.0.0.1:9000/metrics)" \
   || fail "the API shows no metrics"
 [[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$api/metrics")" == 404 ]] || fail "metrics on the public port"
 pass "metrics are offered on their own port only"
