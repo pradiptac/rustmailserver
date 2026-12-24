@@ -6,10 +6,11 @@ import { may } from "@resellermail/portal/lib/roles";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useOpenAlarms } from "../alarms/parts";
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { Loading, PageHeader } from "@resellermail/portal/components/ui";
 import { call, errorText } from "@resellermail/portal/lib/session";
-import type { Dashboard } from "@resellermail/portal/lib/api-types";
+import type { Dashboard, ServiceAlert } from "@resellermail/portal/lib/api-types";
 import type { ComponentStatus, PlatformHealth } from "@resellermail/portal/server/health";
 
 const SECONDS = 15;
@@ -22,8 +23,8 @@ const COMPONENTS: Record<string, { name: string; purpose: string }> = {
 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
-/** The worst that is known. `nodes` is null if they could not be read, and absent for who may not see them. */
-function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undefined) {
+/** The worst that is known. `nodes` and `alarms` are null if they could not be read, and absent for who may not see them. */
+function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undefined, alarms: ServiceAlert[] | null | undefined) {
   if (!health.reachable) {
     return {
       tone: "alert-error",
@@ -41,15 +42,23 @@ function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undef
       detail: "Some operations will fail until this is resolved.",
     };
   }
-  if (nodes === null) {
-    return { tone: "alert-warning", title: "The state of the mail servers is not known", detail: "All other services are running." };
-  }
   if (nodes?.down) {
     return {
       tone: "alert-error",
       title: some(nodes.down, "mail server is down", "mail servers are down"),
       detail: "Mailboxes there cannot be reached. All other services are running.",
     };
+  }
+  const urgent = alarms?.filter(({ severity }) => severity === "urgent") ?? [];
+  if (urgent[0]) {
+    return {
+      tone: "alert-error",
+      title: some(urgent.length, "urgent alarm is open", "urgent alarms are open"),
+      detail: urgent.length === 1 ? urgent[0].summary : "Look at the alarms: each says what to do first.",
+    };
+  }
+  if (nodes === null) {
+    return { tone: "alert-warning", title: "The state of the mail servers is not known", detail: "All other services are running." };
   }
   if (nodes?.unknown) {
     return {
@@ -58,11 +67,21 @@ function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undef
       detail: "The monitoring may have stopped. All other services are running.",
     };
   }
-  if (nodes?.maintenance) {
+  if (nodes?.maintenance && !alarms?.length && alarms !== null) {
     return {
       tone: "alert-info",
       title: some(nodes.maintenance, "mail server is in maintenance", "mail servers are in maintenance"),
       detail: "Mailboxes there may not be reachable, and nobody is warned. All other services are running.",
+    };
+  }
+  if (alarms === null) {
+    return { tone: "alert-warning", title: "The alarms could not be read", detail: "All services are running, but something else may be wrong." };
+  }
+  if (alarms?.length) {
+    return {
+      tone: "alert-warning",
+      title: some(alarms.length, "alarm is open", "alarms are open"),
+      detail: "Nothing is down, but something has to be looked at soon.",
     };
   }
   return { tone: "alert-success", title: "All services are running", detail: null };
@@ -77,12 +96,19 @@ function StatusBadge({ status }: { status: ComponentStatus }) {
 }
 
 /** What customers' mail depends on. Moves and DNS entries only appear when there is something to say. */
-function Mail({ figures: { mail_nodes: nodes, mail_moves: moves, mail_names: names } }: { figures: Dashboard }) {
+function Mail({ figures: { mail_nodes: nodes, mail_moves: moves, mail_names: names }, alarms }: { figures: Dashboard; alarms: ServiceAlert[] }) {
   if (!nodes) return null;
   const { up, down, unknown, maintenance, new: fresh } = nodes;
   const used = up + down + unknown;
   const list = (parts: (string | false)[]) => parts.filter(Boolean).join("; ");
+  const urgent = alarms.filter(({ severity }) => severity === "urgent").length;
   const rows = [
+    alarms.length > 0 && {
+      name: "Alarms",
+      href: "/alarms",
+      text: list([urgent > 0 && `${number(urgent)} urgent`, alarms.length > urgent && `${number(alarms.length - urgent)} important`]),
+      badge: urgent > 0 ? ["badge-error", "Urgent"] : ["badge-warning", "Look at them"],
+    },
     {
       name: "Mail servers",
       href: "/mail-nodes",
@@ -128,6 +154,7 @@ function Mail({ figures: { mail_nodes: nodes, mail_moves: moves, mail_names: nam
 export function Status() {
   const mail = may(useMe(), "mail-nodes:read");
   const figures = useApi("/api/v1/summary", mail ? {} : null, () => 30_000);
+  const alarms = useOpenAlarms();
   const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -154,14 +181,14 @@ export function Status() {
   const rows: [string, ComponentStatus][] = health?.reachable
     ? [["api", "up"], ...Object.entries(health.components)]
     : [];
-  // Without the mail servers nobody can say that all is well.
-  const complete = !mail || figures.data || figures.error || health?.reachable === false;
+  // Without the mail servers and the alarms nobody can say that all is well.
+  const complete = health?.reachable === false || ((!mail || figures.data || figures.error) && !alarms.loading);
   const nodes = mail ? (figures.data?.mail_nodes ?? null) : undefined;
-  const result = health && complete ? headline(health, figures.error ? null : nodes) : null;
+  const result = health && complete ? headline(health, figures.error ? null : nodes, !alarms.allowed ? undefined : alarms.error && !alarms.data?.length ? null : alarms.data) : null;
   return (
     <>
       <PageHeader title="System status">
-        <button type="button" className="btn btn-sm btn-outline" onClick={() => { void load(); void figures.reload(); }}>
+        <button type="button" className="btn btn-sm btn-outline" onClick={() => { void load(); void figures.reload(); void alarms.reload(); }}>
           Check again
         </button>
       </PageHeader>
@@ -190,7 +217,7 @@ export function Status() {
           ))}
         </ul>
       )}
-      {figures.data && <Mail figures={figures.data} />}
+      {figures.data && <Mail figures={figures.data} alarms={alarms.data ?? []} />}
     </>
   );
 }

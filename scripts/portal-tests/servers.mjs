@@ -1,4 +1,4 @@
-// Several mail servers and moves in every state, for the tests of the portals.
+// Several mail servers, moves in every state, alarms and backups, for the tests of the portals.
 // They are only rows in the database of the development system. What it knows about
 // its real servers, one or two, is set aside in tables of its own and comes back.
 // The provisioning worker rests meanwhile: it would ask the mail server for domains
@@ -22,6 +22,9 @@ const domains = `SELECT id FROM mail.domains WHERE name LIKE '${DOMAINS}'`;
 const moves = `SELECT id FROM infrastructure.mail_moves WHERE domain_id IN (${domains})`;
 
 const CLEAR = `
+  DELETE FROM monitoring.service_alerts WHERE fingerprint LIKE 'portal-test-%';
+  DELETE FROM infrastructure.backup_jobs WHERE server IN (SELECT name FROM infrastructure.mail_nodes WHERE name LIKE 'test%');
+  DELETE FROM infrastructure.backup_servers WHERE server IN (SELECT name FROM infrastructure.mail_nodes WHERE name LIKE 'test%');
   DELETE FROM infrastructure.mail_move_items WHERE move_id IN (${moves});
   DELETE FROM infrastructure.mail_moves WHERE id IN (${moves});
   DELETE FROM infrastructure.mail_names WHERE domain_id IN (${domains}) OR name = '_spf.${ZONE}';
@@ -161,6 +164,33 @@ const WORLD = [
    ON CONFLICT (single) DO UPDATE SET instance = NULL, nodes = excluded.nodes;`,
   `INSERT INTO infrastructure.mail_names (name, type, value, state) VALUES ('_spf.${ZONE}', 'TXT', 'v=spf1 ip4:198.51.100.9 ip4:198.51.100.21 -all', 'missing');`,
 ];
+/** Seen in the future, so that the monitoring worker does not end them meanwhile. */
+const alarm = (key, name, severity, summary, action, began, ended = "NULL", unknown = false) => `
+  INSERT INTO monitoring.service_alerts (id, fingerprint, name, severity, summary, action, labels, started_at, seen_at, resolved_at, end_unknown)
+  VALUES (uuidv7(), 'portal-test-${key}', '${name}', '${severity}', '${summary}', '${action}', '{"node": "testfull"}', now() - interval '${began}',
+          now() + interval '1 day', ${ended === "NULL" ? ended : `now() - interval '${ended}'`}, ${unknown});`;
+const job = (server, kind, ago, error, seconds = 40) => `
+  INSERT INTO infrastructure.backup_jobs (server, kind, result, started_at, finished_at, stored_bytes, error)
+  VALUES ('${server}', '${kind}', '${error ? "failed" : "ok"}', now() - interval '${ago}' - interval '${seconds} seconds', now() - interval '${ago}',
+          3221225472, ${error ? `'${error}'` : "NULL"});`;
+const backups = (server, reported, log, waiting) => `
+  INSERT INTO infrastructure.backup_servers (server, reported_at, log_archived_until, log_files_waiting, oldest_restorable, newest_restorable, stored_bytes, storage_bytes, next_backup_at)
+  VALUES ('${server}', now() ${reported}, now() - interval '${log}', ${waiting}, now() - interval '29 days', now() - interval '${log}', 3221225472, 12000000000, now() + interval '9 hours');`;
+
+/** `testeast` is well, `testold` was never tried, `testfull` has every trouble, and `testnew` never had a backup. */
+const WATCHED = [
+  alarm("down", "MailServerDown", "urgent", "The mail server testfull is down, so its customers have no mail.",
+    "Look at the state and the log of the mail server, and at the free disk space of its machine.", "25 minutes"),
+  alarm("queue", "MailQueueGrowing", "important", "Many messages wait on the mail server testold (412), and they do not get fewer.",
+    "Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there.", "3 minutes"),
+  alarm("disk", "DiskFilling", "important", "A disk of the machine testold (/dev/sda1) is 91% full.", "Find what grows, and make room.", "9 days", "8 days"),
+  alarm("api", "ApiDown", "urgent", "The API does not answer, so nobody can use the portals.", "Look at the container api.", "3 days", "70 hours", true),
+  backups("testeast", "+ interval '1 day'", "1 minute", 0), job("testeast", "full", "5 days", null, 340), job("testeast", "test_restore", "2 days", null, 95),
+  job("testeast", "log_check", "5 hours"), job("testeast", "differential", "5 hours"),
+  backups("testold", "+ interval '1 day'", "1 minute", 1), job("testold", "full", "6 hours"),
+  backups("testfull", "- interval '3 hours'", "3 hours", 140), job("testfull", "full", "3 days"), job("testfull", "test_restore", "1 day", "not_the_same"),
+  job("testfull", "differential", "4 hours", "storage"),
+];
 export const setZone = (zone, more = "") =>
   sql(`UPDATE infrastructure.mail_zone SET zone = ${zone ? `'${zone}'` : "NULL"}, last_run_at = now()${more};`);
 
@@ -180,7 +210,7 @@ export function manyServers() {
     }
   };
   try {
-    sql(`BEGIN; ${CLEAR} ${RESTORE} CREATE SCHEMA portal_tests; ${KEEP} ${NODES} ${CHECKS} ${WORLD.join("\n")} COMMIT;`);
+    sql(`BEGIN; ${CLEAR} ${RESTORE} CREATE SCHEMA portal_tests; ${KEEP} ${NODES} ${CHECKS} ${WORLD.join("\n")} ${WATCHED.join("\n")} COMMIT;`);
     setZone(ZONE);
   } catch (error) {
     end();
