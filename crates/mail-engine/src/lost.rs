@@ -38,6 +38,8 @@ pub trait LostMailbox: Send + Sync {
     async fn bring_back(&self) -> Result<Brought, MailError>;
     /// Messages added so far, also by a `bring_back` that failed.
     fn brought(&self) -> u64;
+    /// Lets a running `bring_back` end with an error after the messages that are on their way.
+    fn stop(&self);
     /// Destroys the short-lived keys. Those that a killed process has left go when the
     /// next one starts, or end by themselves.
     async fn end(&self) -> Result<(), MailError>;

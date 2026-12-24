@@ -5,6 +5,7 @@
 mod after;
 mod backups;
 mod decide;
+mod lost_mail;
 mod mail;
 mod platform;
 
@@ -14,6 +15,7 @@ pub use after::{
 };
 pub use backups::{BackupJob, BackupKind, BackupResult, BackupServer, Backups, JobFilter, LastJob};
 pub use decide::{Adopted, Place};
+pub use lost_mail::{LostMail, Place as MailboxPlace, Request};
 
 use resellermail_mail_engine::MailError;
 use resellermail_rbac::RbacError;

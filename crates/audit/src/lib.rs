@@ -84,6 +84,12 @@ actions! {
     MailboxSendingAllowed = "mailbox.sending_allowed", "security";
     AbuseCaseChanged = "abuse_case.changed", "security";
     AbuseCaseClosed = "abuse_case.closed", "security";
+    // An administrator brought mail back from a backup. The first one is written before the
+    // backup is opened; without one of the others it was cut off. The customer reads the
+    // reason.
+    MailboxMailRestoreStarted = "mailbox.mail_restore_started", "admin";
+    MailboxMailRestored = "mailbox.mail_restored", "admin";
+    MailboxMailRestoreFailed = "mailbox.mail_restore_failed", "admin";
     MailboxesImported = "mailbox.imported", "admin";
     ForwarderCreated = "forwarder.created", "admin";
     ForwarderChanged = "forwarder.changed", "admin";

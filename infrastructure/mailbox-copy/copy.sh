@@ -6,13 +6,22 @@
 # Reads the new password of the mail server's role from COPY_DB_PASSWORD.
 set -euo pipefail
 data="${PGBACKREST_PG1_PATH:?}" socket=/tmp/socket log=/tmp/postgres.log
+began="$(date +%s)"
 restore-database.sh restore "$(cat /proc/sys/kernel/random/uuid)" "$1" "$2" "${@:3}"
-. storage.sh
 copied="$(date +%s)"
+. storage.sh
 install -d -o postgres -m 0700 "$socket"
 # Nobody needs this copy after a power cut.
 options=(-c listen_addresses= -c "unix_socket_directories=$socket" -c archive_mode=off -c fsync=off
   -c full_page_writes=off -c autovacuum=off -c max_wal_size=512MB -c shared_buffers=256MB)
+# The database that people use is on the same disk, and would stop if it were full.
+(while sleep 5; do
+  (($(df --output=avail -B1 "$data" | tail -1) > 1000000000)) || {
+    echo "less than 1 GB is free" >> "$log"
+    gosu postgres pg_ctl -D "$data" -m immediate stop >/dev/null
+  }
+done) &
+trap 'kill %1' EXIT
 # If the storage does not answer, PostgreSQL stops instead of doing without the rest.
 gosu postgres pg_ctl -D "$data" -w -t 86400 -l "$log" -o "${options[*]@Q}" start >/dev/null || {
   tail -5 "$log" | cut -c1-300 >&2
@@ -27,4 +36,4 @@ SET log_statement = 'none';
 SELECT format('ALTER ROLE %I PASSWORD %L', 'stalwart_' || :'node', :'password') \gexec
 SQL
 gosu postgres pg_ctl -D "$data" -m fast -w -t 600 stop >/dev/null
-echo "copied in $((copied - ${STARTED:-copied})) s, changes repeated in $(($(date +%s) - copied)) s"
+echo "    Copied in $((copied - began)) s, changes repeated in $(($(date +%s) - copied)) s."

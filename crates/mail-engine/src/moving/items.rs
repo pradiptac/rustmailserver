@@ -616,15 +616,19 @@ const PUBLIC_KEY: [&str; 4] = [
 ];
 
 impl Encryption {
-    pub async fn read(side: &Side) -> Result<Self, MailError> {
+    async fn settings(side: &Side) -> Result<Value, MailError> {
         let mut settings = side
             .get_all("x:AccountSettings", Some(&["singleton"]))
             .await?;
         let settings = settings
             .pop()
             .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?;
+        Ok(settings["encryptionAtRest"].clone())
+    }
+
+    async fn read(side: &Side) -> Result<Self, MailError> {
         Ok(Self {
-            settings: settings["encryptionAtRest"].clone(),
+            settings: Self::settings(side).await?,
             keys: side.get_all("x:PublicKey", None).await?,
         })
     }
@@ -643,8 +647,9 @@ impl Encryption {
 
     /// Whether the server encrypts what somebody else than a sender puts in. Nobody can
     /// tell afterwards that two such messages are the same.
-    pub fn changes_what_is_added(&self) -> bool {
-        self.settings["@type"] != "Disabled" && self.settings["encryptOnAppend"] != false
+    pub async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
+        let settings = Self::settings(side).await?;
+        Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
     }
 
     async fn write(&self, target: &Side) -> Result<(), MailError> {

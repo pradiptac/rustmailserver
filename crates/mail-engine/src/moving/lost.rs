@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -39,6 +39,7 @@ pub struct StalwartLostMailbox {
     mailbox: AccountRef,
     keys: ShortKeys,
     brought: AtomicU64,
+    stopped: AtomicBool,
 }
 
 impl StalwartLostMailbox {
@@ -58,6 +59,7 @@ impl StalwartLostMailbox {
             mailbox,
             keys: ShortKeys::new(),
             brought: AtomicU64::new(0),
+            stopped: AtomicBool::new(false),
         })
     }
 
@@ -96,7 +98,7 @@ impl StalwartLostMailbox {
     async fn compare(&self) -> Result<Compared, MailError> {
         self.live.engine.own_domain(&self.domain).await?;
         let (old, live) = tokio::try_join!(self.old_side(), self.live_side())?;
-        if Encryption::read(&live).await?.changes_what_is_added() {
+        if Encryption::changes_what_is_added(&live).await? {
             return Err(MailError::Conflict("encrypted_mailbox".into()));
         }
         let (then, now) = tokio::try_join!(whole(&old), whole(&live))?;
@@ -363,6 +365,9 @@ impl LostMailbox for StalwartLostMailbox {
             let numbers: Vec<u32> = order.into_iter().map(|(_, number)| number).collect();
             let mut waiting = numbers.as_slice();
             while !waiting.is_empty() {
+                if self.stopped.load(Ordering::Relaxed) {
+                    return Err(MailError::Conflict("stopped".into()));
+                }
                 let parcels: Vec<Parcel> = mail::next_batch(&mut waiting, &compared.then)
                     .into_iter()
                     .map(|(number, message)| {
@@ -392,6 +397,10 @@ impl LostMailbox for StalwartLostMailbox {
 
     fn brought(&self) -> u64 {
         self.brought.load(Ordering::Relaxed)
+    }
+
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
     }
 
     async fn end(&self) -> Result<(), MailError> {
