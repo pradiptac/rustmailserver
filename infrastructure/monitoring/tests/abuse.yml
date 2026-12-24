@@ -19,12 +19,12 @@ tests:
       - series: 'resellermail_abuse_events_age_seconds{node="node01"}'
         values: '0+60x4 0+60x14 0+60x4 0+60x4 0+60x20'
     alert_rule_test:
-      - {eval_time: 19m, alertname: MailEventsMissing}
-      - {eval_time: 45m, alertname: AddressOnBlocklist}
-      - {eval_time: 45m, alertname: MailboxBlocked}
-      - {eval_time: 45m, alertname: ComplaintAboutMail}
+      - {eval_time: 19m, alertname: MailEventsMissing, exp_alerts: []}
+      - {eval_time: 45m, alertname: AddressOnBlocklist, exp_alerts: []}
+      - {eval_time: 45m, alertname: MailboxBlocked, exp_alerts: []}
+      - {eval_time: 45m, alertname: ComplaintAboutMail, exp_alerts: []}
       # No figures at all, as while the worker is down: another rule tells about that.
-      - {eval_time: 2h, alertname: MailEventsMissing}
+      - {eval_time: 2h, alertname: MailEventsMissing, exp_alerts: []}
 
   - name: a stolen mailbox
     interval: 1m
@@ -45,7 +45,7 @@ tests:
             exp_annotations:
               summary: "Mailboxes that were stopped from sending within the last hour: 1."
               action: "Open the cases. One mailbox is nearly always a stolen password. Many of one customer or reseller need a call."
-      - {eval_time: 70m, alertname: MailboxBlocked}
+      - {eval_time: 70m, alertname: MailboxBlocked, exp_alerts: []}
       - eval_time: 10m
         alertname: ComplaintAboutMail
         exp_alerts:
@@ -69,7 +69,7 @@ tests:
       - series: 'resellermail_abuse_events_age_seconds{node="node02"}'
         values: '60x60'
     alert_rule_test:
-      - {eval_time: 20m, alertname: MailEventsMissing}
+      - {eval_time: 20m, alertname: MailEventsMissing, exp_alerts: []}
       - eval_time: 21m
         alertname: MailEventsMissing
         exp_alerts:

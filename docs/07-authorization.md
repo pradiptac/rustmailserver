@@ -8,7 +8,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | Role | Rank | Scope | Reaches |
 |---|---|---|---|
 | `SUPER_ADMIN` | 100 | platform | Everything |
-| `SUPPORT_AGENT` | 90 | platform | Reads everything; resets MFA and ends sessions of lower roles; no other changes |
+| `SUPPORT_AGENT` | 90 | names; one customer at a time | Names of resellers and customers, alarms and mail servers. Reads one customer for an hour after giving a reason; changes nothing. See [Support access](#support-access) |
 | `MASTER_RESELLER` | 80 | reseller subtree | Own resellers and all their customers |
 | `RESELLER_ADMIN` | 70 | reseller | Own customers |
 | `RESELLER_STAFF` | 60 | as the reseller or master they work for | All its customers, limited by their permissions; no assignment to single customers |
@@ -17,23 +17,23 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 
 ## Permissions
 
-"yes" comes with the role, "+" can be added for one person.
+"yes" comes with the role, "+" can be added for one person, "open" holds only for a customer that support has opened.
 
 | Permission | `SUPER_ADMIN` | `SUPPORT_AGENT` | `MASTER_RESELLER` | `RESELLER_ADMIN` | `RESELLER_STAFF` | `CUSTOMER_ADMIN` | `CUSTOMER_STAFF` |
 |---|---|---|---|---|---|---|---|
-| `users:read` | yes | yes | yes | yes | yes | yes | |
+| `users:read` | yes | open | yes | yes | yes | yes | |
 | `users:manage` | yes | | yes | yes | + | yes | |
-| `users:support` | yes | yes | yes | yes | + | yes | |
-| `audit:read` | yes | yes | yes | yes | + | yes | |
-| `resellers:read` | yes | yes | yes | yes | yes | | |
+| `users:support` | yes | | yes | yes | + | yes | |
+| `audit:read` | yes | open | yes | yes | + | yes | |
+| `resellers:read` | yes | | yes | yes | yes | | |
 | `resellers:manage` | yes | | yes | | + in a master | | |
-| `customers:read` | yes | yes | yes | yes | yes | | |
+| `customers:read` | yes | open | yes | yes | yes | | |
 | `customers:manage` | yes | | yes | yes | + | | |
-| `domains:read` | yes | yes | yes | yes | yes | yes | |
+| `domains:read` | yes | open | yes | yes | yes | yes | |
 | `domains:manage` | yes | | yes | yes | + | yes | |
-| `mailboxes:read` | yes | yes | yes | yes | yes | yes | + |
+| `mailboxes:read` | yes | open | yes | yes | yes | yes | + |
 | `mailboxes:manage` | yes | | yes | yes | + | yes | + |
-| `billing:read` | yes | yes | yes | yes | + | yes | + |
+| `billing:read` | yes | open | yes | yes | + | yes | + |
 | `billing:manage` | yes | | yes | yes | + | yes | |
 | `plans:manage` | yes | | yes | yes | | | |
 | `wallets:manage` | yes | | yes | | | | |
@@ -42,6 +42,11 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `mail-nodes:read` | yes | yes | | | | | |
 | `mail-nodes:manage` | yes | | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
+| `abuse:read` | yes | | yes | yes | + | | |
+| `abuse:manage` | yes | | yes | yes | + | | |
+| `support:access` | yes | yes | | | | | |
+| `monitoring:read` | yes | yes | | | | | |
+| `backups:read` | yes | | | | | | |
 
 A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom. The permissions for mailboxes cover aliases and forwarding addresses.
 
@@ -77,7 +82,19 @@ WHERE c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy WH
 - Administrators of equal rank may act on each other. Support agents and staff may not.
 - A block can be lifted only by someone of at least the authority of whoever set it (see below).
 - One active super administrator always remains, also when two block each other at the same moment.
-- Phase 9 makes support access to a customer explicit, time-limited and audited. Until then support agents read all customers.
+
+## Support access
+
+Support staff see lists of names. To look at a customer they give a reason of at least 10 characters (`POST /support-grants`) and send the ID of the answer as `X-Support-Grant` with each request.
+
+- **It lasts an hour at most,** and ends earlier with the session, a new password, a block of the person, or when the customer is closed. Database triggers do that, so no way to end a session can forget it.
+- **The request runs in the scope of that customer,** with the permissions marked "open" above. Everything that keeps customers apart also holds here. Nothing can be changed.
+- **The customer and its reseller see it** in the audit log, with the reason. The end is written down only if it came before the hour was over.
+- **Without it,** requests run in the scope `support:<user>`, which sees names and the person's own grants. Each route is closed for support staff unless it is listed in `apps/api/src/support.rs`.
+- **Not for support at all:** resellers beyond their names, cases of abuse, backups, usage history. In an opened customer they see what a mailbox sends and the DMARC reports of a domain.
+- **At most 20 a day** for each person (`RM__SUPPORT__GRANTS_PER_DAY`).
+
+Whoever adds a permission decides in `Permission::for_support` and `for_api_keys` whether support staff and API keys get it. The compiler asks.
 
 ## Status of a tenant
 
@@ -133,6 +150,12 @@ Only administrators may call it, in a session of their own. Every change is audi
 - **A new password** can be set by everyone with `mailboxes:manage`, also by the reseller, who could then read the mail. The audit log shows it to the customer.
 - **While its domain moves to another mail server,** nobody can change a mailbox for up to an hour. Suspending works all the time.
 - **Limits** come from the plan. Deleted mailboxes that can still be restored count.
+
+- **A block of sending** is a state of its own with a rank, not the switch `allowed.sending`. The customer cannot lift it. It ends only when the password was changed after the block **and** someone with `abuse:manage` of at least the same rank lifts it. The third block within 30 days, and cases the platform has kept for itself, need the platform. Deleting the mailbox and creating it again does not end it. See [08](08-stalwart-integration.md#abuse).
+
+## Usage history
+
+`GET /usage` needs `customers:read`: a reseller sees its own customers, a master also those of its resellers. Customers have no access, because the storage of single days says how a team works. After a move the history goes with the customer; the previous reseller no longer sees it.
 
 ## Billing
 

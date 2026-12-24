@@ -245,6 +245,10 @@ pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sql
                   LEFT JOIN billing.payment_requests r ON r.id = y.request_id WHERE y.id = $6))
              WHEN 'tax_settings' THEN jsonb_build_object('name',
                  (SELECT legal_name FROM billing.tax_settings WHERE id = $6))
+             WHEN 'recovery' THEN jsonb_build_object('name',
+                 (SELECT string_agg(one ->> 'server', ', ') FROM infrastructure.recoveries r,
+                      jsonb_array_elements(r.servers) one WHERE r.id = $6))
+             WHEN 'platform' THEN jsonb_build_object('name', 'Platform')
              ELSE '{}' END) END
          FROM (SELECT $11::jsonb AS detail) given"#,
         Uuid::now_v7(),

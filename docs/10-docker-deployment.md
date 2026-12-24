@@ -191,18 +191,16 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.
-- PostgreSQL: one server for the platform and one for each mail server, each with WAL archiving and point-in-time recovery. If that of the platform fails, mail goes on. **Upgrade from 0.8:** move the database of each mail server while that server is stopped, as `scripts/split-mail-databases.sh` does in development.
+- PostgreSQL: one server for the platform and one for each mail server, each with a backup of its own. If that of the platform fails, mail goes on. **Upgrade from 0.8:** move the database of each mail server while that server is stopped, as `scripts/split-mail-databases.sh` does in development.
 - **Metrics:** every process of ours offers them on `RM__HTTP__METRICS_BIND`, a port of its own without a sign-in. Only the monitoring may reach it. Absent: no metrics.
 - Every service has resource limits, which are measured before they are set.
 
-## Backup
+## Monitoring and backup
 
-| Data | Method | Target (to be confirmed) |
-|---|---|---|
-| Platform database | Base backup and WAL | RPO 5 min, RTO 1 h |
-| Stalwart databases: mail, DKIM keys, settings | Base backup and WAL per node | RPO 15 min, RTO 4 h |
-| Volume `webmail-data`: settings of the webmail | Daily copy | RPO 24 h |
-| `/etc/stalwart/config.json` | Configuration management | with each change |
-| Secrets | Secret manager's own backup | |
+What they do, and how to bring something back, is in [15](15-monitoring-and-recovery.md).
 
-With the PostgreSQL store and default settings, mail blobs are in the database too, so one backup covers a node consistently. Moving blobs to S3 makes backups smaller but means two things to keep in step.
+- `scripts/dev-up.sh --monitoring` and `--backup` switch them on in development. Both are remembered in `.env`.
+- **Monitoring** belongs on another machine than what it watches. It must reach the metrics ports of all processes, and nobody else may.
+- **`MAIL_EVENTS_URL`** is where the mail servers send their events: the monitoring worker, on the private network. Without it nobody notices a stolen mailbox.
+- **`MONITOR_HOSTS`** names machines whose processor, memory and disk are watched (`mail1=10.0.0.5:9100`).
+- **The backup containers** are the only ones with the credentials of the storage. The storage must be with another company or at another place, with versioning on. Its key must not be able to delete versions or change the rules of the storage (`infrastructure/backup/storage-policy.json`).

@@ -22,7 +22,8 @@ const domains = `SELECT id FROM mail.domains WHERE name LIKE '${DOMAINS}'`;
 const moves = `SELECT id FROM infrastructure.mail_moves WHERE domain_id IN (${domains})`;
 
 const CLEAR = `
-  DELETE FROM monitoring.service_alerts WHERE fingerprint LIKE 'portal-test-%';
+  -- Also what a running Prometheus said about these servers.
+  DELETE FROM monitoring.service_alerts WHERE fingerprint LIKE 'portal-test-%' OR labels->>'node' LIKE 'test%' OR labels->>'server' LIKE 'test%';
   DELETE FROM infrastructure.backup_jobs WHERE server IN (SELECT name FROM infrastructure.mail_nodes WHERE name LIKE 'test%');
   DELETE FROM infrastructure.backup_servers WHERE server IN (SELECT name FROM infrastructure.mail_nodes WHERE name LIKE 'test%');
   DELETE FROM infrastructure.mail_move_items WHERE move_id IN (${moves});
