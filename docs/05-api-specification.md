@@ -224,7 +224,8 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 - **Status:** `planned`, `copying`, `closing`, `redirecting`, `opened`, `finished`, `cancelled`. Workflow: [09](09-provisioning-workflow.md#moving-a-domain-to-another-server).
 - **`waits_for_worker`:** there is work for the move worker, but it does not run. Start it.
 - **`dns_by_hand`:** the platform has no key for its own DNS zone. A person must change the address of the permanent name right after the status is `opened`.
-- **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, or what cannot move, such as `encrypted_mailbox`.
+- **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, or why something cannot move, as in `problem` of the items.
+- **`problem` of an item:** `encrypted_mailbox` (its key cannot be read; the owner switches the encryption off), `folders_too_deep` (more than 10 levels; the owner moves them up), `unknown_kind_of_mailbox` (look at it on the server), `refused_message` (the new server does not accept a message; `problem_message` is its ID on the old server, and the owner has to delete it).
 - **While a domain is closed,** every change of it, its mailboxes, aliases, app passwords and forwarding addresses, and moving its customer, answers `409` with the time to try again. Suspending is always possible.
 - **Audit:** `mail_move.planned`, `.changed`, `.cancelled`, `.closed`, `.opened`, `.finished`, for the platform only, because they name servers.
 - **Limit:** 300 plans and changes an hour per user, 300 cancellations an hour.

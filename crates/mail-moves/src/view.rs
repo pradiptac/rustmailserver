@@ -96,7 +96,7 @@ pub struct Move {
     pub ended_at: Option<OffsetDateTime>,
     /// `person`, `not_ready` (the copy was not ready in time), `took_too_long`
     /// (closed for more than an hour), `domain_deleted`, or why something in the
-    /// domain cannot move, such as `encrypted_mailbox`.
+    /// domain cannot move: see `problem` of the items.
     pub cancel_reason: Option<String>,
     /// Messages found on the old server, and how many of them are copied.
     pub messages_found: i64,
@@ -165,6 +165,12 @@ pub struct MoveItemView {
     pub comparison: Option<Compared>,
     /// The comparison after the redirection agreed; nothing is copied any more.
     pub compared: bool,
+    /// Why this mailbox cannot move: `encrypted_mailbox` (the key cannot be read),
+    /// `folders_too_deep` (more than 10 levels), `unknown_kind_of_mailbox` or
+    /// `refused_message` (the new server does not accept one).
+    pub problem: Option<String>,
+    /// Of `refused_message`: its ID on the old server. The owner has to delete it.
+    pub problem_message: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -316,6 +322,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
         .ok_or(MoveError::NotFound)?;
     let items = sqlx::query!(
         r#"SELECT i.item_id, i.kind, i.messages_found, i.messages_copied, i.copied_at, i.comparison,
+               i.problem, i.problem_message,
                i.compared_at IS NOT NULL AS "compared!",
                coalesce(b.local_part, f.local_part) || '@' || d.name AS "address!"
            FROM infrastructure.mail_move_items i
@@ -323,7 +330,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
            JOIN mail.domains d ON d.id = m.domain_id
            LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id
            LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id
-           WHERE i.move_id = $1 ORDER BY 8, i.item_id"#,
+           WHERE i.move_id = $1 ORDER BY 10, i.item_id"#,
         id
     )
     .fetch_all(tx.conn())
@@ -343,6 +350,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, Move
             copied_at: item.copied_at,
             comparison: compared(item.comparison)?,
             compared: item.compared,
+            problem: item.problem,
+            problem_message: item.problem_message,
         })
     })
     .collect::<Result<_, MoveError>>()?;

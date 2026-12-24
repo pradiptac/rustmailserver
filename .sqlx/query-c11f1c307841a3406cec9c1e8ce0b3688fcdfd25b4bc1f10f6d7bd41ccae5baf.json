@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_move_items SET problem = $3, problem_message = $4\n             WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c11f1c307841a3406cec9c1e8ce0b3688fcdfd25b4bc1f10f6d7bd41ccae5baf"
+}

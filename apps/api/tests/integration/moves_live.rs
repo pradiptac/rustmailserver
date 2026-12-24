@@ -2,21 +2,26 @@
 //! it: `scripts/test-moves.sh`. Without the servers there is nothing to test.
 
 use std::{
-    collections::BTreeSet,
-    io::{BufRead, BufReader, Write},
-    net::TcpStream,
-    sync::Arc,
+    collections::{BTreeMap, BTreeSet},
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicI64, Ordering},
+    },
     time::Duration,
 };
 
 use resellermail_mail_engine::{MoveNode, StalwartEngine, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
+use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
     domains::{id_of, platform, read, world},
-    world::{PASSWORD, Reply, World},
+    world::{PASSWORD, Reply, World, encryption_keys},
 };
 
 fn env(server: &str, name: &str) -> String {
@@ -155,6 +160,44 @@ impl Live {
         subjects(server, &self.anna(), &id).await
     }
 
+    async fn plan(&self) {
+        let target = self
+            .text("SELECT id::text FROM infrastructure.mail_nodes WHERE name = 'target'")
+            .await;
+        // Closed at the next look after the first copy.
+        let close_at = (time::OffsetDateTime::now_utc() + time::Duration::hours(30))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        let body = json!({"domain": self.domain, "mail_node": target, "close_at": close_at});
+        self.send("POST", "/mail-moves", body).await.expect(201);
+    }
+
+    /// Our DNS shows the new address, and the week is over.
+    async fn week_is_over(&self) {
+        self.w
+            .sql(
+                "INSERT INTO infrastructure.mail_names (name, type, domain_id, value, state)
+                 SELECT mail_code || '.names.test', 'A', id, '192.0.2.2', 'verified'
+                 FROM mail.domains ON CONFLICT DO NOTHING;
+                 UPDATE infrastructure.mail_moves SET clean_at = now() WHERE status = 'opened'",
+            )
+            .await;
+    }
+
+    /// Each letter once.
+    async fn all_letters_at_target(&self, case: &str) {
+        let expected: Vec<String> = self.accepted.iter().cloned().collect();
+        let mut found = Vec::new();
+        for _ in 0..60 {
+            found = self.letters_at("target", AT_TARGET).await.unwrap();
+            if found.len() >= expected.len() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert_eq!(found, expected, "{case}: each letter once");
+    }
+
     /// The owner deletes everything.
     async fn remove(&self) {
         for kind in ["mailboxes", "forwarders"] {
@@ -280,15 +323,7 @@ async fn a_domain_moves_between_real_servers() {
             live.letter("source");
         }
         assert_eq!(live.accepted.len(), 20);
-        let target = live
-            .text("SELECT id::text FROM infrastructure.mail_nodes WHERE name = 'target'")
-            .await;
-        // Closed at the next look after the first copy.
-        let close_at = (time::OffsetDateTime::now_utc() + time::Duration::hours(30))
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap();
-        let body = json!({"domain": live.domain, "mail_node": target, "close_at": close_at});
-        live.send("POST", "/mail-moves", body).await.expect(201);
+        live.plan().await;
         let nodes = ["source", "target"].map(|name| MoveNode {
             name: name.into(),
             base_url: env(name, "URL"),
@@ -346,30 +381,14 @@ async fn a_domain_moves_between_real_servers() {
         live.letter("target");
         // Senders with the old address in their cache.
         live.letter("source");
-        let expected: Vec<String> = live.accepted.iter().cloned().collect();
-        let mut found = Vec::new();
-        for _ in 0..60 {
-            found = live.letters_at("target", AT_TARGET).await.unwrap();
-            if found.len() >= expected.len() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        assert_eq!(found, expected, "{case}: each letter once");
+        live.all_letters_at_target(case).await;
 
         if case == "deleted" {
             live.remove().await;
             assert!(!deliver("target", &live.anna(), "deleted"));
         }
         // The old copy goes, and nothing on the new server.
-        live.w
-            .sql(
-                "INSERT INTO infrastructure.mail_names (name, type, domain_id, value, state)
-                 SELECT mail_code || '.names.test', 'A', id, '192.0.2.2', 'verified'
-                 FROM mail.domains;
-                 UPDATE infrastructure.mail_moves SET clean_at = now()",
-            )
-            .await;
+        live.week_is_over().await;
         for _ in 0..30 {
             if live.status().await == "finished" {
                 break;
@@ -383,11 +402,238 @@ async fn a_domain_moves_between_real_servers() {
         assert_eq!((live.status().await.as_str(), error), ("finished", None));
         assert!(!deliver("source", &live.anna(), "unknown there"));
         live.provision().await;
-        let left = (case != "deleted").then_some(expected);
+        let left = (case != "deleted").then(|| live.accepted.iter().cloned().collect());
         assert_eq!(live.letters_at("target", AT_TARGET).await, left);
 
         if case != "deleted" {
             live.remove().await;
         }
+    }
+}
+
+// The process ------------------------------------------------------------------
+
+/// Between the move worker and the mail servers. Kills the worker with SIGKILL at a
+/// certain request: before the server gets it, or before its answer arrives.
+#[derive(Default)]
+struct Cut {
+    left: AtomicI64,
+    answered: AtomicBool,
+    child: Mutex<Option<Child>>,
+}
+
+impl Cut {
+    fn is_over(&self) -> bool {
+        self.left.load(Ordering::SeqCst) <= 0
+    }
+
+    fn kill(&self) {
+        if let Some(child) = &mut *self.child.lock().unwrap() {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    /// The process must not see that a connection ends.
+    fn wait_for_the_kill(&self) {
+        while !self.has_ended() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn has_ended(&self) -> bool {
+        let mut child = self.child.lock().unwrap();
+        child.as_mut().unwrap().try_wait().unwrap().is_some()
+    }
+
+    /// Address to give to the worker in place of the server.
+    fn before(self: &Arc<Self>, url: &str) -> String {
+        let server = url.strip_prefix("http://").unwrap().to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let cut = Arc::clone(self);
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let client = client.unwrap();
+                let server = TcpStream::connect(&server).unwrap();
+                let (from, to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+                let up = Arc::clone(&cut);
+                std::thread::spawn(move || up.relay(from, to, true));
+                let down = Arc::clone(&cut);
+                std::thread::spawn(move || down.relay(server, client, false));
+            }
+        });
+        format!("http://{address}")
+    }
+
+    fn relay(&self, mut from: TcpStream, mut to: TcpStream, up: bool) {
+        let mut buffer = vec![0; 65536];
+        while let Ok(length @ 1..) = from.read(&mut buffer) {
+            let chunk = &buffer[..length];
+            if self.is_over() {
+                self.wait_for_the_kill();
+                break;
+            }
+            let begins = [&b"POST "[..], b"GET ", b"PUT ", b"DELETE "];
+            if up && begins.iter().any(|begin| chunk.starts_with(begin)) {
+                match self.left.fetch_sub(1, Ordering::SeqCst) {
+                    1 => {
+                        if self.answered.load(Ordering::SeqCst) {
+                            // The body may come in a piece of its own.
+                            let _ = to.write_all(chunk);
+                            let _ = from.set_read_timeout(Some(Duration::from_millis(100)));
+                            while let Ok(length @ 1..) = from.read(&mut buffer) {
+                                let _ = to.write_all(&buffer[..length]);
+                            }
+                            std::thread::sleep(Duration::from_millis(200));
+                        }
+                        self.kill();
+                        break;
+                    }
+                    ..=0 => {
+                        self.wait_for_the_kill();
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            if to.write_all(chunk).is_err() {
+                break;
+            }
+        }
+        let _ = from.shutdown(std::net::Shutdown::Both);
+        let _ = to.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl Drop for Cut {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// Starts the real program, which ends at the `requests`th request.
+async fn start(live: &Live, cut: &Arc<Cut>, urls: &[String; 2], requests: i64, answered: bool) {
+    let database = live.text("SELECT current_database()::text").await.unwrap();
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let (server, _) = url.rsplit_once('/').unwrap();
+    let mut command = Command::new(std::env::var("MOVE_WORKER").unwrap());
+    command
+        .arg("--wait")
+        .env("RM__ENVIRONMENT", "development")
+        .env("RM__HTTP__BIND", "127.0.0.1:0")
+        .env("RM__DATABASE__URL", format!("{server}/{database}"))
+        .env("RM__REDIS__URL", std::env::var("TEST_REDIS_URL").unwrap())
+        .env(
+            "RM__EMAILS__ENCRYPTION_KEYS",
+            encryption_keys().expose_secret(),
+        )
+        .env("NO_PROXY", "127.0.0.1")
+        .env("RM__PORTALS__ADMIN_URL", "https://admin.test")
+        .env("RM__PORTALS__RESELLER_URL", "https://reseller.test")
+        .env("RM__PORTALS__CUSTOMER_URL", "https://portal.test")
+        .env("RM__PORTALS__BRAND_URL", "https://{brand}.brands.test")
+        .env("RM__PORTALS__WEBMAIL_URL", "https://webmail.test")
+        .env(
+            "RM__PORTALS__BRAND_WEBMAIL_URL",
+            "https://{brand}-mail.brands.test",
+        )
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (name, url) in ["source", "target"].into_iter().zip(urls) {
+        let prefix = format!("RM__MOVE_NODES__{}", name.to_uppercase());
+        command
+            .env(format!("{prefix}__BASE_URL"), url)
+            .env(format!("{prefix}__API_KEY"), env(name, "KEY"))
+            .env(
+                format!("{prefix}__PROVISIONING_KEY"),
+                env(name, "PROVISIONING_KEY"),
+            );
+    }
+    // The two minutes after a killed process are over.
+    live.w
+        .sql(
+            "UPDATE infrastructure.move_worker SET seen_at = now() - interval '3 minutes';
+             UPDATE infrastructure.mail_moves SET leased_until = NULL",
+        )
+        .await;
+    cut.answered.store(answered, Ordering::SeqCst);
+    let mut child = cut.child.lock().unwrap();
+    cut.left.store(requests, Ordering::SeqCst);
+    *child = Some(command.spawn().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs services"]
+async fn the_real_process_is_killed_in_every_step() {
+    if std::env::var("MOVE_SOURCE_URL").is_err() {
+        eprintln!("no mail servers: scripts/test-moves.sh starts them");
+        return;
+    }
+    let mut killed_in = BTreeMap::<String, usize>::new();
+    // Other requests are hit each time.
+    for case in 0..4_i64 {
+        let mut live = live().await;
+        for _ in 0..10 {
+            live.letter("source");
+        }
+        live.plan().await;
+        let cut = Arc::new(Cut::default());
+        let urls = ["source", "target"].map(|name| cut.before(&env(name, "URL")));
+        for run in 0.. {
+            assert!(
+                run < 100,
+                "{case}: {} {:?}",
+                live.status().await,
+                live.text("SELECT last_error FROM infrastructure.mail_moves")
+                    .await
+            );
+            // The longest step has 200 requests: some runs end it, others do not.
+            let requests = 5 + (11 * case + 37 * run) % 300;
+            start(&live, &cut, &urls, requests, (run + case) % 2 == 1).await;
+            let begun = std::time::Instant::now();
+            let mut status = live.status().await;
+            while !cut.has_ended() && status != "finished" {
+                assert!(begun.elapsed() < Duration::from_secs(180), "{status}");
+                live.provision().await;
+                if ["closing", "redirecting"].contains(&status.as_str()) {
+                    assert_eq!(live.letters_at("source", AT_SOURCE).await, None);
+                }
+                if status == "opened" {
+                    live.week_is_over().await;
+                }
+                live.w
+                    .sql(
+                        "UPDATE infrastructure.mail_moves SET close_at = now(), copied_at = now()
+                         WHERE status = 'copying' AND copied_at IS NOT NULL;
+                         UPDATE infrastructure.mail_moves SET next_run_at = now()
+                         WHERE leased_until IS NULL AND next_run_at > now()",
+                    )
+                    .await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                status = live.status().await;
+            }
+            if status == "finished" {
+                break;
+            }
+            assert!(cut.is_over(), "{status}: the process ended by itself");
+            let status = live.status().await;
+            assert_ne!(status, "cancelled");
+            *killed_in.entry(status).or_default() += 1;
+            if run < 20 {
+                live.letter("source");
+            }
+        }
+        cut.kill();
+        live.provision().await;
+        live.letter("target");
+        live.all_letters_at_target(&format!("case {case}")).await;
+        assert_eq!(live.letters_at("source", AT_SOURCE).await, None);
+        assert!(!deliver("source", &live.anna(), "unknown there"));
+        live.remove().await;
+    }
+    eprintln!("killed: {killed_in:?}");
+    for status in ["planned", "copying", "closing", "redirecting", "opened"] {
+        assert!(killed_in.contains_key(status), "{status}: {killed_in:?}");
     }
 }

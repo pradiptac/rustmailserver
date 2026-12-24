@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.item_id, i.kind, i.messages_found, i.messages_copied, i.copied_at, i.comparison,\n               i.compared_at IS NOT NULL AS \"compared!\",\n               coalesce(b.local_part, f.local_part) || '@' || d.name AS \"address!\"\n           FROM infrastructure.mail_move_items i\n           JOIN infrastructure.mail_moves m ON m.id = i.move_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id\n           LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id\n           WHERE i.move_id = $1 ORDER BY 8, i.item_id",
+  "query": "SELECT i.item_id, i.kind, i.messages_found, i.messages_copied, i.copied_at, i.comparison,\n               i.problem, i.problem_message,\n               i.compared_at IS NOT NULL AS \"compared!\",\n               coalesce(b.local_part, f.local_part) || '@' || d.name AS \"address!\"\n           FROM infrastructure.mail_move_items i\n           JOIN infrastructure.mail_moves m ON m.id = i.move_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id\n           LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id\n           WHERE i.move_id = $1 ORDER BY 10, i.item_id",
   "describe": {
     "columns": [
       {
@@ -71,12 +71,34 @@
       },
       {
         "ordinal": 6,
+        "name": "problem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "problem_message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "problem_message"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "compared!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "address!",
         "type_info": "Text",
         "origin": "Expression"
@@ -94,9 +116,11 @@
       false,
       true,
       true,
+      true,
+      true,
       null,
       null
     ]
   },
-  "hash": "695ce619f6d1ba4491ab4d39749bf435b95eaf5f62e9d99101f9ecfb58129e90"
+  "hash": "5cc90dd3ee142a566ff969c7936a7da51daff1f18fcf0c88c76ca6705a73264e"
 }

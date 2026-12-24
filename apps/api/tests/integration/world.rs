@@ -332,7 +332,7 @@ pub fn portals() -> Portals {
     .unwrap()
 }
 
-fn encryption_keys() -> SecretString {
+pub fn encryption_keys() -> SecretString {
     format!("t1:{}", STANDARD.encode([7; 32])).into()
 }
 

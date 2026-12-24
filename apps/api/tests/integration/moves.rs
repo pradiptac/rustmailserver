@@ -625,6 +625,19 @@ impl Lab {
                     .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
                     .await;
             }
+            if opened == 10
+                && self
+                    .one("SELECT suspension_reason IS NOT NULL FROM mail.domains")
+                    .await
+            {
+                // The old copy waits, however often the worker looks.
+                assert_eq!(self.error().await, None);
+                assert!(self.servers.mailbox(SOURCE, ANNA).is_some());
+                let path = format!("/domains/{}/restore", self.domain);
+                self.send("POST", &path, Value::Null).await.expect(200);
+                self.blocked.lock().unwrap().clear();
+                self.provision().await;
+            }
             self.w
                 .sql(
                     "UPDATE infrastructure.mail_moves SET close_at = now(), copied_at = now()
@@ -1133,6 +1146,7 @@ async fn the_customer_is_told() {
         "Booking pages and polls",
         "another domain are no longer shared",
         "subscribed to a folder",
+        "Masked email addresses",
     ] {
         assert!(told[0].1.contains(words), "{words}: {}", told[0].1);
     }
@@ -1248,6 +1262,100 @@ async fn a_move_that_cannot_work_ends_before_people_notice() {
     lab.until(&worker, "removed").await;
     assert_eq!(lab.reason().await.as_deref(), Some("domain_deleted"));
     assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
+}
+
+/// The item of this mailbox, as the platform sees it.
+async fn shown_item(lab: &Lab, address: &str) -> Value {
+    let id: Uuid = lab
+        .one("SELECT id FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+        .await;
+    let path = format!("/mail-moves/{id}");
+    let shown = lab.send("GET", &path, Value::Null).await.expect(200);
+    let items = shown.data()["items"].as_array().unwrap();
+    let found = items.iter().find(|item| item["address"] == address);
+    found.unwrap_or_else(|| panic!("{items:?}")).clone()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whoever_cannot_move_learns_why() {
+    let lab = Lab::new().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.plan().await;
+    lab.told().await;
+    lab.servers.cannot_move.lock().unwrap().insert(BEN.into());
+    lab.until(&worker, "removed").await;
+    let item = shown_item(&lab, BEN).await;
+    assert_eq!(item["problem"], "encrypted_mailbox");
+    assert_eq!(item["problem_message"], Value::Null);
+    assert_eq!(shown_item(&lab, ANNA).await["problem"], Value::Null);
+    let told = lab.told().await;
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains(BEN) && told[0].1.contains("encryption"));
+    assert!(!told[0].1.contains("you do not have to do anything"));
+    lab.servers.cannot_move.lock().unwrap().clear();
+
+    // Repeating does not help if the new server refuses a message. Found while
+    // people work, or by the last copy.
+    let refused = MailError::InvalidInput {
+        message: "Email aaaabq: invalidEmail".into(),
+        properties: Vec::new(),
+    };
+    for status in ["copying", "closing"] {
+        lab.plan().await;
+        lab.told().await;
+        lab.until(&worker, status).await;
+        lab.servers
+            .fails
+            .lock()
+            .unwrap()
+            .insert("copy", refused.clone());
+        lab.until(&worker, "removed").await;
+        lab.servers.fails.lock().unwrap().clear();
+        assert_eq!(lab.reason().await.as_deref(), Some("refused_message"));
+        let items = [shown_item(&lab, ANNA).await, shown_item(&lab, BEN).await];
+        let named = items
+            .iter()
+            .filter(|item| item["problem"] == "refused_message");
+        for item in named.clone() {
+            assert_eq!(item["problem_message"], "aaaabq");
+        }
+        assert!(named.count() > 0, "{status}: {items:?}");
+        let told = lab.told().await;
+        assert!(told[0].1.contains("does not accept"), "{}", told[0].1);
+        assert!(!told[0].1.contains("aaaabq"));
+        lab.all_is_on(SOURCE).await;
+    }
+
+    // Too late to cancel: it waits for a person, who sees the same.
+    lab.plan().await;
+    lab.until(&worker, "redirecting").await;
+    lab.servers.fails.lock().unwrap().insert("copy", refused);
+    lab.turn(&worker).await;
+    assert_eq!(lab.status().await, "redirecting");
+    assert_eq!(lab.error().await.as_deref(), Some("refused_message"));
+    lab.servers.fails.lock().unwrap().clear();
+    lab.until(&worker, "opened").await;
+    assert_eq!(shown_item(&lab, ANNA).await["problem"], Value::Null);
+
+    // Not yet is no reason to wait for long.
+    lab.name_leads_to("192.0.2.2").await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now(), failures = 9 WHERE status = 'opened'")
+        .await;
+    lab.servers
+        .fails
+        .lock()
+        .unwrap()
+        .insert("clean_source", MailError::Busy);
+    lab.turn(&worker).await;
+    let pause: f64 = lab
+        .one(
+            "SELECT extract(epoch FROM next_run_at - now())::float8
+             FROM infrastructure.mail_moves WHERE status = 'opened'",
+        )
+        .await;
+    assert!(pause < 61.0, "{pause}");
 }
 
 #[tokio::test]
