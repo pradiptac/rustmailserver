@@ -129,7 +129,7 @@ Known limits:
 
 Stalwart has no figures per mailbox. It sends events (`x:WebHook`), and the monitoring worker counts them per mailbox and hour. Proven on the running server: sign-in, message queued and delivered, refusal, reached limit, each with the account.
 
-- **Events arrive at `/hooks/mail-events`** on the port for metrics, signed with a secret that every mail server has for itself. The worker refuses a wrong signature, an old time stamp, and events about mailboxes of another server. Repeated ones count once.
+- **Events arrive at `/hooks/mail-events`** on the port for metrics, signed with a secret that every mail server has for itself. The worker refuses a wrong signature and events about mailboxes of another server. Repeated ones count once, and events older than 23 hours not at all, because the signature has no time and a recorded batch could come back.
 - **They can be lost:** when the connection breaks, or when the mail server restarts while the worker is down. So they are hints. If a server reports nothing for 15 minutes, there is an alarm.
 - **Block of sending.** The worker blocks a mailbox that reached its limit in two hours of one day, whose mail many recipients refuse or do not exist, or that sends much while people sign in from many networks at once. One weak sign alone only opens a case. The thresholds are `RM__ABUSE__*`; `RM__ABUSE__HOURLY_RECIPIENTS` must be the same as the hourly limit of the mail server.
 - **What a block does:** the mail server refuses to send, waiting mail is cancelled, app passwords and open sessions end. Mail still arrives, and its owner can read it with the password. `scripts/test-abuse.py` shows it on the running system, about a minute after the mailbox starts to misbehave.

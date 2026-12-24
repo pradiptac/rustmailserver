@@ -910,3 +910,30 @@ async fn abuse_has_figures_for_the_alarms() {
         .unwrap();
     assert!(age.parse::<f64>().unwrap() < 60.0, "{age}");
 }
+
+/// Whoever recorded a signed batch can send it again after the platform has forgotten it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_old_batch_counts_nothing_and_is_no_sign_of_life() {
+    let s = Scene::new().await;
+    let sent = |ago| s.sent(OffsetDateTime::now_utc() - ago, ANNA, &outside(50), 1);
+    let old = [sent(Duration::DAY), sent(Duration::days(3))];
+    s.report(&old).await;
+    let counted = "SELECT coalesce(sum(recipients), 0) FROM abuse.sending_counts";
+    assert_eq!(s.figure(counted).await, 0);
+    let heard = "SELECT count(*) FROM abuse.event_sources";
+    assert_eq!(s.figure(heard).await, 0);
+
+    // A server that was cut off for a while still gets everything through.
+    let late = [sent(Duration::hours(2))];
+    s.report(&late).await;
+    assert_eq!(s.figure(counted).await, 50);
+    assert_eq!(s.figure(heard).await, 1);
+    let long_ago = "UPDATE abuse.event_sources SET last_at = now() - interval '1 hour'";
+    sqlx::query(long_ago).execute(&s.w.root).await.unwrap();
+    s.report(&late).await;
+    assert_eq!(s.figure(counted).await, 50);
+    let recent =
+        "SELECT count(*) FROM abuse.event_sources WHERE last_at > now() - interval '9 min'";
+    assert_eq!(s.figure(recent).await, 0);
+}
