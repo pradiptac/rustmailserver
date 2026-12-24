@@ -1,5 +1,6 @@
 //! Provisioning worker: brings the mail servers into the state that the database
-//! asks for, and our own DNS entries. The only process that always has keys to change domains and mailboxes.
+//! asks for, and keeps our own DNS entries. The only process that always has keys to
+//! change domains and mailboxes.
 
 use std::{sync::Arc, time::Duration};
 

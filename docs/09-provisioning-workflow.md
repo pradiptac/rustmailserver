@@ -36,7 +36,7 @@ With a zone of our own (`RM__MAIL_NAMES__ZONE`), customers publish names that ne
 | Platform | A, AAAA of `<code>.<zone>` | Addresses of the server in `mail_node_id`, never of another |
 | Platform | TXT of `_spf.<zone>` | Addresses of all servers that are not removed |
 
-- **Three loops** in the provisioning worker, every three seconds: write our entries, look them up, and change what customers have to publish. Only one worker writes at a time, with a lease of two minutes.
+- **Three loops** in the provisioning worker, every two seconds: write our entries, look them up, and change what customers have to publish. Only one worker writes at a time, with a lease of two minutes.
 - **The order matters.** Customers are asked for the new values only once our entries work: Cloudflare has confirmed the address, and public DNS shows the list for SPF. A new domain waits up to 20 seconds for its name; without it, it starts with the name of its server.
 - **Existing domains** show MX and SPF as `incorrect` until the owner changes them. Mail goes the old way meanwhile, `sending_since` stays and nothing is blocked. The set-up at Cloudflare replaces our earlier values without a question, and only those.
 - **We touch only our own entries,** which carry a comment. An entry with the right value is taken over. Another one at the same name stays and is reported as `in_the_way`. Entries with our comment that we do not know are counted, not deleted: after a lost database they may be all that keeps mail working.

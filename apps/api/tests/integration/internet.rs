@@ -101,13 +101,6 @@ impl Internet {
         self.publish_at(&[0, 1], record);
     }
 
-    /// Takes back what was published at a name.
-    pub fn unpublish(&self, name: &str, kind: &'static str) {
-        for seen in &mut self.zones.lock().unwrap().seen {
-            seen.remove(&(name.to_owned(), kind));
-        }
-    }
-
     /// Name, type, content of the platform's entries at Cloudflare, sorted.
     pub fn own_entries(&self) -> Vec<(String, String, String)> {
         let zones = self.zones.lock().unwrap();
