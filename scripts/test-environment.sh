@@ -43,7 +43,7 @@ first_id() { sed 's/.*"ids":\["\([^"]*\)".*/\1/'; }
 
 allowed API x:Domain/query '{}'
 allowed API x:MailingList/query '{}'
-for key in API QUEUE MONITOR; do refused "$key" x:SystemSettings/get '{"ids":["singleton"]}'; done
+for key in API QUEUE MONITOR REPORTS; do refused "$key" x:SystemSettings/get '{"ids":["singleton"]}'; done
 domain="$(jmap API x:Domain/query '{"filter":{"name":"platform.test"}}' | first_id)"
 refused API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evil\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"Admin\"}}}}"
 pass "no mail key reads settings, provisioning cannot create administrators"
@@ -59,11 +59,28 @@ refused QUEUE x:AccountPassword/get '{"ids":["singleton"]}'
 refused MONITOR x:Account/get '{"ids":null}'
 for key in API MONITOR; do refused "$key" x:QueuedMessage/get '{"ids":[]}'; done
 refused MONITOR x:QueuedMessage/set '{"destroy":["a"]}'
+# Takes back the mail of a blocked mailbox, and must not see what is in it.
+allowed API x:QueuedMessage/query '{"filter":{"returnPath":"nobody@platform.test"}}'
+allowed API x:QueuedMessage/set '{"destroy":["a"]}'
+refused API x:QueuedMessage/set '{"update":{"a":{"notes":"x"}}}'
 for key in QUEUE MONITOR; do
   for object in Domain Account MailingList MailRule ApiKey; do refused "$key" "x:$object/query" '{}'; done
   refused "$key" Mailbox/get '{"ids":null}'
 done
-pass "queue and monitoring keys reach only the queue; monitoring cannot read an entry"
+pass "queue and monitoring keys reach only the queue; monitoring and provisioning cannot read an entry"
+
+# A complaint contains mail of others.
+for object in ArfExternalReport DmarcExternalReport; do
+  allowed REPORTS "x:$object/get" '{"ids":[]}'
+  allowed REPORTS "x:$object/query" '{}'
+  for key in API QUEUE MONITOR; do refused "$key" "x:$object/get" '{"ids":[]}'; done
+done
+for object in Domain Account MailingList MailRule ApiKey QueuedMessage TlsExternalReport WebHook; do
+  refused REPORTS "x:$object/query" '{}'
+done
+for object in QueuedMessage Account ReportSettings; do refused REPORTS "x:$object/get" '{"ids":[]}'; done
+refused REPORTS Mailbox/get '{"ids":null}'
+pass "the key for reports of others reaches nothing else, and no other key reaches them"
 
 name="probe$RANDOM"
 jmap API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"}}}}" >/dev/null
@@ -82,8 +99,9 @@ declare -A passed
 for service in $(compose config --services | grep -vx migrate); do
   passed[$service]="$(docker inspect "$(compose ps -q "$service")")" || fail "cannot inspect $service"
 done
-pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR)
-[[ -z "$two" ]] || pairs+=(provisioning-worker:NODE02_API api:NODE02_QUEUE monitoring-worker:NODE02_MONITOR)
+pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR monitoring-worker:REPORTS)
+[[ -z "$two" ]] || pairs+=(provisioning-worker:NODE02_API api:NODE02_QUEUE monitoring-worker:NODE02_MONITOR
+  monitoring-worker:NODE02_REPORTS)
 for pair in "${pairs[@]}"; do [[ -n "$(value "STALWART_${pair##*:}_KEY")" ]] || fail "no ${pair##*:} key"; done
 holds() { [[ "${passed[$1]}" == *"$(value "STALWART_$2_KEY")"* ]]; }
 for pair in "${pairs[@]}"; do
@@ -92,6 +110,13 @@ for pair in "${pairs[@]}"; do
   for other in "${!passed[@]}"; do
     [[ "$other" != "$service" ]] || continue
     ! holds "$other" "$own" || fail "$other holds the key of $service"
+  done
+done
+# With it, anybody in the network could make us block a mailbox.
+for name in STALWART_EVENT_SECRET ${two:+STALWART_NODE02_EVENT_SECRET}; do
+  [[ -n "$(value "$name")" ]] || fail "no $name"
+  for other in "${!passed[@]}"; do
+    [[ "$other" == monitoring-worker || "${passed[$other]}" != *"$(value "$name")"* ]] || fail "$other holds $name"
   done
 done
 pass "each mail key is held by one process; the API has none for provisioning"
@@ -268,7 +293,7 @@ pass "the gateway logs requests without people, passwords and tokens"
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
   case "$name" in # no secrets
-    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | RM__MOVE_NODES__*_URL) continue ;;
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | RM__MOVE_NODES__*_URL) continue ;;
   esac
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"

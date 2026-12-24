@@ -39,6 +39,7 @@ done
 add AUTH_SIGNING_KEY signing_key
 add AUTH_ENCRYPTION_KEYS encryption_key
 add WEBMAIL_SESSION_SECRET secret
+add MAIL_REPORTS_TO echo reports@platform.test
 # From the shell or .env, as Compose does it.
 setting() { # name default
   local stored; stored="$(sed -n "s/^$1=//p" .env)"
@@ -85,13 +86,13 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=7
+mail_setup=8
 incomplete=()
 for node in "${nodes[@]}"; do
   prefix=STALWART
   [[ "$node" == node01 ]] || prefix="STALWART_${node^^}"
-  keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR)_KEY=." .env || true)"
-  [[ "$keys" == 3 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
+  keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR|REPORTS)_KEY=." .env || true)"
+  [[ "$keys" == 4 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
 done
 if ((${#incomplete[@]})); then
   echo "==> Setting up mail servers: ${incomplete[*]}"
@@ -155,7 +156,7 @@ if ((${#incomplete[@]})); then
   # purpose.
   MAIL_TRUSTED="$DEV_SUBNET.1.0/24 $DEV_SUBNET.2.1 $DEV_SUBNET.3.1" \
     MAIL_MOVE_FROM="$DEV_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
-    STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
+    MAIL_EVENTS_URL=http://monitoring-worker:8000 STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
     scripts/add-node.sh "${incomplete[@]}"
   for node in "${incomplete[@]}"; do
     name=STALWART_SETUP

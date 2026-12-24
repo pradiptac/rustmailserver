@@ -281,13 +281,22 @@ services:
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
-    networks: [data, mail-admin]
+    # `edge` for DNS lookups over HTTPS: is an address of ours on a blocklist?
+    networks: [data, mail-admin, edge]
     environment:
-      <<: [*rust-env, *node02-env]
+      <<: [*rust-env, *portals-env, *node02-env]
+      # For emails about a blocked mailbox. Not the key that signs sessions.
+      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
       RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_MONITOR_KEY:-}
+      # Proves that a report about sign-ins and sent mail comes from this server.
+      RM__MAIL_NODES__NODE01__EVENT_SECRET: ${STALWART_EVENT_SECRET:-}
+      RM__MAIL_NODES__NODE02__EVENT_SECRET: ${STALWART_NODE02_EVENT_SECRET:-}
+      # Can read and delete complaints and DMARC reports of others, and nothing else.
+      RM__MAIL_NODES__NODE01__REPORTS_KEY: ${STALWART_REPORTS_KEY:-}
+      RM__MAIL_NODES__NODE02__REPORTS_KEY: ${STALWART_NODE02_REPORTS_KEY:-}
   usage-worker:
     <<: *rust
     command: ["resellermail-usage-worker"]
