@@ -350,6 +350,35 @@ async fn domain_in_use_keeps_its_dkim_keys() {
     }
 }
 
+/// The server makes the keys of a new domain while it does other work, so one may
+/// turn up after the others were removed.
+#[tokio::test]
+async fn deleting_a_new_domain_waits_for_keys_that_are_being_made() {
+    let keys = |ids: Value| reply("x:DkimSignature/query", json!({"ids": ids}));
+    let gone = |id: &str| reply("x:DkimSignature/set", json!({"destroyed": [id]}));
+    let server = server(vec![
+        ("x:Domain/set", linked(&[("DkimSignature", "k")])),
+        (
+            "x:Domain/set",
+            reply("x:Domain/set", json!({"updated": {"c": null}})),
+        ),
+        ("x:DkimSignature/query", keys(json!(["k"]))),
+        ("x:DkimSignature/set", gone("k")),
+        ("x:Domain/set", linked(&[("DkimSignature", "late")])),
+        ("x:DkimSignature/query", keys(json!(["late"]))),
+        ("x:DkimSignature/set", gone("late")),
+        (
+            "x:Domain/set",
+            reply("x:Domain/set", json!({"destroyed": ["c"]})),
+        ),
+    ])
+    .await;
+    engine(&server)
+        .delete_domain(&EngineDomainId("c".into()))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn deleting_a_domain_removes_its_dkim_keys() {
     let server = server(vec![

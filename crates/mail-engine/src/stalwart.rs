@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -400,6 +403,11 @@ impl StalwartEngine {
     }
 }
 
+/// How often a new domain can still get a DKIM key while it is deleted: the server makes
+/// two of them, which takes seconds on a busy machine.
+const KEY_ATTEMPTS: u32 = 10;
+const KEY_PAUSE: Duration = Duration::from_millis(500);
+
 /// Whether a failed create may still have happened: either no answer came
 /// back, or an object of that name turned up in the meantime.
 fn may_exist(error: &MailError) -> bool {
@@ -508,36 +516,38 @@ impl MailEngine for StalwartEngine {
     }
 
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {
-        // The refusal names what is left. Everything but DKIM keys belongs to
-        // the customer, and nothing has been changed yet.
-        match self.client.try_destroy("Domain", &id.0).await? {
-            Ok(()) => return Ok(()),
-            Err(refused)
-                if refused.kind == "objectIsLinked"
-                    && refused
-                        .linked_objects
-                        .iter()
-                        .all(|linked| linked.object == "DkimSignature") => {}
-            Err(refused) => return ignore_missing(Err((*refused).into())),
+        let mut attempts = 0;
+        loop {
+            // The refusal names what is left. Everything but DKIM keys belongs to
+            // the customer, and before the first one nothing has been changed yet.
+            match self.client.try_destroy("Domain", &id.0).await? {
+                Ok(()) => return Ok(()),
+                Err(refused)
+                    if attempts < KEY_ATTEMPTS
+                        && refused.kind == "objectIsLinked"
+                        && refused
+                            .linked_objects
+                            .iter()
+                            .all(|linked| linked.object == "DkimSignature") => {}
+                Err(refused) => return ignore_missing(Err((*refused).into())),
+            }
+            if attempts == 0 {
+                // Stops the server from generating new keys while the old ones go. It
+                // finishes those that it is making already.
+                let manual = json!({"dkimManagement": {"@type": "Manual"}});
+                match self.client.update("Domain", &id.0, manual).await {
+                    Err(MailError::NotFound) => return Ok(()),
+                    result => result?,
+                }
+            } else {
+                tokio::time::sleep(KEY_PAUSE).await;
+            }
+            let filter = json!({"domainId": id.0});
+            for key in self.client.query("DkimSignature", filter, 100).await? {
+                ignore_missing(self.client.destroy("DkimSignature", &key).await)?;
+            }
+            attempts += 1;
         }
-        let filter = json!({"domainId": id.0});
-        // Stops the server from generating new keys while the old ones go.
-        match self
-            .client
-            .update(
-                "Domain",
-                &id.0,
-                json!({"dkimManagement": {"@type": "Manual"}}),
-            )
-            .await
-        {
-            Err(MailError::NotFound) => return Ok(()),
-            result => result?,
-        }
-        for key in self.client.query("DkimSignature", filter, 100).await? {
-            ignore_missing(self.client.destroy("DkimSignature", &key).await)?;
-        }
-        ignore_missing(self.client.destroy("Domain", &id.0).await)
     }
 
     async fn create_account(
