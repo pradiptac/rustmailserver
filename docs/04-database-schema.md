@@ -147,7 +147,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 ## Infrastructure, monitoring, audit
 
-- `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
+- `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status. How to reach it and its keys stay in the settings. The monitoring worker registers the node. Phase 8 (`0017_several_mail_nodes.sql`) adds region, public addresses for DNS, limits and the statuses `new`, `active`, `maintenance`, `draining` and `removed`; the row of a removed node stays.
+- `infrastructure.mail_node_usage` (Phase 8, `0018_mail_node_usage.sql`): a view with the domains, mailboxes and used storage of each node, whether one more domain fits (`has_room`), its load relative to its limits, and whether its last three checks failed. Domains on their way to a node by a move count for `has_room` already.
 - `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.
 - Other tables in `monitoring`: append-only metrics and events, partitioned by month.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.

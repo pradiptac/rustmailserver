@@ -283,6 +283,7 @@ impl Worker {
             "pending" if domain.expired && !domain.name_taken && !domain.waits => {
                 self.expire(domain).await
             }
+            "pending" if domain.waits && !domain.customer_active => Err(StepError::NoServer),
             // Restoring the customer does not wake the domain; an hour is short
             // enough, and its owner can ask for a check.
             "pending" | "verified" if !domain.customer_active => Ok(HOUR),
@@ -317,10 +318,10 @@ impl Worker {
     }
 
     /// Keeps the row as history.
-    async fn end(&self, domain: &Claimed, from: &str, action: Action) -> Result<(), sqlx::Error> {
+    async fn end(&self, domain: &Claimed, from: &str, action: Action) -> Result<(), StepError> {
         let mut tx = self.db.begin_system().await?;
         if !Self::still_here(&mut tx, domain).await? {
-            return Ok(());
+            return Err(StepError::Moved);
         }
         let ended = sqlx::query!(
             "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
@@ -340,15 +341,20 @@ impl Worker {
             .await?;
             Self::record(&mut tx, domain, action).await?;
         }
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn prove(&self, domain: &Claimed) -> Result<Duration, StepError> {
         let states = self.check_records(domain).await?;
         if states != [RecordState::Verified] {
             let gone = [RecordState::Missing, RecordState::Incorrect];
-            if domain.name_taken && states.iter().any(|state| gone.contains(state)) {
+            let gone = states.iter().any(|state| gone.contains(state));
+            if domain.name_taken && gone {
                 self.set_name_taken(domain, false).await?;
+            }
+            if domain.waits && !gone {
+                return Err(StepError::NoServer);
             }
             return Ok(next_check(&states, domain.seconds));
         }

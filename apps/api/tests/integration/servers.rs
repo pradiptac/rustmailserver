@@ -541,6 +541,40 @@ async fn without_room_a_proven_domain_waits_and_is_visible() {
     assert_eq!(shown["last_error"], Value::Null);
 }
 
+/// Neither says that the proof is gone.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_waiting_domain_survives_an_outage_and_a_suspension() {
+    let (w, _, token) = world().await;
+    let node = w.check_node().await;
+    set(&w, node, "max_domains = 0").await;
+    let id = proven(&w, &token, "example.com").await;
+    w.provision().await;
+    w.sql("UPDATE mail.domains SET created_at = now() - interval '40 days'")
+        .await;
+    let waits = async || {
+        for _ in 0..2 {
+            w.provision_later().await;
+            let (status, _, error, _) = place(&w, &id).await;
+            assert_eq!(
+                (status.as_str(), error.as_deref()),
+                ("pending", Some("no_server"))
+            );
+        }
+    };
+    w.internet.down([true, true]);
+    waits().await;
+    w.internet.down([false, false]);
+    w.sql("UPDATE customer.customers SET status = 'suspended', status_rank = 100")
+        .await;
+    set(&w, node, "max_domains = NULL").await;
+    waits().await;
+    w.sql("UPDATE customer.customers SET status = 'active', status_rank = NULL")
+        .await;
+    w.provision_later().await;
+    assert_eq!(place(&w, &id).await.0, "active");
+}
+
 /// Without its proof it is a claim like any other.
 #[tokio::test]
 #[ignore = "needs services"]

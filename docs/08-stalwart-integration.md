@@ -18,7 +18,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `configure_account` | `x:Account/get`, which also returns `usedDiskQuota` and `credentials` without secrets, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases` |
 | `set_password` | patch `credentials/<slot>/secret`, and all other slots to `null`; with `TwoStep::Remove` also `credentials/<slot>/otpUrl` |
 | `revoke_app_passwords` | patch the slots of type `AppPassword` and `ApiKey` to `null` |
-| `delete_account` | `x:Account/set` destroy |
+| `delete_account` | `x:Account/set` destroy. Success also if the mailbox is gone, but only on the server that has its domain; a wrong ID is an error |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
 
@@ -37,7 +37,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Lists are objects** keyed by position (`{"0": ...}`). Arrays are refused.
 - **Creation is not idempotent**, but a duplicate returns `primaryKeyViolation` with the existing ID. The engine looks up, creates, and looks up again when the answer was lost. Forwarding addresses cannot be searched exactly, so there the engine uses the ID in the refusal.
 - **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched. A mailbox has the marker only until its first settings, because its `description` is the display name that people see. From then on the platform knows its ID.
-- **IDs are used again.** The server gives the ID of a deleted account to a new one. Every call for a mailbox therefore compares the address first, so that no password or deletion reaches someone else's mailbox.
+- **IDs are used again.** The server gives the ID of a deleted account to a new one. Every call for a mailbox therefore compares the address first, so that no password or deletion reaches someone else's mailbox. Two servers also use the same IDs for different objects. Whatever happens in a domain (switching it, creating or listing its mailboxes, forwarding addresses) therefore reads the marker of the domain first; a foreign one is a conflict, and nothing is changed.
 - **Passwords** are accepted as an Argon2id hash, so the platform never has to hand over the password itself.
 - **A new password or any change of permissions closes all open connections** of the mailbox, also those of other protocols. The engine therefore compares first and patches only what differs.
 - **A reset with only the secret is not enough:** app passwords would keep working. The engine removes them, and API keys, in the same patch. OAuth tokens end with the password. The live test keeps both.
