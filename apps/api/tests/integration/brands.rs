@@ -877,7 +877,7 @@ async fn logos_are_images_and_nothing_else() {
         ("x-content-type-options", "nosniff"),
         ("content-disposition", "inline"),
         ("content-security-policy", "default-src 'none'; sandbox"),
-        ("cache-control", "public, max-age=31536000, immutable"),
+        ("cache-control", "public, max-age=3600"),
     ] {
         assert_eq!(logo.headers[name], value);
     }

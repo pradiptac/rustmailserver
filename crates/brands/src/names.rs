@@ -242,10 +242,22 @@ fn plain(c: char) -> char {
         .unwrap_or(c)
 }
 
+/// The digits of the scripts of India as the usual ones. Each script has a
+/// block of 128 characters with its digits at the same place.
+fn digit(c: char) -> char {
+    let place = u32::from(c) % 0x80;
+    if INDIAN.contains(&c) && (0x66..=0x6f).contains(&place) {
+        char::from_digit(place - 0x66, 10).unwrap_or(c)
+    } else {
+        c
+    }
+}
+
 /// What is left of a name when everything that looks alike is the same.
 pub fn key(name: &str) -> String {
     name.chars()
         .flat_map(char::to_lowercase)
+        .map(digit)
         .map(plain)
         .filter(|c| c.is_alphanumeric())
         .map(|c| match c {
@@ -290,6 +302,14 @@ pub fn brand_name(text: &str) -> Result<String, &'static str> {
         .all(|c| is_letter(c) || " &'+-,.!()".contains(c))
     {
         return Err("Use Latin or Indian letters, digits, spaces and & ' + - , . ! ( ) only.");
+    }
+    // `\u{966}` in a Latin word looks like an o, and some signs hardly show.
+    let mixed = |word: &str| {
+        word.contains(|c| INDIAN.contains(&c))
+            && word.contains(|c: char| c.is_alphabetic() && !INDIAN.contains(&c))
+    };
+    if name.split(|c| !is_letter(c)).any(mixed) {
+        return Err("Do not mix Latin and Indian letters or digits within a word.");
     }
     // Mail programs turn it into a link.
     let mut parts = name.split('.').skip(1);
@@ -411,6 +431,15 @@ mod tests {
                 "\u{92d}\u{93e}\u{930}\u{924} \u{92e}\u{947}\u{932}",
                 "\u{92d}\u{93e}\u{930}\u{924} \u{92e}\u{947}\u{932}",
             ),
+            // Two scripts, but not within a word.
+            (
+                "\u{92d}\u{93e}\u{930}\u{924}-Mail 24",
+                "\u{92d}\u{93e}\u{930}\u{924}-Mail 24",
+            ),
+            (
+                "\u{92d}\u{93e}\u{930}\u{924}24",
+                "\u{92d}\u{93e}\u{930}\u{924}24",
+            ),
         ] {
             assert_eq!(brand_name(text).unwrap(), name);
         }
@@ -453,6 +482,12 @@ mod tests {
             "\u{391}cme",
             "Acme \u{1f512}",
             "Acme\u{3002}com",
+            // Indian digits, letters and signs that look like Latin ones or
+            // nearly disappear, in the middle of a Latin word.
+            "Acme P\u{966}st",
+            "Acme P\u{ce6}st",
+            "Acme P\u{d20}st",
+            "Acme\u{941} Post",
             "This name is much too long to be shown at the top",
         ] {
             assert!(brand_name(text).is_err(), "{text:?}");
@@ -469,6 +504,11 @@ mod tests {
             ("Paypal", "PaypaI"),
             ("Vision", "V1s10n"),
             ("West", "VVest"),
+            (
+                "\u{92e}\u{947}\u{932} 24",
+                "\u{92e}\u{947}\u{932} \u{968}\u{96a}",
+            ),
+            ("Route 10", "Route \u{ce7}\u{ce6}"),
         ] {
             assert_eq!(key(a), key(b), "{a} {b}");
         }

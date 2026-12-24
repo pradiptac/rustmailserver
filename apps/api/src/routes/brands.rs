@@ -22,8 +22,9 @@ use crate::{
 
 /// How long a browser or proxy may show a brand that has changed since.
 const LOOK_CACHE: &str = "public, max-age=60";
-/// The address changes with the logo.
-const LOGO_CACHE: &str = "public, max-age=31536000, immutable";
+/// The address changes with the logo. Not for longer, because the logo of a
+/// brand that has been switched off should disappear.
+const LOGO_CACHE: &str = "public, max-age=3600";
 
 pub fn router() -> OpenApiRouter<AppState> {
     let logo = OpenApiRouter::new()

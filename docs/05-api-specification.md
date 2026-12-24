@@ -184,7 +184,7 @@ What happens and why is in [13](13-billing.md).
 | Endpoint | Notes |
 |---|---|
 | `GET /brand?host=` | Without sign-in. Name, `colors`, `logo_url`, `is_brand`, and `portal_url`: where this portal is now. An unknown host gets the look of the platform and `portal_url` `null`. May be cached for a minute under its full address |
-| `GET /brand/logo/{hash}` | Without sign-in. The address changes with the logo, so it may be cached for good |
+| `GET /brand/logo/{hash}` | Without sign-in. The address changes with the logo. May be cached for an hour, so that the logo of a brand that was switched off disappears |
 | `GET /me/brand` | The look for the caller, `portal_url` (where this account belongs) and `webmail_url` |
 | `GET`, `PUT /brands/{id}` | `name`, `color` (`#rrggbb`), `subdomain`. The answer has `own`, `applies` (what customers see), `blocked`, `subdomains` and `max_subdomains` |
 | `PUT`, `DELETE /brands/{id}/logo` | The body is the file, with its content type |
