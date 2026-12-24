@@ -46,6 +46,7 @@ def exchange(addresses, subject):
     for sender, to in neighbours(addresses):
         expect(f"sending from {sender}", send(sender, to, subject), True)
         arrives(to, subject)
+        time.sleep(0.5)  # the mail server takes 5 connections a second from one address
 
 
 if sys.argv[1:] == ["before"]:
