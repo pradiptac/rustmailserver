@@ -764,6 +764,13 @@ fn any_body(route: &str) -> Value {
            "api_access": false, "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
            "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
            "item": 1, "net_minor": 1, "expires_at": "2030-01-01T00:00:00Z"});
+    if route.contains("/mail-") {
+        body["domain"] = json!(Uuid::nil());
+        body["mail_node"] = json!(Uuid::nil());
+        body["mail_nodes"] = json!([Uuid::nil()]);
+        body["per_day"] = json!(1);
+        body["close_at"] = json!("2030-01-01T00:00:00Z");
+    }
     if route.ends_with("/adjustments") {
         body["kind"] = json!("payment");
     }

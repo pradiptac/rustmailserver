@@ -3296,6 +3296,7 @@ dependencies = [
  "ipnet",
  "pdf-extract",
  "redis",
+ "reqwest",
  "resellermail-api-common",
  "resellermail-audit",
  "resellermail-auth",

@@ -513,10 +513,10 @@ impl World {
         self.mailbox_worker_on(NODE, &self.engine)
     }
 
-    pub fn mailbox_worker_on(
+    pub fn mailbox_worker_on<E: MailEngine + 'static>(
         &self,
         node: &str,
-        engine: &Arc<FakeEngine>,
+        engine: &Arc<E>,
     ) -> resellermail_mailboxes::Worker {
         let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
         resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
@@ -527,12 +527,22 @@ impl World {
         servers: &Arc<Servers>,
         pace: resellermail_mail_moves::Pace,
     ) -> resellermail_mail_moves::Worker {
+        let nodes = servers.engines.keys().cloned().collect();
+        self.move_worker_with(Arc::new(FakeMovers(Arc::clone(servers))), nodes, pace)
+    }
+
+    pub fn move_worker_with(
+        &self,
+        movers: Arc<dyn resellermail_mail_engine::Movers>,
+        nodes: Vec<String>,
+        pace: resellermail_mail_moves::Pace,
+    ) -> resellermail_mail_moves::Worker {
         resellermail_mail_moves::Worker::new(
             self.auth.db().clone(),
-            Arc::new(FakeMovers(Arc::clone(servers))),
+            movers,
             resellermail_crypto::Sealer::new(&encryption_keys()).unwrap(),
             portals(),
-            servers.engines.keys().cloned().collect(),
+            nodes,
             pace,
         )
     }
@@ -582,7 +592,7 @@ impl World {
         self.patient_worker(Duration::from_millis(50))
     }
 
-    pub fn worker_on(&self, node: &str, engine: &Arc<FakeEngine>) -> Worker {
+    pub fn worker_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) -> Worker {
         self.any_worker(node, engine, Duration::from_millis(50))
     }
 
@@ -591,7 +601,12 @@ impl World {
         self.any_worker(NODE, &self.engine, keys_at_most)
     }
 
-    fn any_worker(&self, node: &str, engine: &Arc<FakeEngine>, keys_at_most: Duration) -> Worker {
+    fn any_worker<E: MailEngine + 'static>(
+        &self,
+        node: &str,
+        engine: &Arc<E>,
+        keys_at_most: Duration,
+    ) -> Worker {
         let resolver = self.resolver();
         let pace = Pace {
             keys_every: Duration::from_millis(5),
@@ -606,7 +621,7 @@ impl World {
         self.provision_on(NODE, &self.engine).await;
     }
 
-    pub async fn provision_on(&self, node: &str, engine: &Arc<FakeEngine>) {
+    pub async fn provision_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) {
         let worker = self.worker_on(node, engine);
         while worker.run_once().await.unwrap() {}
         let worker = self.mailbox_worker_on(node, engine);

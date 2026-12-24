@@ -661,11 +661,10 @@ impl Lab {
             );
             assert!(!found.silent);
         }
-        for engine in [self.servers.engine(other)] {
-            assert_eq!(engine.has("example.com"), None);
-            assert!(engine.accounts.lock().unwrap().is_empty());
-            assert!(engine.forwarders.lock().unwrap().is_empty());
-        }
+        let empty = self.servers.engine(other);
+        assert_eq!(empty.has("example.com"), None);
+        assert!(empty.accounts.lock().unwrap().is_empty());
+        assert!(empty.forwarders.lock().unwrap().is_empty());
         assert!(!self.servers.is_redirected("example.com"));
         let engine = self.servers.engine(node);
         let known: Vec<(String, String, String, i64)> = sqlx::query_as(
