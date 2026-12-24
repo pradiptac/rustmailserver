@@ -14,9 +14,10 @@ import type { Wallet, WalletEntry } from "../../lib/api-types";
 import { dateTime, money, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
+import { ApiFailure } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
-import { amount, Hint, MoneyField, rupees } from "./parts";
+import { amount, Hint, MoneyField, rupees, wrong } from "./parts";
 import { missedText, PayBox, useOwnRequests } from "./pay";
 
 const KINDS: Record<string, string> = {
@@ -325,7 +326,14 @@ function TopUpDialog({ id, close, done }: { id: string; close: () => void; done:
           return false;
         }
         const body = { amount_minor: value };
-        await api("post", "/api/v1/wallets/{id}/top-ups", { path: { id }, body, idempotencyKey: attempt.keyFor(body) });
+        try {
+          await api("post", "/api/v1/wallets/{id}/top-ups", { path: { id }, body, idempotencyKey: attempt.keyFor(body) });
+        } catch (error) {
+          if (!(error instanceof ApiFailure && error.fields.amount_minor)) throw error;
+          // Back to the field, or nobody would see what is wrong.
+          setValue(null);
+          throw wrong("amount_minor", `${money(value)} cannot be paid online. Enter at least ₹1, or a smaller amount if it is very large.`);
+        }
         attempt.done();
         done();
       }}

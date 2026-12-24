@@ -73,7 +73,7 @@ const button = (on, name) => on.getByRole("button", { name, exact: typeof name =
 const dialog = (page) => page.locator("dialog[open]").last();
 const gone = (page) => page.locator("dialog.modal[open]").waitFor({ state: "detached" });
 const content = async (page) => plain(await page.locator("#content").innerText());
-const sees = (page, text) => page.locator("#content").getByText(text).first().waitFor();
+const sees = (page, text) => page.locator("#content").getByText(text).filter({ visible: true }).first().waitFor();
 const fact = async (page, label) =>
   plain((await page.locator("#content dt", { hasText: new RegExp(`^${label}$`) }).first().locator("xpath=following-sibling::dd").innerText()).trim());
 const payLink = (page) => page.getByRole("link", { name: /^Pay ₹/ });
@@ -486,7 +486,8 @@ journeys.wallet = async () => {
   await button(page, "Top up").click();
   await dialog(page).getByLabel("Amount (₹)").fill("0.50");
   await button(dialog(page), "Continue").click();
-  await dialog(page).getByText("The smallest amount is ₹1.00").waitFor();
+  await button(dialog(page), "Go on to pay ₹0.50").click();
+  await dialog(page).getByText("₹0.50 cannot be paid online").waitFor();
   await dialog(page).getByLabel("Amount (₹)").fill("2,000.50");
   await button(dialog(page), "Continue").click();
   await shoot(page, SHOTS, "41-top-up-exact-amount");
