@@ -685,3 +685,38 @@ async fn queue_length_counts_without_reading() {
     .await;
     assert_eq!(queue(&server).queue_length().await, Ok(3));
 }
+
+#[tokio::test]
+async fn a_server_that_shows_the_hash_of_our_own_password_is_noticed() {
+    let forbidden = json!({"type": "forbidden"});
+    for (name, answer, expected) in [
+        (
+            "x:AccountPassword/get",
+            json!({"list": [{"id": "singleton", "secret": "****"}]}),
+            Some(false),
+        ),
+        (
+            "x:AccountPassword/get",
+            json!({"list": [{"id": "singleton", "secret": "$argon2id$x"}]}),
+            Some(true),
+        ),
+        // Proves nothing.
+        (
+            "x:AccountPassword/get",
+            json!({"list": [{"id": "singleton", "secret": ""}]}),
+            None,
+        ),
+        (
+            "x:AccountPassword/get",
+            json!({"list": [{"id": "singleton"}]}),
+            None,
+        ),
+        ("x:AccountPassword/get", json!({"list": []}), None),
+        ("error", forbidden, None),
+    ] {
+        let server = server(vec![("x:AccountPassword/get", reply(name, answer))]).await;
+        let shows = queue(&server).shows_secrets().await;
+        assert!(!format!("{shows:?}").contains("argon2"));
+        assert_eq!(shows.ok(), expected);
+    }
+}

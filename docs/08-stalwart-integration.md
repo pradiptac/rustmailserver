@@ -153,7 +153,7 @@ How it is set up and updated: [10](10-docker-deployment.md#webmail).
 |---|---|---|
 | `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*` | Provisioning worker |
 | `STALWART_QUEUE_KEY` | `sysQueuedMessage*` | API |
-| `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient | Monitoring worker |
+| `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient. `sysAccountPasswordGet`: the password field of its own account, and of no other | Monitoring worker |
 
 Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key. That is why the API does not have it: what a user asks for goes through the database to the worker. A new mailbox password goes that way only as a hash.
 
@@ -193,6 +193,8 @@ It has a permanent key per server. The key belongs to **an administrator account
 The domain, the mailboxes and the forwarding addresses are made with the provisioning key of the move worker.
 
 **Password hashes and signing keys** are masked, unless `includeSecrets` is on. That setting counts for the whole server, so it is on only while one request is answered. A task of its own switches it off, also after an error or a panic, and proves it: the password of the own account must read `****`. If that fails five times, the log has an error and the step fails. A killed process cannot do that; the next start does.
+
+**Monitoring notices if it stays on.** Each check reads the password field of our own account (`x:AccountPassword/get`): `****` or a hash. If it sees a hash, it looks again three times within two seconds, because a move shows hashes for moments. Two checks in a row are an alarm: `shows_secrets` in `GET /mail-nodes`, a count in `GET /summary`, an error in the log and `mail_node.shows_secrets` in the audit log, later `mail_node.masks_secrets`. The alarm ends only with a check that sees `****`. **What to do:** start the move worker once (see [10](10-docker-deployment.md)); it masks all servers before anything else and ends by itself. A monitoring key from before 0.8 lacks the right, so `shows_secrets` is empty: issue the keys anew with `create-keys`.
 
 ### What the servers need
 

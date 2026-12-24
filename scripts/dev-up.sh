@@ -81,7 +81,7 @@ fi
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=5
+mail_setup=6
 incomplete=()
 for node in "${nodes[@]}"; do
   prefix=STALWART

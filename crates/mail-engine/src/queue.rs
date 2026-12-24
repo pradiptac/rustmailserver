@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::json;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use crate::{MailError, client::JmapClient};
+use crate::{MailError, client::JmapClient, moving::secrets::MASK};
 
 /// Without the blob ID, which gives access to the content.
 const PROPERTIES: [&str; 5] = ["createdAt", "nextRetry", "returnPath", "size", "recipients"];
@@ -86,6 +86,9 @@ pub struct QueuePage {
 pub trait MailQueue: Send + Sync {
     /// Also proves that the server answers and accepts the credential.
     async fn queue_length(&self) -> Result<u64, MailError>;
+    /// Whether the server shows password hashes to whoever may read accounts. Asks
+    /// for that of the own account, and tells nobody what it is.
+    async fn shows_secrets(&self) -> Result<bool, MailError>;
     /// `address` matches parts of the sender or of any recipient, whatever the
     /// case.
     async fn queued_messages(
@@ -100,6 +103,12 @@ pub trait MailQueue: Send + Sync {
     /// [`MailError::NotFound`] when it has left the queue, because then it may
     /// have been delivered.
     async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError>;
+}
+
+#[derive(Deserialize)]
+struct OwnPassword {
+    #[serde(default)]
+    secret: Option<SecretString>,
 }
 
 pub struct StalwartQueue {
@@ -229,6 +238,18 @@ impl MailQueue for StalwartQueue {
             .query_total("QueuedMessage", json!({}), DUE, 1)
             .await
             .map(|(_, total)| total)
+    }
+
+    async fn shows_secrets(&self) -> Result<bool, MailError> {
+        let own: OwnPassword = self
+            .client
+            .get("AccountPassword", "singleton", &["secret"])
+            .await?;
+        // An account without a password proves nothing.
+        own.secret
+            .filter(|secret| !secret.expose_secret().is_empty())
+            .map(|secret| secret.expose_secret() != MASK)
+            .ok_or_else(|| MailError::Protocol("our own account has no password".into()))
     }
 
     async fn queued_messages(

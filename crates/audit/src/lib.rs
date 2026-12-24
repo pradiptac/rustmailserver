@@ -120,6 +120,9 @@ actions! {
     SupportContactChanged = "support_contact.changed", "admin";
     MailNodeChanged = "mail_node.changed", "admin";
     MailNodeRemoved = "mail_node.removed", "admin";
+    // The mail server shows password hashes to keys that may read accounts.
+    MailNodeShowsSecrets = "mail_node.shows_secrets", "security";
+    MailNodeMasksSecrets = "mail_node.masks_secrets", "security";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

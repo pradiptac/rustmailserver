@@ -25,6 +25,9 @@ pub struct MailNodeCounts {
     maintenance: usize,
     /// Wait for a person to put them to use.
     new: usize,
+    /// Show password hashes, whatever their status is: critical, see
+    /// `shows_secrets` of `/mail-nodes`.
+    shows_secrets: usize,
 }
 
 impl From<Vec<MailNode>> for MailNodeCounts {
@@ -42,6 +45,10 @@ impl From<Vec<MailNode>> for MailNodeCounts {
             unknown: count(NodeState::Unknown),
             maintenance: with(NodeStatus::Maintenance),
             new: with(NodeStatus::New),
+            shows_secrets: nodes
+                .iter()
+                .filter(|node| node.shows_secrets == Some(true))
+                .count(),
         }
     }
 }

@@ -241,7 +241,7 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `status`, `region`, `ipv4`, `ipv6`, the limits `max_domains`, `max_mailboxes` and `storage_bytes`, what it holds (`domains`, `mailboxes`, `used_bytes`), `has_room`, `queue_available` (this API has a key for its queue), `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `status`, `region`, `ipv4`, `ipv6`, the limits `max_domains`, `max_mailboxes` and `storage_bytes`, what it holds (`domains`, `mailboxes`, `used_bytes`), `has_room`, `queue_available` (this API has a key for its queue), `state`, `down_since`, `shows_secrets` (`true`: critical, the server shows password hashes; start the move worker once. `null`: not known), and `last_check` with time, response time, queue length or kind of failure |
 | `PATCH /mail-nodes/{id}` | Region, addresses, limits, `status`. Absent fields stay, `null` empties one. Status: `new` to `active`; between `active`, `maintenance` and `draining` one step at a time, otherwise `409`. In production only public addresses. `409` also for emptying the last address while there are domains, because their DNS entries point to it |
 | `DELETE /mail-nodes/{id}` | `204`. Only a `new` or `draining` server without domains and without an unfinished move from or to it, and, for a `draining` one, a latest check that is at most two minutes old, succeeded and found an empty mail queue; otherwise `409` says what is missing. The row stays, and the name cannot be used again |
 | `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient in any case; `limit` as usual. Returns `messages`, `total` and `complete`. No cursor: the messages whose next attempt comes first. A search looks at 1,000 messages at most; `complete` is `false` if there were more, and a domain (`@example.org`) narrows it. Never subject or content |
@@ -249,11 +249,11 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 | `DELETE /mail-nodes/{id}/queue/{message}` | `204`. Removes the message for good; its sender is not told |
 
 - **State:** `down` after three failed checks in a row, otherwise `up`. `unknown` without a check for two minutes, for example when the worker stopped, and until there is a success or a third failure after that. `down_since` reaches back 30 days at most.
-- **Alarms:** `mail_nodes` in `GET /summary` counts `up`, `down` and `unknown` only for `active` and `draining` servers. `maintenance` and `new` are counted apart.
+- **Alarms:** `mail_nodes` in `GET /summary` counts `up`, `down` and `unknown` only for `active` and `draining` servers. `maintenance` and `new` are counted apart. `shows_secrets` counts all that show password hashes.
 - **Limits of a server** count when a domain is placed. New mailboxes in domains that are there already are not refused. See [09](09-provisioning-workflow.md#choosing-a-mail-server).
 - **Errors of the queue:** `404` message gone, also when it is to be cancelled, because then it may have been delivered, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
 - **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
-- **Audit of servers:** `mail_node.changed` with the new values, `mail_node.removed`.
+- **Audit of servers:** `mail_node.changed` with the new values, `mail_node.removed`, and from monitoring `mail_node.shows_secrets` and `mail_node.masks_secrets`.
 - **Limit:** 60 requests to the queue a minute, 120 changes of servers an hour, per user.
 
 Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists have the common limit of 300 a minute, 60 with a search text.
