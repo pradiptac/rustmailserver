@@ -813,8 +813,7 @@ async fn a_forgotten_block_of_sending_stays() {
     assert_eq!(row("dora@example.com").await, "active t");
     assert_eq!(row("gina@example.com").await, "suspended 90 t blocked true");
     // Lifted in the gap: nobody knows that any more.
-    let eva: String = row("eva@example.com").await;
-    assert!(eva.starts_with("active 100 t blocked"), "{eva}");
+    assert_eq!(row("eva@example.com").await, blocked);
     assert_eq!(lab.access("eva"), Some(AccountAccess::NoSending));
     for name in ["ben", "fred", "gina"] {
         let kind = told.about(&format!("{name}@example.com"), "cannot send on node01");
