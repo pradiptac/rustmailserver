@@ -2,6 +2,10 @@
 # Sets up mail servers, and tells all of them about each other. Safe to run again.
 #   scripts/add-node.sh node02 [more names]
 #   scripts/add-node.sh --check     only looks at the certificates of all servers
+#   scripts/add-node.sh --restored node01=http://10.0.0.2:8080 [more]
+#                                   after its database went back in time: gives a server,
+#                                   reached at this address, all settings and new keys.
+#                                   scripts/after-restore.sh does it
 # See "A further mail server" in docs/10-docker-deployment.md.
 #
 # .mail-nodes has one line for each mail server, also for those that exist:
@@ -11,32 +15,32 @@
 #   STALWART_RECOVERY_ADMIN=recovery:<this password> meanwhile, and without it
 #   afterwards.
 #
-# Optional:
+# Optional. Those marked with * are kept in .env, for the next time and for --restored:
 #   MAIL_PSQL         command that runs psql as administrator of the PostgreSQL of
 #                     the mail server $MAIL_NODE. Each has one of its own, so that it
 #                     can go back in time alone. Without it, the SQL to run is shown.
 #   MAIL_RESTART      command that restarts the server with the given name.
 #                     Without it, you are asked to do it.
-#   MAIL_TRUSTED      addresses and networks of our own processes
-#   MAIL_MOVE_FROM    network of the move worker. Without it, it gets no keys.
-#   MAIL_EVENTS_URL   where the mail servers reach the monitoring worker, for example
+# * MAIL_TRUSTED      addresses and networks of our own processes, with commas
+# * MAIL_MOVE_FROM    network of the move worker. Without it, it gets no keys.
+# * MAIL_EVENTS_URL   where the mail servers reach the monitoring worker, for example
 #                     http://10.0.0.5:8000. In a private network only. Without it,
 #                     nobody notices a stolen mailbox.
 #   MAIL_REPORTS_TO   address for complaints and DMARC reports of others, also read
 #                     from .env. Without it, none are taken in.
 #   MAIL_FORWARDED_PER_HOUR  most forwarded messages to one domain; also from .env
-#   MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers. Each
+# * MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers. Each
 #                     has to cover the public name, and with MAIL_NAMES_ZONE (also
 #                     read from .env) every name in that zone.
-#   MAIL_AUTHORITY    certificate of the authority, if it is not a public one
+# * MAIL_AUTHORITY    certificate of the authority, if it is not a public one
 #   STALWART_DB_HOST, STALWART_DB_PORT, STALWART_PLATFORM_DOMAIN
-#   DEV_RELAY, DEV_DNS  development: the mail catcher, and the DNS server
+# * DEV_RELAY, DEV_DNS, STALWART_PEER_CERTIFICATES  development: the mail catcher, and the DNS server
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 
 fail() { echo "$*" >&2; exit 1; }
-(($#)) || fail "Usage: scripts/add-node.sh <name>... | --check"
+(($#)) || fail "Usage: scripts/add-node.sh <name>... | --check | --restored <name>=<address>..."
 [[ -f .mail-nodes ]] || fail "Describe the mail servers in .mail-nodes first, see the top of this script."
 
 declare -A url host address inside
@@ -49,6 +53,20 @@ while read -r name at public addresses within rest; do
 done < .mail-nodes
 
 setting() { echo "${!1:-$(sed -n "s/^$1=//p" .env 2>/dev/null || true)}"; }
+# Lines NAME=value on standard input replace those of the same names, in one step.
+store() { # file
+  local new; new="$(cat)"
+  [[ -n "$new" ]] || return 1
+  { grep -vE "^($(cut -d= -f1 <<<"$new" | paste -sd'|'))=" "$1" 2>/dev/null || true; echo "$new"; } > "$1.new"
+  mv "$1.new" "$1"
+}
+kept=(MAIL_TRUSTED MAIL_MOVE_FROM MAIL_EVENTS_URL MAIL_CERTIFICATES MAIL_AUTHORITY
+  STALWART_PEER_CERTIFICATES DEV_RELAY DEV_DNS)
+for name in "${kept[@]}"; do
+  value="$(setting "$name")"
+  # Without spaces, because cargo reads .env too.
+  [[ -z "$value" ]] || export "$name=${value// /,}"
+done
 zone="$(setting MAIL_NAMES_ZONE)"
 # What is wrong with the certificate on standard input for this server. Mail
 # programs of customers connect to <code>.<zone>, and any domain can move here.
@@ -82,12 +100,22 @@ check() {
 if [[ "$1" == --check ]]; then check; exit; fi
 
 : "${STALWART_RECOVERY_PASSWORD:?}"
+restored=''
+if [[ "$1" == --restored ]]; then
+  restored=yes
+  shift
+  for pair in "$@"; do
+    [[ -n "${url[${pair%%=*}]:-}" && "$pair" == *=http* ]] || fail "Expected NAME=http://ADDRESS of a server in .mail-nodes, not $pair"
+    url[${pair%%=*}]="${pair#*=}"
+  done
+  set -- "${@%%=*}"
+fi
 for name in "$@"; do [[ -n "${url[$name]:-}" ]] || fail "$name is not in .mail-nodes"; done
 # Before anything changes.
 if [[ -n "${MAIL_CERTIFICATES:-}" ]]; then
   for name in "${names[@]}"; do
     wrong="$(problems "$name" < "$MAIL_CERTIFICATES/$name.crt")"
-    [[ -z "$wrong" ]] || fail "$wrong"
+    [[ -z "$wrong" ]] || { [[ -n "$restored" ]] && echo "$wrong" >&2; } || fail "$wrong"
   done
 fi
 
@@ -105,35 +133,12 @@ restart() {
     read -rp "Restart the mail server $1 now, then press Enter. "
   fi
 }
-# Lines NAME=value on standard input replace those of the same names, in one step.
-store() { # file
-  local new; new="$(cat)"
-  [[ -n "$new" ]] || return 1
-  { grep -vE "^($(cut -d= -f1 <<<"$new" | paste -sd'|'))=" "$1" 2>/dev/null || true; echo "$new"; } > "$1.new"
-  mv "$1.new" "$1"
-}
 
-for name in "$@"; do
-  echo "==> $name"
-  variable="$(prefix "$name")_DB_PASSWORD"
-  password="$(sed -n "s/^$variable=//p" .env 2>/dev/null || true)"
-  if [[ -z "$password" ]]; then
-    password="$(openssl rand -hex 24)"
-    echo "$variable=$password" | store .env
-  fi
-  if [[ -n "${MAIL_PSQL:-}" ]]; then
-    MAIL_NODE="$name" MAIL_NODE_PASSWORD="$password" $MAIL_PSQL -q < infrastructure/postgres/mail-node.sql
-  else
-    echo "Run infrastructure/postgres/mail-node.sql there, with MAIL_NODE=$name and"
-    echo "MAIL_NODE_PASSWORD set to $variable from .env. The mail server needs the same"
-    read -rp "password as STALWART_DB_PASSWORD. Then press Enter. "
-  fi
-  stalwart "$name" init
-  # The server leaves bootstrap mode only when it restarts.
-  restart "$name"
+settings() { # node
+  local name="$1" variable secret password
   stalwart "$name" limits
-  # shellcheck disable=SC2086 # several words
-  stalwart "$name" bans ${MAIL_TRUSTED:-}
+  # shellcheck disable=SC2046 # several words
+  stalwart "$name" bans $(tr , ' ' <<<"${MAIL_TRUSTED:-}")
   stalwart "$name" webmail
   # shellcheck disable=SC2046 # none, or one
   stalwart "$name" reports $(setting MAIL_REPORTS_TO)
@@ -156,14 +161,12 @@ for name in "$@"; do
     echo "$variable=$password" | store .env
   fi
   STALWART_METRICS_PASSWORD="$password" stalwart "$name" metrics
-done
-
-# Each server knows all others, so the ones that exist change as well.
-for name in "${names[@]}"; do
-  echo "==> $name and the other mail servers"
+}
+# What a server knows about the others.
+others() { # node
+  local name="$1" other others=()
   [[ -z "${DEV_RELAY:-}" ]] || stalwart "$name" relay "$DEV_RELAY"
   [[ -z "${DEV_DNS:-}" ]] || stalwart "$name" dns "$DEV_DNS"
-  others=()
   for other in "${names[@]}"; do
     [[ "$other" == "$name" ]] || others+=("$other=${host[$other]}=${address[$other]}")
   done
@@ -171,19 +174,59 @@ for name in "${names[@]}"; do
   if [[ -n "${MAIL_CERTIFICATES:-}" ]]; then
     stalwart "$name" certificate "$MAIL_CERTIFICATES/$name.crt" "$MAIL_CERTIFICATES/$name.key"
   fi
-done
-
-# Last, and stored at once: the old ones stop working here.
-for name in "$@"; do
+}
+# Stored at once: the old ones stop working here.
+keys() { # node
+  local name="$1" keys
   keys="$(stalwart "$name" create-keys)"
   store .env <<<"$keys"
   if [[ -n "${MAIL_MOVE_FROM:-}" ]]; then
     # Opens every mailbox: a file of its own, for the move worker only.
     # shellcheck disable=SC2086
-    keys="$(stalwart "$name" create-move-keys $MAIL_MOVE_FROM)"
+    keys="$(stalwart "$name" create-move-keys ${MAIL_MOVE_FROM//,/ })"
     store .env.move <<<"RM__MOVE_NODES__${name^^}__BASE_URL=${inside[$name]}"$'\n'"$keys"
   fi
+}
+if [[ -n "$restored" ]]; then
+  for name in "$@"; do
+    echo "==> $name"
+    settings "$name"
+    others "$name"
+    keys "$name"
+  done
+  exit
+fi
+for name in "${kept[@]}"; do [[ -z "${!name:-}" ]] || echo "$name=${!name}" | store .env; done
+
+for name in "$@"; do
+  echo "==> $name"
+  variable="$(prefix "$name")_DB_PASSWORD"
+  password="$(sed -n "s/^$variable=//p" .env 2>/dev/null || true)"
+  if [[ -z "$password" ]]; then
+    password="$(openssl rand -hex 24)"
+    echo "$variable=$password" | store .env
+  fi
+  if [[ -n "${MAIL_PSQL:-}" ]]; then
+    MAIL_NODE="$name" MAIL_NODE_PASSWORD="$password" $MAIL_PSQL -q < infrastructure/postgres/mail-node.sql
+  else
+    echo "Run infrastructure/postgres/mail-node.sql there, with MAIL_NODE=$name and"
+    echo "MAIL_NODE_PASSWORD set to $variable from .env. The mail server needs the same"
+    read -rp "password as STALWART_DB_PASSWORD. Then press Enter. "
+  fi
+  stalwart "$name" init
+  # The server leaves bootstrap mode only when it restarts.
+  restart "$name"
+  settings "$name"
 done
+
+# Each server knows all others, so the ones that exist change as well.
+for name in "${names[@]}"; do
+  echo "==> $name and the other mail servers"
+  others "$name"
+done
+
+# Last, because the old ones stop working here.
+for name in "$@"; do keys "$name"; done
 # Not an error yet: the certificate may come later.
 check || true
 if [[ -z "${MAIL_RESTART:-}" ]]; then

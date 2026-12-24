@@ -9,6 +9,7 @@ use resellermail_mail_engine::{
 use resellermail_recovery::{
     AfterRestore, Note, NoteKind, Options, Outcome, Place, Report, payments_due, store_payments,
 };
+use resellermail_tenants::record_usage;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use time::OffsetDateTime;
@@ -1107,6 +1108,93 @@ async fn numbers_sessions_and_emails_after_a_restore() {
     told.about("disputes", "Razorpay");
     w.login(&admin.email, PASSWORD).await.expect(200);
     books_are_right(w).await;
+}
+
+/// Support access ends with the sessions, and its history stays. A day of the usage can be
+/// missing, but nothing is counted twice.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn support_and_usage_after_the_platform_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let anna = lab.create("anna").await;
+    w.provision().await;
+    let user = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let grant = async |token: &str| {
+        let body = json!({"customer_id": lab.customer, "reason": "Mail does not arrive"});
+        let call = w.post("/api/v1/support-grants", body);
+        id_of(call.token(token).send().await.expect(201).data())
+    };
+    let agent = w.sign_in(&user).await;
+    let mut db = without_triggers(w).await;
+    // One was over long ago, one is open.
+    let over = grant(&agent).await;
+    run(
+        &mut db,
+        format!(
+            "UPDATE identity.support_grants SET created_at = created_at - interval '1 day',
+                 expires_at = expires_at - interval '1 day' WHERE id = '{over}'"
+        ),
+    )
+    .await;
+    let open = grant(&agent).await;
+    // Yesterday is over, but nobody has filled in yet how much was sent.
+    run(
+        &mut db,
+        format!(
+            "INSERT INTO tenant.usage_daily SELECT '{0}', billing.today() - n, n, 1, 1, 1,
+                 CASE WHEN n = 2 THEN 5 END FROM generate_series(1, 2) n;
+             INSERT INTO abuse.sending_counts (mailbox_id, customer_id, hour, messages)
+             SELECT '{anna}', '{0}',
+                 date_trunc('hour', (billing.today() - n + time '12:00') AT TIME ZONE 'Asia/Kolkata', 'UTC'),
+                 7 FROM generate_series(1, 2) n",
+            lab.customer
+        ),
+    )
+    .await;
+    let usage = "SELECT string_agg(concat_ws(' ', billing.today() - day, domains, messages_sent), ', '
+                     ORDER BY day) FROM tenant.usage_daily WHERE customer_id = (SELECT id
+                     FROM customer.customers ORDER BY id LIMIT 1)";
+    let backup = PlatformThen::of(w).await;
+    let since = now(w).await;
+
+    record_usage(w.auth.db()).await.unwrap();
+    let before: String = lab.one(usage).await;
+    assert_eq!(before, "2 2 5, 1 1 7, 0 1");
+    let lost = grant(&agent).await;
+
+    backup.comes_back(w).await;
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("Support staff", "is not known");
+    told.about("Messages that were sent", "too low");
+    w.get("/api/v1/support-grants")
+        .token(&agent)
+        .send()
+        .await
+        .expect(401);
+    let state: Vec<(String, bool, i64)> = sqlx::query_as(
+        "SELECT g.id::text, g.ended_at IS NOT NULL, (SELECT count(*) FROM audit.audit_logs a
+             WHERE a.action = 'support.ended' AND a.customer_id = g.customer_id)
+         FROM identity.support_grants g ORDER BY g.id",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    // The one that was over says nothing new.
+    assert_eq!(state, [(over, false, 1), (open, true, 1)]);
+    let other = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    assert_ne!(grant(&w.sign_in(&other).await).await, lost);
+
+    for _ in 0..2 {
+        record_usage(w.auth.db()).await.unwrap();
+        assert_eq!(lab.one::<String>(usage).await, before);
+    }
+    // The last days are gone altogether: they stay missing.
+    let mut db = without_triggers(w).await;
+    run(&mut db, "DELETE FROM tenant.usage_daily WHERE day >= billing.today() - 1".into()).await;
+    record_usage(w.auth.db()).await.unwrap();
+    assert_eq!(lab.one::<String>(usage).await, "2 2 5, 0 1");
 }
 
 #[tokio::test]

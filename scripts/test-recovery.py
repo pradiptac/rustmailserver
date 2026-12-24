@@ -2,7 +2,7 @@
 """The parts of scripts/test-recovery.sh, which starts an environment for each and runs
 this inside it: platform, node, both, faults."""
 
-import shutil, signal, threading
+import collections, shutil, signal, threading
 import live_tests as live
 from live_tests import *
 
@@ -17,6 +17,13 @@ secret = None
 
 def setting(name):
     return re.search(rf"^{name}=(.*)$", open(".env").read(), re.M)[1]
+
+
+def changed_setting(name, value):
+    """`None` takes it away."""
+    lines = [line for line in open(".env").read().splitlines() if not line.startswith(f"{name}=")]
+    lines += [] if value is None else [f"{name}={value}"]
+    open(".env", "w").write("\n".join(lines) + "\n")
 
 
 PROJECT = setting("COMPOSE_PROJECT_NAME")
@@ -137,6 +144,117 @@ def signing_keys(node, name):
     return sorted(set(re.findall(r"p=([A-Za-z0-9+/=]{40,})", records)))
 
 
+# --- a stolen mailbox, and the settings of a mail server --------------------
+
+taken = collections.Counter()
+
+
+def send(sender, *others, **more):
+    """Counts what the server took from whom."""
+    done = live.send(sender, *others, **more)
+    taken[sender] += done
+    return done
+
+
+def http(node, path, login=None):
+    """The answer of the HTTP port of a mail server."""
+    request = urllib.request.Request(f"http://127.0.0.1:{port(SERVERS[node], 8080)}{path}")
+    if login:
+        request.add_header("authorization", "Basic " + base64.b64encode(login.encode()).decode())
+    try:
+        with NO_PROXY.open(request, timeout=15) as reply:
+            return reply.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def asks(node, authorization, method, arguments):
+    body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": [[method, arguments, "0"]]}
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port(SERVERS[node], 8080)}/jmap/", json.dumps(body).encode(),
+        {"authorization": authorization, "content-type": "application/json"})
+    with NO_PROXY.open(request, timeout=15) as reply:
+        return json.load(reply)["methodResponses"][0][1]
+
+
+def waiting(address, node="node01"):
+    """Messages of this sender in the queue."""
+    key = setting("STALWART_MONITOR_KEY")
+    return len(asks(node, f"Bearer {key}", "x:QueuedMessage/query", {"filter": {"returnPath": address}})["ids"])
+
+
+def mailpit(method, path, body=None):
+    request = urllib.request.Request(f"http://127.0.0.1:{port('mailpit', 8025)}/api/v1{path}",
+                                     json.dumps(body).encode() if body is not None else None, method=method)
+    with NO_PROXY.open(request, timeout=15) as reply:
+        return json.load(reply)
+
+
+def outside(open_again):
+    """Whether the rest of the world takes our mail."""
+    mailpit("PUT", "/chaos", {} if open_again else {"Recipient": {"ErrorCode": 451, "Probability": 100}})
+
+
+def outside_got(subject):
+    return mailpit("GET", f"/search?query=subject:%22{subject.replace(' ', '%20')}%22&limit=1")["messages_count"]
+
+
+def cannot_send(address, program=None):
+    """Closed for sending, and for nothing else."""
+    expect(f"sending as {address}", send(address, f"anna@{A}", "stolen"), False)
+    expect(f"mail to {address}", send(f"anna@{A}", address, "still arrives"), True)
+    arrives(address, "still arrives")
+    if program:
+        expect("the program of the thief", inbox(address, program), None)
+
+
+def new_settings():
+    """What changed on node01 after its backup: secrets, keys and limits."""
+    old = {name: setting(name) for name in ("STALWART_API_KEY", "STALWART_METRICS_PASSWORD", "STALWART_EVENT_SECRET")}
+    for name in ("STALWART_METRICS_PASSWORD", "STALWART_EVENT_SECRET"):
+        changed_setting(name, uuid.uuid4().hex)
+    changed_setting("MAIL_FORWARDED_PER_HOUR", "900")
+    changed_setting("MAIL_REPORTS_TO", "complaints@platform.test")
+    changed_setting("STALWART_SETUP", None)
+    script("scripts/dev-up.sh")
+    expect("a new key", setting("STALWART_API_KEY") != old["STALWART_API_KEY"], True)
+    return old
+
+
+def settings_are_new(old):
+    """The restored server came back with the settings of its backup."""
+    expect("figures", http("node01", "/metrics/prometheus", f"metrics:{setting('STALWART_METRICS_PASSWORD')}"), 200)
+    before = http("node01", "/metrics/prometheus", f"metrics:{old['STALWART_METRICS_PASSWORD']}")
+    expect("the password for figures from before", before, 401)
+    keys = [setting("STALWART_API_KEY"), old["STALWART_API_KEY"]]
+    zones = []
+    for key in keys:
+        try:
+            zones.append(bool(asks("node01", f"Bearer {key}", "x:Domain/get", {"ids": None}).get("list")))
+        except urllib.error.HTTPError:
+            zones.append(False)
+    expect("the key of today, and the one from before", zones, [True, False])
+    # The worker that finds stolen mailboxes hears of everything again, with the new secret.
+    counted = f"""SELECT coalesce(sum(messages), 0) FROM abuse.sending_counts
+                  WHERE mailbox_id = '{world["anna"]}'"""
+    so_far = int(sql(counted))
+    expect("mail to anna", send(f"anna@{A}", f"anna@{A}", "is counted"), True)
+    until("the event about it", lambda: int(sql(counted)) > so_far, 60)
+    password = uuid.uuid4().hex
+    env = {**os.environ, "STALWART_RECOVERY_ADMIN": f"recovery:{password}"}
+    start = [*COMPOSE, "up", "-d", "--no-deps", "--wait", "stalwart"]
+    subprocess.run(start, env=env, check=True, capture_output=True)
+    admin = "Basic " + base64.b64encode(f"recovery:{password}".encode()).decode()
+    limits = asks("node01", admin, "x:MtaOutboundThrottle/get", {"ids": None})["list"]
+    expect("the limit for forwarded mail", [limit["rate"]["count"] for limit in limits], [900])
+    reports = asks("node01", admin, "x:ReportSettings/get", {"ids": ["singleton"]})["list"][0]
+    expect("the address for reports", list(reports["inboundReportAddresses"]), ["complaints@platform.test"])
+    hooks = asks("node01", admin, "x:WebHook/get", {"ids": None})["list"]
+    expect("reports about what happens", len(hooks), 1)
+    subprocess.run(start, check=True, capture_output=True)
+    ok("the restored mail server has the settings of today: limits, reports, figures, events and keys")
+
+
 # --- money ---------------------------------------------------------------
 
 def razorpay(method, path):
@@ -213,7 +331,7 @@ def before():
     sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
     world.update(customer=customer, a=make_domain(customer, A), b=make_domain(customer, B, "node02"))
     sql(f"UPDATE mail.domains SET sending_since = now() WHERE customer_id = '{customer}'")
-    for name in ("anna", "gone", "back", "shut", "early", "pass"):
+    for name in ("anna", "gone", "back", "shut", "early", "pass", "stolen"):
         world[name] = make_mailbox(f"{name}@{A}")
     world["ben"] = make_mailbox(f"ben@{B}")
     for name in ("anna", "gone", "back", "shut", "early", "pass"):
@@ -222,6 +340,12 @@ def before():
     expect("mail to ben", send(f"ben@{B}", f"ben@{B}", "before", node="node02"), True)
     arrives(f"ben@{B}", "before", node="node02")
     act(world["early"], "suspend", {"reason": "abuse"})
+    phone = jmap(f"stolen@{A}", "x:AppPassword/set", {"create": {"n": {"description": "phone"}}})
+    world["phone"] = phone["created"]["n"]["secret"]
+    expect("the program of the thief", inbox(f"stolen@{A}", world["phone"]), [])
+    expect("mail of the thief", send(f"stolen@{A}", f"gone@{A}", "from the thief"), True)
+    reason = {"customer_id": customer, "reason": "Mail does not arrive"}
+    call("POST", "/support-grants", reason, 201)
 
     call("POST", "/tax-settings", {
         "valid_from": sql("SELECT billing.today()"), "legal_name": "Test only", "address": "Test only",
@@ -253,6 +377,34 @@ def before():
     expect("domains with signing keys", all(world["keys"].values()), True)
 
 
+def steal():
+    """Somebody sends with a stolen password, and is stopped."""
+    call("POST", f"/mailboxes/{world['stolen']}/sending-block", {"reason": "stolen"})
+    settled(world["stolen"])
+    cannot_send(f"stolen@{A}", world["phone"])
+
+
+def nothing_is_counted_twice():
+    """The usage and the counts of sent mail, and support access that has ended."""
+    open_now = "SELECT count(*) FROM identity.support_grants WHERE ended_at IS NULL AND expires_at > now()"
+    expect("support access that is still open", sql(open_now), "0")
+    expect("support access from before", sql("SELECT count(*) FROM identity.support_grants"), "1")
+    expect("its end in the audit log", sql("""SELECT count(*) FROM audit.audit_logs
+        WHERE action = 'support.ended' AND resource_type = 'customer'"""), "1")
+    call("POST", "/support-grants", {"customer_id": world["customer"], "reason": "After the restore"}, 201)
+    compose("restart", "usage-worker")
+    today = f"""SELECT mailboxes FROM tenant.usage_daily
+                WHERE customer_id = '{world["customer"]}' AND day = billing.today()"""
+    alive = f"""SELECT count(*) FROM mail.mailboxes
+                WHERE customer_id = '{world["customer"]}' AND status <> 'deleted'"""
+    until("the usage of today", lambda: sql(today) == sql(alive), 60)
+    for address in (f"anna@{A}", f"stolen@{A}"):
+        name = address.split("@")[0]
+        counted = int(sql(f"SELECT coalesce(sum(messages), 0) FROM abuse.sending_counts WHERE mailbox_id = '{world[name]}'"))
+        expect(f"{counted} counted messages of {address}, {taken[address]} sent", counted <= taken[address], True)
+    ok("support access has ended once, the usage goes on, no message is counted twice")
+
+
 def gap():
     """What the backup does not know."""
     act(world["back"], "restore")
@@ -260,6 +412,9 @@ def gap():
     call("DELETE", f"/mailboxes/{world['gone']}", status=202)
     settled(world["gone"])
     act(world["shut"], "suspend", {"reason": "admin"})
+    if not sql(f"SELECT sending_blocked_at FROM mail.mailboxes WHERE id = '{world['stolen']}'"):
+        steal()
+    call("POST", "/support-grants", {"customer_id": world["customer"], "reason": "It still does not"}, 201)
     call("POST", f"/mailboxes/{world['pass']}/password", {"password": OTHER}, 202)
     settled(world["pass"])
     world["g"] = make_domain(world["customer"], GAP)
@@ -386,6 +541,15 @@ def platform_part():
     access_is(f"pass@{A}", True, password=OTHER)
     access_is(f"pass@{A}", False)
     ok("suspended and deleted ones are closed, and the newer password still counts")
+    says(report, [f"stolen@{A}", "cannot send on node01"])
+    cannot_send(f"stolen@{A}", world["phone"])
+    stolen = call("GET", f"/mailboxes/{world['stolen']}")
+    expect("the stolen mailbox", [stolen["status"], stolen["sending_block"] is not None], ["active", True])
+    cases = sql(f"""SELECT string_agg(state || ' ' || platform_only, ',') FROM abuse.cases
+                    WHERE mailbox_id = '{world["stolen"]}'""")
+    expect("its case", cases, "blocked true")
+    ok("a mailbox that was stopped from sending after the backup stays so, gets mail and has a case")
+    nothing_is_counted_twice()
     expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B), signing_keys("node01", GAP)],
            [world["keys"][A], world["keys"][B], world["gap_keys"]])
     nothing_is_destroyed()
@@ -397,8 +561,16 @@ def platform_part():
 
 def node_part():
     before()
+    # Mail that waits at the moment of the backup.
+    outside(open_again=False)
+    for name in ("anna", "stolen"):
+        expect(f"mail of {name}", send(f"{name}@{A}", "x@elsewhere.test", f"{name} waits {RUN}"), True)
+        until(f"{name} in the queue", lambda: waiting(f"{name}@{A}") == 1)
     back_up(["node01"])
     then = moment()
+    steal()
+    expect("the queue", [waiting(f"anna@{A}"), waiting(f"stolen@{A}")], [1, 0])
+    old = new_settings()
     anna, ben = Program(f"anna@{A}"), Program(f"ben@{B}", "node02")
     gap()
     anna.look()
@@ -423,6 +595,15 @@ def node_part():
     access_is(f"back@{A}", True)
     expect("mail of back", inbox(f"back@{A}"), ["before"])
     ok("suspended and deleted ones are closed again, the deletion that was taken back stays so")
+    says(report, [f"stolen@{A}", "stopped from sending again on node01"])
+    cannot_send(f"stolen@{A}", world["phone"])
+    outside(open_again=True)
+    # Until the server tries the mail of anna once more.
+    until("the queue is empty", lambda: waiting(f"anna@{A}") == 0, 400)
+    expect("mail of the thief", [waiting(f"stolen@{A}"), outside_got(f"stolen waits {RUN}")], [0, 0])
+    expect("mail of anna", outside_got(f"anna waits {RUN}") > 0, True)
+    ok("a mailbox that was stopped from sending stays so, and its mail in the old queue never leaves")
+    settings_are_new(old)
     says(report, [f"pass@{A}", "password"], [f"new@{A}"], [GAP, "created again"])
     access_is(f"pass@{A}", True)
     for name, address in (("new", f"new@{A}"), ("gina", f"gina@{GAP}")):
@@ -483,11 +664,6 @@ def log_piece(server):
     pieces = sorted((f for f in files if re.search(r"/[0-9A-F]{24}-[0-9a-f]{40}", f)),
                     key=lambda f: f.rsplit("/", 1)[1])
     return pieces[-2]
-
-
-def changed_setting(name, value):
-    text = open(".env").read()
-    open(".env", "w").write(re.sub(rf"^{name}=.*$", f"{name}={value}", text, flags=re.M))
 
 
 class Running:
