@@ -2,7 +2,8 @@
 """scripts/restore-mailbox.sh with real backups and real mail. scripts/test-restore-mailbox.sh
 starts the environment and runs this inside it."""
 
-import datetime, signal, socket, threading
+import datetime, signal, socket
+from concurrent.futures import ThreadPoolExecutor
 import live_tests as live
 from live_tests import *
 
@@ -96,19 +97,20 @@ def append(address, subject, folder="INBOX", flags="", size=0, imap=None):
 
 
 def fill(address, prefix, count, size=0):
-    """Several connections at the same time."""
+    """Several connections at the same time. The server hangs up after 2000 commands in a minute."""
+    began = time.time()
+
     def work(numbers):
         with Imap(address) as server:
             for number in numbers:
+                time.sleep(max(0, began + number / 25 - time.time()))
                 text = (f"From: x@{OUTSIDE}\r\nSubject: {prefix} {number}\r\n\r\nsecret content {uuid.uuid4()}\r\n"
                         + ("y" * 70 + "\r\n") * (size // 72))
                 code, answer = server.append("INBOX", "", imaplib.Time2Internaldate(OLD), text.encode())
                 expect(f"message {number}: {answer}", code, "OK")
-    threads = [threading.Thread(target=work, args=(range(n, count, 4),)) for n in range(4)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(work, [range(n, count, 4) for n in range(4)]))
+    expect(f"messages of {address}", len(everything(address)), count)
 
 
 def everything(address):
@@ -439,8 +441,10 @@ def main():
     expect("old mail that left", left(f"waits {RUN}"), 0)
     expect("history of the real database", mail_db("SELECT timeline_id FROM pg_control_checkpoint()"), timeline)
     expect("servers that were restored", sql("SELECT infrastructure.recovery_needed()"), "{}")
-    files = compose("exec", "-T", "-u", "postgres", "backup-node01", "pgbackrest", "repo-ls", "--recurse", "archive/node01")
-    expect("new histories in the storage", re.findall(r"\S*0000000[2-9]\S*\.history", files), [])
+    files = compose("exec", "-T", "backup-node01", "bash", "-c",
+                    ". storage.sh; pgbackrest repo-ls --recurse archive/node01").splitlines()
+    expect("the log in the storage", any("/0000000100000000/" in name for name in files), True)
+    expect("new histories in the storage", [name for name in files if re.search(r"/0000000[2-9]", name)], [])
     compose("exec", "-T", "backup-node01", "backup.sh", "report")
     expect("keys that are left", keys_of_the_moves(), ["ResellerMail moves"])
     expect("mail of the other customer", [m[1] for m in everything(other) if m[1] != "clock"], ["of the other customer"])
