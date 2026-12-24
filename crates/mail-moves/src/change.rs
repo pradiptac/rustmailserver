@@ -151,19 +151,17 @@ pub(crate) enum Opening {
     Done,
     /// A provisioning worker is at work on the old server.
     Busy,
-    /// The domain was blocked or unblocked meanwhile.
-    Switch,
     /// Something in the domain was not compared. Must not happen.
     Incomplete,
 }
 
 /// The domain belongs to the other server from here on, after [`lock`]. The
 /// mailboxes there are still closed: only the provisioning worker of that server
-/// opens them, each as the platform wants it then.
+/// opens them, each as the platform wants it then, and none before a suspended
+/// domain is switched off there.
 pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Opening, sqlx::Error> {
     let found = sqlx::query!(
-        r#"SELECT m.domain_id, m.target_enabled,
-               d.suspension_reason IS NULL AS "wanted!",
+        r#"SELECT m.domain_id,
                d.mail_node_id = m.source_node_id AND d.moving_since IS NOT NULL
                    AND d.status = 'active' AND m.target_engine_id IS NOT NULL AS "right!"
            FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
@@ -175,9 +173,6 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
     lock_all(conn, found.domain_id).await?;
     if busy(conn, found.domain_id, false).await? {
         return Ok(Opening::Busy);
-    }
-    if found.target_enabled != Some(found.wanted) {
-        return Ok(Opening::Switch);
     }
     let complete = sqlx::query_scalar!(
         r#"SELECT NOT EXISTS (
@@ -236,7 +231,7 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
     sqlx::query!(
         "UPDATE mail.domains d
          SET mail_node_id = m.target_node_id, engine_id = m.target_engine_id,
-             engine_enabled = m.target_enabled, moving_since = NULL, leased_until = NULL,
+             engine_enabled = true, moving_since = NULL, leased_until = NULL,
              next_run_at = now(), failures = 0, last_error = NULL, mailboxes_compared_at = NULL
          FROM infrastructure.mail_moves m WHERE m.id = $1 AND d.id = m.domain_id",
         move_id

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH due AS (\n                SELECT id FROM infrastructure.mail_moves\n                WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))\n                  AND next_run_at <= now() AND (leased_until IS NULL OR leased_until <= now())\n                -- First where people wait.\n                ORDER BY status IN ('closing', 'redirecting') DESC,\n                         (status = 'copying' AND close_at <= now()) DESC, next_run_at\n                LIMIT 1 FOR UPDATE SKIP LOCKED\n            )\n            UPDATE infrastructure.mail_moves m\n            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)\n            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t\n            WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id\n              AND t.id = m.target_node_id\n            RETURNING m.id, m.lease_id AS \"lease!\", m.status, m.domain_id, m.customer_id,\n                d.name AS domain, d.status AS domain_status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", s.name AS source,\n                t.name AS target, t.status = 'active' AS \"target_active!\", m.source_engine_id,\n                m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,\n                m.target_enabled,\n                extract(epoch FROM m.close_at - now())::float8 AS \"seconds_left!\",\n                coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS \"fresh!\",\n                m.close_at < now() - make_interval(mins => $4) AS \"late!\",\n                coalesce(m.closed_at < now() - make_interval(mins => $5), false)\n                    AS \"closed_too_long!\",\n                coalesce(m.clean_at <= now(), false) AS \"may_clean!\",\n                m.failures, m.next_run_at\n            ",
+  "query": "\n            WITH due AS (\n                SELECT id FROM infrastructure.mail_moves\n                WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))\n                  AND next_run_at <= now() AND (leased_until IS NULL OR leased_until <= now())\n                -- First where people wait.\n                ORDER BY status IN ('closing', 'redirecting') DESC,\n                         (status = 'copying' AND close_at <= now()) DESC, next_run_at\n                LIMIT 1 FOR UPDATE SKIP LOCKED\n            )\n            UPDATE infrastructure.mail_moves m\n            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)\n            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t\n            WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id\n              AND t.id = m.target_node_id\n            RETURNING m.id, m.lease_id AS \"lease!\", m.status, m.domain_id, m.customer_id,\n                d.name AS domain, d.status AS domain_status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", s.name AS source,\n                t.name AS target, t.status = 'active' AS \"target_active!\", m.source_engine_id,\n                m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,\n                extract(epoch FROM m.close_at - now())::float8 AS \"seconds_left!\",\n                coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS \"fresh!\",\n                m.close_at < now() - make_interval(mins => $4) AS \"late!\",\n                coalesce(m.closed_at < now() - make_interval(mins => $5), false)\n                    AS \"closed_too_long!\",\n                coalesce(m.clean_at <= now(), false) AS \"may_clean!\",\n                m.failures, m.next_run_at\n            ",
   "describe": {
     "columns": [
       {
@@ -171,47 +171,36 @@
       },
       {
         "ordinal": 16,
-        "name": "target_enabled",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "infrastructure.mail_moves",
-            "name": "target_enabled"
-          }
-        }
-      },
-      {
-        "ordinal": 17,
         "name": "seconds_left!",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 18,
+        "ordinal": 17,
         "name": "fresh!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 19,
+        "ordinal": 18,
         "name": "late!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 20,
+        "ordinal": 19,
         "name": "closed_too_long!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 21,
+        "ordinal": 20,
         "name": "may_clean!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 22,
+        "ordinal": 21,
         "name": "failures",
         "type_info": "Int2",
         "origin": {
@@ -222,7 +211,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 22,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -259,7 +248,6 @@
       true,
       true,
       true,
-      true,
       null,
       null,
       null,
@@ -269,5 +257,5 @@
       false
     ]
   },
-  "hash": "1bd0e3958edb7f86c5650bd89591fa959cdbc53e34da45c01db437f5276a59d3"
+  "hash": "addecbb3021472817e877ca5e680c877514538fe234cd8b5c7e167434d5b453e"
 }

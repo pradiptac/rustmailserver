@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use resellermail_crypto::Sealer;
-use resellermail_mail_engine::Movers;
+use resellermail_mail_engine::{MoveNode, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
 use resellermail_move_worker::{Waits, work};
 use resellermail_rbac::Db;
@@ -23,13 +23,20 @@ async fn main() -> anyhow::Result<()> {
             .emails
             .as_ref()
             .context("the worker needs emails.encryption_keys")?;
-        let names = settings.move_nodes()?.keys().cloned().collect();
-        let movers: Arc<dyn Movers> =
-            anyhow::bail!("this version cannot copy between mail servers");
-        #[allow(unreachable_code)]
+        let mut nodes = Vec::new();
+        for (name, node) in settings.move_nodes()? {
+            nodes.push(MoveNode {
+                name: name.clone(),
+                base_url: node.base_url.clone(),
+                move_key: node.api_key.clone(),
+                provisioning_key: node.provisioning_key.clone(),
+                ca_certificate: resellermail_runtime::ca(node.ca_certificate_path.as_deref())?,
+            });
+        }
+        let names = nodes.iter().map(|node| node.name.clone()).collect();
         let worker = Worker::new(
             Db::new(pool),
-            movers,
+            Arc::new(StalwartMovers::new(nodes)?),
             Sealer::new(&emails.encryption_keys)?,
             settings.portals()?,
             names,

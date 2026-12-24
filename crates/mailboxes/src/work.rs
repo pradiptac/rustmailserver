@@ -229,6 +229,12 @@ impl Worker {
                  WHERE n.name = $1
                    -- During a move only what blocks or closes.
                    AND (d.moving_since IS NULL OR (m.server_work AND m.status = 'active'))
+                   -- Nothing opens while the server does not know yet that the domain
+                   -- is suspended, as after a move.
+                   AND NOT (d.suspension_reason IS NOT NULL AND d.engine_enabled
+                            AND m.server_work AND m.status = 'active'
+                            AND (SELECT v.access IN ('full', 'no_sending')
+                                 FROM mail.mailbox_details v WHERE v.id = m.id))
                    AND m.status <> 'deleted' AND m.next_run_at <= now()
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3)

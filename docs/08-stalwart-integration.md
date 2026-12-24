@@ -143,6 +143,47 @@ Stalwart only lets a caller manage accounts whose permissions the caller holds. 
 
 After a Stalwart upgrade that adds User permissions, the key must be reissued, or it can no longer manage mailboxes. `dev-up.sh` issues all three together and renews them when one is missing. App passwords act on behalf of a user and would also need `impersonate`; they stay with the owner.
 
+## Moving a domain
+
+`StalwartMovers` (`crates/mail-engine/src/moving/`) copies a domain between two servers. The workflow is in crate `resellermail-mail-moves`; the trait `Mover` says what may be called when. Tested with two servers by `scripts/test-move-engine.sh`.
+
+**Exactly one copy of each message.** Nothing is stored about what was copied. Each message gets a mark at the target, the keyword `rmv-<part of the move ID>-<number at the source>`, in the same request that creates it. Each run lists both mailboxes and changes only what differs, so a kill at any point does no harm. Messages without a mark have arrived at the target and are never touched. `finish_item` removes the marks. After that the mailbox at the target has lost its ownership marker, and every further copy is refused.
+
+**Everything else** (contacts, calendars, files, identities, filters, holiday reply, blocked and safe senders, working hours, shares) is written again where it differs. No invitations are sent.
+
+**The comparison** reads both servers: SHA-256 of each message, time, size, folders and flags; all folders; all other objects with the content of their files. A message never changes, so its content is compared only once per process.
+
+### Access of the moving process
+
+It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/move_engine_servers.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
+
+
+| Key | Can |
+|---|---|
+| Read (source) | read all mailboxes |
+| Write (target) | read and write all mailboxes |
+| Reveal (either) | read password hashes and signing keys, for seconds |
+| Route (either) | read the queue and the list `moved`, and change that list |
+
+The domain, the mailboxes and the forwarding addresses are made with the normal provisioning key of the server.
+
+**Password hashes and signing keys** are masked, unless `includeSecrets` is on. That setting counts for the whole server, so it is on only while one request is answered. A task of its own switches it off, also after an error or a panic, and proves it: the password of the own account must read `****`. If that fails five times, the log has an error and the step fails. A killed process cannot do that; the next start does.
+
+### What the servers need
+
+- A `Relay` route named like the other server, in both directions.
+- The first rule of `route` in `x:MtaOutboundStrategy` and of `allowRelaying` in `x:MtaStageRcpt` must use the lookup list `moved` (domain, name of the route). `prepare_domain` refuses a source without them. `scripts/move_engine_servers.py` shows both.
+- `x:Email.maxFlagsPerEmail` one higher at the target than at the source. A message with the full number of flags cannot take the mark, and the move stops with an error.
+
+### What to know
+
+- **Masked addresses** belong to one server. At the target they become normal aliases, so mail to them still arrives. The owner no longer sees them in the list of masked addresses.
+- **Encryption at rest** is copied last, with the key. If the key cannot be read, `check_item` answers `encrypted_mailbox`.
+- **Alarms by email and incoming invitations** are off at the target until `finish_item`.
+- **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
+- **Conversations** are formed by each server itself. A difference is only a warning in the log.
+- **Changing only `isSubscribed` of a folder** with a key that acts for others changes the account of the key. Together with another property it is right.
+
 ## Licence
 
 The official image compiles in code under the proprietary Stalwart Enterprise License, inactive without a key. We build with `--no-default-features` and without `enterprise`, and the build fails if any dependency turns it on. The resolved feature list is in the image at `/usr/share/doc/stalwart/build-features.txt`.

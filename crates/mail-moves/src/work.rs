@@ -127,7 +127,6 @@ struct Claimed {
     round_started_at: Option<OffsetDateTime>,
     redirected_at: Option<OffsetDateTime>,
     clean_at: Option<OffsetDateTime>,
-    target_enabled: Option<bool>,
     /// Negative after the announced time.
     seconds_left: f64,
     /// The copy is complete and not too old.
@@ -348,7 +347,6 @@ impl Worker {
                 d.suspension_reason IS NOT NULL AS "suspended!", s.name AS source,
                 t.name AS target, t.status = 'active' AS "target_active!", m.source_engine_id,
                 m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,
-                m.target_enabled,
                 extract(epoch FROM m.close_at - now())::float8 AS "seconds_left!",
                 coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS "fresh!",
                 m.close_at < now() - make_interval(mins => $4) AS "late!",
@@ -472,6 +470,7 @@ impl Worker {
             target: claimed.target.clone(),
             source_domain: EngineDomainId(source_domain),
             target_domain: claimed.target_engine_id.clone().map(EngineDomainId),
+            deleted: claimed.domain_status == "deleted",
         };
         let mover: Arc<dyn Mover> = within(self.movers.open(&job)).await?.into();
         let result = match claimed.status.as_str() {
@@ -580,10 +579,10 @@ impl Worker {
         claimed: &Arc<Claimed>,
         mover: &Arc<dyn Mover>,
     ) -> Result<Next, StepError> {
-        if claimed.target_enabled != Some(!claimed.suspended) {
-            self.switch(claimed, &**mover).await?;
-        }
         if claimed.redirected_at.is_none() {
+            // Also for a suspended domain. Nobody can sign in, because all its
+            // mailboxes are closed; the old server refuses its mail.
+            within(mover.switch_target(true)).await?;
             within(mover.redirect()).await?;
             let mut tx = self.begin(claimed).await?;
             sqlx::query!(
@@ -604,26 +603,6 @@ impl Worker {
         self.open(claimed).await
     }
 
-    /// Whether the target takes mail for the domain. Nobody can sign in there in
-    /// any case, because all its mailboxes are closed.
-    async fn switch(&self, claimed: &Claimed, mover: &dyn Mover) -> Result<(), StepError> {
-        for confirmed in [None, Some(!claimed.suspended)] {
-            if let Some(enabled) = confirmed {
-                within(mover.switch_target(enabled)).await?;
-            }
-            let mut tx = self.begin(claimed).await?;
-            sqlx::query!(
-                "UPDATE infrastructure.mail_moves SET target_enabled = $2 WHERE id = $1",
-                claimed.id,
-                confirmed
-            )
-            .execute(tx.conn())
-            .await?;
-            tx.commit().await?;
-        }
-        Ok(())
-    }
-
     async fn open(&self, claimed: &Claimed) -> Result<Next, StepError> {
         let mut tx = self.db.begin_system().await?;
         change::lock(tx.conn(), claimed.id).await?;
@@ -631,7 +610,6 @@ impl Worker {
         match change::open(tx.conn(), claimed.id).await? {
             Opening::Done => {}
             Opening::Busy => return Ok(Next::In(SOON)),
-            Opening::Switch => return Ok(Next::Now),
             Opening::Incomplete => return Err(StepError::Why("incomplete")),
         }
         let action = Action::MailMoveOpened;
@@ -690,7 +668,10 @@ impl Worker {
             }
             return Ok(claimed.clean_at.map_or(Next::Now, Next::At));
         }
-        if !within(mover.drained()).await? {
+        // While it is suspended, the new server refuses mail that comes from here.
+        if claimed.suspended && claimed.domain_status != "deleted"
+            || !within(mover.drained()).await?
+        {
             return Ok(Next::In(Duration::from_secs(3600)));
         }
         for item in &items {

@@ -989,6 +989,27 @@ impl Lab {
             .await;
     }
 
+    /// As a person does it: first everything in it.
+    async fn delete_domain(&self) {
+        for kind in ["mailboxes", "forwarders"] {
+            let all = self
+                .send("GET", &format!("/{kind}"), Value::Null)
+                .await
+                .expect(200);
+            for item in all.data().as_array().unwrap() {
+                let id = item["id"].as_str().unwrap();
+                let path = format!("/{kind}/{id}?permanent=true");
+                let gone = self.send("DELETE", &path, Value::Null).await;
+                assert!(gone.status.is_success(), "{}", gone.body);
+            }
+        }
+        self.provision().await;
+        let path = format!("/domains/{}", self.domain);
+        let gone = self.send("DELETE", &path, Value::Null).await;
+        assert!(gone.status.is_success(), "{}", gone.body);
+        self.provision().await;
+    }
+
     /// The provisioning worker has changed our own DNS, and everybody sees it.
     async fn name_leads_to(&self, address: &str) {
         sqlx::query(
@@ -1247,22 +1268,7 @@ async fn a_move_that_cannot_work_ends_before_people_notice() {
     lab.plan().await;
     lab.until(&worker, "copying").await;
     lab.turn(&worker).await;
-    for kind in ["mailboxes", "forwarders"] {
-        let all = lab
-            .send("GET", &format!("/{kind}"), Value::Null)
-            .await
-            .expect(200);
-        for item in all.data().as_array().unwrap() {
-            let id = item["id"].as_str().unwrap();
-            let path = format!("/{kind}/{id}?permanent=true");
-            let gone = lab.send("DELETE", &path, Value::Null).await;
-            assert!(gone.status.is_success(), "{}", gone.body);
-        }
-    }
-    lab.provision().await;
-    let path = format!("/domains/{}", lab.domain);
-    let gone = lab.send("DELETE", &path, Value::Null).await;
-    assert!(gone.status.is_success(), "{}", gone.body);
+    lab.delete_domain().await;
     lab.until(&worker, "removed").await;
     assert_eq!(lab.reason().await.as_deref(), Some("domain_deleted"));
     assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
@@ -1520,6 +1526,53 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
     assert_eq!(lab.error().await.as_deref(), Some("not_elsewhere"));
     assert!(copy.account(ANNA).is_some());
     assert_eq!(lab.servers.count("clean_"), 0);
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "redirecting").await;
+    // Suspended with everything on two servers. It opens switched off.
+    lab.event(0).await;
+    lab.until(&worker, "opened").await;
+    lab.check().await;
+    // The mailbox worker comes first: nothing opens before the domain is off.
+    let target = lab.servers.engine(TARGET);
+    let mailboxes = lab.w.mailbox_worker_on(TARGET, target);
+    while mailboxes.run_once(Lane::Mailboxes).await.unwrap() {}
+    lab.check_blocked();
+    assert_eq!(target.access(ANNA), Some(AccountAccess::Blocked));
+    lab.provision().await;
+    lab.check_blocked();
+    assert_eq!(target.access(ANNA), Some(AccountAccess::Full));
+    assert_eq!(target.has("example.com"), Some(false));
+
+    lab.name_leads_to("192.0.2.2").await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .await;
+    lab.turn(&worker).await;
+    assert_eq!(
+        (lab.status().await.as_str(), lab.error().await),
+        ("opened", None)
+    );
+    assert!(lab.servers.engine(SOURCE).account(ANNA).is_some());
+
+    // Deleted long before the week is over: no reason to keep a copy.
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() + interval '5 days'")
+        .await;
+    lab.delete_domain().await;
+    lab.until(&worker, "finished").await;
+    for engine in lab.servers.engines.values() {
+        assert_eq!(engine.has("example.com"), None);
+        assert!(engine.accounts.lock().unwrap().is_empty());
+    }
+    assert!(!lab.servers.is_redirected("example.com"));
     lab.throw_away().await;
 }
 

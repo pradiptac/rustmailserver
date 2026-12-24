@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                 SELECT m.id FROM mail.mailboxes m\n                 JOIN mail.domains d ON d.id = m.domain_id\n                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE n.name = $1\n                   -- During a move only what blocks or closes.\n                   AND (d.moving_since IS NULL OR (m.server_work AND m.status = 'active'))\n                   -- Nothing opens while the server does not know yet that the domain\n                   -- is suspended, as after a move.\n                   AND NOT (d.suspension_reason IS NOT NULL AND d.engine_enabled\n                            AND m.server_work AND m.status = 'active'\n                            AND (SELECT v.access IN ('full', 'no_sending')\n                                 FROM mail.mailbox_details v WHERE v.id = m.id))\n                   AND m.status <> 'deleted' AND m.next_run_at <= now()\n                   AND (m.leased_until IS NULL OR m.leased_until <= now())\n                   AND (m.urgent OR NOT $3)\n                 ORDER BY m.server_work DESC, m.next_run_at\n                 LIMIT 1 FOR UPDATE OF m SKIP LOCKED\n             )\n             UPDATE mail.mailboxes m SET leased_until = now() + make_interval(secs => $2)\n             FROM due WHERE m.id = due.id RETURNING m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3e8bd2009e07c7c9a140baf94c06b4b552e3c9996d83c0d96e70ec51ad79134d"
+}

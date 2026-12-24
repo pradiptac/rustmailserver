@@ -12,9 +12,7 @@ ALTER TABLE infrastructure.mail_moves
     ADD COLUMN round_started_at timestamptz,
     -- End of the last complete round of copying.
     ADD COLUMN copied_at timestamptz,
-    ADD COLUMN redirected_at timestamptz,
-    -- What the target has confirmed. NULL: unknown.
-    ADD COLUMN target_enabled boolean;
+    ADD COLUMN redirected_at timestamptz;
 COMMENT ON COLUMN infrastructure.mail_moves.clean_at IS
     'When the copy at the source may be deleted. Of a cancelled move: the servers still have to be tidied up';
 

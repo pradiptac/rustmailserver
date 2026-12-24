@@ -262,6 +262,20 @@ impl FakeMover {
         ))
     }
 
+    /// As the real one: only while the source passes on to a target that accepts.
+    fn check_replaced(&self) -> Result<(), MailError> {
+        let accepted = self
+            .target()
+            .has(&self.job.domain)
+            .unwrap_or(self.job.deleted);
+        let redirected = self.servers.is_redirected(&self.job.domain);
+        if self.source().has(&self.job.domain).is_none() || (accepted && redirected) {
+            Ok(())
+        } else {
+            Err(conflict())
+        }
+    }
+
     fn change(&self, item: &MoveItem, change: impl FnOnce(&mut Box_)) {
         let id = item.target_id.as_deref().unwrap();
         self.servers.with(&self.job.target, id, change);
@@ -320,6 +334,9 @@ impl Mover for FakeMover {
         self.servers
             .enter("switch_target", &enabled.to_string())
             .await?;
+        if !enabled && self.servers.is_redirected(&self.job.domain) {
+            return Err(conflict());
+        }
         self.target()
             .domains
             .lock()
@@ -517,6 +534,9 @@ impl Mover for FakeMover {
 
     async fn redirect(&self) -> Result<(), MailError> {
         self.servers.enter("redirect", &self.job.domain).await?;
+        if self.target().has(&self.job.domain) != Some(true) {
+            return Err(conflict());
+        }
         let domain = self.job.domain.clone();
         self.servers.redirected.lock().unwrap().insert(domain);
         self.servers.point().await;
@@ -549,6 +569,7 @@ impl Mover for FakeMover {
 
     async fn clean_item(&self, item: &MoveItem) -> Result<(), MailError> {
         self.servers.enter("clean_item", &item.address).await?;
+        self.check_replaced()?;
         self.remove(self.source(), &self.job.source, item, Some(&item.source_id));
         self.servers.point().await;
         Ok(())
@@ -556,7 +577,10 @@ impl Mover for FakeMover {
 
     async fn clean_source(&self) -> Result<(), MailError> {
         self.servers.enter("clean_source", &self.job.domain).await?;
-        remove_domain(self.source(), &self.job)?;
+        if self.source().has(&self.job.domain).is_some() {
+            self.check_replaced()?;
+            remove_domain(self.source(), &self.job)?;
+        }
         self.servers.point().await;
         self.servers
             .redirected

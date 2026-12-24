@@ -35,6 +35,9 @@ pub struct MoveJob {
     pub source_domain: EngineDomainId,
     /// `None` until [`Mover::prepare_domain`] has returned it.
     pub target_domain: Option<EngineDomainId>,
+    /// The owner has deleted the domain after its move. So its copy at the source
+    /// may go although the target has none.
+    pub deleted: bool,
 }
 
 /// A mailbox or a forwarding address as the platform wants it now. Both servers
@@ -114,7 +117,8 @@ pub trait Mover: Send + Sync {
     /// the source.
     async fn prepare_domain(&self) -> Result<EngineDomainId, MailError>;
     /// Switches the domain at the target. While it is off, the target refuses
-    /// mail for it and nobody can sign in.
+    /// mail for it and nobody can sign in. After `redirect` it cannot be switched
+    /// off here any more.
     async fn switch_target(&self, enabled: bool) -> Result<(), MailError>;
 
     /// Why this mailbox cannot be moved, in one word of up to 50 letters like
@@ -160,7 +164,9 @@ pub trait Mover: Send + Sync {
     async fn count_source(&self, item: &MoveItem) -> Result<u64, MailError>;
     /// Whether no message of the domain waits at the source any more.
     async fn drained(&self) -> Result<bool, MailError>;
-    /// Destroys the item at the source. Does nothing if it is gone.
+    /// Destroys the item at the source. Does nothing if it is gone. Refused, as
+    /// `clean_source`, unless the source passes mail on and the target accepts it,
+    /// or the domain was deleted.
     async fn clean_item(&self, item: &MoveItem) -> Result<(), MailError>;
     /// Destroys the domain at the source with its signing keys, and then the
     /// redirection. Does nothing if they are gone.
