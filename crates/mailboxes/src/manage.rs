@@ -292,7 +292,7 @@ pub(crate) fn valid_quota(bytes: i64) -> Result<i64, MailboxError> {
     }
     Err(invalid(
         "quota_bytes",
-        "A mailbox can have between 10 MiB and 1 TiB.",
+        "A mailbox can have between 10 MB (0.01 GB) and 1 TB (1024 GB).",
     ))
 }
 

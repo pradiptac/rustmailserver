@@ -331,7 +331,7 @@ impl Wallets {
         if !(1..=MAX_AMOUNT).contains(&wanted.amount) {
             return Err(invalid(
                 "amount_minor",
-                "Enter an amount in paise, more than 0 and at most 100000000000.",
+                "Enter an amount of more than ₹0 and at most ₹1,00,00,00,000.",
             ));
         }
         let reference = valid_text(
@@ -455,7 +455,7 @@ impl Wallets {
         if !(0..=MAX_AMOUNT).contains(&limit) {
             return Err(invalid(
                 "credit_limit_minor",
-                "Enter an amount in paise from 0 to 100000000000.",
+                "Enter an amount from ₹0 to ₹1,00,00,00,000.",
             ));
         }
         let before = find(tx.conn(), reseller).await?;
@@ -504,7 +504,7 @@ impl Wallets {
         if !(MIN_TOP_UP..=MAX_AMOUNT).contains(&amount) {
             return Err(invalid(
                 "amount_minor",
-                "Enter an amount in paise from 100 to 100000000000.",
+                "Enter an amount from ₹1 to ₹1,00,00,00,000.",
             ));
         }
         lock_open(&mut tx, reseller).await?;

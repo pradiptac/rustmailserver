@@ -191,6 +191,34 @@ fn too_much(lines: &[Line], limits: &Limits, problems: &mut Problems) {
     }
 }
 
+/// Addresses that somebody has already.
+async fn taken(
+    tx: &mut resellermail_rbac::ScopedTx,
+    lines: &[Line],
+    places: &BTreeMap<String, Place>,
+    problems: &mut Problems,
+) -> Result<(), MailboxError> {
+    for (domain, place) in places {
+        let used: BTreeSet<String> = sqlx::query_scalar!(
+            "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
+            place.domain
+        )
+        .fetch_all(tx.conn())
+        .await?
+        .into_iter()
+        .collect();
+        for line in lines.iter().filter(|l| l.spec.address.domain == *domain) {
+            if used.contains(&line.spec.address.local_part) {
+                problems.add(line.number, "address", "This address is already in use.");
+            }
+            if line.spec.aliases.iter().any(|name| used.contains(name)) {
+                problems.add(line.number, "aliases", "An alias is already in use.");
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn find(tx: &mut resellermail_rbac::ScopedTx, id: Uuid) -> Result<Import, MailboxError> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
@@ -232,21 +260,6 @@ impl Mailboxes {
         actor.require(Permission::MailboxesManage)?;
         valid_key(key)?;
         let (lines, mut problems) = parse(csv.expose_secret())?;
-        if !problems.0.is_empty() {
-            // What the subscription does not allow belongs to the same answer.
-            let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
-            let names = lines.iter().map(|l| l.spec.address.domain.as_str());
-            let customers = customers_of(&mut tx, &names.collect()).await?;
-            if let Ok(Some(customer)) = one_customer(&customers) {
-                too_much(&lines, &Limits::of(&mut tx, customer).await?, &mut problems);
-            }
-            problems.check()?;
-        }
-        // Everything once before the expensive hashes, and again afterwards.
-        if let Some(import) = self.admit_import(actor, &lines, key).await?.2 {
-            return Ok(repeated(import));
-        }
-        let mut problems = Problems::default();
         for line in lines.iter().filter(|line| !line.generated) {
             match self
                 .auth
@@ -259,14 +272,19 @@ impl Mailboxes {
                 result => result?,
             }
         }
-        problems.check()?;
+        // Everything once before the expensive hashes, and again afterwards.
+        if let Some(import) = self.admit_import(actor, &lines, key, problems).await?.2 {
+            return Ok(repeated(import));
+        }
         // One after the other, so that sign-ins still get their turn.
         let mut hashes = Vec::with_capacity(lines.len());
         for line in &lines {
             hashes.push(self.auth.hash_password(&line.password).await?);
         }
 
-        let (mut tx, places, existing) = self.admit_import(actor, &lines, key).await?;
+        let (mut tx, places, existing) = self
+            .admit_import(actor, &lines, key, Problems::default())
+            .await?;
         if let Some(import) = existing {
             return Ok(repeated(import));
         }
@@ -323,12 +341,14 @@ impl Mailboxes {
     }
 
     /// Locks and checks all domains, or finds the import that this request
-    /// already started.
+    /// already started. `problems` are those known so far: with them, nothing
+    /// is imported, but the rest is checked as well.
     async fn admit_import(
         &self,
         actor: &Identity,
         lines: &[Line],
         key: Option<&str>,
+        mut problems: Problems,
     ) -> Result<
         (
             resellermail_rbac::ScopedTx,
@@ -346,7 +366,6 @@ impl Mailboxes {
             .collect();
         one_customer(&customers_of(&mut tx, &names).await?)?;
         let mut places = BTreeMap::new();
-        let mut problems = Problems::default();
         let mut refused: BTreeMap<&str, &'static str> = BTreeMap::new();
         for line in lines {
             let domain = line.spec.address.domain.as_str();
@@ -369,8 +388,17 @@ impl Mailboxes {
                 Err(error) => return Err(error),
             }
         }
-        problems.check()?;
+        if places.is_empty() {
+            problems.check()?;
+            return Err(MailboxError::Data("customer of an import"));
+        }
         let customer = common_customer(&places)?;
+        if !problems.0.is_empty() {
+            let limits = Limits::of(&mut tx, customer).await?;
+            too_much(lines, &limits, &mut problems);
+            taken(&mut tx, lines, &places, &mut problems).await?;
+            problems.check()?;
+        }
         let known = sqlx::query!(
             "SELECT id FROM mail.mailbox_imports WHERE customer_id = $1 AND request_key = $2",
             customer,
@@ -404,24 +432,7 @@ impl Mailboxes {
         limits.mailboxes(&mut tx, customer, more).await?;
         let mut problems = Problems::default();
         too_much(lines, &limits, &mut problems);
-        for (domain, place) in &places {
-            let taken: BTreeSet<String> = sqlx::query_scalar!(
-                "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
-                place.domain
-            )
-            .fetch_all(tx.conn())
-            .await?
-            .into_iter()
-            .collect();
-            for line in lines.iter().filter(|l| l.spec.address.domain == *domain) {
-                if taken.contains(&line.spec.address.local_part) {
-                    problems.add(line.number, "address", "This address is already in use.");
-                }
-                if line.spec.aliases.iter().any(|name| taken.contains(name)) {
-                    problems.add(line.number, "aliases", "An alias is already in use.");
-                }
-            }
-        }
+        taken(&mut tx, lines, &places, &mut problems).await?;
         problems.check()?;
         Ok((tx, places, None))
     }

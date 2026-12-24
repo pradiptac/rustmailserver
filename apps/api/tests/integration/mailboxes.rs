@@ -1165,24 +1165,31 @@ async fn an_import_creates_all_or_nothing() {
                  eva@example.com,,99999,\n\
                  finn@example.com,,,anna\n";
     let count = "SELECT count(*) FROM mail.mailboxes WHERE $1 IS NOT NULL";
-    // Reported in stages: the form of all rows, then addresses, then passwords.
-    let reply = import(wrong, "k0").await.expect(422);
+    // Everything at once, whether the form of a row is wrong, its address, its
+    // password, or what the subscription does not allow.
     let fields = |reply: &Reply| {
         let fields = reply.body["error"]["fields"].as_object().unwrap();
         fields.keys().cloned().collect::<Vec<_>>()
     };
-    assert_eq!(fields(&reply), ["6.quota_mb", "7.aliases"]);
-    let wrong = wrong.replace("99999", "500").replace(",anna", ",sales");
-    assert_eq!(
-        fields(&import(&wrong, "k0").await.expect(422)),
-        ["5.address"]
-    );
-    let wrong = wrong.replace("dora@unknown.example", "dora@example.com");
-    assert_eq!(
-        fields(&import(&wrong, "k0").await.expect(422)),
-        ["3.address", "7.aliases"]
-    );
-    let wrong = wrong.replace("anna@", "gina@").replace(",sales", ",info");
+    let form = wrong.to_owned() + "g g@example.com,,,\n";
+    let all = [
+        "3.address",
+        "4.password",
+        "5.address",
+        "6.quota_mb",
+        "7.aliases",
+    ];
+    assert_eq!(fields(&import(wrong, "k0").await.expect(422)), all);
+    let with_form = [&all[..], &["8.address"]].concat();
+    assert_eq!(fields(&import(&form, "k0").await.expect(422)), with_form);
+    // Nothing but addresses that cannot be used.
+    let reply = import("address\nx@unknown.example\n", "k0").await;
+    assert_eq!(fields(&reply.expect(422)), ["2.address"]);
+    let wrong = wrong
+        .replace("99999", "500")
+        .replace(",,,anna", ",,,info")
+        .replace("dora@unknown.example", "dora@example.com")
+        .replace("anna@", "gina@");
     assert_eq!(
         fields(&import(&wrong, "k0").await.expect(422)),
         ["4.password"]

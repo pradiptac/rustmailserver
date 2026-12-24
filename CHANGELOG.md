@@ -15,6 +15,7 @@ Portals for the platform, resellers and customers.
 - First orders that nobody pays end after 14 days.
 - Everybody can change their name and email address, administrators their company data and support contact.
 - Each mailbox shows what to enter in a mail program.
+- A CSV import reports everything that is wrong with a file at once.
 - Dashboards, search, list of wallets, and names instead of IDs in all lists.
 - One version number for everything, shown in the footer of every page.
 - The API describes every operation with a unique name. `resellermail-api openapi` prints the description.

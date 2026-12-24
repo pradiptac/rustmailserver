@@ -69,7 +69,7 @@ impl Contents {
             (
                 (MIN_STORAGE..=MAX_STORAGE).contains(&self.storage_bytes),
                 "storage_bytes",
-                "A mailbox can have between 10 MiB and 1 TiB.",
+                "A mailbox can have between 10 MB (0.01 GB) and 1 TB (1024 GB).",
             ),
             (
                 (1..=1000).contains(&self.domains),
@@ -661,7 +661,7 @@ impl Billing {
         if !(0..=100_000_000_000).contains(&new.base_minor) {
             return Err(BillingError::Invalid {
                 field: "base_minor",
-                message: "Enter an amount in paise between 0 and 100000000000.",
+                message: "Enter an amount from ₹0 to ₹1,00,00,00,000.",
             });
         }
         if new
@@ -670,7 +670,7 @@ impl Billing {
         {
             return Err(BillingError::Invalid {
                 field: "extra_mailbox_minor",
-                message: "Enter an amount in paise between 0 and 10000000000.",
+                message: "Enter an amount from ₹0 to ₹10,00,00,000.",
             });
         }
         // Nobody sells what is not offered to them.

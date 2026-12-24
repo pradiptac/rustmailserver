@@ -379,8 +379,8 @@ impl Domains {
                 "Without a subscription a customer can prepare only a few domains. Order one, or \
                  delete a domain."
             } else {
-                "The subscription does not include more domains. Order a larger plan, or delete a \
-                 domain."
+                "The subscription does not include more domains. A larger plan allows more, or \
+                 delete a domain."
             }));
         }
         if state.claims >= MAX_CLAIMS {

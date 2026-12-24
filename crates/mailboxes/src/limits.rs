@@ -37,7 +37,7 @@ impl Limits {
                  paid or a new one is ordered.",
             )),
             "none" => Err(MailboxError::Conflict(
-                "This customer has no subscription yet. Order one first.",
+                "This customer has no subscription yet, and needs one first.",
             )),
             _ => Err(MailboxError::Data("state of limits")),
         }
@@ -59,8 +59,8 @@ impl Limits {
         .await?;
         if count + more > self.mailboxes {
             return Err(MailboxError::Conflict(
-                "The subscription does not include that many mailboxes. Order further mailboxes or \
-                 a larger plan, or delete some. Deleted ones count until they are destroyed.",
+                "The subscription does not include that many mailboxes. Extra mailboxes or a \
+                 larger plan allow more, or delete some. Deleted ones count until they are destroyed.",
             ));
         }
         Ok(())
@@ -72,8 +72,8 @@ impl Limits {
             None => Ok(crate::DEFAULT_QUOTA.min(self.storage_bytes)),
             Some(bytes) if bytes <= self.storage_bytes => Ok(bytes),
             Some(_) => Err(
-                "The subscription does not allow a mailbox of this size. Choose a smaller one, or \
-                 order a larger plan.",
+                "The subscription does not allow a mailbox of this size. Choose a smaller one; a \
+                 larger plan allows more.",
             ),
         }
     }
@@ -83,8 +83,8 @@ impl Limits {
             return Ok(());
         }
         Err(
-            "The subscription does not allow that many aliases per mailbox. Use fewer, or order a \
-             larger plan.",
+            "The subscription does not allow that many aliases per mailbox. Use fewer; a larger \
+             plan allows more.",
         )
     }
 
@@ -100,7 +100,7 @@ impl Limits {
         if count >= self.forwarders {
             return Err(MailboxError::Conflict(
                 "The subscription does not allow more forwarding addresses for this domain. Delete \
-                 one, or order a larger plan.",
+                 one; a larger plan allows more.",
             ));
         }
         Ok(())
