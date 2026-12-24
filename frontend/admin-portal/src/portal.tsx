@@ -5,9 +5,9 @@ import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links"
 import type { Portal } from "@resellermail/portal/lib/portal";
 import { isSupport, type Viewer } from "@resellermail/portal/lib/support";
 import {
-  Activity, ArrowRightLeft, AtSign, Building2, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  Activity, ArrowRightLeft, AtSign, Building2, ChartColumn, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
   ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
-  Shield, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
+  Shield, ShieldAlert, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -23,6 +23,8 @@ const LINKS = {
   mailNode: (id: string) => `/mail-nodes/${id}`,
   mailMove: (id: string) => `/mail-moves/${id}`,
   order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
+  abuseCase: (id: string) => `/abuse/${id}`,
+  abuseCases: "/abuse",
   resellers: "/resellers",
   customers: "/customers",
   users: "/staff",
@@ -66,6 +68,7 @@ const PORTAL: Portal = {
           label: "Open customer", href: "/customers", icon: SquareUser, when: (me) => me.opened !== undefined,
           at: (_, me) => LINKS.customer(me.opened?.customer ?? ""),
         },
+        { label: "Usage", href: "/usage", icon: ChartColumn, needs: ["customers:read"], when: notSupport },
         { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
       ],
     },
@@ -108,6 +111,7 @@ const PORTAL: Portal = {
       label: "Security",
       icon: Shield,
       items: [
+        { label: "Abuse", href: "/abuse", icon: ShieldAlert, needs: ["abuse:read"] },
         { label: "Support access", href: "/support", icon: Headset, needs: ["support:access"] },
         { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
         { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },

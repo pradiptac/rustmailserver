@@ -28,6 +28,8 @@ export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
     /** One's own wallet, and the page with one's own billing address. */
     ownWallet?: string;
     ownAddress?: string;
+    /** How to reach whoever is above. */
+    support?: string;
   };
 
 const Links = createContext<PortalLinks>({});

@@ -18,6 +18,7 @@ import { DomainList } from "../mail/domain-list";
 import { ForwarderList } from "../mail/forwarder-list";
 import { MailboxList } from "../mail/mailbox-list";
 import { AuditLog } from "../security/audit-log";
+import { UsageOf } from "../usage/usage";
 import { StaffList } from "./staff";
 import { CloseTenant, EditTenant, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
@@ -36,7 +37,7 @@ export function CustomerDetails({ id }: { id: string }) {
   if (!customer.data || gone(customer.error)) return <DetailPage kind="Customer" back={back} from={customer}>{() => null}</DetailPage>;
   const data = customer.data;
   const of = { kind: "customer", data } as const;
-  const seller = data.reseller ? data.reseller === me.tenant.id : me.tenant.kind === "platform";
+  const seller = data.reseller ? data.reseller === me.tenant.id : me.tenant.kind === "platform" && !me.opened;
   const billing = may(me, "billing:read");
   return (
     <>
@@ -107,6 +108,7 @@ export function CustomerDetails({ id }: { id: string }) {
             </>
           ),
         },
+        { id: "usage", label: "Usage", content: <UsageOf kind="customer" id={id} /> },
         may(me, "audit:read") && { id: "history", label: "History", content: <AuditLog customer={id} section /> },
       ]} />
       {open === "edit" && <EditTenant of={of} {...dialog} />}

@@ -14,6 +14,7 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { errorText } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
+import { DmarcFigures } from "../abuse/dmarc";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord } from "./dns-records";
 import { useIsCustomer } from "./parts";
@@ -176,6 +177,8 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           </div>
         </Card>
       )}
+
+      {inUse && <DmarcFigures domain={domain.id} />}
 
       {place?.(domain, changed)}
 

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
+import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
 import { safeNext } from "../src/lib/next-page.ts";
 import { grantFor, untilOf } from "../src/lib/support.ts";
 
@@ -52,6 +53,28 @@ test("a brand colour is kept if it can be seen, and moved if not", () => {
   assert.equal(yellow?.dark.text, "#0a0a0a");
   assert.notEqual(yellow?.light.color, "#facc15");
   for (const wrong of ["#777777", "teal", "#fff", ""]) assert.equal(brandColors(wrong), null, wrong);
+});
+
+test("periods of the usage are complete, also where nothing was recorded", () => {
+  // Already the next day in India.
+  const now = Date.parse("2026-12-23T19:00:00Z");
+  const days = rangeOf("day", {}, now);
+  assert.deepEqual(days, { from: "2026-11-25", to: "2026-12-24" });
+  assert.equal(periodsIn("day", days).length, 30);
+  const months = rangeOf("month", {}, now);
+  assert.deepEqual(months, { from: "2026-01-01", to: "2026-12-24" });
+  assert.equal(periodsIn("month", months).length, 12);
+  assert.deepEqual(rangeOf("month", { to: "2027-03-05" }, now).from, "2026-04-01");
+  assert.deepEqual(periodsIn("month", { from: "2026-11-30", to: "2027-01-01" }), ["2026-11-01", "2026-12-01", "2027-01-01"]);
+  assert.deepEqual(periodsIn("day", { from: "2026-12-24", to: "2026-12-23" }), []);
+  assert.deepEqual(rangeOf("day", { from: "nonsense", to: "2026-02-30" }, now).to.length, 10);
+});
+
+test("messages that nobody counted are not zero", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const point = (period: string, messages_sent: number | null) => ({ period, messages_sent });
+  assert.deepEqual(messagesIn([point("2026-12-22", null), point("2026-12-23", null)], now), { sum: null, missing: 1 });
+  assert.deepEqual(messagesIn([point("2026-12-21", 0), point("2026-12-22", 4), point("2026-12-23", null)], now), { sum: 4, missing: 0 });
 });
 
 test("the grant of support goes only to what is about the opened customer", () => {
