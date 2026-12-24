@@ -1612,15 +1612,15 @@ async fn payments_that_were_forgotten_are_found_and_credited_once() {
     let s = shop().await;
     let razorpay = &s.w.razorpay;
     // Before: paid and known, and one of them is paid back later.
-    let (known, _) = s.paid(1_000_00).await;
-    let request = s.top_up(500_00).await;
+    let (known, _) = s.paid(100_000).await;
+    let request = s.top_up(50_000).await;
     let withdrawn = s.top_up(70_00).await;
     let since = OffsetDateTime::now_utc();
     // Forgotten: a payment, one with the wrong amount, one for nothing we know, and a
     // refund. Many that failed are on the list too.
     let paid = razorpay.pay(request);
     let short = razorpay.pay_with(withdrawn, 1_00, "INR");
-    let refund = razorpay.refund_by_hand(&known, 200_00);
+    let refund = razorpay.refund_by_hand(&known, 20_000);
     let foreign = "pay_somebodyelses1";
     {
         let mut books = razorpay.books.lock().unwrap();
@@ -1662,7 +1662,7 @@ async fn payments_that_were_forgotten_are_found_and_credited_once() {
     let settled = worker.compare(since, true).await.unwrap();
     assert_eq!(kinds(&settled), expected, "{settled:#?}");
     s.w.work_on_payments().await;
-    assert_eq!(s.balance().await, before + 500_00 - 200_00);
+    assert_eq!(s.balance().await, before + 50_000 - 20_000);
     assert_eq!(s.payment(&paid).await["outcome"], "applied");
     let known_refund: i64 =
         sqlx::query_scalar("SELECT count(*) FROM billing.refunds WHERE provider_refund_id = $1")
@@ -1677,6 +1677,6 @@ async fn payments_that_were_forgotten_are_found_and_credited_once() {
     notify(&s.w, &event).await;
     s.w.work_on_payments().await;
     assert_eq!(worker.compare(since, true).await.unwrap(), []);
-    assert_eq!(s.balance().await, before + 500_00 - 200_00);
+    assert_eq!(s.balance().await, before + 50_000 - 20_000);
     books_are_right(&s.w).await;
 }

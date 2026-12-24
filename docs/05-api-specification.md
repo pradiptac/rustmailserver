@@ -151,6 +151,50 @@ Paths are below `/api/v1`.
 
 A destination cannot be a forwarding address of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
 
+### Abuse
+
+| Endpoint | Notes |
+|---|---|
+| `GET /abuse-cases` | Filters `state` (`open`, `blocked`, `closed`), `kind` (`sending`, `complaint`), `severity`, `customer`, `reseller`, `mailbox`. Not for customers |
+| `GET /abuse-cases/{id}` | With history and the figures of the mailbox |
+| `PATCH /abuse-cases/{id}` | Adds a note, or keeps the decision for the platform (only the platform) |
+| `POST /abuse-cases/{id}/close` | What was counted until now opens no new case. `409` while the mailbox is blocked |
+| `POST /mailboxes/{id}/sending-block` | Stops sending. Mail still arrives and can be read, app passwords end, waiting mail is cancelled. Administrators of the customer and the reseller get an email |
+| `DELETE /mailboxes/{id}/sending-block` | `409` until the mailbox has a new password. Who may do it is in [07](07-authorization.md#mailboxes) |
+| `GET /mailboxes/{id}/sending` | The last 24 hours and 30 days, also for the customer |
+| `GET /domains/{id}/dmarc` | Reports of other providers, 90 days. Anybody can send such a report |
+| `GET /blocklists` | Only for the platform. `unknown` means that a list does not answer us |
+
+### Support access
+
+| Endpoint | Notes |
+|---|---|
+| `GET /support/customers`, `/support/resellers` | Names, for support staff. Filters `status`, `reseller`, `search` |
+| `GET /support-grants` | One's own; administrators of the platform see all. Filter `customer` |
+| `POST /support-grants` | `{"customer": id, "reason": "..."}`. The `id` in the answer goes into the header `X-Support-Grant`. `409` after 20 in a day |
+| `DELETE /support-grants/{id}` | Ends it early |
+
+### Usage
+
+| Endpoint | Notes |
+|---|---|
+| `GET /usage` | `from`, `to` (at most 400 days), `by` (`day`, `month`), `of` (`customers`, `resellers`), `reseller`. A month shows its last recorded day, and the sum of the messages sent |
+| `GET /usage/export` | The same as CSV, at most 100,000 lines. A name that a spreadsheet would run as a formula gets an apostrophe in front |
+| `GET /customers/{id}/usage` | One customer, also a closed one |
+
+### Monitoring and backups
+
+Only for the platform; support staff cannot see the backups.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /service-alerts` | History of the alarms. Filters `state`, `severity`, `name` |
+| `GET /monitoring/figures` | `range` is `24h`, `7d` or `30d`. `available` is `false` without Prometheus; nothing else depends on it |
+| `GET /backups` | Per database: since when and until when it can be restored, size, next backup, open recovery |
+| `GET /backup-jobs` | Filters `server`, `kind`, `result` |
+
+There is no route to restore anything. That takes a command on the server, see [15](15-monitoring-and-recovery.md).
+
 ### Billing
 
 What happens and why is in [13](13-billing.md).
@@ -272,8 +316,3 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 - **Asynchronous work:** the answer is the resource itself; read it again until `pending` is `false`. There are no job IDs.
 - **Someone else's resource is `404`,** not `403`, so that IDs cannot be probed.
 
-## Planned groups
-
-| Group | Phase | Main operations |
-|---|---|---|
-| `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |

@@ -227,7 +227,6 @@ struct Lab {
     customer: Uuid,
     /// Of the platform: the customer's session does not outlive a restore.
     boss: String,
-    domain: String,
 }
 
 impl Lab {
@@ -245,12 +244,7 @@ impl Lab {
         }
         w.provision_later().await;
         w.provision().await;
-        Self {
-            w,
-            customer,
-            boss,
-            domain,
-        }
+        Self { w, customer, boss }
     }
 
     async fn send(&self, method: &str, path: &str, body: Value) -> Reply {
