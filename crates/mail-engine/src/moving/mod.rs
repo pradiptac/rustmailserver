@@ -6,6 +6,7 @@
 mod domain;
 mod items;
 mod keys;
+mod lost;
 mod mail;
 mod rest;
 pub(crate) mod secrets;
@@ -23,7 +24,8 @@ use crate::{
     Comparison, CopyStep, EngineDomainId, MailEngine as _, MailError, MoveItem, MoveJob, Mover,
     Movers, Progress, StalwartEngine, client::JmapClient, stalwart::normalize_domain,
 };
-use keys::ShortKey;
+use keys::ShortKeys;
+pub use lost::StalwartLostMailbox;
 
 /// Access to one server.
 pub struct MoveNode {
@@ -50,6 +52,20 @@ struct Node {
     revealing: Arc<Mutex<()>>,
 }
 
+impl Node {
+    fn new(node: MoveNode) -> Result<Self, MailError> {
+        let ca = node.ca_certificate.as_deref();
+        Ok(Self {
+            permanent: JmapClient::for_content(&node.base_url, node.move_key, ca)?,
+            engine: StalwartEngine::new(&node.base_url, node.provisioning_key, ca)?,
+            name: node.name,
+            base_url: node.base_url,
+            ca_certificate: node.ca_certificate,
+            revealing: Arc::default(),
+        })
+    }
+}
+
 /// Pairs of messages, one on each server, whose content was found equal. A
 /// message never changes, so this stays true, and large mailboxes need not be
 /// read as a whole each time.
@@ -64,18 +80,7 @@ impl StalwartMovers {
     pub fn new(nodes: Vec<MoveNode>) -> Result<Self, MailError> {
         let nodes = nodes
             .into_iter()
-            .map(|node| {
-                let ca = node.ca_certificate.as_deref();
-                let opened = Node {
-                    permanent: JmapClient::for_content(&node.base_url, node.move_key, ca)?,
-                    engine: StalwartEngine::new(&node.base_url, node.provisioning_key, ca)?,
-                    name: node.name.clone(),
-                    base_url: node.base_url,
-                    ca_certificate: node.ca_certificate,
-                    revealing: Arc::default(),
-                };
-                Ok((node.name, Arc::new(opened)))
-            })
+            .map(|node| Ok((node.name.clone(), Arc::new(Node::new(node)?))))
             .collect::<Result<_, MailError>>()?;
         Ok(Self {
             nodes,
@@ -107,12 +112,11 @@ impl Movers for StalwartMovers {
         let mover = StalwartMover {
             source: self.node(&job.source)?,
             target: self.node(&job.target)?,
-            tag: Uuid::new_v4().simple().to_string(),
             job: MoveJob {
                 domain: normalize_domain(&job.domain)?,
                 ..job.clone()
             },
-            keys: Mutex::default(),
+            keys: ShortKeys::new(),
             verified: self.verified.clone(),
         };
         if let Err(error) = mover.check_servers_differ().await {
@@ -126,11 +130,9 @@ impl Movers for StalwartMovers {
 
 struct StalwartMover {
     job: MoveJob,
-    /// In the names of all keys of this mover.
-    tag: String,
     source: Arc<Node>,
     target: Arc<Node>,
-    keys: Mutex<Vec<ShortKey>>,
+    keys: ShortKeys,
     verified: Verified,
 }
 

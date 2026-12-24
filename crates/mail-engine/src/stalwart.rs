@@ -72,15 +72,15 @@ pub(crate) struct RawDomain {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawAccount {
-    id: String,
-    email_address: String,
+pub(crate) struct RawAccount {
+    pub id: String,
+    pub email_address: String,
     domain_id: String,
     description: Option<String>,
     #[serde(default)]
-    quotas: BTreeMap<String, u64>,
+    pub quotas: BTreeMap<String, u64>,
     #[serde(default)]
-    used_disk_quota: u64,
+    pub used_disk_quota: u64,
     // Stalwart encodes lists as objects keyed by position.
     #[serde(default)]
     aliases: BTreeMap<String, RawAlias>,
@@ -250,7 +250,7 @@ impl Permissions {
     }
 }
 
-fn read_marker(description: Option<&str>) -> Option<Uuid> {
+pub(crate) fn read_marker(description: Option<&str>) -> Option<Uuid> {
     description?.strip_prefix(OWNER_MARKER)?.parse().ok()
 }
 
@@ -414,7 +414,7 @@ impl StalwartEngine {
     }
 
     /// Refuses the ID of a domain that is not the caller's.
-    async fn own_domain(&self, domain: &DomainRef) -> Result<(), MailError> {
+    pub(crate) async fn own_domain(&self, domain: &DomainRef) -> Result<(), MailError> {
         #[derive(Deserialize)]
         struct Mark {
             description: Option<String>,
@@ -429,7 +429,7 @@ impl StalwartEngine {
         )))
     }
 
-    async fn lookup_account(
+    pub(crate) async fn lookup_account(
         &self,
         domain_id: &str,
         local_part: &str,
@@ -452,7 +452,7 @@ impl StalwartEngine {
     }
 
     /// The account, if the ID still belongs to this address.
-    async fn own_account(&self, account: &AccountRef) -> Result<RawAccount, MailError> {
+    pub(crate) async fn own_account(&self, account: &AccountRef) -> Result<RawAccount, MailError> {
         let found = self.raw_account(&account.id).await?;
         if found.email_address == account.address {
             Ok(found)

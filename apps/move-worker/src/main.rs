@@ -1,7 +1,9 @@
 //! Move worker: carries domains from one mail server to another. Its keys can open
 //! every mailbox, so it runs only while a move needs it, and no other process has
 //! them. `--wait` keeps it running. `redirections` only prints which domains each mail
-//! server passes on to another one, for `scripts/after-restore.sh`.
+//! server passes on to another one, for `scripts/after-restore.sh`. `restore-mailbox`
+//! brings back the lost mail of one mailbox, for `scripts/restore-mailbox.sh`.
+#![expect(clippy::print_stdout, reason = "commands that a person runs")]
 
 use std::sync::Arc;
 
@@ -9,7 +11,7 @@ use anyhow::Context;
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{MoveNode, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
-use resellermail_move_worker::{Waits, work};
+use resellermail_move_worker::{Waits, restore_mailbox, work};
 use resellermail_rbac::Db;
 use resellermail_runtime::{Parts, Settings};
 
@@ -48,9 +50,17 @@ async fn main() -> anyhow::Result<()> {
             })
             .await;
         }
+        Some("restore-mailbox") => {
+            let command = restore_mailbox::Command::parse(std::env::args().skip(2))?;
+            return resellermail_runtime::run_command(async |settings, pool| {
+                command.run(settings, Db::new(pool)).await
+            })
+            .await;
+        }
         Some(other) => {
             anyhow::bail!(
-                "unknown argument `{other}`; expected `--wait`, `redirections` or nothing"
+                "unknown argument `{other}`; expected `--wait`, `redirections`, \
+                 `restore-mailbox` or nothing"
             )
         }
     };

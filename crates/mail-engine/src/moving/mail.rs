@@ -35,7 +35,7 @@ const TRANSFERS: usize = 16;
 const BATCH: usize = 200;
 const BATCH_BYTES: u64 = 40_000_000;
 /// How much the server reads for one request about contents.
-const HASHED_BYTES: u64 = 200_000_000;
+pub(super) const HASHED_BYTES: u64 = 200_000_000;
 
 const COPYING: Duration = Duration::from_secs(45);
 const COMPARING: Duration = Duration::from_secs(7 * 60);
@@ -49,46 +49,46 @@ pub(super) struct Side {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Message {
-    id: String,
-    blob_id: String,
-    thread_id: String,
-    mailbox_ids: BTreeMap<String, bool>,
-    keywords: BTreeMap<String, bool>,
-    received_at: String,
-    size: u64,
+pub(super) struct Message {
+    pub id: String,
+    pub blob_id: String,
+    pub thread_id: String,
+    pub mailbox_ids: BTreeMap<String, bool>,
+    pub keywords: BTreeMap<String, bool>,
+    pub received_at: String,
+    pub size: u64,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Folder {
     pub id: String,
     pub name: String,
     pub parent_id: Option<String>,
     pub role: Option<String>,
-    sort_order: u64,
-    is_subscribed: bool,
+    pub sort_order: u64,
+    pub is_subscribed: bool,
     #[serde(default)]
     pub share_with: Value,
 }
 
-struct Listing {
+pub(super) struct Listing {
     /// By document number. The ID of a message changes when conversations merge,
     /// but its lower half is this number.
-    messages: BTreeMap<u32, Message>,
+    pub messages: BTreeMap<u32, Message>,
     /// Nothing has changed while the list was read.
-    stable: bool,
+    pub stable: bool,
     /// Every message was there to be read. New ones may have come meanwhile.
-    complete: bool,
+    pub complete: bool,
 }
 
 /// Something at the target that answers "not found" or "in use" has changed
 /// since it was listed, and the next run sees it as it is now.
 #[derive(Default)]
-struct Changes {
-    count: u64,
-    /// Messages whose copy was refused.
-    refused: Option<MailError>,
+pub(super) struct Changes {
+    pub count: u64,
+    /// Messages whose copy was refused, by ID.
+    pub refused: Vec<(String, MailError)>,
 }
 
 impl Side {
@@ -181,7 +181,7 @@ impl Side {
         self.client.call("Email/query", arguments).await
     }
 
-    async fn list(&self) -> Result<Listing, MailError> {
+    pub async fn list(&self) -> Result<Listing, MailError> {
         for _ in 0..5 {
             match self.try_list().await {
                 // The message at the end of a page was deleted meanwhile.
@@ -263,7 +263,7 @@ fn joined<T>(result: Result<Result<T, MailError>, tokio::task::JoinError>) -> Re
 }
 
 /// The texts of the server could repeat what the owner has written.
-fn refusal(object: &str, refused: SetError) -> MailError {
+pub(super) fn refusal(object: &str, refused: SetError) -> MailError {
     // For example because the server still works on what a cut-off copy had sent.
     let again = |text: &String| text.ends_with("please try again.");
     match refused.kind.as_str() {
@@ -438,26 +438,65 @@ async fn import(
     mark: &str,
     changes: &mut Changes,
 ) -> Result<u64, MailError> {
-    let ids: Vec<&str> = batch
-        .iter()
-        .map(|(_, message)| message.id.as_str())
-        .collect();
-    let mut waiting = batch.iter().copied().enumerate();
+    let mut parcels = Vec::with_capacity(batch.len());
+    for (number, message) in batch {
+        match wanted(number, message, folders, mark) {
+            Some((mailboxes, keywords)) => {
+                parcels.push(Parcel::new(message, &mailboxes, &keywords))
+            }
+            None => changes.count += 1,
+        }
+    }
+    transfer(source, target, parcels, changes).await
+}
+
+/// A message on its way: where it is at the source, and what the target shall make of it.
+pub(super) struct Parcel {
+    id: String,
+    blob_id: String,
+    email: Value,
+}
+
+impl Parcel {
+    pub fn new(
+        message: &Message,
+        mailboxes: &BTreeMap<String, bool>,
+        keywords: &BTreeMap<String, bool>,
+    ) -> Self {
+        Self {
+            id: message.id.clone(),
+            blob_id: message.blob_id.clone(),
+            email: json!({
+                "mailboxIds": mailboxes,
+                "keywords": keywords,
+                "receivedAt": message.received_at,
+            }),
+        }
+    }
+}
+
+/// Returns how many the target has taken.
+pub(super) async fn transfer(
+    source: &Side,
+    target: &Side,
+    parcels: Vec<Parcel>,
+    changes: &mut Changes,
+) -> Result<u64, MailError> {
+    let ids: Vec<String> = parcels.iter().map(|parcel| parcel.id.clone()).collect();
+    let mut waiting = parcels.into_iter().enumerate();
     let mut copying = JoinSet::new();
     // The keys keep the order, because JSON objects are sorted by them here.
     let mut emails = Map::new();
     loop {
         while copying.len() < TRANSFERS
-            && let Some((index, (number, message))) = waiting.next()
+            && let Some((index, parcel)) = waiting.next()
         {
-            let Some((mailboxes, keywords)) = wanted(number, message, folders, mark) else {
-                changes.count += 1;
-                continue;
-            };
             let (source, target) = (source.clone(), target.clone());
-            let (blob, received_at) = (message.blob_id.clone(), message.received_at.clone());
             copying.spawn(async move {
-                let content = source.client.download(&source.account, &blob).await?;
+                let Parcel {
+                    blob_id, mut email, ..
+                } = parcel;
+                let content = source.client.download(&source.account, &blob_id).await?;
                 let Some(content) = content else {
                     return Ok((index, None));
                 };
@@ -465,12 +504,7 @@ async fn import(
                     .client
                     .upload(&target.account, content, "message/rfc822")
                     .await?;
-                let email = json!({
-                    "blobId": uploaded,
-                    "mailboxIds": mailboxes,
-                    "keywords": keywords,
-                    "receivedAt": received_at,
-                });
+                email["blobId"] = uploaded.into();
                 Ok((index, Some(email)))
             });
         }
@@ -501,8 +535,9 @@ async fn import(
             // helps to find the one that has to be deleted or changed by hand.
             _ => {
                 let id = index.parse().ok().and_then(|index: usize| ids.get(index));
-                let what = format!("Email {}", id.unwrap_or(&""));
-                changes.refused = Some(refusal(&what, refused));
+                let id = id.cloned().unwrap_or_default();
+                let error = refusal(&format!("Email {id}"), refused);
+                changes.refused.push((id, error));
             }
         }
     }
@@ -510,7 +545,7 @@ async fn import(
 }
 
 /// The next batch: always at least one message.
-fn next_batch<'a>(missing: &mut &[u32], source: &'a Listing) -> Vec<(u32, &'a Message)> {
+pub(super) fn next_batch<'a>(missing: &mut &[u32], source: &'a Listing) -> Vec<(u32, &'a Message)> {
     let mut batch = Vec::new();
     let mut bytes = 0;
     while let Some((number, rest)) = missing.split_first() {
@@ -532,7 +567,7 @@ fn next_batch<'a>(missing: &mut &[u32], source: &'a Listing) -> Vec<(u32, &'a Me
 
 /// Folders with those above first. `Busy` if one above is missing, because then
 /// the list has changed while it was read.
-fn from_the_top(folders: Vec<Folder>) -> Result<Vec<Folder>, MailError> {
+pub(super) fn from_the_top(folders: Vec<Folder>) -> Result<Vec<Folder>, MailError> {
     let mut sorted: Vec<Folder> = Vec::with_capacity(folders.len());
     let mut placed = HashSet::new();
     let mut waiting = folders;
@@ -553,11 +588,12 @@ fn from_the_top(folders: Vec<Folder>) -> Result<Vec<Folder>, MailError> {
     Ok(sorted)
 }
 
+/// The default of `x:Email.maxMailboxDepth`.
+pub(super) const DEEPEST: usize = 10;
+
 /// Whether the target would refuse to create some of the folders. They can only
-/// get so deep when one with others inside is moved. The limit is the default of
-/// `x:Email.maxMailboxDepth`.
+/// get so deep when one with others inside is moved.
 pub(super) fn are_too_deep(folders: Vec<Folder>) -> Result<bool, MailError> {
-    const DEEPEST: usize = 10;
     let mut depths: HashMap<String, usize> = HashMap::new();
     for folder in from_the_top(folders)? {
         let above = folder.parent_id.as_ref().and_then(|id| depths.get(id));
@@ -826,7 +862,7 @@ impl StalwartMover {
                     break;
                 }
             }
-            if let Some(refused) = changes.refused {
+            if let Some((_, refused)) = changes.refused.pop() {
                 return Err(refused);
             }
             let mut complete = missing.is_empty();

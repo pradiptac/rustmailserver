@@ -13,6 +13,9 @@
 //! implements it with keys that are far more powerful than those of the other
 //! two. Only the moving process may have them.
 //!
+//! [`LostMailbox`] brings lost mail back from a copy of the server, with keys that the
+//! same powerful ones make and that can only add.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -20,6 +23,7 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod lost;
 mod mover;
 mod moving;
 mod queue;
@@ -30,8 +34,9 @@ mod unconfirmed;
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;
+pub use lost::*;
 pub use mover::*;
-pub use moving::{MoveNode, StalwartMovers};
+pub use moving::{MoveNode, StalwartLostMailbox, StalwartMovers};
 pub use queue::*;
 pub use reports::*;
 pub use stalwart::StalwartEngine;

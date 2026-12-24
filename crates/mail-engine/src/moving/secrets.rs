@@ -94,10 +94,10 @@ impl Node {
     /// Removes what a killed process has left.
     pub(super) async fn tidy(&self) -> Result<(), MailError> {
         let _alone = self.revealing.lock().await;
-        self.destroy_all_keys().await?;
+        self.destroy_move_keys().await?;
         let key = self.create_key("tidy", Purpose::Reveal).await?;
         self.mask(&key).await?;
-        self.destroy_all_keys().await
+        self.destroy_move_keys().await
     }
 }
 

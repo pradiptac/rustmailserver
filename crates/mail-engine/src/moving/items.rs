@@ -246,7 +246,7 @@ impl StalwartMover {
         let source_id = source.id.clone();
         let Secrets(secrets) = self
             .source
-            .reveal(&self.tag, move |client| async move {
+            .reveal(&self.keys.tag, move |client| async move {
                 let account = client.get("Account", &source_id, &ACCOUNT).await?;
                 Secrets::of(&account)
             })
@@ -603,7 +603,7 @@ impl StalwartMover {
 
 /// Encryption of everything that is stored, with a key of the owner.
 #[derive(Debug, PartialEq)]
-struct Encryption {
+pub(super) struct Encryption {
     settings: Value,
     keys: Vec<Value>,
 }
@@ -616,15 +616,19 @@ const PUBLIC_KEY: [&str; 4] = [
 ];
 
 impl Encryption {
-    async fn read(side: &Side) -> Result<Self, MailError> {
+    async fn settings(side: &Side) -> Result<Value, MailError> {
         let mut settings = side
             .get_all("x:AccountSettings", Some(&["singleton"]))
             .await?;
         let settings = settings
             .pop()
             .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?;
+        Ok(settings["encryptionAtRest"].clone())
+    }
+
+    async fn read(side: &Side) -> Result<Self, MailError> {
         Ok(Self {
-            settings: settings["encryptionAtRest"].clone(),
+            settings: Self::settings(side).await?,
             keys: side.get_all("x:PublicKey", None).await?,
         })
     }
@@ -639,6 +643,13 @@ impl Encryption {
             && self
                 .key_in_use()
                 .is_none_or(|key| key["key"].as_str().is_none_or(str::is_empty))
+    }
+
+    /// Whether the server encrypts what somebody else than a sender puts in. Nobody can
+    /// tell afterwards that two such messages are the same.
+    pub async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
+        let settings = Self::settings(side).await?;
+        Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
     }
 
     async fn write(&self, target: &Side) -> Result<(), MailError> {
