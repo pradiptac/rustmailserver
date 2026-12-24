@@ -292,7 +292,7 @@ async function abuse() {
     await page.waitForURL(/by=month/);
     const [file] = await Promise.all([page.waitForEvent("download"), button("Download as CSV").click()]);
     const lines = readFileSync(await file.path(), "utf8").trim().split("\n");
-    assert.match(lines[0], /messages_sent/);
+    assert.match(lines[0], /Messages sent/);
     assert(lines.some((line) => line.includes("Northwind Traders")), "the file has the customer");
     await page.getByLabel("Show", { exact: true }).selectOption("resellers");
     await settled(page);
