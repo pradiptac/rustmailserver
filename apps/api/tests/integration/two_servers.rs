@@ -154,7 +154,8 @@ impl Servers {
         Some(())
     }
 
-    fn put(&self, node: &str, id: &str, text: &str) {
+    /// Without asking whether it may.
+    pub fn store(&self, node: &str, id: &str, text: &str) {
         let number = self.next.fetch_add(1, Ordering::SeqCst) as u64;
         self.with(node, id, |found| {
             found.letters.push(Letter {
@@ -178,7 +179,7 @@ impl Servers {
         let takes = self.engine(node).has(domain) == Some(true);
         match self.account(node, address) {
             Some(account) if takes && account.settings.access != AccountAccess::Refused => {
-                self.put(node, &account.id, text);
+                self.store(node, &account.id, text);
                 true
             }
             _ => false,
@@ -527,7 +528,7 @@ impl Mover for FakeMover {
         let waiting = std::mem::take(&mut *self.servers.queue.lock().unwrap());
         for (address, text) in &waiting {
             if let Some(account) = self.servers.account(&self.job.source, address) {
-                self.servers.put(&self.job.source, &account.id, text);
+                self.servers.store(&self.job.source, &account.id, text);
             }
         }
         Ok(waiting.is_empty())

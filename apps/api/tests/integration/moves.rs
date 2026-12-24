@@ -12,8 +12,10 @@ use std::{
     time::Duration,
 };
 
-use resellermail_mail_engine::AccountAccess;
+use resellermail_mail_engine::{AccountAccess, MailError};
 use resellermail_mail_moves::{Pace, Worker};
+use resellermail_mailboxes::Lane;
+use resellermail_move_worker::Waits;
 use serde_json::{Value, json};
 use sqlx::Connection;
 use uuid::Uuid;
@@ -499,7 +501,7 @@ impl Lab {
         // Changes are refused while the domain is closed, blocking never is.
         let changed = |reply: Reply| {
             if moving {
-                reply.expect_error(409, "conflict");
+                reply.expect_error(409, "CONFLICT");
             } else {
                 assert!(reply.status.is_success(), "{}", reply.body);
             }
@@ -767,21 +769,32 @@ async fn a_domain_moves_while_people_work() {
     }
 }
 
-/// Runs `test` for every number below `count`, some at the same time.
+/// Runs `test` for every number below `count`, some at the same time, and names
+/// all that failed.
 async fn for_all<F>(count: usize, test: impl Fn(usize) -> F)
 where
     F: Future<Output = ()> + Send + 'static,
 {
     let mut running = tokio::task::JoinSet::new();
-    for number in 0..count {
-        if running.len() == 6 {
-            running.join_next().await.unwrap().unwrap();
+    let mut failed = Vec::new();
+    let mut numbers = 0..count;
+    loop {
+        while running.len() < 4
+            && let Some(number) = numbers.next()
+        {
+            let test = tokio::spawn(test(number));
+            running.spawn(async move { (number, test.await) });
         }
-        running.spawn(test(number));
+        match running.join_next().await {
+            None => break,
+            Some(done) => {
+                if let (number, Err(error)) = done.unwrap() {
+                    failed.push(format!("{number}: {error}"));
+                }
+            }
+        }
     }
-    while let Some(done) = running.join_next().await {
-        done.unwrap();
-    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// How many points there are on the whole way.
@@ -918,4 +931,727 @@ async fn blocks_and_changes_count_at_every_point() {
         lab.throw_away().await;
     })
     .await;
+}
+
+// Single situations --------------------------------------------------------------
+
+impl Lab {
+    /// Runs the workers until the move is that far.
+    async fn until(&self, worker: &Worker, status: &str) {
+        for _ in 0..60 {
+            if self.status().await == status {
+                return;
+            }
+            self.turn(worker).await;
+        }
+        panic!(
+            "{} instead of {status}: {:?}",
+            self.status().await,
+            self.error().await
+        );
+    }
+
+    async fn turn(&self, worker: &Worker) {
+        self.provision().await;
+        self.now().await;
+        self.step(worker, None).await;
+    }
+
+    /// Everything of the move worker is due.
+    async fn now(&self) {
+        self.w
+            .sql(
+                "UPDATE infrastructure.mail_moves SET close_at = now(), copied_at = now()
+                 WHERE status = 'copying' AND copied_at IS NOT NULL;
+                 UPDATE infrastructure.mail_moves SET next_run_at = now(), leased_until = NULL",
+            )
+            .await;
+    }
+
+    async fn error(&self) -> Option<String> {
+        self.one("SELECT last_error FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+            .await
+    }
+
+    async fn reason(&self) -> Option<String> {
+        self.one("SELECT cancel_reason FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
+            .await
+    }
+
+    /// Subjects and texts for the customer. No server is ever named.
+    async fn told(&self) -> Vec<(String, String)> {
+        let sent = self.w.deliver().await;
+        for message in &sent {
+            let text = format!("{} {}", message.subject, message.text);
+            for name in [SOURCE, TARGET, "mail2.test", "mx1", "names.test"] {
+                assert!(!text.contains(name), "{text}");
+            }
+        }
+        sent.into_iter()
+            .map(|message| (message.subject, message.text))
+            .collect()
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_move_is_planned_only_if_everything_is_ready() {
+    let lab = Lab::new().await;
+    lab.told().await;
+    let refused = async |body: Value, words: &str| {
+        let reply = lab.send("POST", "/mail-moves", body).await;
+        assert_eq!(reply.status, 409, "{words}: {}", reply.body);
+        assert!(reply.body.to_string().contains(words), "{}", reply.body);
+    };
+    // (before, after, words of the answer)
+    for (before, after, words) in [
+        (
+            "UPDATE mail.domains SET status = 'pending'",
+            "UPDATE mail.domains SET status = 'active'",
+            "Only an active domain",
+        ),
+        (
+            "UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'node02'",
+            "UPDATE infrastructure.mail_nodes SET status = 'active' WHERE name = 'node02'",
+            "does not take domains",
+        ),
+        (
+            "UPDATE infrastructure.mail_nodes SET max_domains = 1, max_mailboxes = 1
+             WHERE name = 'node02'",
+            "UPDATE infrastructure.mail_nodes SET max_domains = NULL, max_mailboxes = NULL",
+            "has no room",
+        ),
+        (
+            "UPDATE infrastructure.move_worker SET nodes = '{node01}'",
+            "UPDATE infrastructure.move_worker SET nodes = '{node01,node02}'",
+            "does not know both",
+        ),
+        (
+            "UPDATE mail.domain_dns_records SET state = 'missing' WHERE purpose = 'mx'",
+            "UPDATE mail.domain_dns_records SET state = 'verified'",
+            "permanent mail names",
+        ),
+        (
+            "UPDATE mail.domain_dns_records SET value = 'v=spf1 include:mx1.test ~all'
+             WHERE purpose = 'spf'",
+            "UPDATE mail.domain_dns_records SET value = 'v=spf1 include:_spf.names.test ~all'
+             WHERE purpose = 'spf'",
+            "permanent mail names",
+        ),
+    ] {
+        lab.w.sql(before).await;
+        refused(lab.request(48), words).await;
+        lab.w.sql(after).await;
+    }
+    refused(lab.request(-1), "in the past").await;
+    refused(lab.request(23), "at least 24 hours").await;
+    let source: Uuid = lab
+        .one("SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01'")
+        .await;
+    let mut body = lab.request(48);
+    body["mail_node"] = json!(source);
+    refused(body.clone(), "is on this mail server already").await;
+    body["mail_node"] = json!(Uuid::now_v7());
+    lab.send("POST", "/mail-moves", body)
+        .await
+        .expect_error(422, "VALIDATION_FAILED");
+    assert!(lab.told().await.is_empty());
+
+    let mut body = lab.request(23);
+    body["short_notice"] = json!(true);
+    let planned = lab.send("POST", "/mail-moves", body).await.expect(201);
+    assert_eq!(planned.data()["status"], "planned");
+    refused(lab.request(48), "has a move already").await;
+    // Cancelled before a worker did anything: nothing keeps the next plan.
+    assert!(lab.cancel().await);
+    lab.plan().await;
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_customer_is_told() {
+    let lab = Lab::new().await;
+    lab.told().await;
+    let id = lab.plan().await;
+    let told = lab.told().await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, "example.com moves to another mail server");
+    for words in [
+        "UTC",
+        "App passwords",
+        "POP3",
+        "Booking pages and polls",
+        "another domain are no longer shared",
+        "subscribed to a folder",
+    ] {
+        assert!(told[0].1.contains(words), "{words}: {}", told[0].1);
+    }
+
+    let path = format!("/mail-moves/{id}");
+    lab.send("PATCH", &path, json!({"close_at": after(20)}))
+        .await
+        .expect_error(409, "CONFLICT");
+    let changed = lab
+        .send("PATCH", &path, json!({"close_at": after(72)}))
+        .await;
+    changed.expect(200);
+    let told = lab.told().await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(
+        told[0].0,
+        "New time: example.com moves to another mail server"
+    );
+
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "closing").await;
+    lab.send("PATCH", &path, json!({"close_at": after(72)}))
+        .await
+        .expect_error(409, "CONFLICT");
+    assert!(lab.told().await.is_empty());
+    assert!(lab.cancel().await);
+    let told = lab.told().await;
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0]
+            .1
+            .contains("The mailboxes work as before the move again.")
+    );
+
+    // The next plan has to wait for the rest of this one.
+    lab.send("POST", "/mail-moves", lab.request(48))
+        .await
+        .expect_error(409, "CONFLICT");
+    lab.until(&worker, "removed").await;
+    assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET created_at = created_at")
+        .await;
+    lab.plan().await;
+    lab.told().await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET next_run_at = now()")
+        .await;
+    lab.until(&worker, "opened").await;
+    let told = lab.told().await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].0, "example.com has moved to another mail server");
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_move_that_cannot_work_ends_before_people_notice() {
+    // What cannot move is found while people still work.
+    let lab = Lab::new().await;
+    lab.plan().await;
+    lab.servers.cannot_move.lock().unwrap().insert(BEN.into());
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "removed").await;
+    assert_eq!(lab.reason().await.as_deref(), Some("encrypted_mailbox"));
+    let closed: i64 = lab
+        .one("SELECT count(*) FROM infrastructure.mail_moves WHERE closed_at IS NOT NULL")
+        .await;
+    assert_eq!(closed, 0);
+    lab.all_is_on(SOURCE).await;
+
+    // Never opened with a difference, and not closed for longer than an hour.
+    lab.plan().await;
+    lab.servers.cannot_move.lock().unwrap().clear();
+    *lab.servers.differs.lock().unwrap() = true;
+    lab.until(&worker, "closing").await;
+    for _ in 0..3 {
+        lab.turn(&worker).await;
+        assert_eq!(lab.status().await, "closing");
+    }
+    assert_eq!(lab.error().await.as_deref(), Some("difference"));
+    lab.w
+        .sql(
+            "UPDATE infrastructure.mail_moves SET closed_at = now() - interval '61 minutes'
+              WHERE status = 'closing'",
+        )
+        .await;
+    lab.until(&worker, "removed").await;
+    assert_eq!(lab.reason().await.as_deref(), Some("took_too_long"));
+    *lab.servers.differs.lock().unwrap() = false;
+    lab.all_is_on(SOURCE).await;
+
+    // The time came, but the first copy was not ready.
+    lab.plan().await;
+    lab.w
+        .sql(
+            "UPDATE infrastructure.mail_moves SET close_at = now() - interval '31 minutes'
+              WHERE status = 'planned'",
+        )
+        .await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET next_run_at = now()")
+        .await;
+    lab.step(&worker, None).await;
+    assert_eq!(lab.reason().await.as_deref(), Some("not_ready"));
+    lab.until(&worker, "removed").await;
+    lab.all_is_on(SOURCE).await;
+
+    // The customer deletes the domain while it is copied.
+    lab.plan().await;
+    lab.until(&worker, "copying").await;
+    lab.turn(&worker).await;
+    for kind in ["mailboxes", "forwarders"] {
+        let all = lab
+            .send("GET", &format!("/{kind}"), Value::Null)
+            .await
+            .expect(200);
+        for item in all.data().as_array().unwrap() {
+            let id = item["id"].as_str().unwrap();
+            let path = format!("/{kind}/{id}?permanent=true");
+            let gone = lab.send("DELETE", &path, Value::Null).await;
+            assert!(gone.status.is_success(), "{}", gone.body);
+        }
+    }
+    lab.provision().await;
+    let path = format!("/domains/{}", lab.domain);
+    let gone = lab.send("DELETE", &path, Value::Null).await;
+    assert!(gone.status.is_success(), "{}", gone.body);
+    lab.until(&worker, "removed").await;
+    assert_eq!(lab.reason().await.as_deref(), Some("domain_deleted"));
+    assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_the_redirection_it_only_goes_forward() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "redirecting").await;
+    let fails = |method, error| {
+        lab.servers.fails.lock().unwrap().insert(method, error);
+    };
+    for method in ["redirect", "settled", "copy", "compare", "finish_item"] {
+        fails(method, MailError::Unavailable("down".into()));
+        for expected in 1..=3_i16 {
+            lab.turn(&worker).await;
+            let failures: i16 = lab
+                .one("SELECT failures FROM infrastructure.mail_moves")
+                .await;
+            assert_eq!(failures, expected, "{method}");
+        }
+        assert_eq!(lab.status().await, "redirecting");
+        assert!(!lab.cancel().await);
+        let pause: bool = lab
+            .one("SELECT next_run_at > now() + interval '5 seconds' FROM infrastructure.mail_moves")
+            .await;
+        assert!(pause);
+        let shown = lab
+            .send("GET", "/mail-moves", Value::Null)
+            .await
+            .expect(200);
+        assert_eq!(shown.data()[0]["last_error"], "unavailable");
+        assert_eq!(shown.data()[0]["failures"], 3);
+        lab.servers.fails.lock().unwrap().clear();
+        // One good step, so that the count begins again.
+        if method == "finish_item" {
+            break;
+        }
+        fails(
+            match method {
+                "redirect" => "settled",
+                "settled" => "copy",
+                "copy" => "compare",
+                _ => "finish_item",
+            },
+            MailError::Unavailable("down".into()),
+        );
+        lab.w
+            .sql("UPDATE infrastructure.mail_moves SET failures = 0")
+            .await;
+    }
+    // Hours do not matter any more.
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET closed_at = now() - interval '9 hours'")
+        .await;
+    lab.until(&worker, "opened").await;
+    lab.check().await;
+    lab.throw_away().await;
+}
+
+/// A worker of the old server that began before the move and answers after it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_old_provisioning_worker_cannot_write_over_the_new_ids() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "redirecting").await;
+    lab.w
+        .sql(
+            "UPDATE mail.mailboxes SET revision = revision + 1, next_run_at = now();
+             UPDATE mail.mail_forwarders SET revision = revision + 1, next_run_at = now();
+             UPDATE mail.domains SET next_run_at = now(), leased_until = NULL",
+        )
+        .await;
+    // Takes its time with every answer.
+    let source = lab.servers.engine(SOURCE);
+    *source.slow.lock().unwrap() = Some(Duration::from_secs(8));
+    let mailboxes = lab.w.mailbox_worker_on(SOURCE, source);
+    let domains = lab.w.worker_on(SOURCE, source);
+    let old = tokio::spawn(async move {
+        tokio::join!(
+            async { mailboxes.run_once(Lane::Mailboxes).await.unwrap() },
+            async { mailboxes.run_once(Lane::Mailboxes).await.unwrap() },
+            async { mailboxes.run_once(Lane::Rest).await.unwrap() },
+            async { domains.run_once().await.unwrap() },
+        )
+    });
+    let mut leases: i64 = 0;
+    for _ in 0..100 {
+        leases = lab
+            .one("SELECT count(*) FROM mail.mailboxes WHERE leased_until > now()")
+            .await;
+        if leases == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(leases, 2);
+    // While a lease is valid, the domain does not switch.
+    for _ in 0..3 {
+        lab.now().await;
+        lab.step(&worker, None).await;
+    }
+    assert_eq!(lab.status().await, "redirecting");
+    // The leases run out although the worker lives.
+    lab.w
+        .sql(
+            "UPDATE mail.mailboxes SET leased_until = NULL, applied_revision = revision;
+             UPDATE mail.mail_forwarders SET leased_until = NULL, applied_revision = revision;
+             UPDATE mail.domains SET leased_until = NULL",
+        )
+        .await;
+    lab.now().await;
+    lab.step(&worker, None).await;
+    assert_eq!(lab.status().await, "opened");
+    let rows = "SELECT string_agg(t::text, ' ' ORDER BY t::text) FROM (
+                    SELECT id, engine_id, revision, applied_revision, status, last_error
+                    FROM mail.mailboxes
+                    UNION ALL SELECT id, engine_id, revision, applied_revision, status, last_error
+                    FROM mail.mail_forwarders
+                    UNION ALL SELECT id, engine_id, 0, 0, status || engine_enabled, last_error
+                    FROM mail.domains) t";
+    let before: String = lab.one(rows).await;
+    // Nobody can sign in before the new server's own worker comes.
+    for address in [ANNA, BEN] {
+        assert_eq!(
+            lab.servers.engine(TARGET).access(address),
+            Some(AccountAccess::Blocked)
+        );
+    }
+    old.await.unwrap();
+    assert_eq!(lab.one::<String>(rows).await, before);
+    *source.slow.lock().unwrap() = None;
+    lab.provision().await;
+    for address in [ANNA, BEN] {
+        assert_eq!(
+            lab.servers.engine(TARGET).access(address),
+            Some(AccountAccess::Full)
+        );
+    }
+    lab.check().await;
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_block_during_the_move_reaches_the_old_server_at_once() {
+    let lab = Lab::new().await;
+    // Open on the old server while it is copied.
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "copying").await;
+    lab.turn(&worker).await;
+    assert!(lab.servers.people(SOURCE, ANNA, |_| {}).is_some());
+    lab.event(3).await;
+    // Without any help by the clock.
+    lab.w.provision_on(SOURCE, lab.servers.engine(SOURCE)).await;
+    lab.check_blocked();
+    // No mail for a customer that is blocked, also while its domain is closed.
+    lab.until(&worker, "closing").await;
+    lab.event(1).await;
+    lab.w.provision_on(SOURCE, lab.servers.engine(SOURCE)).await;
+    let engine = lab.servers.engine(SOURCE);
+    for address in [ANNA, BEN] {
+        assert_eq!(engine.access(address), Some(AccountAccess::Refused));
+    }
+    lab.until(&worker, "opened").await;
+    for _ in 0..3 {
+        lab.provision().await;
+        lab.check_blocked();
+    }
+    // Unblocked, it opens on the new server only.
+    let path = format!("/customers/{}/restore", lab.customer);
+    lab.send("POST", &path, Value::Null).await.expect(200);
+    lab.blocked.lock().unwrap().clear();
+    lab.provision().await;
+    assert!(lab.servers.people(TARGET, BEN, |_| {}).is_some());
+    assert!(lab.servers.people(TARGET, ANNA, |_| {}).is_none());
+    assert!(lab.servers.people(SOURCE, BEN, |_| {}).is_none());
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let since: String = lab
+        .one("SELECT sending_since::text FROM mail.domains")
+        .await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "opened").await;
+    assert_eq!(
+        lab.one::<String>("SELECT sending_since::text FROM mail.domains")
+            .await,
+        since
+    );
+    let week: bool = lab
+        .one(
+            "SELECT clean_at BETWEEN now() + interval '167 hours' AND now() + interval '169 hours'
+              FROM infrastructure.mail_moves",
+        )
+        .await;
+    assert!(week);
+    for _ in 0..3 {
+        lab.turn(&worker).await;
+    }
+    assert!(lab.servers.engine(SOURCE).account(ANNA).is_some());
+    let copy = lab.servers.engine(SOURCE);
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .await;
+
+    // Something still waits in the queue there: later, and no failure.
+    *lab.servers.undrained.lock().unwrap() = true;
+    lab.turn(&worker).await;
+    assert_eq!(lab.error().await, None);
+    assert!(copy.account(ANNA).is_some());
+    *lab.servers.undrained.lock().unwrap() = false;
+
+    // A message that nobody has seen on the new server.
+    let id = copy.account(ANNA).unwrap().id;
+    lab.servers.store(SOURCE, &id, "forgotten");
+    lab.turn(&worker).await;
+    assert_eq!(lab.error().await.as_deref(), Some("late_mail"));
+    assert!(copy.account(ANNA).is_some());
+
+    // The database says that the domain is still there.
+    lab.w
+        .sql(
+            "UPDATE mail.domains SET mail_node_id =
+                 (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01')",
+        )
+        .await;
+    lab.now().await;
+    lab.step(&worker, None).await;
+    assert_eq!(lab.error().await.as_deref(), Some("not_elsewhere"));
+    assert!(copy.account(ANNA).is_some());
+    assert_eq!(lab.servers.count("clean_"), 0);
+    lab.throw_away().await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_is_emptied_day_by_day() {
+    let lab = Lab::new().await;
+    for number in 0..4 {
+        let domain = format!("d{number}.example");
+        sqlx::query(
+            "INSERT INTO mail.domains (id, customer_id, name, status, mail_node_id, engine_id,
+                 mail_code, verified_at)
+             SELECT $1, customer_id, $2, 'active', mail_node_id, 'e' || $2,
+                    left(translate($2, '.', '') || 'abcdefghi', 10), now()
+             FROM mail.domains WHERE name = 'example.com'",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&domain)
+        .execute(&lab.w.root)
+        .await
+        .unwrap();
+    }
+    // One of them has no permanent names yet.
+    lab.w
+        .sql(
+            "INSERT INTO mail.domain_dns_records
+                 (domain_id, customer_id, purpose, name, value, state)
+             SELECT d.id, d.customer_id, p.purpose, d.name,
+                    CASE p.purpose WHEN 'mx' THEN '10 ' || d.mail_code || '.names.test'
+                         ELSE 'v=spf1 include:_spf.names.test ~all' END, 'verified'
+             FROM mail.domains d, (VALUES ('mx'), ('spf')) p(purpose)
+             WHERE d.name IN ('d0.example', 'd1.example', 'd2.example')",
+        )
+        .await;
+    let source: Uuid = lab
+        .one("SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01'")
+        .await;
+    let path = format!("/mail-nodes/{source}/drain");
+    let body = json!({"mail_nodes": [lab.target], "close_at": after(48), "per_day": 2});
+    lab.send("POST", &path, body.clone())
+        .await
+        .expect_error(409, "CONFLICT");
+    lab.w
+        .sql("UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'node01'")
+        .await;
+    for (field, value) in [("per_day", json!(0)), ("mail_nodes", json!([source]))] {
+        let mut wrong = body.clone();
+        wrong[field] = value;
+        lab.send("POST", &path, wrong)
+            .await
+            .expect_error(422, "VALIDATION_FAILED");
+    }
+    let drained = lab.send("POST", &path, body.clone()).await.expect(200);
+    assert_eq!(drained.data()["planned"], 4);
+    assert_eq!(drained.data()["more"], false);
+    assert_eq!(drained.data()["left"][0]["name"], "d3.example");
+    let days: Vec<i64> = sqlx::query_scalar(
+        "SELECT count(*) FROM infrastructure.mail_moves GROUP BY close_at ORDER BY close_at",
+    )
+    .fetch_all(&lab.w.root)
+    .await
+    .unwrap();
+    assert_eq!(days, [2, 2]);
+    // Again: nothing twice.
+    let again = lab.send("POST", &path, body).await.expect(200);
+    assert_eq!(again.data()["planned"], 0);
+    lab.throw_away().await;
+}
+
+/// The process itself, as `apps/move-worker` runs it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_process_ends_by_itself_and_only_one_works() {
+    let lab = Lab::new().await;
+    lab.w.sql("DELETE FROM infrastructure.move_worker").await;
+    let waits = Waits {
+        idle: Duration::from_millis(20),
+        alive: Duration::from_millis(50),
+        retry: Duration::from_millis(50),
+    };
+    let run = |stay| {
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        tokio::spawn(resellermail_move_worker::work(worker, waits, stay))
+    };
+    let minute = Duration::from_secs(60);
+    // The mail servers do not answer: nothing begins, and nothing ends.
+    let down = MailError::Unavailable("down".into());
+    lab.servers.fails.lock().unwrap().insert("tidy", down);
+    let first = run(false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!first.is_finished());
+    lab.servers.fails.lock().unwrap().clear();
+    // Nothing to do. Now the platform knows which servers it can move between.
+    tokio::time::timeout(minute, first)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    let planned = lab.send("POST", "/mail-moves", lab.request(96)).await;
+    let id = id_of(planned.expect(201).data());
+    let path = format!("/mail-moves/{id}");
+    let waits_for_worker = async || {
+        let shown = lab.send("GET", &path, Value::Null).await.expect(200);
+        shown.data()["waits_for_worker"].as_bool().unwrap()
+    };
+    assert!(!waits_for_worker().await, "it begins in two days");
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET next_run_at = now()")
+        .await;
+    assert!(waits_for_worker().await);
+
+    // Between two copies hours before the time it would end as well.
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET close_at = now() + interval '5 minutes'")
+        .await;
+    let staying = run(true);
+    lab.until_done(&waits_for_worker).await;
+    let tidied = lab.servers.count("tidy");
+    let second = run(false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        lab.servers.count("tidy"),
+        tidied,
+        "the second one took away keys of the first"
+    );
+    assert!(!staying.is_finished() && !second.is_finished());
+    // Killed. The second one takes over after two minutes of silence.
+    staying.abort();
+    let _ = staying.await;
+    lab.w
+        .sql(
+            "UPDATE infrastructure.move_worker SET seen_at = now() - interval '3 minutes';
+             UPDATE infrastructure.mail_moves SET leased_until = NULL",
+        )
+        .await;
+    for _ in 0..600 {
+        if lab.status().await == "opened" {
+            break;
+        }
+        lab.w
+            .sql(
+                "UPDATE infrastructure.mail_moves SET close_at = now(), copied_at = now(),
+                     next_run_at = now()
+                 WHERE status = 'copying' AND copied_at IS NOT NULL;
+                 UPDATE infrastructure.mail_moves SET next_run_at = now() WHERE failures = 0",
+            )
+            .await;
+        lab.provision_gently().await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(lab.status().await, "opened");
+    // The old copy goes in a week: until then the process is not needed.
+    tokio::time::timeout(minute, second)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!waits_for_worker().await);
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now(), next_run_at = now()")
+        .await;
+    assert!(waits_for_worker().await);
+    let last = run(false);
+    tokio::time::timeout(minute, last)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(lab.status().await, "finished");
+    lab.throw_away().await;
+}
+
+impl Lab {
+    async fn until_done(&self, waiting: &impl AsyncFn() -> bool) {
+        for _ in 0..200 {
+            if !waiting().await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the worker gives no sign of life");
+    }
+
+    /// As in real life: leases of others stay.
+    async fn provision_gently(&self) {
+        // One at a time: together they would wait for the locks of the worker.
+        for sql in [
+            "UPDATE mail.domains SET next_run_at = now()",
+            "UPDATE mail.mailboxes SET next_run_at = now()",
+            "UPDATE mail.mail_forwarders SET next_run_at = now()",
+        ] {
+            self.w.sql(sql).await;
+        }
+        for (node, engine) in &self.servers.engines {
+            self.w.provision_on(node, engine).await;
+        }
+    }
 }

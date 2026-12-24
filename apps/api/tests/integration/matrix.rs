@@ -18,6 +18,7 @@ enum Kind {
     Reseller,
     Customer,
     MailNode,
+    MailMove,
     Domain,
     Mailbox,
     Forwarder,
@@ -54,8 +55,8 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// `{message}` a message in the mail queue, `{plan}` something the caller can buy.
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
-        ApiKey, Customer, Document, Domain, Forwarder, Import, MailNode, Mailbox, Payment,
-        PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
+        ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode, Mailbox,
+        Payment, PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -242,6 +243,41 @@ fn routes() -> BTreeMap<&'static str, Access> {
         (
             "DELETE /api/v1/mail-nodes/{id}/queue/{message}",
             On(MailNode, "mail-queue:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/mail-nodes/{id}/drain",
+            On(
+                MailNode,
+                "mail-nodes:manage",
+                json!({"mail_nodes": [Uuid::nil()], "close_at": "2100-01-01T00:00:00Z",
+                    "per_day": 5}),
+            ),
+        ),
+        ("GET /api/v1/mail-moves", Permission),
+        (
+            "POST /api/v1/mail-moves",
+            On(
+                Domain,
+                "mail-nodes:manage",
+                json!({"domain": "{id}", "mail_node": Uuid::nil(),
+                    "close_at": "2100-01-01T00:00:00Z"}),
+            ),
+        ),
+        (
+            "GET /api/v1/mail-moves/{id}",
+            On(MailMove, "mail-nodes:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/mail-moves/{id}",
+            On(
+                MailMove,
+                "mail-nodes:manage",
+                json!({"close_at": "2100-01-01T00:00:00Z"}),
+            ),
+        ),
+        (
+            "POST /api/v1/mail-moves/{id}/cancel",
+            On(MailMove, "mail-nodes:manage", none.clone()),
         ),
         ("GET /api/v1/domains", Permission),
         ("POST /api/v1/domains", Permission),
@@ -929,6 +965,7 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT format('session %s %s', id, revoked_at) FROM identity.user_sessions
          UNION ALL SELECT 'key ' || t::text FROM identity.api_keys t
          UNION ALL SELECT 'node ' || t::text FROM infrastructure.mail_nodes t
+         UNION ALL SELECT 'move ' || t::text FROM infrastructure.mail_moves t
          UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
          UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
          UNION ALL SELECT 'mailbox ' || t::text FROM mail.mailboxes t
@@ -973,6 +1010,8 @@ struct Scene {
     master_staff: User,
     full_staff: User,
     mail_node: Uuid,
+    /// Of the domain of a customer in the first tree.
+    mail_move: Uuid,
     customer_of: BTreeMap<Uuid, Uuid>,
     /// An active domain of each customer.
     domain_of: BTreeMap<Uuid, Uuid>,
@@ -1195,6 +1234,27 @@ async fn scene(w: &World) -> Scene {
         domain_of.insert(customer, domain);
         mail_of.insert(customer, mail_in(w, customer, domain).await);
     }
+    let (mail_move, other_node) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname) VALUES ($1, 'other', 'o.test')",
+    )
+    .bind(other_node)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO infrastructure.mail_moves
+             (id, domain_id, customer_id, source_node_id, target_node_id, close_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '9 days')",
+    )
+    .bind(mail_move)
+    .bind(domain_of[&a.customer])
+    .bind(a.customer)
+    .bind(mail_node)
+    .bind(other_node)
+    .execute(&w.root)
+    .await
+    .unwrap();
     let mut top_up_of = BTreeMap::new();
     for reseller in [
         a.master, a.reseller, a.sibling, b.master, b.reseller, b.sibling,
@@ -1268,6 +1328,7 @@ async fn scene(w: &World) -> Scene {
         super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
         support: w.user(Home::Platform, "SUPPORT_AGENT").await,
         mail_node,
+        mail_move,
         customer_of,
         domain_of,
         mail_of,
@@ -1299,6 +1360,7 @@ struct Caller<'a> {
     resellers: BTreeSet<Uuid>,
     customers: BTreeSet<Uuid>,
     mail_nodes: BTreeSet<Uuid>,
+    mail_moves: BTreeSet<Uuid>,
     domains: BTreeSet<Uuid>,
     mailboxes: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
@@ -1332,6 +1394,7 @@ impl Caller<'_> {
             Kind::Reseller => &self.resellers,
             Kind::Customer => &self.customers,
             Kind::MailNode => &self.mail_nodes,
+            Kind::MailMove => &self.mail_moves,
             Kind::Domain => &self.domains,
             Kind::Mailbox => &self.mailboxes,
             Kind::Forwarder => &self.forwarders,
@@ -1560,6 +1623,10 @@ impl Scene {
                     .then_some(self.mail_node)
                     .into_iter()
                     .collect(),
+                mail_moves: (user.role == "SUPER_ADMIN" || user.role == "SUPPORT_AGENT")
+                    .then_some(self.mail_move)
+                    .into_iter()
+                    .collect(),
                 domains: customers.iter().map(|id| self.domain_of[id]).collect(),
                 mailboxes: customers
                     .iter()
@@ -1758,6 +1825,7 @@ async fn foreign_ids_do_not_exist() {
     // The ID of a customer is no reseller's, and the reverse.
     let tenants = [scene.resellers(), scene.customers()].concat();
     let nodes = vec![scene.mail_node];
+    let moves = vec![scene.mail_move];
     let domains: Vec<Uuid> = scene.domain_of.values().copied().collect();
     let mail = |id: fn(&Mail) -> Uuid| scene.mail_of.values().map(id).collect::<Vec<Uuid>>();
     let mailboxes = mail(|mail| mail.mailbox);
@@ -1802,6 +1870,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::User => &users,
                 Kind::Reseller | Kind::Customer | Kind::Tenant => &tenants,
                 Kind::MailNode => &nodes,
+                Kind::MailMove => &moves,
                 Kind::Domain => &domains,
                 Kind::Mailbox => &mailboxes,
                 Kind::Forwarder => &forwarders,
@@ -1894,6 +1963,12 @@ async fn lists_contain_exactly_the_scope() {
                 "customers:read",
                 Kind::Customer,
                 Some("reseller"),
+            ),
+            (
+                "/api/v1/mail-moves",
+                "mail-nodes:read",
+                Kind::MailMove,
+                None,
             ),
             ("/api/v1/domains", "domains:read", Kind::Domain, None),
             ("/api/v1/mailboxes", "mailboxes:read", Kind::Mailbox, None),
@@ -2042,6 +2117,7 @@ async fn the_same_requests_work_inside_the_scope() {
                     key_row(&w, w.user(home, "CUSTOMER_ADMIN").await.id).await
                 }
                 Kind::MailNode => scene.mail_node,
+                Kind::MailMove => scene.mail_move,
                 Kind::Domain => active_domain(&w, a.customer, scene.mail_node).await,
             };
             // Bring the target into the state that the request changes.

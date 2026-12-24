@@ -149,6 +149,22 @@ services:
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       # Not the key that signs sessions: this process signs nobody in.
       RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+  # Carries domains to another mail server. Start it for a move, it ends by itself:
+  # docker compose --profile moves up move-worker
+  move-worker:
+    <<: *rust
+    command: ["resellermail-move-worker"]
+    profiles: [moves]
+    restart: on-failure
+    networks: [data, mail-admin]
+    environment:
+      <<: [*rust-env, *portals-env]
+      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
+    # Addresses and keys of the mail servers. They can open every mailbox, so no
+    # other process gets this file.
+    env_file:
+      - { path: ../../.env.move, required: false }
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
