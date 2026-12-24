@@ -25,7 +25,7 @@ Monitoring, backup, abuse.
 
 **Upgrading from 0.8:**
 
-- Move the database of each mail server into a PostgreSQL server of its own. `scripts/dev-up.sh --build` does this in development and keeps the old database as `<name>_before_0_9`; elsewhere see [10](docs/10-docker-deployment.md).
+- Move the database of each mail server into a PostgreSQL server of its own. `scripts/dev-up.sh --build` does this in development. The old database stays as `<name>_before_0_9`: remove it when everybody has found their mail, because the backups of the platform contain it. See [10](docs/10-docker-deployment.md#upgrade-from-08).
 - Support staff lose their access to customers until they give a reason. They can no longer end sessions or reset two-step sign-in of others.
 - Settings for monitoring and backups are new, see [15](docs/15-monitoring-and-recovery.md). Without them everything runs, but nobody is told about problems and there is no backup.
 
