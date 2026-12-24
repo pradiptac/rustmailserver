@@ -381,6 +381,7 @@ async function several({ nodes, domains, moves }) {
   assert.match(await row("mx-east.").innerText(), /In use\s+Has room for new domains[\s\S]*Running[\s\S]*of 200/);
   assert.match(await row("mx-full.").innerText(), /It did not answer/);
   assert.match(await row("mx-old.").innerText(), /Being emptied[\s\S]*Running/);
+  assert.match(await row("mx-full.").innerText(), /Full[\s\S]*Down/);
   await row("mx-new.").getByRole("link", { name: "testnew" }).click();
   await page.getByRole("heading", { name: "testnew", level: 1 }).waitFor();
   await page.getByRole("heading", { name: "Before you put it into use" }).waitFor();

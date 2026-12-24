@@ -65,7 +65,7 @@ export function PlanMove({ domain: given, close }: { domain?: Subject; close: ()
                   hint={possible.length === 0 ? "No other server can take a domain at the moment." : undefined}
                 >
                   <option value="" disabled>Choose a server</option>
-                  {possible.map((node) => <option key={node.id} value={node.id}>{node.name}{node.region ? `, ${node.region}` : ""}</option>)}
+                  {possible.map((node) => <option key={node.id} value={node.id}>{node.name}{node.region ? `, ${node.region}` : ""}{node.state === "down" ? " (does not answer)" : ""}</option>)}
                 </Select>
                 <Impossible reasons={impossible} />
               </>

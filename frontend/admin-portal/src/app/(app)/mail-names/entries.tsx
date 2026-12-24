@@ -35,7 +35,7 @@ function todo(entry: MailName, byHand: boolean) {
 function Copyable({ value, label, byHand }: { value: string; label: string; byHand: boolean }) {
   return (
     <span className="flex items-center gap-1 max-sm:justify-end">
-      <code className="min-w-0 font-mono text-sm break-all">{value}</code>
+      <code className="min-w-0 font-mono text-sm wrap-anywhere sm:wrap-break-word">{value}</code>
       {byHand && <CopyButton value={value} label={label} />}
     </span>
   );

@@ -58,17 +58,17 @@ export function MailNodes() {
             cell: (row) => (
               <>
                 <LinkTo to="mailNode" id={row.id}>{row.name}</LinkTo>
-                <span className="block font-normal break-all text-base-content/75">{row.hostname}</span>
+                <span className="block font-normal wrap-break-word text-base-content/75">{row.hostname}</span>
                 {row.region && <span className="block font-normal text-base-content/75">{row.region}</span>}
               </>
             ),
           },
           { header: "Use", cell: (row) => <Use node={row} /> },
           { header: "Health", cell: (row) => <Health node={row} /> },
-          { header: "Domains", right: true, cell: (row) => against(row.domains, row.max_domains) },
-          { header: "Mailboxes", right: true, cell: (row) => against(row.mailboxes, row.max_mailboxes) },
-          { header: "Storage", right: true, cell: (row) => storage(row) },
-          { header: "Waiting messages", right: true, cell: (row) => <Waiting node={row} /> },
+          { header: "Domains", right: true, cell: (row) => <span className="whitespace-nowrap">{against(row.domains, row.max_domains)}</span> },
+          { header: "Mailboxes", right: true, cell: (row) => <span className="whitespace-nowrap">{against(row.mailboxes, row.max_mailboxes)}</span> },
+          { header: "Storage", right: true, cell: (row) => <span className="whitespace-nowrap">{storage(row)}</span> },
+          { header: "Waiting mail", right: true, cell: (row) => <Waiting node={row} /> },
         ]}
       />
     </>

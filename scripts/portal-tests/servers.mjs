@@ -41,12 +41,12 @@ const NODES = `
     (uuidv7(), 'testfull', 'mx-full.platform.test', 'active', 'Mumbai', '198.51.100.22', 1, 100, 100 * 1024::bigint ^ 3),
     (uuidv7(), 'testold', 'mx-old.platform.test', 'draining', 'Mumbai', '198.51.100.23', 50, NULL, NULL);`;
 
-/** The checks of the last half minute, as the monitoring worker would write them. */
+/** Checks as the monitoring worker would write them. Three failures mean down. */
 const CHECKS = `
   INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length, error)
-  SELECT n.id, now(), n.name <> 'testfull', CASE WHEN n.name <> 'testfull' THEN 14 END,
+  SELECT n.id, now() - ago, n.name <> 'testfull', CASE WHEN n.name <> 'testfull' THEN 14 END,
          CASE n.name WHEN 'testfull' THEN NULL WHEN 'testold' THEN 3 ELSE 0 END, CASE WHEN n.name = 'testfull' THEN 'unavailable' END
-  FROM infrastructure.mail_nodes n WHERE n.id IN (${nodes}) ON CONFLICT DO NOTHING;`;
+  FROM infrastructure.mail_nodes n, unnest('{0s,30s,60s}'::interval[]) ago WHERE n.id IN (${nodes}) ON CONFLICT DO NOTHING;`;
 
 const node = (name) => `(SELECT id FROM infrastructure.mail_nodes WHERE name = '${name}')`;
 const domain = (name) => `(SELECT id FROM mail.domains WHERE name = '${name}.servers.test')`;
@@ -87,7 +87,7 @@ const move = (name, from, to, values, copied = 4210) => {
 };
 
 const WORLD = [
-  inUse("movable", "node01"), inUse("oldnames", "testold", false), inUse("leaving", "testold"), inUse("closed", "node01"),
+  inUse("movable", "node01"), inUse("oldnames", "testold", false), inUse("leaving", "testold"), inUse("closed", "node01"), inUse("filling", "testfull"),
   `UPDATE mail.domains SET moving_since = now() WHERE id = ${domain("closed")};`,
   // Proven, but there was no room.
   `INSERT INTO mail.domains (id, customer_id, name, last_error, next_run_at)

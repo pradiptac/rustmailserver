@@ -52,7 +52,7 @@ function Place({ domain, changed }: Props) {
                 <p>
                   {domain.wanted_mail_node
                     ? <>It goes to <LinkTo to="mailNode" id={domain.wanted_mail_node}>{name(domain.wanted_mail_node) ?? "a removed server"}</LinkTo> if that has room, otherwise to another one.</>
-                    : "It is on no server yet. The platform chooses one when the ownership is proven."}
+                    : domain.being_prepared ? "It is on no server yet." : "It is on no server yet. The platform chooses one when the ownership is proven."}
                 </p>
                 {domain.being_prepared && (
                   <p className="alert alert-soft alert-warning block">
@@ -66,7 +66,7 @@ function Place({ domain, changed }: Props) {
               <p>
                 {running ? "Its move" : "Its last move"} from {last.source.name} to {last.target.name}:{" "}
                 <LinkTo to="mailMove" id={last.id}>{MOVE_STATUS[last.status][1]}</LinkTo>
-                {last.status === "planned" || last.status === "copying" ? `, closed on ${dateTime(last.close_at)}` : ""}.
+                {last.status === "planned" || last.status === "copying" ? `. The domain is closed on ${dateTime(last.close_at)}` : ""}.
               </p>
             )}
             {open === "choose" && <Choose domain={domain} nodes={all} changed={changed} close={() => setOpen(null)} />}

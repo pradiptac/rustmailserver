@@ -53,7 +53,7 @@ export function DrainDialog({ node, close, done }: {
                     name="mail_nodes"
                     value={target.id}
                     label={target.name}
-                    hint={target.region}
+                    hint={[target.region, target.state === "down" && "does not answer at the moment"].filter(Boolean).join(", ") || undefined}
                     defaultChecked
                   />
                 ))}

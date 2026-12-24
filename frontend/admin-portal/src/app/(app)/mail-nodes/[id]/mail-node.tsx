@@ -226,9 +226,9 @@ function Load({ label, used, limit, show = number }: {
 /** What a person looks at before customers come to a new server. */
 function Checklist({ node, manage }: { node: MailNode; manage: boolean }) {
   const seen = [
-    [node.state === "up", "It runs", node.state === "up" ? "The last check found it, and it accepts our key." : "Wait until a check succeeds. If none does, look at its address and key in the settings."],
-    [hasAddress(node), "Its public address is entered", "It goes into the DNS entries of the platform. Without it, domains there get no permanent mail name."],
-    [node.max_domains != null || node.max_mailboxes != null || node.storage_bytes != null, "It has limits", "Without a limit it takes domains until its disk is full."],
+    [node.state === "up", "It runs and answers", node.state === "up" ? "The last check found it, and it accepts our key." : "Wait until a check succeeds. If none does, look at its address and key in the settings."],
+    [hasAddress(node), "Public address", "It goes into the DNS entries of the platform. Without it, domains there get no permanent mail name."],
+    [node.max_domains != null || node.max_mailboxes != null || node.storage_bytes != null, "Limits", "Without a limit it takes domains until its disk is full."],
   ] as const;
   return (
     <Card title="Before you put it into use">

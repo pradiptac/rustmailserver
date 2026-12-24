@@ -65,7 +65,7 @@ function MailServers() {
         <div className="list-col-grow">
           <p className="font-medium"><Link href="/mail-nodes" className="link link-hover">Mail servers</Link></p>
           <p className="text-sm text-base-content/75">
-            {number(up)} of {number(up + down + unknown)} in use {up === 1 ? "runs" : "run"}{more.length > 0 && `; ${more.join(", ")}`}
+            {number(up)} of {number(up + down + unknown)} {up === 1 ? "runs" : "run"}{more.length > 0 && `; ${more.join(", ")}`}
           </p>
         </div>
         {up + down + unknown > 0 && <span className={`badge badge-soft ${tone}`}>{text}</span>}
