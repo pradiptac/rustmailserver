@@ -293,6 +293,7 @@ journeys.order = async () => {
   await button(page, `Download ${invoice.number} as PDF`).dblclick();
   await sees(page, "The file is being written…");
   await shoot(page, SHOTS, "09-file-is-being-written");
+  await until("the answer of the API", () => answers.length > 0);
   assert.deepEqual(answers, [[503, "30"]], "the file is asked for once, and the API says when to come back");
   const file = page.waitForEvent("download", { timeout: 60_000 });
   later("0 seconds");
