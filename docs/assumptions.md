@@ -22,6 +22,7 @@
 |---|---|---|
 | Mail from and to the internet is delivered | First real mail server with port 25 open | before the first external customer |
 | Razorpay behaves as documented | Test mode with real test keys | before the first online payment |
+| Cloudflare accepts our own entries as documented: 200 changes in one request, comments, a TTL of 60 seconds | A real zone with a real key. So far only against our copy of its interface | before the zone is used |
 | A domain can move between nodes without losing mail | Trial with Stalwart's migration tooling | 8 |
 | PostgreSQL as mail store is fast enough | Load test with realistic mailboxes; compare RocksDB | before 8 |
 | An existing JMAP webmail works with this version | Trial of candidates | 7 |
@@ -30,7 +31,7 @@
 
 | Question | Answer |
 |---|---|
-| Cloudflare token of a customer | Used for one request, never stored. Records are replaced only after a preview and consent |
+| Cloudflare token of a customer | Used for one request, never stored. Records are replaced only after a preview and consent; earlier values of ours need no consent |
 | Deleted mailbox | Kept for 30 days and restorable, then destroyed, so that a mistake can be undone. Only a person's request deletes, never a status |
 | Sending limits | In Phase 5: 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, to protect the IP address |
 | Customer suspended for billing or by an administrator | No sign-in and no sending; mail is stored, so a late payment costs nobody mail. No second stage that refuses it |

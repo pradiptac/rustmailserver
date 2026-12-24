@@ -180,7 +180,8 @@ impl Moves {
         }
         // Two plans at once must not share the last place.
         let target = sqlx::query!(
-            "SELECT name, status FROM infrastructure.mail_nodes WHERE id = $1 FOR NO KEY UPDATE",
+            r#"SELECT name, status, coalesce(ipv4, ipv6) IS NOT NULL AS "has_address!"
+               FROM infrastructure.mail_nodes WHERE id = $1 FOR NO KEY UPDATE"#,
             new.mail_node
         )
         .fetch_optional(tx.conn())
@@ -191,6 +192,12 @@ impl Moves {
         })?;
         if target.status != "active" {
             return Err(conflict("The new mail server does not take domains."));
+        }
+        if !target.has_address {
+            return Err(conflict(
+                "The new mail server has no address yet. Enter it first, or the permanent mail \
+                 name would lead nowhere.",
+            ));
         }
         if room(tx.conn(), &[new.mail_node], new.domain)
             .await?
@@ -213,10 +220,7 @@ impl Moves {
                  and start it once.",
             ));
         }
-        let ready = match self.zone.as_deref() {
-            Some(zone) => names_in_use(tx.conn(), new.domain, zone).await?,
-            None => false,
-        };
+        let ready = names_in_use(tx.conn(), new.domain).await?;
         if !ready {
             return Err(conflict(
                 "The customer has not published the permanent mail names yet. The MX and SPF \

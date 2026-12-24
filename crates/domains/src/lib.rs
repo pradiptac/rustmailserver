@@ -9,10 +9,12 @@
 mod cloudflare;
 mod manage;
 mod name;
+mod names;
 mod work;
 
 pub use manage::{DomainFilter, NewDomain};
 pub use name::{ReservedNames, normalize as normalize_name};
+pub use names::{MailName, MailNameFilter, MailNames, Names};
 pub use work::{Pace, Worker};
 
 use resellermail_core::{Client, CustomerId, DomainId};

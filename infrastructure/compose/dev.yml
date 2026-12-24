@@ -119,6 +119,8 @@ services:
       # With the ports 10993 and 10465 instead of 993 and 465.
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_QUEUE_KEY:-}
+      # Only reserved for us here.
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Checks what Razorpay reports. Without it, nothing can be paid online.
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
@@ -137,6 +139,9 @@ services:
       <<: *rust-env
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
+      # Can redirect the mail of all customers, so no other process gets it.
+      RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
@@ -160,7 +165,6 @@ services:
     environment:
       <<: [*rust-env, *portals-env]
       RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
     # Addresses and keys of the mail servers. They can open every mailbox, so no
     # other process gets this file.
     env_file:

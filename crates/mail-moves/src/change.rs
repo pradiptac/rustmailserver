@@ -43,19 +43,11 @@ pub(crate) async fn lock(conn: &mut PgConnection, move_id: Uuid) -> Result<(), s
 pub(crate) async fn names_in_use(
     conn: &mut PgConnection,
     domain: Uuid,
-    zone: &str,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM mail.domain_dns_records r
-                          WHERE r.domain_id = d.id AND r.purpose = 'mx' AND r.state = 'verified'
-                            AND r.value = '10 ' || d.mail_code || '.' || $2)
-              AND EXISTS (SELECT 1 FROM mail.domain_dns_records r
-                          WHERE r.domain_id = d.id AND r.purpose = 'spf' AND r.state = 'verified'
-                            AND position(' include:_spf.' || $2 || ' ' IN r.value) > 0)
-                  AS "ready!"
-           FROM mail.domains d WHERE d.id = $1"#,
-        domain,
-        zone
+        r#"SELECT coalesce(mail.uses_permanent_name($1, zone), false) AS "ready!"
+           FROM infrastructure.mail_zone"#,
+        domain
     )
     .fetch_one(conn)
     .await
@@ -210,6 +202,19 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
          FROM infrastructure.mail_move_items i
          WHERE i.move_id = $1 AND i.kind = 'mailbox' AND i.item_id = b.id
            AND b.domain_id = $2 AND b.status <> 'deleted'",
+        move_id,
+        found.domain_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    // A block at the last moment may not have reached the old server, or a new
+    // address may be there: whatever it has must be deleted with the domain.
+    sqlx::query!(
+        "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)
+         SELECT $1::uuid, 'forwarder', id, engine_id FROM mail.mail_forwarders
+         WHERE domain_id = $2 AND status <> 'deleted' AND engine_id IS NOT NULL
+         ON CONFLICT (move_id, kind, item_id) DO UPDATE
+             SET source_engine_id = excluded.source_engine_id",
         move_id,
         found.domain_id
     )

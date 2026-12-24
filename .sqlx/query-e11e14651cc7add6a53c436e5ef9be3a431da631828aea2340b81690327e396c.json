@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_zone\n                     SET leased_until = NULL,\n                         last_success_at = CASE WHEN $1 THEN now() ELSE last_success_at END,\n                         last_error = CASE WHEN $1 OR NOT automatic THEN NULL ELSE last_error END,\n                         failures = CASE WHEN $1 THEN 0 ELSE failures END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e11e14651cc7add6a53c436e5ef9be3a431da631828aea2340b81690327e396c"
+}

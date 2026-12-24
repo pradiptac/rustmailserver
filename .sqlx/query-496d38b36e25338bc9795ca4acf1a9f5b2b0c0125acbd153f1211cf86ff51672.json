@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.status = 'deleted' AS \"deleted!\",\n                   coalesce(d.mail_node_id = m.target_node_id\n                            AND d.engine_id = m.target_engine_id, false) AS \"elsewhere!\",\n                   coalesce((SELECT bool_and(e.state IS NOT DISTINCT FROM 'verified'\n                                             AND e.value IN (host(t.ipv4), host(t.ipv6)))\n                             FROM infrastructure.mail_names e\n                             WHERE e.domain_id = d.id AND e.value IS NOT NULL), false) AS \"named!\"\n               FROM infrastructure.mail_moves m\n               JOIN mail.domains d ON d.id = m.domain_id\n               JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n               WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "elsewhere!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "named!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "496d38b36e25338bc9795ca4acf1a9f5b2b0c0125acbd153f1211cf86ff51672"
+}

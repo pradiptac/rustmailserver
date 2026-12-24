@@ -30,7 +30,6 @@ It ends by itself when no move needs it within the next ten minutes. With `--wai
 | `RM__MOVE_NODES__<NAME>__API_KEY` | Key that may read and write all mailboxes |
 | `RM__MOVE_NODES__<NAME>__PROVISIONING_KEY` | The normal key of the provisioning worker |
 | `RM__MOVE_NODES__<NAME>__CA_CERTIFICATE_PATH` | Optional, for a private CA |
-| `RM__MAIL_NAMES__ZONE` | Zone of the permanent mail names; the API needs it as well |
 
 In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
@@ -48,6 +47,8 @@ The HTTP port of Stalwart believes the `X-Forwarded-For` header, so whoever reac
 [Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, and all mail that the mail node sends to outside addresses, so none reaches a real person. In production the mail node delivers directly.
 
 The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`, the billing worker `api.razorpay.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
+
+**Permanent names** are optional: `MAIL_NAMES_ZONE` and `MAIL_NAMES_CLOUDFLARE_TOKEN` in `.env`, see [below](#zone-for-the-permanent-names).
 
 **Razorpay** is optional: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (billing worker only) and `RAZORPAY_WEBHOOK_SECRET` (API only) in `.env`, see [13](13-billing.md#setting-it-up). Razorpay cannot reach a development machine; the worker then finds payments by asking, within minutes.
 
@@ -71,6 +72,22 @@ The API, the notification worker and the billing worker need all six and do not 
 `{brand}` is written like this and replaced by the platform. **Upgrade from 0.7:** these replace `RM__AUTH__PORTAL_URL` and `RM__EMAILS__PORTAL_URL`. Remove both; while one is set, the programs stop with a message that says so.
 
 Names below the domain of the brands that are in use, such as those in `RM__DNS__RESERVED_NAMES` and the mail node, cannot become a brand. Put every other name you use there into `RM__DNS__RESERVED_NAMES` before resellers can choose addresses.
+
+## Zone for the permanent names
+
+A domain that serves nothing else, such as `mailzone.example`, for what is described in [09](09-provisioning-workflow.md#permanent-names-phase-8).
+
+| Setting | Process | Notes |
+|---|---|---|
+| `RM__MAIL_NAMES__ZONE` | API and provisioning worker | Lower case. Absent: customers publish the name of their server |
+| `RM__MAIL_NAMES__CLOUDFLARE_TOKEN` | Provisioning worker only | `Zone: Read` and `DNS: Edit` for this zone only. The API does not start with it. Absent: a person makes the entries |
+
+- **Before you set it,** enter the public addresses of all mail servers. `GET /mail-names` names those without.
+- **One platform per zone.** Two would overwrite each other's list for SPF.
+- **Check how many records your plan at Cloudflare allows.** Each domain needs one or two.
+- **Certificate:** mail programs connect to `<code>.<zone>`, so every mail server needs a certificate for `*.<zone>` before customers use the names.
+- **By hand with one server,** a wildcard `*.<zone>` with its addresses covers all domains.
+- **Changing or removing the zone** asks all customers to change their records again. Entries of the former zone stay at Cloudflare; remove them when nobody uses them any more.
 
 ## Webmail
 
@@ -127,7 +144,7 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Each mail server has a name of letters and digits, which is part of its settings: `RM__MAIL_NODES__NODE01__BASE_URL`, `..._API_KEY`. The name never changes.
-- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: customers copy it into their mail programs. It must be the name in the server's certificate.
+- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: without permanent names, customers copy it into their mail programs. It must be the name in the server's certificate.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.

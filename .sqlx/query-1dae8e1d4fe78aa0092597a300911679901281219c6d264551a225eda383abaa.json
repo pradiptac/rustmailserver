@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH old AS (SELECT * FROM infrastructure.mail_zone\n                            WHERE leased_until IS NULL OR leased_until <= now() FOR UPDATE)\n               UPDATE infrastructure.mail_zone z\n               SET leased_until = now() + make_interval(secs => $1), last_run_at = now(),\n                   zone = $2, automatic = $3\n               FROM old\n               RETURNING old.next_run_at <= now() AS \"may_call!\", z.failures,\n                   (NOT old.automatic OR old.zone IS DISTINCT FROM $2 OR old.compared_at IS NULL\n                    OR old.compared_at < now() - make_interval(secs => $4)) AS \"complete!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "may_call!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "complete!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8",
+        "Text",
+        "Bool",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "1dae8e1d4fe78aa0092597a300911679901281219c6d264551a225eda383abaa"
+}

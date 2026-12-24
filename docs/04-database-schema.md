@@ -69,7 +69,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | Table | Key points |
 |---|---|
 | `mail.domains` | `id` is also the owner marker on the mail server. `status` is `pending`, `verified`, `active`, `deleting` or `deleted`; a suspension is stored beside it, and the generated column `state` shows both together. `next_run_at`, `leased_until`, `failures` and `last_error` are the worker's: no separate job table is needed. `engine_enabled` is empty while a call to the mail server is not confirmed; the generated `server_work` puts changes there first. `sending_since` is set once, when SPF and all DKIM keys were right; `unknown_mailboxes` and `mailboxes_compared_at` are the result of the daily comparison. Rows are never deleted. |
-| `mail.domain_dns_records` | One row per record to publish: value, `state`, what was found, last check, since when lookups fail. Before the proof its only row is the `ownership` record, which holds the token. |
+| `mail.domain_dns_records` | One row per record to publish: value, `state`, what was found, last check, since when lookups fail. Before the proof its only row is the `ownership` record, which holds the token. `former_value` (`0019`) is what we asked for before. |
 
 - **Unique names:** one *proven* domain per name (`verified`, `active` or `deleting`) on the platform, and one claim per name and customer. Claims of different customers may overlap.
 - **Records belong to the customer of their domain,** enforced by a foreign key on `(domain_id, customer_id)`.
@@ -149,6 +149,9 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 ## Infrastructure, monitoring, audit
 
 - `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
+- `infrastructure.mail_names` (Phase 8, `0019_mail_names.sql`): one row per entry in our own DNS zone: what must be there (`value`, empty while it is being removed), what Cloudflare has confirmed (`published_value`, empty while an answer is missing), and what public DNS shows. `works_since` says since when customers can rely on it.
+- `infrastructure.mail_zone` (Phase 8): one row with the zone, the last run, the last error and the lease of the worker. Both tables are for the platform only.
+- `mail.uses_permanent_name(domain, zone)` answers whether MX and SPF of the owner use the permanent name, from the stored checks.
 - `infrastructure.mail_moves`, `mail_move_items` (Phase 8, `0017`, `0020_moving_domains.sql`): one row per move and one per mailbox or forwarding address in it, with the IDs on both servers. One open move per domain. `lease_id` belongs to one step of the worker; a cancellation replaces it, so that the worker cannot store anything any more. An item can only be `finished_at` after `compared_at`.
 - `infrastructure.move_worker` (Phase 8): one row, sign of life of the move worker and the servers in its settings.
 - `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.

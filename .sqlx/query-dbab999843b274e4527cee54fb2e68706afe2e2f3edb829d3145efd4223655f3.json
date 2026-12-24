@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, status FROM infrastructure.mail_nodes WHERE id = $1 FOR NO KEY UPDATE",
+  "query": "SELECT name, status, coalesce(ipv4, ipv6) IS NOT NULL AS \"has_address!\"\n               FROM infrastructure.mail_nodes WHERE id = $1 FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "status"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "has_address!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -33,8 +39,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "4453c49c99a205bc4a0c9f0c85a18eb75d70218da13e55a7d875c74e3c66fa50"
+  "hash": "dbab999843b274e4527cee54fb2e68706afe2e2f3edb829d3145efd4223655f3"
 }

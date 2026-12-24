@@ -6,7 +6,7 @@ use std::{
     future::Future,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     task::{Context, Poll},
     time::Duration,
@@ -213,6 +213,9 @@ struct Lab {
     expected: Mutex<BTreeMap<String, Content>>,
     /// Something that nobody may use any more, once the workers know.
     blocked: Mutex<Vec<&'static str>>,
+    blocked_before_opening: AtomicBool,
+    /// Letters to it do not count any more.
+    destroyed: Mutex<Option<&'static str>>,
     letters: AtomicUsize,
 }
 
@@ -243,8 +246,8 @@ impl Lab {
         let domain = active(&w, &token, "example.com").await;
         let target = Uuid::now_v7();
         sqlx::query(
-            "INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
-             VALUES ($1, $2, 'mail2.test', 'active')",
+            "INSERT INTO infrastructure.mail_nodes (id, name, hostname, status, ipv4)
+             VALUES ($1, $2, 'mail2.test', 'active', '192.0.2.2')",
         )
         .bind(target)
         .bind(TARGET)
@@ -256,6 +259,7 @@ impl Lab {
                  WHEN 'mx' THEN '10 ' || d.mail_code || '.names.test'
                  ELSE 'v=spf1 include:_spf.names.test ~all' END
              FROM mail.domains d WHERE d.id = r.domain_id AND purpose IN ('mx', 'spf');
+             UPDATE infrastructure.mail_zone SET zone = 'names.test', automatic = true;
              INSERT INTO infrastructure.move_worker (instance, seen_at, nodes)
              VALUES (NULL, now(), '{node01,node02}')",
         )
@@ -269,6 +273,8 @@ impl Lab {
             target,
             expected: Mutex::default(),
             blocked: Mutex::default(),
+            blocked_before_opening: AtomicBool::default(),
+            destroyed: Mutex::default(),
             letters: AtomicUsize::default(),
         };
         for record in read(&lab.w, &token, &lab.domain).await["records"]
@@ -358,15 +364,16 @@ impl Lab {
     }
 
     /// Someone writes to this address, where the DNS leads.
-    fn letter_to(&self, node: &str, address: &str) {
+    fn letter_to(&self, node: &str, address: &'static str) {
         let text = format!("letter {}", self.letters.fetch_add(1, Ordering::SeqCst));
-        if self.servers.deliver(node, address, &text) {
+        let counts = *self.destroyed.lock().unwrap() != Some(address);
+        if self.servers.deliver(node, address, &text) && counts {
             let mut expected = self.expected.lock().unwrap();
             let content = expected.entry(address.into()).or_default();
             content.letters.insert(text, false);
         }
     }
-    fn letter(&self, address: &str) {
+    fn letter(&self, address: &'static str) {
         self.letter_to(SOURCE, address);
     }
 
@@ -415,7 +422,9 @@ impl Lab {
             } else {
                 assert!(!open(SOURCE), "{address} is open on both servers");
             }
-            if self.blocked.lock().unwrap().contains(&address) {
+            // Afterwards it takes a visit of the provisioning worker, as always.
+            let before = self.blocked_before_opening.load(Ordering::SeqCst);
+            if before && self.blocked.lock().unwrap().contains(&address) {
                 assert!(!open(TARGET), "{address} is blocked, but was opened");
             }
         }
@@ -497,6 +506,8 @@ impl Lab {
             );
             self.one(&sql).await
         };
+        let before = self.node().await == SOURCE;
+        self.blocked_before_opening.store(before, Ordering::SeqCst);
         let abuse = json!({"reason": "abuse"});
         // Changes are refused while the domain is closed, blocking never is.
         let changed = |reply: Reply| {
@@ -540,6 +551,7 @@ impl Lab {
             5 => {
                 let path = format!("/mailboxes/{}?permanent=true", mailbox("ben").await);
                 if changed(self.send("DELETE", &path, Value::Null).await) {
+                    *self.destroyed.lock().unwrap() = Some(BEN);
                     self.expected.lock().unwrap().remove(BEN);
                 }
             }
@@ -592,6 +604,7 @@ impl Lab {
                     let text = format!("late {turn}");
                     if !self.servers.is_redirected("example.com")
                         && !self.blocked.lock().unwrap().contains(&BEN)
+                        && self.destroyed.lock().unwrap().is_none()
                     {
                         self.servers.accept(BEN, &text);
                         let mut expected = self.expected.lock().unwrap();
@@ -608,6 +621,7 @@ impl Lab {
             // Time passes: leases and pauses end, and what was announced comes.
             opened += usize::from(status == "opened");
             if opened == 2 {
+                self.name_leads_to("192.0.2.2").await;
                 self.w
                     .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
                     .await;
@@ -975,6 +989,19 @@ impl Lab {
             .await;
     }
 
+    /// The provisioning worker has changed our own DNS, and everybody sees it.
+    async fn name_leads_to(&self, address: &str) {
+        sqlx::query(
+            "INSERT INTO infrastructure.mail_names (name, type, domain_id, value, state)
+             SELECT mail_code || '.names.test', 'A', id, $1, 'verified' FROM mail.domains
+             ON CONFLICT (name, type) DO UPDATE SET value = $1, state = 'verified'",
+        )
+        .bind(address)
+        .execute(&self.w.root)
+        .await
+        .unwrap();
+    }
+
     async fn error(&self) -> Option<String> {
         self.one("SELECT last_error FROM infrastructure.mail_moves ORDER BY id DESC LIMIT 1")
             .await
@@ -1029,6 +1056,16 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
             "has no room",
         ),
         (
+            "UPDATE infrastructure.mail_nodes SET ipv4 = NULL WHERE name = 'node02'",
+            "UPDATE infrastructure.mail_nodes SET ipv4 = '192.0.2.2' WHERE name = 'node02'",
+            "has no address",
+        ),
+        (
+            "UPDATE infrastructure.mail_zone SET zone = NULL",
+            "UPDATE infrastructure.mail_zone SET zone = 'names.test'",
+            "permanent mail names",
+        ),
+        (
             "UPDATE infrastructure.move_worker SET nodes = '{node01}'",
             "UPDATE infrastructure.move_worker SET nodes = '{node01,node02}'",
             "does not know both",
@@ -1068,6 +1105,13 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
     body["short_notice"] = json!(true);
     let planned = lab.send("POST", "/mail-moves", body).await.expect(201);
     assert_eq!(planned.data()["status"], "planned");
+    assert_eq!(planned.data()["dns_by_hand"], false);
+    lab.w
+        .sql("UPDATE infrastructure.mail_zone SET automatic = false")
+        .await;
+    let path = format!("/mail-moves/{}", id_of(planned.data()));
+    let shown = lab.send("GET", &path, Value::Null).await.expect(200);
+    assert_eq!(shown.data()["dns_by_hand"], true);
     refused(lab.request(48), "has a move already").await;
     // Cancelled before a worker did anything: nothing keeps the next plan.
     assert!(lab.cancel().await);
@@ -1437,6 +1481,19 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
         .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
         .await;
 
+    // Our own DNS still leads there, because nobody has changed it.
+    lab.name_leads_to("192.0.2.1").await;
+    lab.turn(&worker).await;
+    assert_eq!(lab.error().await.as_deref(), Some("old_address"));
+    lab.name_leads_to("192.0.2.2").await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_names SET state = 'propagating'")
+        .await;
+    lab.turn(&worker).await;
+    assert_eq!(lab.error().await.as_deref(), Some("old_address"));
+    assert!(copy.account(ANNA).is_some());
+    lab.name_leads_to("192.0.2.2").await;
+
     // Something still waits in the queue there: later, and no failure.
     *lab.servers.undrained.lock().unwrap() = true;
     lab.turn(&worker).await;
@@ -1622,6 +1679,7 @@ async fn the_process_ends_by_itself_and_only_one_works() {
         .unwrap()
         .unwrap();
     assert!(!waits_for_worker().await);
+    lab.name_leads_to("192.0.2.2").await;
     lab.w
         .sql("UPDATE infrastructure.mail_moves SET clean_at = now(), next_run_at = now()")
         .await;

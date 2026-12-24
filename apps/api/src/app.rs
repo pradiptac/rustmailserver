@@ -54,8 +54,6 @@ pub struct AppState {
     pub brands: Brands,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
-    /// Name of the mail server for mail programs, if one is set.
-    pub mail_host: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -74,7 +72,7 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth), Arc::new(Subscriptions)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
-            moves: Moves::new(Arc::clone(&auth), None),
+            moves: Moves::new(Arc::clone(&auth)),
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
@@ -84,21 +82,7 @@ impl AppState {
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),
-            mail_host: None,
         }
-    }
-
-    #[must_use]
-    pub fn with_mail_host(mut self, host: Option<&str>) -> Self {
-        self.mail_host = host.map(Into::into);
-        self
-    }
-
-    /// The zone of the permanent mail names. Without it no domain can move.
-    #[must_use]
-    pub fn with_mail_zone(mut self, zone: Option<&str>) -> Self {
-        self.moves = Moves::new(Arc::clone(&self.auth), zone);
-        self
     }
 
     /// Lets people pay online. The secrets check what Razorpay reports.

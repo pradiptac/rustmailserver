@@ -187,7 +187,6 @@ pub struct Worker {
     db: Db,
     movers: Arc<dyn Movers>,
     emails: Arc<Emails>,
-    zone: Option<Arc<str>>,
     /// Mail servers in the settings of this process.
     nodes: Arc<[String]>,
     pace: Pace,
@@ -216,7 +215,6 @@ impl Worker {
         movers: Arc<dyn Movers>,
         sealer: Sealer,
         portals: Portals,
-        zone: Option<&str>,
         nodes: Vec<String>,
         pace: Pace,
     ) -> Self {
@@ -224,7 +222,6 @@ impl Worker {
             db,
             movers,
             emails: Arc::new(Emails { sealer, portals }),
-            zone: zone.map(Into::into),
             nodes: nodes.into(),
             pace,
             instance: Uuid::now_v7(),
@@ -535,10 +532,7 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         change::lock(tx.conn(), claimed.id).await?;
         own(&mut tx, claimed).await?;
-        let named = match self.zone.as_deref() {
-            Some(zone) => change::names_in_use(tx.conn(), claimed.domain_id, zone).await?,
-            None => false,
-        };
+        let named = change::names_in_use(tx.conn(), claimed.domain_id).await?;
         if !named {
             return Err(StepError::Why("mail_names"));
         }
@@ -658,23 +652,31 @@ impl Worker {
         Ok(Next::Now)
     }
 
-    /// The domain must be somewhere else, whatever the move says.
+    /// The domain must be somewhere else, whatever the move says, and the DNS has to
+    /// show it: a person may have to change the entry.
     async fn may_clean(&self, claimed: &Claimed) -> Result<(), StepError> {
         let mut tx = self.begin(claimed).await?;
-        let elsewhere = sqlx::query_scalar!(
-            r#"SELECT d.status = 'deleted' OR (d.mail_node_id = m.target_node_id
-                      AND d.engine_id = m.target_engine_id) AS "elsewhere!"
-               FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
+        let found = sqlx::query!(
+            r#"SELECT d.status = 'deleted' AS "deleted!",
+                   coalesce(d.mail_node_id = m.target_node_id
+                            AND d.engine_id = m.target_engine_id, false) AS "elsewhere!",
+                   coalesce((SELECT bool_and(e.state IS NOT DISTINCT FROM 'verified'
+                                             AND e.value IN (host(t.ipv4), host(t.ipv6)))
+                             FROM infrastructure.mail_names e
+                             WHERE e.domain_id = d.id AND e.value IS NOT NULL), false) AS "named!"
+               FROM infrastructure.mail_moves m
+               JOIN mail.domains d ON d.id = m.domain_id
+               JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
                WHERE m.id = $1"#,
             claimed.id
         )
         .fetch_one(tx.conn())
         .await?;
         tx.commit().await?;
-        if elsewhere {
-            Ok(())
-        } else {
-            Err(StepError::Why("not_elsewhere"))
+        match (found.deleted, found.elsewhere, found.named) {
+            (true, ..) | (_, true, true) => Ok(()),
+            (_, false, _) => Err(StepError::Why("not_elsewhere")),
+            (_, true, false) => Err(StepError::Why("old_address")),
         }
     }
 

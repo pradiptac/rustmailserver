@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_names AS m (name, type, value, domain_id)\n             SELECT w.* FROM (\n                 SELECT d.mail_code || '.' || $1 AS name, a.type, a.value, d.id AS domain_id\n                 FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 CROSS JOIN LATERAL (VALUES ('A', host(n.ipv4)), ('AAAA', host(n.ipv6))) a (type, value)\n                 WHERE a.value IS NOT NULL\n                   AND (d.status <> 'deleted' OR (n.status <> 'removed'\n                        AND d.deleted_at > now() - make_interval(days => $2)))\n                 UNION ALL\n                 SELECT '_spf.' || $1, 'TXT', 'v=spf1 ' || string_agg(\n                     concat_ws(' ', 'ip4:' || host(n.ipv4), 'ip6:' || host(n.ipv6)), ' ' ORDER BY n.name)\n                     || ' -all', NULL\n                 FROM infrastructure.mail_nodes n\n                 WHERE n.status <> 'removed' AND coalesce(n.ipv4, n.ipv6) IS NOT NULL\n                 HAVING count(*) > 0) w\n             WHERE NOT EXISTS (SELECT 1 FROM infrastructure.mail_names m\n                               WHERE m.name = w.name AND m.type = w.type AND m.value = w.value)\n             ON CONFLICT (name, type) DO UPDATE\n             SET value = excluded.value, changed_at = now(), publish_at = now(), publish_error = NULL,\n                 state = NULL, found = '{}', checked_at = NULL, failing_since = NULL,\n                 next_check_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9afbd6b02f6d2bad5a6572914a6703055e27f4bbd38093c43beb294421e9f7b4"
+}

@@ -23,11 +23,6 @@ async fn main() -> anyhow::Result<()> {
             .emails
             .as_ref()
             .context("the worker needs emails.encryption_keys")?;
-        let zone = settings
-            .mail_names
-            .zone
-            .as_deref()
-            .context("the worker needs mail_names.zone")?;
         let names = settings.move_nodes()?.keys().cloned().collect();
         let movers: Arc<dyn Movers> =
             anyhow::bail!("this version cannot copy between mail servers");
@@ -37,7 +32,6 @@ async fn main() -> anyhow::Result<()> {
             movers,
             Sealer::new(&emails.encryption_keys)?,
             settings.portals()?,
-            Some(zone),
             names,
             Pace::default(),
         );

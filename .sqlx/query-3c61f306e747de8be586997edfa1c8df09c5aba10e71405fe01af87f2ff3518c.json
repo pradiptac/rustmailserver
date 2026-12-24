@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(mail.uses_permanent_name($1, zone), false) AS \"ready!\"\n           FROM infrastructure.mail_zone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ready!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3c61f306e747de8be586997edfa1c8df09c5aba10e71405fe01af87f2ff3518c"
+}

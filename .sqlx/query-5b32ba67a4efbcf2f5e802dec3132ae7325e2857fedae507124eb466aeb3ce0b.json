@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM infrastructure.mail_names m\n             USING unnest($1::uuid[], $2::text[], $3::text[]) r (id, value, error)\n             WHERE m.id = r.id AND m.value IS NULL AND r.value IS NULL AND r.error IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b32ba67a4efbcf2f5e802dec3132ae7325e2857fedae507124eb466aeb3ce0b"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_names\n         SET state = CASE WHEN $6 THEN coalesce(state, $3) ELSE $3 END,\n             found = CASE WHEN $6 THEN found ELSE $4 END,\n             checked_at = CASE WHEN $6 THEN checked_at ELSE now() END,\n             failing_since = CASE WHEN $6 THEN coalesce(failing_since, now()) END,\n             works_since = CASE WHEN $3 = 'verified' THEN coalesce(works_since, now())\n                                ELSE works_since END,\n             next_check_at = now() + make_interval(secs => $5)\n         WHERE id = $1 AND value = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a42d7ec6a95512ad056b147603da99198c37b20614eee22e7206b6bf07dd930"
+}

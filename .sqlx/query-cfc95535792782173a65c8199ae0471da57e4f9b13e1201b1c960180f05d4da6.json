@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT z.zone AS \"zone!\", d.mail_code,\n                  EXISTS (SELECT 1 FROM infrastructure.mail_names m\n                          WHERE m.domain_id = d.id AND m.works_since IS NOT NULL\n                            AND m.value IS NOT NULL) AS \"works!\"\n           FROM mail.domains d\n           JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           JOIN infrastructure.mail_zone z ON z.zone IS NOT NULL\n           JOIN infrastructure.mail_names s ON s.name = '_spf.' || z.zone\n           WHERE d.id = $1 AND s.works_since IS NOT NULL AND coalesce(n.ipv4, n.ipv6) IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "zone!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "zone"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mail_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mail_code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "works!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "cfc95535792782173a65c8199ae0471da57e4f9b13e1201b1c960180f05d4da6"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,\n               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,\n               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,\n               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,\n               m.failures, m.last_error, m.next_run_at, m.comparison,\n               (m.next_run_at <= now()\n                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))\n                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w\n                                WHERE w.instance IS NOT NULL\n                                  AND w.seen_at > now() - make_interval(secs => $7)))\n                   AS \"waits_for_worker!\"\n           FROM infrastructure.mail_moves m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)\n             AND ($3::text IS NULL OR m.status = $3)\n             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))\n             AND ($5::uuid IS NULL OR m.domain_id = $5)\n             AND ($6::uuid IS NULL OR m.id < $6)\n           ORDER BY m.id DESC LIMIT $8",
+  "query": "SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,\n               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,\n               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,\n               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,\n               m.failures, m.last_error, m.next_run_at, m.comparison,\n               (m.next_run_at <= now()\n                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))\n                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w\n                                WHERE w.instance IS NOT NULL\n                                  AND w.seen_at > now() - make_interval(secs => $7)))\n                   AS \"waits_for_worker!\",\n               NOT (SELECT automatic FROM infrastructure.mail_zone) AS \"dns_by_hand!\"\n           FROM infrastructure.mail_moves m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)\n             AND ($3::text IS NULL OR m.status = $3)\n             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))\n             AND ($5::uuid IS NULL OR m.domain_id = $5)\n             AND ($6::uuid IS NULL OR m.id < $6)\n           ORDER BY m.id DESC LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -272,6 +272,12 @@
         "name": "waits_for_worker!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 25,
+        "name": "dns_by_hand!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -311,8 +317,9 @@
       true,
       false,
       true,
+      null,
       null
     ]
   },
-  "hash": "b803bf6c5a2c29bf3a25fb67ee287dd7b36b6314a2958598e02388295ad6ea07"
+  "hash": "d8fa3d4ef74445e4541ae8ad10e1f48b252ca8549be3885cd61c83d04bc0bfb4"
 }

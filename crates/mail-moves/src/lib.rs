@@ -57,16 +57,11 @@ fn conflict(message: impl Into<String>) -> MoveError {
 #[derive(Clone)]
 pub struct Moves {
     auth: Arc<Auth>,
-    /// Of the permanent names. Without one no domain can move.
-    zone: Option<Arc<str>>,
 }
 
 impl Moves {
-    pub fn new(auth: Arc<Auth>, zone: Option<&str>) -> Self {
-        Self {
-            auth,
-            zone: zone.map(Into::into),
-        }
+    pub const fn new(auth: Arc<Auth>) -> Self {
+        Self { auth }
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, MoveError> {

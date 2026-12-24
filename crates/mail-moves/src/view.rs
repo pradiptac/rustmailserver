@@ -109,6 +109,9 @@ pub struct Move {
     pub next_run_at: OffsetDateTime,
     /// There is work, but the move worker does not run. Somebody has to start it.
     pub waits_for_worker: bool,
+    /// The platform does not write its own DNS entries: right after the domain has
+    /// opened, a person has to change the address of its permanent name.
+    pub dns_by_hand: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -208,6 +211,7 @@ struct Row {
     last_error: Option<String>,
     next_run_at: OffsetDateTime,
     waits_for_worker: bool,
+    dns_by_hand: bool,
     comparison: Option<serde_json::Value>,
 }
 
@@ -243,6 +247,7 @@ impl TryFrom<Row> for Move {
             last_error: row.last_error,
             next_run_at: row.next_run_at,
             waits_for_worker: row.waits_for_worker,
+            dns_by_hand: row.dns_by_hand,
         })
     }
 }
@@ -274,7 +279,8 @@ async fn select(
                 AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w
                                 WHERE w.instance IS NOT NULL
                                   AND w.seen_at > now() - make_interval(secs => $7)))
-                   AS "waits_for_worker!"
+                   AS "waits_for_worker!",
+               NOT (SELECT automatic FROM infrastructure.mail_zone) AS "dns_by_hand!"
            FROM infrastructure.mail_moves m
            JOIN mail.domains d ON d.id = m.domain_id
            JOIN customer.customers c ON c.id = m.customer_id
