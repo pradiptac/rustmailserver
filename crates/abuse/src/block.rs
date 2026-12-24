@@ -163,7 +163,11 @@ pub(crate) async fn block(
     .fetch_one(&mut *conn)
     .await?;
     let signs = json!(request.signs);
-    let platform_only = request.platform_only || before >= LAST_BLOCK_OF_A_RESELLER;
+    // Nobody below can end what the platform did itself, unless it hands the case back.
+    let by_platform = request
+        .actor
+        .is_some_and(|actor| actor.identity.authority() >= PLATFORM);
+    let platform_only = request.platform_only || by_platform || before >= LAST_BLOCK_OF_A_RESELLER;
     let case = sqlx::query!(
         "INSERT INTO abuse.cases AS k (id, customer_id, mailbox_id, kind, severity, state, signs,
              platform_only)
@@ -224,7 +228,7 @@ pub(crate) async fn block(
         detail,
     )
     .await?;
-    emails::blocked(conn, outbox, mailbox, case.platform_only).await?;
+    emails::blocked(conn, outbox, mailbox, rank).await?;
     Ok(case.id)
 }
 
