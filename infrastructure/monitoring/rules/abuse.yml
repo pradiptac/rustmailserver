@@ -34,6 +34,7 @@ groups:
         for: 5m
         labels:
           severity: urgent
+          hidden_by: recovery
         annotations:
           summary: "The mail server {{ $labels.node }} is up, but has reported nothing for {{ $value | humanizeDuration }}."
           action: "Read the log of the monitoring worker, then run scripts/dev-up.sh or scripts/add-node.sh again: they set the address and the secret of the reports."

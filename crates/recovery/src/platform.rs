@@ -132,17 +132,15 @@ async fn people(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
         format!("{sessions} sessions and {links} links for a new password have ended."),
     )
     .await?;
-    // Not every version has this table. Ending the session ends them too.
-    let grants = sqlx::query_scalar!(
-        r#"SELECT to_regclass('identity.support_grants') IS NOT NULL AS "there!""#
-    )
-    .fetch_one(step.conn())
-    .await?;
-    if grants {
-        sqlx::query("UPDATE identity.support_grants SET ended_at = now() WHERE ended_at IS NULL")
-            .execute(step.conn())
-            .await?;
-    }
+    // Support access has ended with them, see 0026_support_and_usage.sql.
+    step.check(format!(
+        "Support staff: which customers they opened after {since} is not known any more. If it \
+         matters, ask them. The rest of the audit log of that time is lost as well."
+    ));
+    step.check(format!(
+        "Messages that were sent after {since} are not all counted, so the usage of \
+         that day is too low, and days between are missing. No invoice depends on it."
+    ));
     step.check(format!(
         "After {since}: passwords of the portals, two-step sign-in and rights that were changed are \
          as before, and users who were blocked can sign in again. Who was that?"

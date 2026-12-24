@@ -203,6 +203,78 @@ impl ClaimedForwarder {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum CancelError {
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    Mail(#[from] MailError),
+}
+
+/// Takes the waiting and delayed mail of the mailbox out of the queue. The events of
+/// the mail server name each message with its mailbox, also when it was sent as
+/// `name+x@`. The search by address finds what was not reported.
+pub async fn cancel_mail_of(
+    db: &Db,
+    (engine, node): (&dyn MailEngine, &str),
+    mailbox: Uuid,
+    addresses: &[String],
+) -> Result<(), CancelError> {
+    let mut found = Vec::new();
+    for address in addresses {
+        for message in engine.waiting_from(address).await? {
+            found.push((address, message.as_str().to_owned()));
+        }
+    }
+    let ids: Vec<String> = found.iter().map(|(_, id)| id.clone()).collect();
+    let mut tx = db.begin_system().await?;
+    let reported = sqlx::query!(
+        r#"SELECT q.queue_id, q.mailbox_id = $1 AS "own!" FROM abuse.queued q
+           JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id
+           WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))"#,
+        mailbox,
+        node,
+        &ids
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    tx.commit().await?;
+    found.retain(|(_, id)| !reported.iter().any(|message| message.queue_id == *id));
+    let mut waiting: BTreeSet<String> = reported
+        .into_iter()
+        .filter(|message| message.own)
+        .map(|message| message.queue_id)
+        .collect();
+    for address in addresses {
+        let mut of_address: BTreeSet<String> = found
+            .iter()
+            .filter(|(by, _)| *by == address)
+            .map(|(_, id)| id.clone())
+            .collect();
+        // The server compares parts of addresses: anna@example.com also finds
+        // joanna@example.com and anna@example.com.au. Those have one more letter.
+        for letter in (b'!'..=b'~').map(char::from) {
+            if of_address.is_empty() {
+                break;
+            }
+            for longer in [format!("{letter}{address}"), format!("{address}{letter}")] {
+                for message in engine.waiting_from(&longer).await? {
+                    of_address.remove(message.as_str());
+                }
+            }
+        }
+        waiting.append(&mut of_address);
+    }
+    let waiting: Vec<QueuedMessageId> = waiting
+        .iter()
+        .filter_map(|id| QueuedMessageId::parse(id))
+        .collect();
+    engine.cancel_waiting(&waiting).await?;
+    tracing::info!(mailbox_id = %mailbox, messages = waiting.len(),
+        "waiting mail of a blocked mailbox cancelled");
+    Ok(())
+}
+
 impl Worker {
     pub fn new(db: Db, engine: Arc<dyn MailEngine>, node: &str) -> Self {
         Self {
@@ -486,66 +558,16 @@ impl Worker {
         }
     }
 
-    /// Takes the waiting and delayed mail of the mailbox out of the queue. The events of
-    /// the mail server name each message with its mailbox, also when it was sent as
-    /// `name+x@`. The search by address finds what was not reported.
     async fn cancel_mail(&self, mailbox: &Claimed) -> Result<(), StepError> {
         let domain = mailbox.address.rsplit_once('@').map_or("", |(_, d)| d);
         let names = mailbox.aliases.iter().chain([&mailbox.local_part]);
         let addresses: Vec<String> = names.map(|name| format!("{name}@{domain}")).collect();
-        let mut found = Vec::new();
-        for address in &addresses {
-            for message in self.engine.waiting_from(address).await? {
-                found.push((address, message.as_str().to_owned()));
-            }
+        let at = (&*self.engine, &*self.node);
+        match cancel_mail_of(&self.db, at, mailbox.id, &addresses).await {
+            Ok(()) => Ok(()),
+            Err(CancelError::Database(error)) => Err(error.into()),
+            Err(CancelError::Mail(error)) => Err(error.into()),
         }
-        let ids: Vec<String> = found.iter().map(|(_, id)| id.clone()).collect();
-        let mut tx = self.db.begin_system().await?;
-        let reported = sqlx::query!(
-            r#"SELECT q.queue_id, q.mailbox_id = $1 AS "own!" FROM abuse.queued q
-               JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id
-               WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))"#,
-            mailbox.id,
-            &*self.node,
-            &ids
-        )
-        .fetch_all(tx.conn())
-        .await?;
-        tx.commit().await?;
-        found.retain(|(_, id)| !reported.iter().any(|message| message.queue_id == *id));
-        let mut waiting: BTreeSet<String> = reported
-            .into_iter()
-            .filter(|message| message.own)
-            .map(|message| message.queue_id)
-            .collect();
-        for address in &addresses {
-            let mut of_address: BTreeSet<String> = found
-                .iter()
-                .filter(|(by, _)| *by == address)
-                .map(|(_, id)| id.clone())
-                .collect();
-            // The server compares parts of addresses: anna@example.com also finds
-            // joanna@example.com and anna@example.com.au. Those have one more letter.
-            for letter in (b'!'..=b'~').map(char::from) {
-                if of_address.is_empty() {
-                    break;
-                }
-                for longer in [format!("{letter}{address}"), format!("{address}{letter}")] {
-                    for message in self.engine.waiting_from(&longer).await? {
-                        of_address.remove(message.as_str());
-                    }
-                }
-            }
-            waiting.append(&mut of_address);
-        }
-        let waiting: Vec<QueuedMessageId> = waiting
-            .iter()
-            .filter_map(|id| QueuedMessageId::parse(id))
-            .collect();
-        self.engine.cancel_waiting(&waiting).await?;
-        tracing::info!(mailbox_id = %mailbox.id, messages = waiting.len(),
-            "waiting mail of a blocked mailbox cancelled");
-        Ok(())
     }
 
     async fn store_account(

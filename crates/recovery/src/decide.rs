@@ -1,12 +1,12 @@
 //! What a person decides after a restore, one domain at a time.
 
 use resellermail_audit::{Action, Event};
-use resellermail_mail_engine::{DomainRef, EngineDomain};
+use resellermail_mail_engine::{DomainRef, EngineAccount, EngineDomain};
 use resellermail_rbac::{SystemTx, Tenant};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{AfterRestore, RecoveryError, mail};
+use crate::{AfterRestore, Note, RecoveryError, after::Step, mail};
 
 /// Where a held domain belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,10 +18,11 @@ pub enum Place<'a> {
 }
 
 /// What came with a domain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Adopted {
     pub mailboxes: usize,
     pub forwarders: usize,
+    pub notes: Vec<Note>,
 }
 
 fn refused(text: impl Into<String>) -> RecoveryError {
@@ -58,8 +59,8 @@ impl AfterRestore {
     }
 
     /// Ends the hold of a domain. Its workers go on after that. Possible before and after
-    /// the end of `after-restore`.
-    pub async fn settle(&self, name: &str, place: Place<'_>) -> Result<(), RecoveryError> {
+    /// the end of `after-restore`. Returns what else changed.
+    pub async fn settle(&self, name: &str, place: Place<'_>) -> Result<Vec<Note>, RecoveryError> {
         let mut tx = self.db.begin_system().await?;
         let row = sqlx::query!(
             r#"SELECT d.id, d.status, d.moving_since IS NOT NULL AS "closed!", n.name AS "node?",
@@ -104,7 +105,8 @@ impl AfterRestore {
                 .execute(tx.conn())
                 .await?;
                 record(&mut tx, "move_goes_on", row.id, name, None).await?;
-                return Ok(tx.commit().await?);
+                tx.commit().await?;
+                return Ok(Vec::new());
             }
             Place::On(node) => node,
         };
@@ -114,7 +116,7 @@ impl AfterRestore {
                 "{name} on {node} belongs to somebody else"
             )));
         }
-        self.point_to(&mut tx, row.id, node, &found).await?;
+        let accounts = self.point_to(&mut tx, row.id, node, &found).await?;
         for held in held {
             // Neither end deletes a copy: that is for a person.
             let there = ["opened", "redirecting"].contains(&held.status.as_str());
@@ -160,7 +162,11 @@ impl AfterRestore {
                     .map_err(failed)?;
             }
         }
-        Ok(tx.commit().await?)
+        let mut step = Step::of(tx);
+        mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
+        let notes = std::mem::take(&mut step.notes);
+        step.commit().await?;
+        Ok(notes)
     }
 
     /// The domain is here from now on, with everything that the server has of it. The rest
@@ -171,7 +177,7 @@ impl AfterRestore {
         domain: Uuid,
         node: &str,
         found: &EngineDomain,
-    ) -> Result<(), RecoveryError> {
+    ) -> Result<Vec<EngineAccount>, RecoveryError> {
         let engine = self.engine(node)?;
         let failed = |error| RecoveryError::Mail {
             node: node.to_owned(),
@@ -183,8 +189,8 @@ impl AfterRestore {
         };
         let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
         let (addresses, ids): (Vec<String>, Vec<String>) = accounts
-            .into_iter()
-            .map(|a| (a.account.address, a.account.id))
+            .iter()
+            .map(|a| (a.account.address.clone(), a.account.id.clone()))
             .unzip();
         sqlx::query!(
             "UPDATE mail.domains SET
@@ -225,7 +231,7 @@ impl AfterRestore {
         )
         .execute(tx.conn())
         .await?;
-        Ok(())
+        Ok(accounts)
     }
 
     /// Gives a domain that only a mail server knows to a customer, with everything in it.
@@ -296,16 +302,19 @@ impl AfterRestore {
         let mut forwarders = engine.list_forwarders().await.map_err(failed)?;
         forwarders.retain(|forwarder| forwarder.address.ends_with(&end));
         record(&mut tx, "domain_taken_over", id, name, Some(node)).await?;
-        let mut step = crate::after::Step::of(tx);
+        let mut step = Step::of(tx);
         for account in &accounts {
             mail::adopt(&mut step, &domain, node, account).await?;
         }
+        mail::keep_blocks_of_sending(&mut step, id, node, &accounts).await?;
         let newer = Some(crate::after::Server::Newer);
         mail::forwarders(&mut step, &domain, node, newer, &forwarders).await?;
+        let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(Adopted {
             mailboxes: accounts.len(),
             forwarders: forwarders.len(),
+            notes,
         })
     }
 }

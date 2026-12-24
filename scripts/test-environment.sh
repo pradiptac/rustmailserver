@@ -17,7 +17,8 @@ try_db() { # server role password database sql
     psql -h 127.0.0.1 -U "$2" -d "$4" -v ON_ERROR_STOP=1 -tAc "$5" 2>&1
 }
 app="$(value PLATFORM_APP_PASSWORD)" stalwart="$(value STALWART_DB_PASSWORD)"
-two="" monitoring=""
+two="" backup="" monitoring=""
+[[ "$(value BACKUP_LOG)" != on ]] || backup=yes
 ! grep -qE '^COMPOSE_PROFILES=(.*,)?monitoring(,|$)' .env || monitoring=yes
 [[ -z "$(value STALWART_NODE02_URL)" ]] || two=yes
 try_db postgres platform_app "$app" resellermail_platform 'SELECT 1' >/dev/null || fail "app role cannot connect"
@@ -123,7 +124,7 @@ pass "a mail server gives its figures to one password, which opens nothing else"
 # Each process has its own key and no other. Looks at everything Docker passes
 # to the containers, not only at the names we expect.
 declare -A passed
-for service in $(compose config --services | grep -vx migrate); do
+for service in $(compose config --services | grep -vxE 'migrate|backup-storage-folders'); do
   passed[$service]="$(docker inspect "$(compose ps -q "$service")")" || fail "cannot inspect $service"
 done
 pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR monitoring-worker:REPORTS)
@@ -190,6 +191,62 @@ done
 [[ -z "$monitoring" || "$(stat -c %a .monitoring)" == 700 ]] || fail "others can read .monitoring"
 pass "no container shows a secret of the monitoring"
 
+if [[ -n "$backup" ]]; then
+  # Files, so that `docker inspect` shows them to nobody.
+  for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD_[A-Z0-9]+)' .env); do
+    for other in "${!passed[@]}"; do
+      [[ "${passed[$other]}" != *"$(value "$name")"* ]] || fail "docker inspect shows $name of $other"
+    done
+  done
+  secrets_of() { compose exec -T "$1" sh -c 'cat /etc/pgbackrest/conf.d/* /etc/pgbackrest/report.pgpass /etc/storage-key.curl 2>/dev/null' || true; }
+  for service in "${!passed[@]}"; do
+    case "$service" in mailpit | mail-dns*) continue ;; esac # no shell
+    held="$(secrets_of "$service")"
+    for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD_[A-Z0-9]+)' .env); do
+      case "$service $name" in
+        "backup-platform BACKUP_CIPHER_PLATFORM" | "backup-node01 BACKUP_CIPHER_NODE01" | "backup-node02 BACKUP_CIPHER_NODE02") wanted=yes ;;
+        "backup-platform BACKUP_REPORT_PASSWORD_PLATFORM" | "backup-node01 BACKUP_REPORT_PASSWORD_NODE01" | \
+          "backup-node02 BACKUP_REPORT_PASSWORD_NODE02" | "backup-files-reports BACKUP_REPORT_PASSWORD_FILES") wanted=yes ;;
+        "backup-storage "* | "backup-files-reports "* | *" BACKUP_CIPHER_"* | *" BACKUP_REPORT_PASSWORD_"*) wanted='' ;;
+        "backup-"*) wanted=yes ;;
+        *) wanted='' ;;
+      esac
+      [[ "$held" == *"$(value "$name")"* ]] && has=yes || has=''
+      [[ "$has" == "$wanted" ]] || fail "$service: $name is ${has:-not there}"
+    done
+  done
+  pass "each passphrase and each password for reports is held by one container, and no database holds the key of the storage"
+
+  for server in $(sed -n 's/^BACKUP_REPORT_PASSWORD_\([A-Z0-9]*\)=.*/\L\1/p' .env); do
+    report() { try_db postgres "backup_of_$server" "$(value "BACKUP_REPORT_PASSWORD_${server^^}")" resellermail_platform "$1"; }
+    [[ "$(report 'SELECT current_user')" == "backup_of_$server" ]] || fail "the backup container of $server cannot sign in to report"
+    for query in 'SELECT * FROM infrastructure.backup_jobs' 'SELECT * FROM infrastructure.recovery_state' \
+      'SELECT * FROM identity.users' 'SELECT infrastructure.recovery_needed()' 'DELETE FROM infrastructure.backup_servers'; do
+      out="$(report "$query")" && fail "the role for reports of $server can: $query"
+      grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
+    done
+  done
+  roles="$(compose exec -T postgres psql -XAtq -U postgres -c "SELECT count(*) FROM pg_roles WHERE rolname = 'backup_reporter'")"
+  [[ "$roles" == 0 ]] || fail "the role that all backup containers shared still exists"
+  pass "the role of each backup container can report, and neither read nor change anything else"
+
+  # Whoever takes over this machine must not be able to destroy the backups.
+  storage() { # method path
+    compose exec -T backup-files sh -c 'curl -sS -o /dev/null -D - --cacert /etc/storage-ca.crt --config /etc/storage-key.curl \
+      --aws-sigv4 "aws:amz:$S3_REGION:s3" -X "$1" ${3:+--data-binary "$3"} "https://$S3_ENDPOINT/$S3_BUCKET$2"' - "$@" | tr -d '\r'
+  }
+  version="$(storage PUT /probe content | sed -n 's/^x-amz-version-id: //Ip')"
+  [[ -n "$version" ]] || fail "the storage keeps no older versions"
+  storage DELETE /probe | grep -q '^HTTP/[0-9.]* 204' || fail "the key cannot delete what is old"
+  for path in "/probe?versionId=$version" ''; do
+    storage DELETE "$path" | grep -q '^HTTP/[0-9.]* 403' || fail "the key of the backups can destroy ${path:-the bucket}"
+  done
+  storage PUT '?versioning=' '<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>' |
+    grep -q '^HTTP/[0-9.]* 403' || fail "the key of the backups can switch the older versions off"
+  storage GET "/probe?versionId=$version" | grep -q '^HTTP/[0-9.]* 200' || fail "a deleted backup cannot be read any more"
+  pass "the key of the backups cannot destroy older versions"
+fi
+
 # Whoever reaches this port can claim any address as that of the client. By
 # address: a name that is not found says little about the way there.
 reaches() { # service address port
@@ -197,7 +254,7 @@ reaches() { # service address port
   case "$1" in
     # No bash there.
     webmail | *-portal) run=(node -e) request="require('net').connect($3, '$2').on('connect', () => process.exit(0)).on('error', () => process.exit(1))" ;;
-    proxy) run=(sh -c) request="nc -z -w 3 $2 $3" ;;
+    proxy | backup-storage) run=(sh -c) request="nc -z -w 3 $2 $3" ;;
   esac
   timeout 5 docker compose --env-file .env -f infrastructure/compose/dev.yml exec -T "$1" "${run[@]}" "$request" >/dev/null 2>&1
 }
@@ -219,11 +276,14 @@ ways_are() { # lines on stdin: from to port wanted
   [[ -z "$wrong" ]] || fail "the way $wrong"
 }
 mail_servers=(stalwart ${two:+stalwart2})
-for service in $(compose config --services | grep -vxE 'migrate|move-worker|postgres|mail-postgres2?'); do
+for service in $(compose config --services | grep -vxE 'migrate|move-worker|postgres|mail-postgres2?|backup-storage-folders'); do
   for database in postgres mail-postgres ${two:+mail-postgres2}; do
     case "$service $database" in
       "stalwart mail-postgres" | "stalwart2 mail-postgres2") wanted=open ;;
-      stalwart* | webmail* | proxy* | *-portal*) wanted=closed ;;
+      "backup-node01 mail-postgres" | "backup-node02 mail-postgres2") wanted=open ;;
+      # Its reports, with a role that can do nothing else.
+      "backup-platform postgres" | "backup-node0"[12]" postgres" | "backup-files-reports postgres") wanted=open ;;
+      stalwart* | webmail* | proxy* | *-portal* | backup-*) wanted=closed ;;
       "mailpit "* | mail-dns*) continue ;; # no shell, or only the zone
       "postgres-exporter postgres" | "mail-postgres-exporter mail-postgres" | "mail-postgres2-exporter mail-postgres2") wanted=open ;;
       *-exporter* | prometheus* | alertmanager*) wanted=closed ;;
@@ -249,6 +309,17 @@ pass "only processes with a mail key, Prometheus and the gateway of the webmail 
 for service in webmail proxy; do
   [[ "$(ways "$service" webmail-gateway 8080)" == open ]] || fail "$service does not reach the gateway"
 done
+if [[ -n "$backup" ]] && grep -qx backup-storage <<<"$(compose config --services)"; then
+  for service in "${!passed[@]}"; do
+    case "$service" in
+      mailpit | mail-dns* | backup-storage) continue ;;
+      backup-files-reports) echo "$service backup-storage 7070 closed" ;;
+      backup-*) echo "$service backup-storage 7070 open" ;;
+      *) echo "$service backup-storage 7070 closed" ;;
+    esac
+  done | ways_are
+  pass "only the backup containers reach the storage"
+fi
 for target in "postgres 5432" "redis 6379" "api 8000"; do
   # shellcheck disable=SC2086
   [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"
@@ -341,7 +412,9 @@ pass "the gateway logs requests without people, passwords and tokens"
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
   case "$name" in # no secrets
-    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | RM__MOVE_NODES__*_URL) continue ;;
+    BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD_* | BACKUP_STORAGE_OWNER_SECRET) ;;
+    BACKUP_* | BACKED_UP_SERVERS | RAZORPAY_KEY_ID) continue ;;
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_EVENTS_URL | MAIL_CERTIFICATES | MAIL_AUTHORITY | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL) continue ;;
     PROMETHEUS_* | ALERT_EMAIL_TO | ALERT_EMAIL_FROM | ALERT_EMAIL_HOST | ALERT_EMAIL_TLS | ALERT_TELEGRAM_CHAT | ALERT_TELEGRAM_API | ALERT_GROUP_* | ALERT_REPEAT | MONITOR_HOSTS) continue ;;
   esac
   [[ -n "$secret" ]] || continue

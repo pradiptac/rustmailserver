@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, bail};
-use resellermail_recovery::{AfterRestore, Options, Outcome, Place, Report};
+use resellermail_recovery::{AfterRestore, Note, Options, Outcome, Place};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 /// Left out in every series of documents.
@@ -97,14 +97,14 @@ fn options(mut arguments: impl Iterator<Item = String>) -> anyhow::Result<Option
     Ok(options)
 }
 
-fn show(report: &Report) {
-    for note in &report.notes {
+fn show(notes: &[Note]) {
+    for note in notes {
         println!("{note}");
     }
 }
 
 async fn after_restore(all: &AfterRestore, options: &Options) -> anyhow::Result<()> {
-    match all.run(options, &mut show).await? {
+    match all.run(options, &mut |report| show(&report.notes)).await? {
         Outcome::Nothing => println!("No database was restored. Nothing to do."),
         Outcome::Looked => println!("\nNothing was changed. The same with --apply does it."),
         Outcome::Waits(missing) => bail!(
@@ -127,8 +127,9 @@ async fn settle(
         (Some("--on"), Some(server)) => Place::On(server),
         _ => bail!("{USAGE}"),
     };
-    all.settle(&name, place).await?;
+    let notes = all.settle(&name, place).await?;
     println!("{name} is no longer held.");
+    show(&notes);
     Ok(())
 }
 
@@ -144,6 +145,7 @@ async fn adopt(all: &AfterRestore, arguments: impl Iterator<Item = String>) -> a
         "{name} belongs to the customer now, with {} mailboxes and {} forwarding addresses.",
         adopted.mailboxes, adopted.forwarders
     );
+    show(&adopted.notes);
     Ok(())
 }
 

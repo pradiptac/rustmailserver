@@ -5,7 +5,8 @@
 # again at any time.
 #   scripts/after-restore.sh            first shows everything, then asks
 #   scripts/after-restore.sh --yes      without the question, for tests
-#   scripts/after-restore.sh --show     changes nothing
+#   scripts/after-restore.sh --show     changes nothing, except that a restored mail server
+#                                       gets its settings and new keys, as every time
 #   --series-jump NUMBER                numbers left out in each series of documents (1000)
 #   --since SERVER=2026-05-01T12:00:00Z if a server does not say how far it went back
 #
@@ -40,6 +41,11 @@ done
 
 running="$(compose ps --services --status running)"
 grep -qx postgres <<<"$running" || fail "The PostgreSQL of the platform does not run: docker compose up -d postgres"
+# Its backup can be from before the last release, when the others reported in another way.
+if [[ "$(sql "SELECT 'platform' = ANY (infrastructure.recovery_needed())")" == t ]]; then
+  once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
+  scripts/backup-reporters.sh || fail "The backup containers get no way to report."
+fi
 for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|files'); do
   grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
   compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
@@ -50,10 +56,6 @@ if ((${#restored[@]} == 0)); then
   exit
 fi
 echo "==> Restored: ${restored[*]}"
-# The backup can be from before the last release.
-if [[ " ${restored[*]} " == *' platform '* ]]; then
-  once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
-fi
 
 service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
 nodes=()
@@ -67,6 +69,19 @@ if ((${#nodes[@]})); then
   STALWART_RECOVERY_ADMIN="recovery:$password" \
     closed up -d --no-deps --force-recreate --wait "${services[@]}" >/dev/null 2>&1 ||
     fail "A restored mail server does not start: docker compose logs ${services[*]}"
+  # Its ports are not published, but this machine reaches it.
+  declare -A at
+  pairs=()
+  for node in "${nodes[@]}"; do
+    address="$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' \
+      "$(closed ps -q "$(service "$node")")" | sed -n 's/^.*mail-admin //p')"
+    at[$node]="http://$address:8080" pairs+=("$node=http://$address:8080")
+  done
+  # It has the settings of its backup: an old secret for its events, so that nobody would
+  # notice a stolen mailbox, old limits, and keys that were replaced since.
+  echo "==> Settings and new keys of ${nodes[*]}"
+  STALWART_RECOVERY_PASSWORD="$password" scripts/add-node.sh --restored "${pairs[@]}" ||
+    fail "The settings of a restored mail server cannot be changed. Everything stays locked."
 fi
 
 # Domains that the mail servers pass on to each other.
@@ -80,8 +95,7 @@ fi
 
 echo "==> What does not fit"
 worker after-restore "${options[@]}" || fail "
-Nothing was changed. If a key is not accepted, it is newer than the backup of that mail
-server: see \"Restoring\" in docs/15-monitoring-and-recovery.md."
+Nothing was changed."
 platform=''
 if [[ " ${restored[*]} " == *' platform '* ]]; then
   platform=yes
@@ -104,11 +118,7 @@ for node in "${nodes[@]}"; do
     ON r.id = s.recovery_id WHERE r.finished_at IS NULL AND s.step = 'imap:$node'")"
   if [[ "$done_before" == 0 ]]; then
     echo "==> New numbers for IMAP on $node"
-    container="$(closed ps -q "$(service "$node")")"
-    # Its port is not published, but this machine reaches it.
-    address="$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' "$container" |
-      sed -n 's/^.*mail-admin //p')"
-    STALWART_NODE="$node" STALWART_URL="http://$address:8080" STALWART_RECOVERY_PASSWORD="$password" \
+    STALWART_NODE="$node" STALWART_URL="${at[$node]}" STALWART_RECOVERY_PASSWORD="$password" \
       python3 scripts/stalwart_bootstrap.py new-imap-numbers
   fi
   options+=(--imap-renewed "$node")

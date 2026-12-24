@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.local_part, m.display_name, m.quota_bytes AS quota,\n               ARRAY(SELECT a.local_part FROM mail.addresses a\n                     WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS \"aliases!\",\n               m.engine_id, m.status, m.purge_at, m.created_at, m.missing_since,\n               (m.applied_revision IS DISTINCT FROM m.revision OR m.unconfirmed) AS \"pending!\",\n               m.password_hash IS NOT NULL AS \"new_password!\", m.allow_imap AS imap,\n               m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,\n               m.allow_sending AS sending, d.sending_since IS NOT NULL AS \"may_send!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.domain_id = $1 AND m.status <> 'deleted' ORDER BY m.id FOR UPDATE OF m",
+  "query": "SELECT m.id, m.local_part, m.display_name, m.quota_bytes AS quota,\n               ARRAY(SELECT a.local_part FROM mail.addresses a\n                     WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS \"aliases!\",\n               m.engine_id, m.status, m.purge_at, m.created_at, m.missing_since,\n               (m.applied_revision IS DISTINCT FROM m.revision OR m.unconfirmed) AS \"pending!\",\n               m.password_hash IS NOT NULL AS \"new_password!\", m.allow_imap AS imap,\n               m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,\n               m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS \"sending_blocked!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.domain_id = $1 AND m.status <> 'deleted' ORDER BY m.id FOR UPDATE OF m",
   "describe": {
     "columns": [
       {
@@ -166,7 +166,7 @@
       },
       {
         "ordinal": 16,
-        "name": "may_send!",
+        "name": "sending_blocked!",
         "type_info": "Bool",
         "origin": "Expression"
       }
@@ -196,5 +196,5 @@
       null
     ]
   },
-  "hash": "0a7fdc481e603f19f1603e553203b6ac7ac2b23857cddff0a45837d985306122"
+  "hash": "e234e73a38ce3961a921d5297ce91c59ab6a960880e198ecd6bd43591a1d487b"
 }

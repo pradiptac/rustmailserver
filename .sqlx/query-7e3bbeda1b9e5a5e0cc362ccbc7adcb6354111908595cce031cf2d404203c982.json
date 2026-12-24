@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT q.queue_id, q.mailbox_id = $1 AS \"own!\" FROM abuse.queued q\n               JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id\n               WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))",
+  "query": "SELECT q.queue_id, q.mailbox_id = $1 AS \"own!\" FROM abuse.queued q\n           JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id\n           WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))",
   "describe": {
     "columns": [
       {
@@ -33,5 +33,5 @@
       null
     ]
   },
-  "hash": "aab4cc80ea24ed605463ecf203ce0772e219e15215ed7e55b010d4edf66a4e70"
+  "hash": "7e3bbeda1b9e5a5e0cc362ccbc7adcb6354111908595cce031cf2d404203c982"
 }

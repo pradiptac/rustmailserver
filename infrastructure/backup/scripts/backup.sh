@@ -9,7 +9,9 @@ set -euo pipefail
 . schedule.sh
 server="${PGBACKREST_STANZA:?}"
 state=/var/lib/pgbackrest
-UNSENT=/unsent
+UNSENT="$state/unsent"
+. reports.sh
+mkdir -p "$UNSENT"
 
 db() { psql -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
 # pgBackRest reports an error as a number.
@@ -167,17 +169,6 @@ next_backup() {
   local slot; slot="$(last_slot)"
   if (($(last_backup || echo 0) + 0 < slot)); then stamp; else stamp $((slot + 86400)); fi
 }
-platform_sql() {
-  PGPASSFILE=/etc/pgbackrest/report.pgpass psql -XAtq -v ON_ERROR_STOP=1 \
-    "host=platform-postgres dbname=resellermail_platform user=backup_reporter connect_timeout=5"
-}
-send() { # server file-with-state-or-empty file-with-job-or-empty
-  platform_sql <<SQL >/dev/null
-\set state \`cat ${2:-/dev/null}\`
-\set job \`cat ${3:-/dev/null}\`
-SELECT infrastructure.report_backup('$1', nullif(:'state', '')::jsonb, nullif(:'job', '')::jsonb);
-SQL
-}
 state_now() {
   local oldest=0 stored=0
   [[ ! -s "$state/range" ]] || read -r oldest stored < "$state/range"
@@ -208,7 +199,7 @@ report() {
   local now="$state/now.$BASHPID" status=0
   if ! state_now > "$now" 2> "$now.error"; then
     say "the database does not answer: $(head -c 300 "$now.error")"; status=1
-  elif ! send "$server" "$now"; then
+  elif ! send "$now"; then
     say "the platform does not take reports"; status=2
   fi
   rm -f "$now" "$now.error"
@@ -217,14 +208,7 @@ report() {
 reports_loop() {
   while true; do
     report || { [[ $? != 1 ]] || { sleep 5; continue; }; }
-    for file in "$UNSENT"/*.json; do
-      [[ -e "$file" ]] || continue
-      local of="${file%.json}"; of="${of##*.}"
-      # What the platform refuses would block everything behind it.
-      if send "$of" "" "$file"; then rm -f "$file"
-      elif platform_sql <<<'SELECT' 2>/dev/null; then mv "$file" "$file.refused"
-      else break; fi
-    done
+    send_jobs
     sleep 60
   done
 }

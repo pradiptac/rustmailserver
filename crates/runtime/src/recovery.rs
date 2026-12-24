@@ -20,6 +20,15 @@ static NEEDED: LazyLock<Gauges> = LazyLock::new(|| {
     )
 });
 
+/// Explains why this mail server is closed.
+static OF_MAIL_SERVER: LazyLock<Gauges> = LazyLock::new(|| {
+    Gauges::new(
+        "resellermail_recovery_of_mail_server",
+        "The database of this mail server was restored, and nobody can reach it yet",
+        &["node"],
+    )
+});
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum State {
     /// Not compared yet, or the database does not answer.
@@ -51,8 +60,14 @@ impl Recovery {
         let restored = matches!(state, State::Restored(_));
         if state != State::Unknown {
             NEEDED.set(&[], if restored { 1.0 } else { 0.0 });
+            OF_MAIL_SERVER.clear();
         }
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let State::Restored(servers) = &state {
+            for node in servers.iter().filter(|name| *name != "platform") {
+                OF_MAIL_SERVER.set(&[node], 1.0);
+            }
+        }
         if let State::Restored(servers) = &state
             && *last != state
         {

@@ -214,7 +214,7 @@ tests:
       - eval_time: 5m
         alertname: JobFails
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis, service: usage-worker, task: domain_list }
+          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list }
             exp_annotations:
               summary: "The job domain_list of usage-worker fails again and again."
               action: "Read the errors in the log of the container usage-worker."
@@ -273,7 +273,7 @@ tests:
       - eval_time: 7m
         alertname: JobLate
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis, service: usage-worker, task: domain_list, lane: "1" }
+          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list, lane: "1" }
             exp_annotations:
               summary: "The job domain_list of usage-worker has done nothing for 7m 0s."
               action: "Read the log of the container usage-worker. If it is silent, start the container again."
@@ -287,7 +287,7 @@ tests:
       - eval_time: 6m
         alertname: ConditionsUnreadable
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database monitoring_worker, service: monitoring-worker, part: billing }
+          - exp_labels: { severity: important, hidden_by: database monitoring_worker recovery, service: monitoring-worker, part: billing }
             exp_annotations:
               summary: "The state of billing cannot be read, so its alarms cannot come."
               action: "Read the errors in the log of the container monitoring-worker."
@@ -298,7 +298,7 @@ tests:
       - eval_time: 6m
         alertname: ConditionsUnreadable
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database monitoring_worker }
+          - exp_labels: { severity: important, hidden_by: database monitoring_worker recovery }
             exp_annotations:
               summary: "The state of the platform cannot be read, so its alarms cannot come."
               action: "Read the errors in the log of the container monitoring-worker."
@@ -315,11 +315,11 @@ tests:
       - eval_time: 11m
         alertname: WorkKeepsFailing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: mail_server mail_database, kind: mailbox, node: node01 }
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database recovery, kind: mailbox, node: node01 }
             exp_annotations:
               summary: "Work keeps failing on node01 (mailbox: 2)."
               action: "Read the log of the worker. The rows have last_error and failures in the database."
-          - exp_labels: { severity: important, hidden_by: mail_server mail_database, kind: refund }
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database recovery, kind: refund }
             exp_annotations:
               summary: "Work keeps failing (refund: 1)."
               action: "Read the log of the worker. The rows have last_error and failures in the database."
@@ -332,18 +332,18 @@ tests:
       - eval_time: 5m
         alertname: EmailsFailing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database, state: failed }
+          - exp_labels: { severity: important, hidden_by: database recovery, state: failed }
             exp_annotations:
               summary: "Emails of the platform to its users do not leave (failed: 5), such as links for passwords."
               action: "Read the log of the container notification-worker, and check the account at the email provider."
       - eval_time: 13m
         alertname: EmailsFailing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database, state: failed }
+          - exp_labels: { severity: important, hidden_by: database recovery, state: failed }
             exp_annotations:
               summary: "Emails of the platform to its users do not leave (failed: 5), such as links for passwords."
               action: "Read the log of the container notification-worker, and check the account at the email provider."
-          - exp_labels: { severity: important, hidden_by: database, state: late }
+          - exp_labels: { severity: important, hidden_by: database recovery, state: late }
             exp_annotations:
               summary: "Emails of the platform to its users do not leave (late: 5), such as links for passwords."
               action: "Read the log of the container notification-worker, and check the account at the email provider."
@@ -357,7 +357,7 @@ tests:
       - eval_time: 70m
         alertname: EmailsFailing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database, state: late }
+          - exp_labels: { severity: important, hidden_by: database recovery, state: late }
             exp_annotations:
               summary: "Emails of the platform to its users do not leave (late: 1), such as links for passwords."
               action: "Read the log of the container notification-worker, and check the account at the email provider."
