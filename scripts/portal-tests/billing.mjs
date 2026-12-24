@@ -733,7 +733,7 @@ journeys.admin = async () => {
     await shoot(page, SHOTS, `73-admin${at === "/" ? "-dashboard" : at.replace("/", "-")}`);
   }
   await go(page, `/customers/${customer}`);
-  await page.getByRole("tab", { name: "Billing" }).click();
+  await page.getByRole("navigation", { name: `Kaveri Textiles ${id}` }).getByText("Billing", { exact: true }).click();
   await settled(page);
   await sees(page, "Not assigned");
   await shoot(page, SHOTS, "74-admin-customer-billing");
