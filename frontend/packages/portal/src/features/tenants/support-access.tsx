@@ -186,7 +186,7 @@ function Grants() {
     <>
       <DataTable
         list={list}
-        label="Support access"
+        label="Customers opened for support"
         empty={mine ? "You have not opened a customer yet." : "No customer was opened for support yet."}
         columns={[
           { header: "Customer", cell: (row) => (mine ? row.customer_name : <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo>) },
