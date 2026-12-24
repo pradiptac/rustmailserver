@@ -25,12 +25,13 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `documents-pdf` | 7 | Sets a tax document as PDF. A crate of its own, so that only the billing worker compiles and contains Typst and the fonts |
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `brands` | 7 | Names, addresses, colours and logos of the portals, support contacts |
+| `mail-moves` | 8 | Moves of domains between mail servers: planning for the platform, the steps of the move worker, emails to customers |
 | `mail-nodes` | 8 | Placement, migration; extends `nodes` |
 | `usage`, `monitoring`, `abuse` | 9 | Operations |
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. `billing` uses `tenants`; `tenants` reports closing and moving to it through the trait `tenants::Billing`. `payments` uses `billing`, never the other way round. `brands` uses `tenants` and `auth`. Which brand an email shows is found by `notifications::Envelope` through a database function, because `auth` and `billing` cannot depend on `brands`. `mailboxes` and `domains` read the limits of a plan through the database function `billing.limits`. The loops of `monitoring-worker`, `provisioning-worker` and `billing-worker` are libraries, so that the integration tests can use them.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. `billing` uses `tenants`; `tenants` reports closing and moving to it through the trait `tenants::Billing`. `payments` uses `billing`, never the other way round. `brands` uses `tenants` and `auth`. Which brand an email shows is found by `notifications::Envelope` through a database function, because `auth` and `billing` cannot depend on `brands`. `mailboxes` and `domains` read the limits of a plan through the database function `billing.limits`. `mail-moves` writes to the tables of domains and mailboxes itself, because opening on the new server is one transaction; `tenants` answers whether a domain is closed. The loops of `monitoring-worker`, `provisioning-worker`, `billing-worker` and `move-worker` are libraries, so that the integration tests can use them.
 
 ## Rules
 

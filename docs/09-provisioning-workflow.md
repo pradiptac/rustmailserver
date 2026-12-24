@@ -109,3 +109,27 @@ The worker visits every mailbox and forwarding address at least once a day, and 
 | Forwarding address on the server, unknown here | Not found: the server cannot list them by domain |
 
 Reports appear in the API for the platform and in the log. Alerts follow in Phase 9.
+
+## Moving a domain to another server
+
+The move worker (`apps/move-worker`, `crates/mail-moves`) does this. Copying itself is in `mail-engine` behind the traits `Movers` and `Mover`.
+
+| Status | What happens | People |
+|---|---|---|
+| `planned` | Nothing until two days before `close_at` | work on the old server |
+| `copying` | Domain created on the new server, switched off. Everything is copied, again an hour before `close_at` and then every few minutes. New, changed and deleted mailboxes are followed | work on the old server |
+| `closing` | `moving_since` is set. The provisioning worker closes the old server; then the last copy, the rest and the comparison | cannot sign in |
+| `redirecting` | The new server accepts mail, the old one passes on what arrives. What it had accepted before is copied as well and compared again | cannot sign in |
+| `opened` | One transaction changed server, IDs and status. The provisioning worker of the new server opens the mailboxes | work on the new server |
+| `finished` | The copy on the old server was deleted, seven days later | |
+
+**Rules**
+
+- **One step per claim,** with a lease of three minutes and a heartbeat. Every step can be repeated, whatever a killed worker did before.
+- **Blocking always wins.** The provisioning worker of the server where the domain is remains the only one that opens mailboxes. During a move it still applies suspensions there at once, but never opens anything while `moving_since` is set. The new server learns the wanted state when it opens, from its own provisioning worker, after the switch.
+- **Results of an old lease do not count.** Provisioning workers store a result only if their lease is still the current one, so nobody writes the state of the old server over the IDs of the new one.
+- **Compared before anything is final.** A single missing or different object keeps the domain closed, and after 60 minutes the move is cancelled. The marks that connect copies with their originals are removed (`finish_item`) only after the result of the comparison is stored; after that the mailbox is never copied again.
+- **Cancelling** works until `redirecting`. It takes effect in one transaction; the worker removes the copy later, and until then the domain cannot be planned again. After that point there is only forward: failed steps are repeated with growing pauses, and `failures` and `last_error` show them.
+- **Cancelled by itself:** `not_ready` if the domain could not be closed within 30 minutes after `close_at`, `took_too_long`, `domain_deleted`, or a mailbox that cannot move, which is found before anything is closed.
+- **Deleting the old copy** needs all of this: seven days have passed, the domain is on the new server according to the database, the queue of the old server has nothing for it, and no old mailbox has more messages than were compared (`late_mail` otherwise; a person has to look). The redirection goes last. If the domain is deleted meanwhile, the old copy goes at once.
+- **Emails** go to the administrators of the customer when a move is planned, gets another time, is cancelled, and when the domain is open again. They never name servers.

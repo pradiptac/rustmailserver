@@ -206,6 +206,26 @@ What happens and why is in [13](13-billing.md).
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
 
+### Moves between mail servers
+
+Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. API keys are not accepted.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /mail-moves` | Filters `status`, `node` (old or new server) and `domain` |
+| `POST /mail-moves` | `domain`, `mail_node`, `close_at`, optional `short_notice`. `409` says what is missing |
+| `GET /mail-moves/{id}` | With `items` and the numbers of the comparison |
+| `PATCH /mail-moves/{id}` | New `close_at`, optional `short_notice`; only before the domain is closed |
+| `POST /mail-moves/{id}/cancel` | While `planned`, `copying` or `closing`; afterwards `409` |
+| `POST /mail-nodes/{id}/drain` | `mail_nodes`, `close_at`, `per_day`, optional `short_notice`. Plans at most 200 domains per request; repeat it while `more` is `true`. `left` names domains that cannot move and why |
+
+- **Status:** `planned`, `copying`, `closing`, `redirecting`, `opened`, `finished`, `cancelled`. Workflow: [09](09-provisioning-workflow.md#moving-a-domain-to-another-server).
+- **`waits_for_worker`:** there is work for the move worker, but it does not run. Start it.
+- **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, or what cannot move, such as `encrypted_mailbox`.
+- **While a domain is closed,** every change of it, its mailboxes, aliases, app passwords and forwarding addresses, and moving its customer, answers `409` with the time to try again. Suspending is always possible.
+- **Audit:** `mail_move.planned`, `.changed`, `.cancelled`, `.closed`, `.opened`, `.finished`, for the platform only, because they name servers.
+- **Limit:** 300 plans and changes an hour per user, 300 cancellations an hour.
+
 ### Mail nodes
 
 | Endpoint | Notes |
@@ -238,5 +258,5 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/mail-nodes` | 8 | register, maintenance, drain, migrate |
+| `/mail-nodes` | 8 | register, maintenance |
 | `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |

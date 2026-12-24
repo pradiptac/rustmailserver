@@ -508,7 +508,7 @@ impl Lab {
             !moving
         };
         let everybody = vec![ANNA, BEN, CARL];
-        match number % 7 {
+        match number % 8 {
             0 => {
                 let path = format!("/domains/{}/suspend", self.domain);
                 self.send("POST", &path, abuse).await.expect(200);
@@ -541,6 +541,13 @@ impl Lab {
                 let path = format!("/mailboxes/{}?permanent=true", mailbox("ben").await);
                 if changed(self.send("DELETE", &path, Value::Null).await) {
                     self.expected.lock().unwrap().remove(BEN);
+                }
+            }
+            6 => {
+                // Can be restored for 30 days, so it moves as well.
+                let path = format!("/mailboxes/{}", mailbox("ben").await);
+                if changed(self.send("DELETE", &path, Value::Null).await) {
+                    *self.blocked.lock().unwrap() = vec![BEN];
                 }
             }
             _ => {

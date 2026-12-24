@@ -41,6 +41,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 - **One order everywhere,** so that two changes cannot block each other.
 - **Closing a reseller** takes `FOR UPDATE` on its row before it looks for open customers and resellers. Creating, moving or restoring something below it needs the shared lock on the same row, so one waits for the other and then sees the result.
 - **Not `FOR UPDATE` on a customer:** whoever adds a row that refers to it would wait for that lock, perhaps while holding a mailbox that the change needs. Both would wait for ever.
+- **Below the tenant:** customer, domain, mailboxes, forwarding addresses, then the move.
 - **Shared,** so that several customers can be created under one reseller at the same time.
 
 ## Identity (Phase 1)
@@ -148,6 +149,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 ## Infrastructure, monitoring, audit
 
 - `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
+- `infrastructure.mail_moves`, `mail_move_items` (Phase 8, `0017`, `0020_moving_domains.sql`): one row per move and one per mailbox or forwarding address in it, with the IDs on both servers. One open move per domain. `lease_id` belongs to one step of the worker; a cancellation replaces it, so that the worker cannot store anything any more. An item can only be `finished_at` after `compared_at`.
+- `infrastructure.move_worker` (Phase 8): one row, sign of life of the move worker and the servers in its settings.
 - `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.
 - Other tables in `monitoring`: append-only metrics and events, partitioned by month.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.

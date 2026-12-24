@@ -7,6 +7,7 @@ apps/
   billing-worker/          renewals, billing block, invoices, payment links, refunds
   monitoring-worker/       node health and abuse signals
   usage-worker/            hosts and brands of the webmail; usage per customer and reseller (Phase 9)
+  move-worker/             moves domains between mail servers; runs only while a move needs it
   notification-worker/     account emails and password reset requests
 crates/                    see 03-rust-workspace.md
 frontend/                  pnpm workspace: three portals and packages/portal, which they share

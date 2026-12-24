@@ -8,13 +8,31 @@
 |---|---|---|
 | `data` | PostgreSQL, Redis, API, workers, Mailpit | no |
 | `mail-data` | PostgreSQL, Stalwart | no |
-| `mail-admin` | API, monitoring and provisioning workers, Stalwart; fixed addresses | no |
+| `mail-admin` | API, monitoring, provisioning and move workers, Stalwart; fixed addresses | no |
 | `mail-edge` | Stalwart, Mailpit | yes; ports bind to `127.0.0.1` |
 | `webmail` | Webmail, proxy, Stalwart | no |
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
 | `edge` | API, provisioning and billing workers, portal, Mailpit | yes; ports bind to `127.0.0.1` |
 
 `dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
+
+**Move worker.** Its keys can open every mailbox, so it is not started with the others, and no other process gets its settings. Start it before the first copy of a planned move and again before `close_at`:
+
+```bash
+docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves up move-worker
+```
+
+It ends by itself when no move needs it within the next ten minutes. With `--wait` it keeps running, for example while a server is emptied. A move shows `waits_for_worker` if it is needed and does not run. Start it once after its settings changed: the API plans moves only between servers that it has reported.
+
+| Setting | Meaning |
+|---|---|
+| `RM__MOVE_NODES__<NAME>__BASE_URL` | As in `RM__MAIL_NODES__...`; at least two servers |
+| `RM__MOVE_NODES__<NAME>__API_KEY` | Key that may read and write all mailboxes |
+| `RM__MOVE_NODES__<NAME>__PROVISIONING_KEY` | The normal key of the provisioning worker |
+| `RM__MOVE_NODES__<NAME>__CA_CERTIFICATE_PATH` | Optional, for a private CA |
+| `RM__MAIL_NAMES__ZONE` | Zone of the permanent mail names; the API needs it as well |
+
+In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
 If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DEV_SUBNET` in `.env` before the first start.
 
