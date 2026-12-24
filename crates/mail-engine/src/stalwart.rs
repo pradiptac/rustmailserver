@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
-    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, EngineDomain,
+    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineDomain,
     EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, Provisioned,
     TwoStep,
     client::{JmapClient, ignore_missing},
@@ -338,6 +338,22 @@ impl StalwartEngine {
         }
     }
 
+    /// Refuses the ID of a domain that is not the caller's.
+    async fn own_domain(&self, domain: &DomainRef) -> Result<(), MailError> {
+        #[derive(Deserialize)]
+        struct Mark {
+            description: Option<String>,
+        }
+        let id = &domain.id.0;
+        let found: Mark = self.client.get("Domain", id, &["description"]).await?;
+        if found.description == Some(owner_marker(domain.owner_ref)) {
+            return Ok(());
+        }
+        Err(MailError::Conflict(format!(
+            "domain {id} of the mail server belongs to somebody else"
+        )))
+    }
+
     async fn lookup_account(
         &self,
         domain_id: &str,
@@ -466,13 +482,10 @@ impl MailEngine for StalwartEngine {
         dns::parse_zone(&zone.dns_zone_file)
     }
 
-    async fn set_domain_enabled(
-        &self,
-        id: &EngineDomainId,
-        enabled: bool,
-    ) -> Result<(), MailError> {
+    async fn set_domain_enabled(&self, domain: &DomainRef, enabled: bool) -> Result<(), MailError> {
+        self.own_domain(domain).await?;
         self.client
-            .update("Domain", &id.0, json!({"enable": enabled}))
+            .update("Domain", &domain.id.0, json!({"enable": enabled}))
             .await
     }
 
@@ -516,7 +529,8 @@ impl MailEngine for StalwartEngine {
         let local_part = normalize_local_part(&request.local_part)?;
         let quota = check_quota(request.quota_bytes)?;
         let marker = owner_marker(request.owner_ref);
-        let domain_id = request.domain_id.0.as_str();
+        self.own_domain(&request.domain).await?;
+        let domain_id = request.domain.id.0.as_str();
         if let Some(existing) = self.lookup_account(domain_id, &local_part).await? {
             return adopt_account(existing, &marker);
         }
@@ -550,12 +564,13 @@ impl MailEngine for StalwartEngine {
 
     async fn find_new_account(
         &self,
-        domain_id: &EngineDomainId,
+        domain: &DomainRef,
         local_part: &str,
         owner_ref: Uuid,
     ) -> Result<Option<AccountRef>, MailError> {
         let local_part = normalize_local_part(local_part)?;
-        let found = self.lookup_account(&domain_id.0, &local_part).await?;
+        self.own_domain(domain).await?;
+        let found = self.lookup_account(&domain.id.0, &local_part).await?;
         let marker = owner_marker(owner_ref);
         Ok(found
             .filter(|account| account.description.as_ref() == Some(&marker))
@@ -696,20 +711,39 @@ impl MailEngine for StalwartEngine {
             .await
     }
 
-    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError> {
+    async fn delete_account(
+        &self,
+        domain: &DomainRef,
+        account: &AccountRef,
+    ) -> Result<(), MailError> {
         match self.own_account(account).await {
-            Ok(_) => ignore_missing(self.client.destroy("Account", &account.id).await),
-            result => ignore_missing(result.map(drop)),
+            Ok(_) => return ignore_missing(self.client.destroy("Account", &account.id).await),
+            Err(MailError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+        // Gone, or the ID is wrong.
+        self.own_domain(domain).await?;
+        let local_part = account
+            .address
+            .rsplit_once('@')
+            .map_or("", |(name, _)| name);
+        match self.lookup_account(&domain.id.0, local_part).await? {
+            None => Ok(()),
+            Some(_) => Err(MailError::Conflict(format!(
+                "account {} has another ID",
+                account.address
+            ))),
         }
     }
 
-    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError> {
+    async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Address {
             email_address: String,
         }
-        let filter = json!({"domainId": domain_id.0});
+        self.own_domain(domain).await?;
+        let filter = json!({"domainId": domain.id.0});
         let ids = self.client.query_all("Account", filter, PAGE).await?;
         let mut addresses = Vec::with_capacity(ids.len());
         for ids in ids.chunks(PAGE) {
@@ -728,9 +762,10 @@ impl MailEngine for StalwartEngine {
     ) -> Result<EngineForwarderId, MailError> {
         let marker = owner_marker(request.owner_ref);
         let recipients = destination_set(&request.destinations)?;
+        self.own_domain(&request.domain).await?;
         let value = json!({
             "name": normalize_local_part(&request.local_part)?,
-            "domainId": request.domain_id.0,
+            "domainId": request.domain.id.0,
             "description": marker,
             "recipients": recipients,
         });

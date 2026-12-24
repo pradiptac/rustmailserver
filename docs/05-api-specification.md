@@ -18,6 +18,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
+| `/api/v1/mail-names` | Entries the platform needs in its own DNS zone |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
 | `/api/v1/wallets/...` | Balance, ledger, top-ups, corrections, credit limit |
@@ -93,11 +94,12 @@ Paths are below `/api/v1`.
 |---|---|
 | `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
-| `GET /domains/{id}` | With `records`: what to publish, and what was found |
+| `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
+| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
-| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add`, `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
+| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` (`existing` then shows an earlier value of ours that goes), `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
 | `POST /domains/{id}/cloudflare/apply` | `token`, the `fingerprint` of the preview, and in `replace` the conflicts to resolve. All or nothing; `409` if DNS has changed since |
 
 - **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide. It does not expire while the proof is there.
@@ -118,7 +120,7 @@ Paths are below `/api/v1`.
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
 | `GET /aliases` | Across all mailboxes. Filters `customer`, `reseller`, `domain`, `search`. The `id` is only for paging: it changes with each `PUT` |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed. Two-step sign-in stays, unless `remove_two_step` is `true` |
-| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3, SMTP with port), `webmail_url` under the customer's brand. `servers` is empty while `RM__MAIL__NODE_HOSTNAME` is not set |
+| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3, SMTP with port), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
@@ -206,19 +208,31 @@ What happens and why is in [13](13-billing.md).
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
 
+### Mail names
+
+`GET /mail-names`, for the platform with `mail-nodes:read`. Filters `search` (part of the name or domain) and `problems=true`. Unlike other lists, `data` is an object:
+
+- **The zone:** `zone`, `automatic` (written at Cloudflare, otherwise by a person), `last_run_at`, `last_success_at`, `last_error`, `compared_at`, `unknown_entries`, `total`, `problems`, `nodes_without_address`. It is the same on every page.
+- **`entries`:** `name`, `type`, `value` (absent while it is being removed), `domain`, `domain_name`, `mail_node`, `state` and `found` as for the records of customers, `checked_at`, `failing_since`, and `error`: `in_the_way` if somebody made another entry at this name, `refused` by Cloudflare.
+
 ### Mail nodes
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `status`, `region`, `ipv4`, `ipv6`, the limits `max_domains`, `max_mailboxes` and `storage_bytes`, what it holds (`domains`, `mailboxes`, `used_bytes`), `has_room`, `queue_available` (this API has a key for its queue), `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `PATCH /mail-nodes/{id}` | Region, addresses, limits, `status`. Absent fields stay, `null` empties one. Status: `new` to `active`; between `active`, `maintenance` and `draining` one step at a time, otherwise `409`. In production only public addresses. `409` also for emptying the last address while there are domains, because their DNS entries point to it |
+| `DELETE /mail-nodes/{id}` | `204`. Only a `new` or `draining` server without domains and without an unfinished move from or to it, and, for a `draining` one, a latest check that is at most two minutes old, succeeded and found an empty mail queue; otherwise `409` says what is missing. The row stays, and the name cannot be used again |
 | `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient in any case; `limit` as usual. Returns `messages`, `total` and `complete`. No cursor: the messages whose next attempt comes first. A search looks at 1,000 messages at most; `complete` is `false` if there were more, and a domain (`@example.org`) narrows it. Never subject or content |
 | `POST /mail-nodes/{id}/queue/{message}/retry` | `204`. Next attempt now |
 | `DELETE /mail-nodes/{id}/queue/{message}` | `204`. Removes the message for good; its sender is not told |
 
 - **State:** `down` after three failed checks in a row, otherwise `up`. `unknown` without a check for two minutes, for example when the worker stopped, and until there is a success or a third failure after that. `down_since` reaches back 30 days at most.
+- **Alarms:** `mail_nodes` in `GET /summary` counts `up`, `down` and `unknown` only for `active` and `draining` servers. `maintenance` and `new` are counted apart.
+- **Limits of a server** count when a domain is placed. New mailboxes in domains that are there already are not refused. See [09](09-provisioning-workflow.md#choosing-a-mail-server).
 - **Errors of the queue:** `404` message gone, also when it is to be cancelled, because then it may have been delivered, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
 - **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
-- **Limit:** 60 requests to the queue a minute per user.
+- **Audit of servers:** `mail_node.changed` with the new values, `mail_node.removed`.
+- **Limit:** 60 requests to the queue a minute, 120 changes of servers an hour, per user.
 
 Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists have the common limit of 300 a minute, 60 with a search text.
 
@@ -238,5 +252,5 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/mail-nodes` | 8 | register, maintenance, drain, migrate |
+| `/mail-nodes` | 8 | moves, draining |
 | `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |

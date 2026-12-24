@@ -7,12 +7,12 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{NodeError, Nodes, within};
+use crate::{NodeError, NodeStatus, Nodes, within};
 
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// Four intervals without a check: the worker does not run. What happened in
 /// such a gap is unknown, so a series of failures starts anew after it.
-const STALE_SECONDS: f64 = 120.0;
+pub(crate) const STALE_SECONDS: f64 = 120.0;
 /// As many failed checks in a row make a node `down`.
 const FAILURES: i64 = 3;
 const KEEP_DAYS: i32 = 30;
@@ -113,6 +113,27 @@ pub struct MailNode {
     pub id: Uuid,
     pub name: String,
     pub hostname: String,
+    pub status: NodeStatus,
+    /// Where it stands, for people.
+    pub region: Option<String>,
+    /// Public addresses, for our own DNS entries.
+    pub ipv4: Option<String>,
+    pub ipv6: Option<String>,
+    /// Limits for taking new domains. Absent: no limit. New mailboxes in domains
+    /// that are there already are not refused.
+    pub max_domains: Option<i32>,
+    pub max_mailboxes: Option<i32>,
+    /// What its owner promises to it, not measured.
+    pub storage_bytes: Option<i64>,
+    pub domains: i64,
+    /// Also deleted ones that still have their mail.
+    pub mailboxes: i64,
+    /// Sum of what its mailboxes used when they were last looked at.
+    pub used_bytes: i64,
+    /// Whether one more domain fits into the limits.
+    pub has_room: bool,
+    /// Whether the API has a key for the mail queue of this server.
+    pub queue_available: bool,
     pub state: NodeState,
     /// First of the failed checks in a row, only while the state is `down`. At
     /// most 30 days back, because older checks are deleted.
@@ -140,6 +161,17 @@ struct Row {
     id: Uuid,
     name: String,
     hostname: String,
+    status: String,
+    region: Option<String>,
+    ipv4: Option<String>,
+    ipv6: Option<String>,
+    max_domains: Option<i32>,
+    max_mailboxes: Option<i32>,
+    storage_bytes: Option<i64>,
+    domains: i64,
+    mailboxes: i64,
+    used_bytes: i64,
+    has_room: bool,
     checked_at: Option<OffsetDateTime>,
     reachable: Option<bool>,
     response_ms: Option<i32>,
@@ -177,6 +209,19 @@ impl TryFrom<Row> for MailNode {
             id: row.id,
             name: row.name,
             hostname: row.hostname,
+            status: NodeStatus::parse(&row.status)?,
+            region: row.region,
+            ipv4: row.ipv4,
+            ipv6: row.ipv6,
+            max_domains: row.max_domains,
+            max_mailboxes: row.max_mailboxes,
+            storage_bytes: row.storage_bytes,
+            domains: row.domains,
+            mailboxes: row.mailboxes,
+            used_bytes: row.used_bytes,
+            has_room: row.has_room,
+            // Only the caller knows its keys.
+            queue_available: false,
             state,
             down_since: row.failing_since.filter(|_| state == NodeState::Down),
             last_check,
@@ -184,19 +229,24 @@ impl TryFrom<Row> for MailNode {
     }
 }
 
-/// By name. `id` narrows the result to one node.
+/// By name, without removed ones. `id` narrows the result to one node.
 async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, NodeError> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
         Row,
         r#"
-        SELECT n.id, n.name, n.hostname,
+        SELECT n.id, n.name, n.hostname, n.status, n.region,
+               host(n.ipv4) AS ipv4, host(n.ipv6) AS ipv6,
+               n.max_domains, n.max_mailboxes, n.storage_bytes,
+               usage.domains AS "domains!", usage.mailboxes AS "mailboxes!",
+               usage.used_bytes AS "used_bytes!", usage.has_room AS "has_room!",
                latest.checked_at AS "checked_at?", latest.reachable AS "reachable?",
                latest.response_ms, latest.queue_length, latest.error,
                coalesce(latest.checked_at > now() - make_interval(secs => $3), false) AS "fresh!",
                series.failures AS "failures!", series.since AS failing_since,
                series.was_up AS "was_up!"
         FROM infrastructure.mail_nodes n
+        JOIN infrastructure.mail_node_usage usage ON usage.id = n.id
         LEFT JOIN LATERAL (
             SELECT * FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id
             ORDER BY c.checked_at DESC LIMIT 1) latest ON true
@@ -221,7 +271,7 @@ async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, No
                     FROM monitoring.mail_node_checks c
                     WHERE c.mail_node_id = n.id
                       AND c.checked_at > coalesce(success.at, '-infinity')) g) f) series
-        WHERE $1 AND ($2::uuid IS NULL OR n.id = $2)
+        WHERE $1 AND n.status <> 'removed' AND ($2::uuid IS NULL OR n.id = $2)
         ORDER BY n.name
         "#,
         scope.all,
@@ -236,23 +286,37 @@ async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, No
 }
 
 impl Nodes {
+    /// [`select`] with what this process has keys for.
+    pub(crate) async fn select(
+        &self,
+        tx: &mut ScopedTx,
+        id: Option<Uuid>,
+    ) -> Result<Vec<MailNode>, NodeError> {
+        let mut nodes = select(tx, id).await?;
+        for node in &mut nodes {
+            node.queue_available = self.queues.contains_key(&node.name);
+        }
+        Ok(nodes)
+    }
+
     pub async fn list(&self, actor: &Identity) -> Result<Vec<MailNode>, NodeError> {
         let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
-        let nodes = select(&mut tx, None).await?;
+        let nodes = self.select(&mut tx, None).await?;
         tx.commit().await?;
         Ok(nodes)
     }
 
     pub async fn get(&self, actor: &Identity, id: MailNodeId) -> Result<MailNode, NodeError> {
         let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
-        let node = select(&mut tx, Some(id.as_uuid())).await?.pop();
+        let node = self.select(&mut tx, Some(id.as_uuid())).await?.pop();
         tx.commit().await?;
         node.ok_or(NodeError::NotFound)
     }
 }
 
 /// Checks the node once and stores the result, also for a node that is not
-/// registered yet or has a new host name. A server that fails is a result, not
+/// registered yet or has a new host name. One that was removed stays removed: its
+/// settings were forgotten, and nothing is stored. A server that fails is a result, not
 /// an error: `Err` means that the result could not be stored.
 pub async fn check(
     db: &Db,
@@ -279,7 +343,7 @@ pub async fn check(
          SELECT $1, $2, $3, CASE WHEN EXISTS (SELECT FROM infrastructure.mail_nodes)
                                  THEN 'new' ELSE 'active' END
          ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname, updated_at = now()
-         WHERE n.hostname <> excluded.hostname",
+         WHERE n.hostname <> excluded.hostname AND n.status <> 'removed'",
         MailNodeId::new().as_uuid(),
         node.name,
         node.hostname,
@@ -289,7 +353,8 @@ pub async fn check(
     sqlx::query!(
         "INSERT INTO monitoring.mail_node_checks
              (mail_node_id, reachable, response_ms, queue_length, error)
-         SELECT id, $2, $3, $4, $5 FROM infrastructure.mail_nodes WHERE name = $1",
+         SELECT id, $2, $3, $4, $5 FROM infrastructure.mail_nodes
+         WHERE name = $1 AND status <> 'removed'",
         node.name,
         length.is_some(),
         length.map(|_| response_ms),

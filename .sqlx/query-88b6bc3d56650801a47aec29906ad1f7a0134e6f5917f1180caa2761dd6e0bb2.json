@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_nodes\n             SET status = 'removed', removed_at = now(), updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "88b6bc3d56650801a47aec29906ad1f7a0134e6f5917f1180caa2761dd6e0bb2"
+}

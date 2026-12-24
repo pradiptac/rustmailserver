@@ -272,3 +272,78 @@ async fn real_domains_at_the_real_providers() {
         assert_eq!(finding.state, state, "{name} {value}: {finding:?}");
     }
 }
+
+#[tokio::test]
+async fn own_entries_are_looked_up_by_their_type() {
+    let server = MockServer::start().await;
+    let entry = |kind, value: &str| OwnEntry {
+        name: "a.names.test".into(),
+        kind,
+        value: Some(value.into()),
+    };
+    for (kind, code, right, seen, state) in [
+        (
+            OwnType::A,
+            1,
+            "192.0.2.1",
+            vec!["192.0.2.1"],
+            RecordState::Verified,
+        ),
+        (
+            OwnType::A,
+            1,
+            "192.0.2.1",
+            vec!["192.0.2.2"],
+            RecordState::Incorrect,
+        ),
+        (
+            OwnType::A,
+            1,
+            "192.0.2.1",
+            vec!["192.0.2.1", "192.0.2.2"],
+            RecordState::Incorrect,
+        ),
+        (
+            OwnType::Aaaa,
+            28,
+            "2001:db8::1",
+            vec!["2001:DB8:0:0::1"],
+            RecordState::Verified,
+        ),
+        (
+            OwnType::Aaaa,
+            28,
+            "2001:db8::1",
+            vec![],
+            RecordState::Missing,
+        ),
+        (
+            OwnType::Txt,
+            16,
+            "v=spf1 ip4:192.0.2.1 -all",
+            vec!["\"v=spf1 ip4:192.0.2.1 -all\""],
+            RecordState::Verified,
+        ),
+        (
+            OwnType::Txt,
+            16,
+            "v=spf1 ip4:192.0.2.1 -all",
+            vec!["v=spf1 -all", "x"],
+            RecordState::Incorrect,
+        ),
+    ] {
+        server.reset().await;
+        let records: Vec<_> = seen.iter().map(|data| (code, *data)).collect();
+        Mock::given(query_param("type", kind.as_str()))
+            .and(query_param("name", "a.names.test"))
+            .respond_with(answer(0, &records))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let url = |end| format!("{}/{end}", server.uri());
+        let resolver = Resolver::new(&settings(url("a"), url("b"))).unwrap();
+        let finding = resolver.check_own(&entry(kind, right)).await;
+        assert_eq!(finding.state, state, "{kind:?} {seen:?}");
+        assert_eq!(finding.suggestion, None);
+    }
+}

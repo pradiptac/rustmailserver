@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
-    AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, EngineDomainId,
-    EngineForwarderId, ForwarderRequest, MailEngine, MailError, TwoStep,
+    AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, DomainRef,
+    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, TwoStep,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -50,6 +50,11 @@ enum StepError {
     Mail(#[from] MailError),
     #[error("the mail server no longer has this mailbox")]
     Missing,
+    /// Only a new password helps.
+    #[error("the mailbox is not on the mail server, and has no password to create it with")]
+    NoPassword,
+    #[error("the domain is on another mail server now")]
+    Moved,
     #[error("no result in time")]
     Timeout,
     #[error(transparent)]
@@ -67,6 +72,8 @@ impl StepError {
         match self {
             Self::Mail(error) => Failure::from(error).as_str(),
             Self::Missing => "missing",
+            Self::NoPassword => "password_missing",
+            Self::Moved => "moved",
             Self::Timeout => "timeout",
             Self::Mailbox(_) => "internal",
         }
@@ -79,7 +86,9 @@ fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
     let outage = match error {
         StepError::Mail(error) => error.is_retryable(),
         StepError::Timeout => true,
-        StepError::Missing | StepError::Mailbox(_) => false,
+        StepError::Missing | StepError::NoPassword | StepError::Moved | StepError::Mailbox(_) => {
+            false
+        }
     };
     let longest = if urgent && outage { MINUTE } else { HOUR };
     f64::from(10 << i32::from(failures.clamp(0, 9))).min(longest)
@@ -87,6 +96,7 @@ fn backoff(failures: i16, error: &StepError, urgent: bool) -> f64 {
 
 struct Claimed {
     id: Uuid,
+    domain_id: Uuid,
     customer_id: Uuid,
     address: String,
     local_part: String,
@@ -99,7 +109,8 @@ struct Claimed {
     allow_pop3: bool,
     allow_manage_sieve: bool,
     allow_sending: bool,
-    domain_engine_id: String,
+    /// None: the domain is not on the mail server, which should not happen.
+    domain_engine_id: Option<String>,
     engine_id: Option<String>,
     password_hash: Option<String>,
     remove_two_step: bool,
@@ -122,8 +133,8 @@ impl Claimed {
             address: self.address.clone(),
         }
     }
-    fn domain(&self) -> EngineDomainId {
-        EngineDomainId(self.domain_engine_id.clone())
+    fn domain(&self) -> Result<DomainRef, MailboxError> {
+        domain_ref(self.domain_id, self.domain_engine_id.as_deref())
     }
     fn quota(&self) -> u64 {
         self.quota_bytes.unsigned_abs()
@@ -132,6 +143,7 @@ impl Claimed {
 
 struct ClaimedForwarder {
     id: Uuid,
+    domain_id: Uuid,
     customer_id: Uuid,
     address: String,
     domain: String,
@@ -140,13 +152,22 @@ struct ClaimedForwarder {
     deleting: bool,
     /// The customer is blocked for abuse.
     refused: bool,
-    domain_engine_id: String,
+    /// None: the domain is not on the mail server, which should not happen.
+    domain_engine_id: Option<String>,
     engine_id: Option<String>,
     /// None: a call to the mail server was not confirmed.
     on_server: Option<bool>,
     revision: i64,
     failures: i16,
     next_run_at: OffsetDateTime,
+}
+
+fn domain_ref(id: Uuid, engine_id: Option<&str>) -> Result<DomainRef, MailboxError> {
+    let engine_id = engine_id.ok_or(MailboxError::Data("engine ID of the domain"))?;
+    Ok(DomainRef {
+        id: EngineDomainId(engine_id.to_owned()),
+        owner_ref: id,
+    })
 }
 
 impl ClaimedForwarder {
@@ -175,6 +196,42 @@ impl Worker {
         }
     }
 
+    /// A transaction for a result, if the domain is still where the work happened.
+    /// Mail servers use the same numbers, so after a move a late result would
+    /// describe something else. Until the end of the transaction nobody can move it.
+    async fn still_here(
+        &self,
+        domain: Uuid,
+        engine_id: Option<&str>,
+    ) -> Result<Option<SystemTx>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let found = sqlx::query_scalar!(
+            "SELECT d.id FROM mail.domains d
+             JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+             WHERE d.id = $1 AND n.name = $2 AND d.engine_id IS NOT DISTINCT FROM $3
+             FOR SHARE OF d",
+            domain,
+            &*self.node,
+            engine_id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if found.is_none() {
+            tracing::warn!(domain_id = %domain, "a result arrived after the domain had moved");
+        }
+        Ok(found.map(|_| tx))
+    }
+
+    async fn result_of(&self, mailbox: &Claimed) -> Result<SystemTx, StepError> {
+        let found = self.still_here(mailbox.domain_id, mailbox.domain_engine_id.as_deref());
+        found.await?.ok_or(StepError::Moved)
+    }
+
+    async fn result_for(&self, forwarder: &ClaimedForwarder) -> Result<SystemTx, StepError> {
+        let found = self.still_here(forwarder.domain_id, forwarder.domain_engine_id.as_deref());
+        found.await?.ok_or(StepError::Moved)
+    }
+
     // Mailboxes -------------------------------------------------------------
 
     async fn run_mailbox(&self, urgent_only: bool) -> Result<bool, sqlx::Error> {
@@ -193,7 +250,12 @@ impl Worker {
                 (next, Some(error.kind()))
             }
         };
-        let mut tx = self.db.begin_system().await?;
+        let Some(mut tx) = self
+            .still_here(mailbox.domain_id, mailbox.domain_engine_id.as_deref())
+            .await?
+        else {
+            return Ok(true);
+        };
         // A request that came in meanwhile keeps its time.
         sqlx::query!(
             "UPDATE mail.mailboxes SET
@@ -243,11 +305,11 @@ impl Worker {
                 sqlx::query_as!(
                     Claimed,
                     r#"
-                    SELECT m.id, m.customer_id, v.address AS "address!", m.local_part,
+                    SELECT m.id, m.domain_id, m.customer_id, v.address AS "address!", m.local_part,
                         m.display_name, m.quota_bytes,
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
-                        v.access AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
+                        v.access AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
                         m.password_hash, m.remove_two_step, m.revoke_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         m.next_run_at,
@@ -256,9 +318,11 @@ impl Worker {
                     FROM mail.mailboxes m
                     JOIN mail.mailbox_details v ON v.id = m.id
                     JOIN mail.domains d ON d.id = m.domain_id
-                    WHERE m.id = $1
+                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                    WHERE m.id = $1 AND n.name = $2
                     "#,
-                    id
+                    id,
+                    &*self.node
                 )
                 .fetch_optional(tx.conn())
                 .await?
@@ -279,9 +343,9 @@ impl Worker {
         let account = match &mailbox.engine_id {
             Some(id) => mailbox.account(id),
             None => {
-                let password = hash.clone().ok_or(MailboxError::Data("password"))?;
+                let password = hash.clone().ok_or(StepError::NoPassword)?;
                 let request = CreateAccountRequest {
-                    domain_id: mailbox.domain(),
+                    domain: mailbox.domain()?,
                     local_part: mailbox.local_part.clone(),
                     owner_ref: mailbox.id,
                     password,
@@ -358,8 +422,8 @@ impl Worker {
         &self,
         mailbox: &Claimed,
         account: &AccountRef,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = self.db.begin_system().await?;
+    ) -> Result<(), StepError> {
+        let mut tx = self.result_of(mailbox).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET engine_id = $2 WHERE id = $1",
             mailbox.id,
@@ -373,7 +437,7 @@ impl Worker {
     }
 
     /// The server has everything that was claimed. Later changes stay pending.
-    async fn applied(&self, mailbox: &Claimed, state: AccountState) -> Result<(), sqlx::Error> {
+    async fn applied(&self, mailbox: &Claimed, state: AccountState) -> Result<(), StepError> {
         if state.changed && !mailbox.server_work {
             tracing::warn!(mailbox_id = %mailbox.id,
                 "the mail server had other settings than the platform; corrected");
@@ -384,7 +448,7 @@ impl Worker {
             .into_iter()
             .map(AppPassword::from)
             .collect();
-        let mut tx = self.db.begin_system().await?;
+        let mut tx = self.result_of(mailbox).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET
                  status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
@@ -427,25 +491,27 @@ impl Worker {
         )
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
-    async fn missing(&self, mailbox: &Claimed) -> Result<(), sqlx::Error> {
+    async fn missing(&self, mailbox: &Claimed) -> Result<(), StepError> {
+        let mut tx = self.result_of(mailbox).await?;
         tracing::error!(mailbox_id = %mailbox.id, "the mail server no longer has this mailbox");
-        let mut tx = self.db.begin_system().await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET missing_since = coalesce(missing_since, now()) WHERE id = $1",
             mailbox.id
         )
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn purge(&self, mailbox: &Claimed) -> Result<f64, StepError> {
         if !mailbox.purging {
             // From here on nobody can take the deletion back.
-            let mut tx = self.db.begin_system().await?;
+            let mut tx = self.result_of(mailbox).await?;
             let begun = sqlx::query!(
                 "UPDATE mail.mailboxes SET status = 'purging'
                  WHERE id = $1 AND status IN ('provisioning', 'active') AND purge_at <= now()",
@@ -464,16 +530,18 @@ impl Worker {
             Some(id) => Some(mailbox.account(id)),
             // Perhaps created by an attempt that was interrupted.
             None => {
-                let (domain, name) = (mailbox.domain(), &mailbox.local_part);
+                let (domain, name) = (mailbox.domain()?, &mailbox.local_part);
                 self.engine
                     .find_new_account(&domain, name, mailbox.id)
                     .await?
             }
         };
         if let Some(account) = account {
-            self.engine.delete_account(&account).await?;
+            self.engine
+                .delete_account(&mailbox.domain()?, &account)
+                .await?;
         }
-        let mut tx = self.db.begin_system().await?;
+        let mut tx = self.result_of(mailbox).await?;
         let ended = sqlx::query!(
             "UPDATE mail.mailboxes
              SET status = 'deleted', deleted_at = now(), password_hash = NULL,
@@ -524,7 +592,12 @@ impl Worker {
                 (next, Some(error.kind()))
             }
         };
-        let mut tx = self.db.begin_system().await?;
+        let Some(mut tx) = self
+            .still_here(forwarder.domain_id, forwarder.domain_engine_id.as_deref())
+            .await?
+        else {
+            return Ok(true);
+        };
         sqlx::query!(
             "UPDATE mail.mail_forwarders SET
                  leased_until = NULL,
@@ -569,18 +642,20 @@ impl Worker {
                 sqlx::query_as!(
                     ClaimedForwarder,
                     r#"
-                    SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS "address!",
+                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS "address!",
                         d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
                         mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
                             = 'refused' AS "refused!",
-                        d.engine_id AS "domain_engine_id!", f.engine_id, f.on_server, f.revision,
+                        d.engine_id AS "domain_engine_id?", f.engine_id, f.on_server, f.revision,
                         f.failures, f.next_run_at
                     FROM mail.mail_forwarders f
                     JOIN mail.domains d ON d.id = f.domain_id
                     JOIN customer.customers c ON c.id = f.customer_id
-                    WHERE f.id = $1
+                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+                    WHERE f.id = $1 AND n.name = $2
                     "#,
-                    id
+                    id,
+                    &*self.node
                 )
                 .fetch_optional(tx.conn())
                 .await?
@@ -600,7 +675,7 @@ impl Worker {
             // destination that the server cannot refuse.
             self.store_forwarder(forwarder, None).await?;
             let request = ForwarderRequest {
-                domain_id: EngineDomainId(forwarder.domain_engine_id.clone()),
+                domain: domain_ref(forwarder.domain_id, forwarder.domain_engine_id.as_deref())?,
                 local_part: forwarder.local_part.clone(),
                 owner_ref: forwarder.id,
                 destinations: if wanted {
@@ -630,7 +705,7 @@ impl Worker {
             self.forwarder_applied(forwarder, false).await?;
             return Ok(());
         }
-        let mut tx = self.db.begin_system().await?;
+        let mut tx = self.result_for(forwarder).await?;
         let ended = sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET status = 'deleted', deleted_at = now(), engine_id = NULL, on_server = false
@@ -667,8 +742,8 @@ impl Worker {
         &self,
         forwarder: &ClaimedForwarder,
         id: Option<&EngineForwarderId>,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = self.db.begin_system().await?;
+    ) -> Result<(), StepError> {
+        let mut tx = self.result_for(forwarder).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET on_server = NULL, engine_id = coalesce($2, engine_id) WHERE id = $1",
@@ -677,15 +752,16 @@ impl Worker {
         )
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn forwarder_applied(
         &self,
         forwarder: &ClaimedForwarder,
         on_server: bool,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = self.db.begin_system().await?;
+    ) -> Result<(), StepError> {
+        let mut tx = self.result_for(forwarder).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3
@@ -696,7 +772,8 @@ impl Worker {
         )
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     // Comparison ------------------------------------------------------------
@@ -728,8 +805,11 @@ impl Worker {
         };
         // Known before or after: mailboxes come and go meanwhile.
         let mut known = self.known(domain.id).await?;
-        let engine_id = EngineDomainId(domain.engine_id);
-        let listing = self.engine.list_accounts(&engine_id);
+        let own = DomainRef {
+            id: EngineDomainId(domain.engine_id),
+            owner_ref: domain.id,
+        };
+        let listing = self.engine.list_accounts(&own);
         let listed = match tokio::time::timeout(STEP_TIMEOUT, listing).await {
             Ok(Ok(listed)) => listed,
             Ok(Err(error)) => {
@@ -757,10 +837,13 @@ impl Worker {
         }
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
-            "UPDATE mail.domains SET unknown_mailboxes = $2, mailboxes_compared_at = now()
-             WHERE id = $1",
+            "UPDATE mail.domains d SET unknown_mailboxes = $2, mailboxes_compared_at = now()
+             FROM infrastructure.mail_nodes n
+             WHERE d.id = $1 AND n.id = d.mail_node_id AND n.name = $3 AND d.engine_id = $4",
             domain.id,
-            i32::try_from(unknown).unwrap_or(i32::MAX)
+            i32::try_from(unknown).unwrap_or(i32::MAX),
+            &*self.node,
+            own.id.0
         )
         .execute(tx.conn())
         .await?;

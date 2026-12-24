@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                  d.suspension_reason,\n                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                       AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                   FROM mail.domain_dns_records r\n                   WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                  d.created_at, d.verified_at, d.mail_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n           FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id\n           WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3\n               OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2))",
+  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                  d.suspension_reason,\n                  (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                       AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                   FROM mail.domain_dns_records r\n                   WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                  d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n           FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id\n           WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3\n               OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                    WHERE ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -110,6 +110,17 @@
       },
       {
         "ordinal": 10,
+        "name": "wanted_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "wanted_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "sending_since",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "unknown_mailboxes!",
         "type_info": "Int4",
         "origin": {
@@ -142,13 +153,13 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "mailboxes!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -175,10 +186,11 @@
       true,
       true,
       true,
+      true,
       false,
       null,
       null
     ]
   },
-  "hash": "6f249ee9c7ae9aa5ecfdfa109763f8f43b656f0128b4a69a982558ba0e424a15"
+  "hash": "458fe1172fc0d10ae6eeefb0f73a3affb84702abc16eeff5c5d127077b03a23c"
 }

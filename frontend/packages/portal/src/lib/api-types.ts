@@ -622,6 +622,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/domains/{id}/mail-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the mail server of a domain that is on none yet.
+         * @description Once it is on one (`mail_node`), this is refused with 409. If the chosen server
+         *     is not active, does not answer or has no room when the ownership is proven, the
+         *     platform takes another one.
+         */
+        put: operations["put_domains_id_mail_node"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/domains/{id}/restore": {
         parameters: {
             query?: never;
@@ -764,6 +786,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries that the platform needs in its own DNS zone, newest first.
+         * @description With a key for Cloudflare the platform writes them itself. Without one, a
+         *     person has to make exactly these; the platform checks them regularly. `state`
+         *     is the result of the latest check.
+         */
+        get: operations["get_mail_names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail-nodes": {
         parameters: {
             query?: never;
@@ -791,10 +835,17 @@ export interface paths {
         get: operations["get_mail_nodes_id"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove a mail server for good. Its history stays.
+         * @description Only a server that is `draining` or `new`, without domains and unfinished moves,
+         *     and whose latest check is recent and found an empty mail queue. The name cannot
+         *     be used again.
+         */
+        delete: operations["delete_mail_nodes_id"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Describe a mail server, set its limits, or change what it is used for. */
+        patch: operations["patch_mail_nodes_id"];
         trace?: never;
     };
     "/api/v1/mail-nodes/{id}/queue": {
@@ -2344,8 +2395,8 @@ export interface components {
         ApiResponse_Connection: {
             data: {
                 /**
-                 * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
-                 *     the platform has not published the name of its mail server.
+                 * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+                 *     the permanent name of the domain if there is one, else its mail server.
                  */
                 servers: components["schemas"]["MailServer"][];
                 /** @description The user name for all of them. */
@@ -2543,18 +2594,53 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailNode: {
             data: {
+                /** Format: int64 */
+                domains: number;
                 /**
                  * Format: date-time
                  * @description First of the failed checks in a row, only while the state is `down`. At
                  *     most 30 days back, because older checks are deleted.
                  */
                 down_since?: string | null;
+                /** @description Whether one more domain fits into the limits. */
+                has_room: boolean;
                 hostname: string;
                 /** Format: uuid */
                 id: string;
+                /** @description Public addresses, for our own DNS entries. */
+                ipv4?: string | null;
+                ipv6?: string | null;
                 last_check?: components["schemas"]["MailNodeCheck"] | null;
+                /**
+                 * Format: int64
+                 * @description Also deleted ones that still have their mail.
+                 */
+                mailboxes: number;
+                /**
+                 * Format: int32
+                 * @description Limits for taking new domains. Absent: no limit. New mailboxes in domains
+                 *     that are there already are not refused.
+                 */
+                max_domains?: number | null;
+                /** Format: int32 */
+                max_mailboxes?: number | null;
                 name: string;
+                /** @description Whether the API has a key for the mail queue of this server. */
+                queue_available: boolean;
+                /** @description Where it stands, for people. */
+                region?: string | null;
                 state: components["schemas"]["MailNodeState"];
+                status: components["schemas"]["MailNodeStatus"];
+                /**
+                 * Format: int64
+                 * @description What its owner promises to it, not measured.
+                 */
+                storage_bytes?: number | null;
+                /**
+                 * Format: int64
+                 * @description Sum of what its mailboxes used when they were last looked at.
+                 */
+                used_bytes: number;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -3317,6 +3403,21 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending?: boolean | null;
         };
+        /** @description Absent fields stay as they are, `null` empties one. */
+        ChangeMailNode: {
+            /** @description In production only a public address. */
+            ipv4?: string | null;
+            ipv6?: string | null;
+            /** Format: int32 */
+            max_domains?: number | null;
+            /** Format: int32 */
+            max_mailboxes?: number | null;
+            /** @description 1 to 100 characters. */
+            region?: string | null;
+            status?: components["schemas"]["MailNodeStatus"] | null;
+            /** Format: int64 */
+            storage_bytes?: number | null;
+        };
         ChangePassword: {
             /** Format: password */
             current_password: string;
@@ -3345,6 +3446,14 @@ export interface components {
             interval: components["schemas"]["Interval"];
             /** Format: uuid */
             plan: string;
+        };
+        ChooseMailNode: {
+            /**
+             * Format: uuid
+             * @description A mail server, or `null` to leave the choice to the platform. Must be
+             *     present.
+             */
+            mail_node: string | null;
         };
         CloudflareApply: {
             /** @description From the preview. Nothing happens if the records have changed since. */
@@ -3400,8 +3509,8 @@ export interface components {
         };
         Connection: {
             /**
-             * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
-             *     the platform has not published the name of its mail server.
+             * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+             *     the permanent name of the domain if there is one, else its mail server.
              */
             servers: components["schemas"]["MailServer"][];
             /** @description The user name for all of them. */
@@ -3660,6 +3769,11 @@ export interface components {
         /** @enum {string} */
         DocumentKind: "invoice" | "credit_note" | "receipt_voucher" | "refund_voucher";
         Domain: {
+            /**
+             * @description Ownership is proven, and the platform still has to find a place for the
+             *     domain. Its owner has nothing to do.
+             */
+            being_prepared: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -3713,11 +3827,23 @@ export interface components {
             unknown_mailboxes?: number | null;
             /** Format: date-time */
             verified_at?: string | null;
+            /**
+             * Format: uuid
+             * @description The mail server that an administrator chose before there was one. Only
+             *     for the platform.
+             */
+            wanted_mail_node?: string | null;
         };
-        /** @description Each domain counts once, except for `problems`. */
+        /** @description Each domain counts once, except for `problems` and `being_prepared`. */
         DomainCounts: {
             /** Format: int64 */
             active: number;
+            /**
+             * Format: int64
+             * @description Those of the pending ones that are proven and wait for a mail server with
+             *     room. They are repeated until there is one.
+             */
+            being_prepared: number;
             /** Format: int64 */
             deleting: number;
             /** Format: int64 */
@@ -4086,6 +4212,11 @@ export interface components {
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_Domain: {
             data: {
+                /**
+                 * @description Ownership is proven, and the platform still has to find a place for the
+                 *     domain. Its owner has nothing to do.
+                 */
+                being_prepared: boolean;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: uuid */
@@ -4139,6 +4270,12 @@ export interface components {
                 unknown_mailboxes?: number | null;
                 /** Format: date-time */
                 verified_at?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The mail server that an administrator chose before there was one. Only
+                 *     for the platform.
+                 */
+                wanted_mail_node?: string | null;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -4242,18 +4379,53 @@ export interface components {
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_MailNode: {
             data: {
+                /** Format: int64 */
+                domains: number;
                 /**
                  * Format: date-time
                  * @description First of the failed checks in a row, only while the state is `down`. At
                  *     most 30 days back, because older checks are deleted.
                  */
                 down_since?: string | null;
+                /** @description Whether one more domain fits into the limits. */
+                has_room: boolean;
                 hostname: string;
                 /** Format: uuid */
                 id: string;
+                /** @description Public addresses, for our own DNS entries. */
+                ipv4?: string | null;
+                ipv6?: string | null;
                 last_check?: components["schemas"]["MailNodeCheck"] | null;
+                /**
+                 * Format: int64
+                 * @description Also deleted ones that still have their mail.
+                 */
+                mailboxes: number;
+                /**
+                 * Format: int32
+                 * @description Limits for taking new domains. Absent: no limit. New mailboxes in domains
+                 *     that are there already are not refused.
+                 */
+                max_domains?: number | null;
+                /** Format: int32 */
+                max_mailboxes?: number | null;
                 name: string;
+                /** @description Whether the API has a key for the mail queue of this server. */
+                queue_available: boolean;
+                /** @description Where it stands, for people. */
+                region?: string | null;
                 state: components["schemas"]["MailNodeState"];
+                status: components["schemas"]["MailNodeStatus"];
+                /**
+                 * Format: int64
+                 * @description What its owner promises to it, not measured.
+                 */
+                storage_bytes?: number | null;
+                /**
+                 * Format: int64
+                 * @description Sum of what its mailboxes used when they were last looked at.
+                 */
+                used_bytes: number;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -4716,19 +4888,150 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending: boolean;
         };
+        MailName: {
+            /** Format: date-time */
+            changed_at: string;
+            /** Format: date-time */
+            checked_at?: string | null;
+            /**
+             * Format: uuid
+             * @description Absent for the list of all mail servers.
+             */
+            domain?: string | null;
+            domain_name?: string | null;
+            /**
+             * @description `in_the_way`: another entry at this name has to go first. `refused`: by
+             *     Cloudflare.
+             */
+            error?: string | null;
+            /**
+             * Format: date-time
+             * @description Since when DNS cannot be asked; `state` is older than that.
+             */
+            failing_since?: string | null;
+            /** @description What is there instead. */
+            found: string[];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mail_node?: string | null;
+            name: string;
+            state?: components["schemas"]["RecordState"] | null;
+            type: components["schemas"]["MailNameType"];
+            /** @description Absent: the entry is being removed. */
+            value?: string | null;
+        };
+        /** @description The entries in the DNS zone of the platform. */
+        MailNames: {
+            /**
+             * @description The platform writes the entries at Cloudflare. If not, a person has to make
+             *     exactly those in the list, and change them when a domain moves.
+             */
+            automatic: boolean;
+            /**
+             * Format: date-time
+             * @description When the whole zone was last compared.
+             */
+            compared_at?: string | null;
+            entries: components["schemas"]["MailName"][];
+            /**
+             * @description Why the last request to Cloudflare failed. It is repeated, and mail is not
+             *     affected.
+             */
+            last_error?: string | null;
+            /**
+             * Format: date-time
+             * @description When the worker last worked out what must exist. It does so every few
+             *     seconds.
+             */
+            last_run_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When Cloudflare last did what we asked for.
+             */
+            last_success_at?: string | null;
+            /**
+             * @description Mail servers in use without a public address. Their domains get no
+             *     permanent name.
+             */
+            nodes_without_address: string[];
+            /**
+             * Format: int64
+             * @description How many of them are not right, or not looked up yet.
+             */
+            problems: number;
+            /**
+             * Format: int64
+             * @description How many entries there are.
+             */
+            total: number;
+            /**
+             * Format: int32
+             * @description Entries with our comment at Cloudflare that the platform does not know. It
+             *     leaves them alone.
+             */
+            unknown_entries: number;
+            /**
+             * @description Below it every domain has a permanent name. Absent: customers publish the
+             *     name of the mail server, and domains cannot move.
+             */
+            zone?: string | null;
+        };
+        /** @description The state is the same on every page. */
+        MailNamesPage: {
+            data: components["schemas"]["MailNames"];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        MailNameType: "A" | "AAAA" | "TXT";
         MailNode: {
+            /** Format: int64 */
+            domains: number;
             /**
              * Format: date-time
              * @description First of the failed checks in a row, only while the state is `down`. At
              *     most 30 days back, because older checks are deleted.
              */
             down_since?: string | null;
+            /** @description Whether one more domain fits into the limits. */
+            has_room: boolean;
             hostname: string;
             /** Format: uuid */
             id: string;
+            /** @description Public addresses, for our own DNS entries. */
+            ipv4?: string | null;
+            ipv6?: string | null;
             last_check?: components["schemas"]["MailNodeCheck"] | null;
+            /**
+             * Format: int64
+             * @description Also deleted ones that still have their mail.
+             */
+            mailboxes: number;
+            /**
+             * Format: int32
+             * @description Limits for taking new domains. Absent: no limit. New mailboxes in domains
+             *     that are there already are not refused.
+             */
+            max_domains?: number | null;
+            /** Format: int32 */
+            max_mailboxes?: number | null;
             name: string;
+            /** @description Whether the API has a key for the mail queue of this server. */
+            queue_available: boolean;
+            /** @description Where it stands, for people. */
+            region?: string | null;
             state: components["schemas"]["MailNodeState"];
+            status: components["schemas"]["MailNodeStatus"];
+            /**
+             * Format: int64
+             * @description What its owner promises to it, not measured.
+             */
+            storage_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Sum of what its mailboxes used when they were last looked at.
+             */
+            used_bytes: number;
         };
         MailNodeCheck: {
             /** Format: date-time */
@@ -4747,8 +5050,16 @@ export interface components {
             /** Format: int32 */
             response_ms?: number | null;
         };
+        /**
+         * @description `up`, `down` and `unknown` only count servers that work for customers, so also
+         *     `draining` ones.
+         */
         MailNodeCounts: {
             down: number;
+            /** @description Whatever their state is: somebody is working on them. */
+            maintenance: number;
+            /** @description Wait for a person to put them to use. */
+            new: number;
             /** @description Not checked lately. */
             unknown: number;
             up: number;
@@ -4760,6 +5071,11 @@ export interface components {
         MailNodeFailure: "unauthorized" | "forbidden" | "not_found" | "conflict" | "invalid_input" | "in_use" | "busy" | "unavailable" | "protocol";
         /** @enum {string} */
         MailNodeState: "up" | "down" | "unknown";
+        /**
+         * @description What an administrator uses a mail server for. A removed one is not shown.
+         * @enum {string}
+         */
+        MailNodeStatus: "new" | "active" | "maintenance" | "draining";
         /** @enum {string} */
         MailProtocol: "imap" | "pop3" | "smtp";
         MailQueue: {
@@ -5772,10 +6088,12 @@ export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
+export type ChangeMailNode = components['schemas']['ChangeMailNode'];
 export type ChangePassword = components['schemas']['ChangePassword'];
 export type ChangePlan = components['schemas']['ChangePlan'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
 export type Choice = components['schemas']['Choice'];
+export type ChooseMailNode = components['schemas']['ChooseMailNode'];
 export type CloudflareApply = components['schemas']['CloudflareApply'];
 export type CloudflareChange = components['schemas']['CloudflareChange'];
 export type CloudflareChangeAction = components['schemas']['CloudflareChangeAction'];
@@ -5855,11 +6173,16 @@ export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
+export type MailName = components['schemas']['MailName'];
+export type MailNames = components['schemas']['MailNames'];
+export type MailNamesPage = components['schemas']['MailNamesPage'];
+export type MailNameType = components['schemas']['MailNameType'];
 export type MailNode = components['schemas']['MailNode'];
 export type MailNodeCheck = components['schemas']['MailNodeCheck'];
 export type MailNodeCounts = components['schemas']['MailNodeCounts'];
 export type MailNodeFailure = components['schemas']['MailNodeFailure'];
 export type MailNodeState = components['schemas']['MailNodeState'];
+export type MailNodeStatus = components['schemas']['MailNodeStatus'];
 export type MailProtocol = components['schemas']['MailProtocol'];
 export type MailQueue = components['schemas']['MailQueue'];
 export type MailServer = components['schemas']['MailServer'];
@@ -7846,6 +8169,95 @@ export interface operations {
             };
         };
     };
+    put_domains_id_mail_node: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseMailNode"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DomainDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     post_domains_id_restore: {
         parameters: {
             query?: never;
@@ -8302,6 +8714,64 @@ export interface operations {
             };
         };
     };
+    get_mail_names: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description Only entries that are not right, or not looked up yet. */
+                problems?: boolean;
+                /** @description Part of the name or of that of the domain, in any case. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailNamesPage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mail_nodes: {
         parameters: {
             query?: never;
@@ -8357,6 +8827,162 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_mail_nodes_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_mail_nodes_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMailNode"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailNode"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

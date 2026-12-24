@@ -65,6 +65,7 @@ actions! {
     DomainClaimExpired = "domain.claim_expired", "admin";
     DomainSuspended = "domain.suspended", "admin";
     DomainRestored = "domain.restored", "admin";
+    DomainMailNodeChosen = "domain.mail_node_chosen", "admin";
     DomainDeletionRequested = "domain.deletion_requested", "admin";
     DomainDeleted = "domain.deleted", "admin";
     // Written before Cloudflare is asked.
@@ -117,6 +118,8 @@ actions! {
     BrandBlocked = "brand.blocked", "admin";
     BrandUnblocked = "brand.unblocked", "admin";
     SupportContactChanged = "support_contact.changed", "admin";
+    MailNodeChanged = "mail_node.changed", "admin";
+    MailNodeRemoved = "mail_node.removed", "admin";
     MailQueueViewed = "mail_queue.viewed", "admin";
     // Written before the mail server is asked, so they say "requested".
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";

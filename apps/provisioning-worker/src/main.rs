@@ -1,12 +1,13 @@
 //! Provisioning worker: brings the mail servers into the state that the database
-//! asks for. The only process that always has keys to change domains and mailboxes.
+//! asks for, and keeps our own DNS entries. The only process that always has keys to
+//! change domains and mailboxes.
 
 use std::{sync::Arc, time::Duration};
 
-use resellermail_dns::{DnsSettings, Resolver};
-use resellermail_domains::{Pace, Worker};
+use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
+use resellermail_domains::{Names, Pace, Worker};
 use resellermail_mail_engine::StalwartEngine;
-use resellermail_provisioning_worker::{Workers, work};
+use resellermail_provisioning_worker::{Workers, work, work_on_names};
 use resellermail_rbac::Db;
 
 const IDLE: Duration = Duration::from_secs(2);
@@ -35,7 +36,18 @@ async fn main() -> anyhow::Result<()> {
                 mailboxes: resellermail_mailboxes::Worker::new(db.clone(), engine, name),
             });
         }
-        Ok(work(nodes, IDLE))
+        let own = &settings.mail_names;
+        let cloudflare = match own.cloudflare_token.clone() {
+            Some(token) => Some((Cloudflare::new(&settings.dns.cloudflare_url)?, token)),
+            None => None,
+        };
+        let names = Names::new(db, resolver, own.zone.clone(), cloudflare);
+        Ok(async move {
+            tokio::select! {
+                ended = work(nodes, IDLE) => ended,
+                () = work_on_names(&names, IDLE) => Ok(()),
+            }
+        })
     })
     .await
 }

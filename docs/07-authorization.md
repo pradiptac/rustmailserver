@@ -121,7 +121,7 @@ Only administrators may call it, in a session of their own. Every change is audi
 
 - **Ownership first.** A name is only a claim until a random value, different for each claim, is found in its DNS. Only then does it reach the mail server. Otherwise anyone could add a large mail provider's domain and receive what our other customers send there.
 - **A claim blocks nobody.** The first proof wins; a later one is shown as `name_taken` and changes nothing.
-- **Names of the platform** (portals, webmail, the domain of the brands, mail node and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
+- **Names of the platform** (portals, webmail, the domain of the brands, all mail servers, the zone of the permanent names and those in `RM__DNS__RESERVED_NAMES`, with everything below) cannot be added.
 - **Suspension** follows the authority rule above. It also covers deletion: whoever cannot lift a suspension cannot delete the domain either, because adding it again would lift it. A customer can neither suspend nor restore.
 - **A suspended or closed customer** gets no new domain, and its claims rest. Its active domains stay on the mail server; what happens to the mail is decided per mailbox, see [above](#status-of-a-tenant).
 

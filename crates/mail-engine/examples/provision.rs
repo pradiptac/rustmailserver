@@ -30,7 +30,10 @@ async fn main() -> anyhow::Result<()> {
     println!("domain  {} created={}", domain.value.name, domain.created);
     let account = engine
         .create_account(CreateAccountRequest {
-            domain_id: domain.value.id.clone(),
+            domain: DomainRef {
+                id: domain.value.id.clone(),
+                owner_ref,
+            },
             local_part,
             password: std::env::var("MAILBOX_PASSWORD")
                 .context("MAILBOX_PASSWORD is not set")?

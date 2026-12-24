@@ -18,7 +18,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `configure_account` | `x:Account/get`, which also returns `usedDiskQuota` and `credentials` without secrets, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases` |
 | `set_password` | patch `credentials/<slot>/secret`, and all other slots to `null`; with `TwoStep::Remove` also `credentials/<slot>/otpUrl` |
 | `revoke_app_passwords` | patch the slots of type `AppPassword` and `ApiKey` to `null` |
-| `delete_account` | `x:Account/set` destroy |
+| `delete_account` | `x:Account/set` destroy. Success also if the mailbox is gone, but only on the server that has its domain; a wrong ID is an error |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
 
@@ -37,7 +37,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Lists are objects** keyed by position (`{"0": ...}`). Arrays are refused.
 - **Creation is not idempotent**, but a duplicate returns `primaryKeyViolation` with the existing ID. The engine looks up, creates, and looks up again when the answer was lost. Forwarding addresses cannot be searched exactly, so there the engine uses the ID in the refusal.
 - **Ownership marker.** The `description` of a domain or forwarding address holds `resellermail:<platform ID>`. A retry recognises its own object; one with another marker is a conflict and is never touched. A mailbox has the marker only until its first settings, because its `description` is the display name that people see. From then on the platform knows its ID.
-- **IDs are used again.** The server gives the ID of a deleted account to a new one. Every call for a mailbox therefore compares the address first, so that no password or deletion reaches someone else's mailbox.
+- **IDs are used again.** The server gives the ID of a deleted account to a new one. Every call for a mailbox therefore compares the address first, so that no password or deletion reaches someone else's mailbox. Two servers also use the same IDs for different objects. Whatever happens in a domain (switching it, creating or listing its mailboxes, forwarding addresses) therefore reads the marker of the domain first; a foreign one is a conflict, and nothing is changed.
 - **Passwords** are accepted as an Argon2id hash, so the platform never has to hand over the password itself.
 - **A new password or any change of permissions closes all open connections** of the mailbox, also those of other protocols. The engine therefore compares first and patches only what differs.
 - **A reset with only the secret is not enough:** app passwords would keep working. The engine removes them, and API keys, in the same patch. OAuth tokens end with the password. The live test keeps both.
@@ -52,7 +52,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **A disabled domain** (`enable: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
 - **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so the worker waits for both before a customer sees the records. Until the customer publishes them, receivers see failing signatures. Mailboxes can therefore send only after SPF and all DKIM keys were right once.
 - **DKIM keys are not replaced by themselves.** Stalwart does that every 90 days only when it publishes DNS itself, which we do not use. Published records stay valid.
-- **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `v=spf1 mx ~all` and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.
+- **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `~all` in SPF (see [09](09-provisioning-workflow.md#permanent-names-phase-8)) and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
 - **Settings such as routes and sending limits** take effect when the server restarts.
 - **Five SMTP connections per second** are accepted from one IP address, whatever is sent in them, and **10 messages in one connection** (then `452 4.4.5`). JMAP is not affected, so the webmail needs no exception.

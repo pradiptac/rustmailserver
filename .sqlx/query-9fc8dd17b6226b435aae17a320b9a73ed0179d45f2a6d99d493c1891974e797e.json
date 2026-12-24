@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domain_dns_records\n             SET state = coalesce(state, 'provider_failure'),\n                 failing_since = coalesce(failing_since, now())\n             WHERE domain_id = $1 AND purpose = $2 AND name = $3 AND value = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fc8dd17b6226b435aae17a320b9a73ed0179d45f2a6d99d493c1891974e797e"
+}
