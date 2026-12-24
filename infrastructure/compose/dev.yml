@@ -18,8 +18,6 @@ x-rust: &rust
     migrate: { condition: service_completed_successfully }
 
 x-rust-env: &rust-env
-  # The zone of the permanent names, see docs/10-docker-deployment.md.
-  RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
   RM__ENVIRONMENT: development
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
   RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
@@ -198,6 +196,8 @@ services:
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_QUEUE_KEY:-}
       RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_QUEUE_KEY:-}
+      # Only reserved for us here.
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
       # Checks what Razorpay reports. Without it, nothing can be paid online.
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
@@ -217,6 +217,9 @@ services:
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
       RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_API_KEY:-}
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
+      # Can redirect the mail of all customers, so no other process gets it.
+      RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]

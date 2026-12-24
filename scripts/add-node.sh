@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sets up mail servers, and tells all of them about each other. Safe to run again.
 #   scripts/add-node.sh node02 [more names]
+#   scripts/add-node.sh --check     only looks at the certificates of all servers
 # See "A further mail server" in docs/10-docker-deployment.md.
 #
 # .mail-nodes has one line for each mail server, also for those that exist:
@@ -17,7 +18,10 @@
 #                     Without it, you are asked to do it.
 #   MAIL_TRUSTED      addresses and networks of our own processes
 #   MAIL_MOVE_FROM    network of the move worker. Without it, it gets no keys.
-#   MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers
+#   MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers. Each
+#                     has to cover the public name, and with MAIL_NAMES_ZONE (also
+#                     read from .env) every name in that zone.
+#   MAIL_AUTHORITY    certificate of the authority, if it is not a public one
 #   STALWART_DB_HOST, STALWART_DB_PORT, STALWART_PLATFORM_DOMAIN
 #   DEV_RELAY, DEV_DNS  development: the mail catcher, and the DNS server
 set -euo pipefail
@@ -25,8 +29,7 @@ cd "$(dirname "$0")/.."
 umask 077
 
 fail() { echo "$*" >&2; exit 1; }
-(($#)) || fail "Usage: scripts/add-node.sh <name>..."
-: "${STALWART_RECOVERY_PASSWORD:?}"
+(($#)) || fail "Usage: scripts/add-node.sh <name>... | --check"
 [[ -f .mail-nodes ]] || fail "Describe the mail servers in .mail-nodes first, see the top of this script."
 
 declare -A url host address inside
@@ -37,7 +40,48 @@ while read -r name at public addresses within rest; do
   [[ -z "${url[$name]:-}" ]] || fail ".mail-nodes: $name is there twice"
   names+=("$name") url[$name]="$at" host[$name]="$public" address[$name]="$addresses" inside[$name]="${within:-$at}"
 done < .mail-nodes
+
+zone="${MAIL_NAMES_ZONE:-$(sed -n 's/^MAIL_NAMES_ZONE=//p' .env 2>/dev/null || true)}"
+# What is wrong with the certificate on standard input for this server. Mail
+# programs of customers connect to <code>.<zone>, and any domain can move here.
+problems() { # name
+  local pem wanted chain=(-CApath /etc/ssl/certs)
+  [[ -z "${MAIL_AUTHORITY:-}" ]] || chain=(-CAfile "$MAIL_AUTHORITY")
+  pem="$(cat)"
+  openssl x509 -noout <<<"$pem" 2>/dev/null || { echo "$1 shows no certificate"; return; }
+  for wanted in "${host[$1]}" ${zone:+"any-code.$zone"}; do
+    openssl x509 -noout -checkhost "$wanted" <<<"$pem" | grep -q ' does match ' ||
+      echo "The certificate of $1 does not cover ${wanted/#any-code./*.}"
+  done
+  openssl x509 -noout -checkend 0 <<<"$pem" >/dev/null || echo "The certificate of $1 has expired"
+  openssl verify "${chain[@]}" -untrusted <(echo "$pem") <(echo "$pem") >/dev/null 2>&1 ||
+    echo "The certificate of $1 is not from an authority that mail programs know"
+}
+# As a mail program sees it.
+shown() { # name
+  local ask="${host[$1]}"
+  [[ -z "$zone" ]] || ask="any-code.$zone"
+  { timeout 10 openssl s_client -showcerts -connect "${address[$1]%%,*}:465" -servername "$ask" </dev/null 2>/dev/null || true; } |
+    sed -n '/^-----BEGIN CERT/,/^-----END CERT/p'
+}
+check() {
+  local name found=""
+  for name in "${names[@]}"; do found+="$(shown "$name" | problems "$name")"$'\n'; done
+  grep . <<<"$found" >&2 || { echo "The certificates of all mail servers cover${zone:+ *.$zone and} their names."; return; }
+  [[ -z "$zone" ]] || echo "Customers cannot use the permanent names in $zone yet. See docs/10-docker-deployment.md." >&2
+  return 1
+}
+if [[ "$1" == --check ]]; then check; exit; fi
+
+: "${STALWART_RECOVERY_PASSWORD:?}"
 for name in "$@"; do [[ -n "${url[$name]:-}" ]] || fail "$name is not in .mail-nodes"; done
+# Before anything changes.
+if [[ -n "${MAIL_CERTIFICATES:-}" ]]; then
+  for name in "${names[@]}"; do
+    wrong="$(problems "$name" < "$MAIL_CERTIFICATES/$name.crt")"
+    [[ -z "$wrong" ]] || fail "$wrong"
+  done
+fi
 
 # Settings of node01 have the names from the time when it was the only one.
 prefix() { [[ "$1" == node01 ]] && echo STALWART || echo "STALWART_${1^^}"; }
@@ -110,6 +154,8 @@ for name in "$@"; do
     store .env.move <<<"RM__MOVE_NODES__${name^^}__BASE_URL=${inside[$name]}"$'\n'"$keys"
   fi
 done
+# Not an error yet: the certificate may come later.
+check || true
 if [[ -z "${MAIL_RESTART:-}" ]]; then
   echo
   echo "Now start all mail servers without STALWART_RECOVERY_ADMIN, and our processes"

@@ -49,6 +49,8 @@ The HTTP port of Stalwart believes the `X-Forwarded-For` header, so whoever reac
 
 The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`, the billing worker `api.razorpay.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
 
+**Permanent names** are optional: `MAIL_NAMES_ZONE` and `MAIL_NAMES_CLOUDFLARE_TOKEN` in `.env`, see [below](#zone-for-the-permanent-names).
+
 **Razorpay** is optional: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (billing worker only) and `RAZORPAY_WEBHOOK_SECRET` (API only) in `.env`, see [13](13-billing.md#setting-it-up). Razorpay cannot reach a development machine; the worker then finds payments by asking, within minutes.
 
 The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. Configuration refuses plain HTTP when it is `production`, as well as a portal address without HTTPS and SMTP without TLS.
@@ -71,6 +73,22 @@ The API, the notification worker and the billing worker need all six and do not 
 `{brand}` is written like this and replaced by the platform. **Upgrade from 0.7:** these replace `RM__AUTH__PORTAL_URL` and `RM__EMAILS__PORTAL_URL`. Remove both; while one is set, the programs stop with a message that says so.
 
 Names below the domain of the brands that are in use, such as those in `RM__DNS__RESERVED_NAMES` and the mail node, cannot become a brand. Put every other name you use there into `RM__DNS__RESERVED_NAMES` before resellers can choose addresses.
+
+## Zone for the permanent names
+
+A domain that serves nothing else, such as `mailzone.example`, for what is described in [09](09-provisioning-workflow.md#permanent-names-phase-8).
+
+| Setting | Process | Notes |
+|---|---|---|
+| `RM__MAIL_NAMES__ZONE` | API and provisioning worker | Lower case. Absent: customers publish the name of their server |
+| `RM__MAIL_NAMES__CLOUDFLARE_TOKEN` | Provisioning worker only | `Zone: Read` and `DNS: Edit` for this zone only. The API does not start with it. Absent: a person makes the entries |
+
+- **Before you set it,** enter the public addresses of all mail servers. `GET /mail-names` names those without.
+- **One platform per zone.** Two would overwrite each other's list for SPF.
+- **Check how many records your plan at Cloudflare allows.** Each domain needs one or two.
+- **Certificate:** mail programs connect to `<code>.<zone>`, so **every** mail server needs a certificate for `*.<zone>` before customers use the names. `scripts/add-node.sh --check` asks all servers as a mail program would, and says which names are not covered. See [below](#a-further-mail-server).
+- **By hand with one server,** a wildcard `*.<zone>` with its addresses covers all domains.
+- **Changing or removing the zone** asks all customers to change their records again. Entries of the former zone stay at Cloudflare; remove them when nobody uses them any more.
 
 ## Webmail
 
@@ -129,11 +147,11 @@ Bulwark handles mail from strangers in the browser, so install security releases
 
 1. **Name:** letters and digits, such as `node02`. It never changes: it is part of the settings, the name in the platform, and the name of the route on the other servers.
 2. **Start** the server with a database of its own (`stalwart_mail_<name>`). The script creates database and role with `MAIL_PSQL`, or says which SQL to run. Set `STALWART_RECOVERY_ADMIN=recovery:<password>` on **all** mail servers meanwhile, and publish no HTTP port.
-3. **Certificate:** the own name of the server and `*.<zone>`, where the zone is `RM__MAIL_NAMES__ZONE`. Get it with the DNS challenge, with a private key of its own on each server, so that a stolen key can be replaced on one server only. Put `<name>.crt` and `<name>.key` into the folder `MAIL_CERTIFICATES`; the script installs them. Run it again after each renewal.
+3. **Certificate:** the own name of the server and `*.<zone>`, where the zone is `RM__MAIL_NAMES__ZONE`. The script refuses a certificate that does not cover both, and at the end shows what the servers really present. Get it with the DNS challenge, with a private key of its own on each server, so that a stolen key can be replaced on one server only. Put `<name>.crt` and `<name>.key` into the folder `MAIL_CERTIFICATES`; the script installs them. Run it again after each renewal.
 4. **Describe all servers** in `.mail-nodes`, one line each (see the top of the script), and run it with `STALWART_RECOVERY_PASSWORD`, `MAIL_TRUSTED`, `MAIL_MOVE_FROM` and `MAIL_CERTIFICATES`.
 5. **Start all mail servers without** `STALWART_RECOVERY_ADMIN`. The new keys are in `.env`: `STALWART_<NAME>_API_KEY` for the provisioning worker, `..._QUEUE_KEY` for the API, `..._MONITOR_KEY` for the monitoring worker, each as `RM__MAIL_NODES__<NAME>__API_KEY`, next to `BASE_URL` and `HOSTNAME`.
 6. **Gateway of the webmail:** add the server to `haproxy.cfg` (two places, marked there) and to its environment.
-7. Port 25 has to be open between all mail servers. Add the address of the new one to the SPF record of the zone. The reverse DNS name of the address must be the own name of the server.
+7. Port 25 has to be open between all mail servers. Enter the address of the new one in the platform, which lists it for SPF. The reverse DNS name of the address must be the own name of the server.
 
 **`.env.move`** holds two keys for each server that open every mailbox, for the move worker only: `RM__MOVE_NODES__<NAME>__BASE_URL`, `..._API_KEY` and `..._PROVISIONING_KEY`. They work from the networks in `MAIL_MOVE_FROM` only. Give the file to no other process and start the move worker only for a move.
 
@@ -152,7 +170,7 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Each mail server has a name of letters and digits, which is part of its settings: `RM__MAIL_NODES__NODE01__BASE_URL`, `..._API_KEY`. The name never changes.
-- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: customers copy it into their mail programs. It must be the name in the server's certificate.
+- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: without permanent names, customers copy it into their mail programs. It must be the name in the server's certificate.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.

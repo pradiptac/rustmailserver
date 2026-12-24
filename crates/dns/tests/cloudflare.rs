@@ -66,7 +66,12 @@ impl Respond for Fake {
         assert!(!request.url.as_str().contains(TOKEN));
         assert!(!String::from_utf8_lossy(&request.body).contains(TOKEN));
         let filter = |all: &[Value], key: &str| -> Vec<Value> {
-            let wanted = request.url.query_pairs().find(|(k, _)| k == key);
+            let pair = |key: &str| request.url.query_pairs().find(|(k, _)| k == key);
+            if let Some((_, end)) = pair("name.endswith") {
+                let below = |item: &&Value| item["name"].as_str().unwrap().ends_with(&*end);
+                return all.iter().filter(below).cloned().collect();
+            }
+            let wanted = pair(key);
             let wanted = wanted.expect("filtered by name").1.into_owned();
             all.iter()
                 .filter(|item| item["name"] == wanted)
@@ -92,6 +97,16 @@ impl Respond for Fake {
                 state
                     .records
                     .retain(|r| !deletes.iter().any(|item| item["id"] == r["id"]));
+                let mut all_posts = body["posts"].as_array().into_iter().flatten();
+                let poison = |post: &Value| post["content"] == "192.0.2.66";
+                if all_posts.any(poison) {
+                    return failure(400, 9005, "Content for A record is invalid.");
+                }
+                for patch in body["patches"].as_array().into_iter().flatten() {
+                    let found = state.records.iter_mut().find(|r| r["id"] == patch["id"]);
+                    let found = found.unwrap().as_object_mut().unwrap();
+                    found.extend(patch.as_object().unwrap().clone());
+                }
                 let mut posts = body["posts"].as_array().cloned().unwrap_or_default();
                 for post in &mut posts {
                     state.next += 1;
@@ -110,6 +125,7 @@ impl Respond for Fake {
 }
 
 struct Setup {
+    former: Vec<ExpectedRecord>,
     fake: Fake,
     server: MockServer,
     cloudflare: Cloudflare,
@@ -123,9 +139,16 @@ impl Setup {
         writes.map(|r| r.body_json().unwrap()).collect()
     }
 
+    fn known(&self) -> Known<'_> {
+        Known {
+            former: &self.former,
+            ..Known::default()
+        }
+    }
+
     async fn preview(&self, records: &[ExpectedRecord]) -> Plan {
         self.cloudflare
-            .preview(&token(), "example.test", records, &[])
+            .preview(&token(), "example.test", records, self.known())
             .await
             .unwrap()
     }
@@ -137,7 +160,14 @@ impl Setup {
         replace: &[RecordPurpose],
     ) -> Result<Plan, CloudflareError> {
         self.cloudflare
-            .apply(&token(), "example.test", records, &[], fingerprint, replace)
+            .apply(
+                &token(),
+                "example.test",
+                records,
+                self.known(),
+                fingerprint,
+                replace,
+            )
             .await
     }
 
@@ -185,6 +215,7 @@ async fn setup_with(zones: Vec<Value>, records: Vec<Value>) -> Setup {
         .await;
     let cloudflare = Cloudflare::without_proxy(&server.uri()).unwrap();
     Setup {
+        former: Vec::new(),
         fake,
         server,
         cloudflare,
@@ -478,7 +509,12 @@ async fn the_longest_visible_zone_is_used() {
     )];
     let plan = setup
         .cloudflare
-        .preview(&token(), "Mail.Shop.example.test.", &records, &[])
+        .preview(
+            &token(),
+            "Mail.Shop.example.test.",
+            &records,
+            Known::default(),
+        )
         .await
         .unwrap();
     assert_eq!(plan.zone, "shop.example.test");
@@ -490,7 +526,7 @@ async fn the_longest_visible_zone_is_used() {
     )];
     let error = setup
         .cloudflare
-        .preview(&token(), "other.test", &records, &[])
+        .preview(&token(), "other.test", &records, Known::default())
         .await;
     assert_eq!(error, Err(CloudflareError::ZoneNotFound));
 }
@@ -510,7 +546,7 @@ async fn a_zone_of_another_name_is_never_used() {
         .await;
     let result = Cloudflare::without_proxy(&server.uri())
         .unwrap()
-        .preview(&token(), "example.test", &wanted(), &[])
+        .preview(&token(), "example.test", &wanted(), Known::default())
         .await;
     assert_eq!(result, Err(CloudflareError::ZoneNotFound));
 }
@@ -543,7 +579,7 @@ async fn senseless_input_is_refused_before_any_call() {
     ] {
         let result = setup
             .cloudflare
-            .preview(&token(), domain, &records, &[])
+            .preview(&token(), domain, &records, Known::default())
             .await;
         assert!(
             matches!(result, Err(CloudflareError::Invalid(_))),
@@ -553,7 +589,7 @@ async fn senseless_input_is_refused_before_any_call() {
     for bad in ["", "with\nnewline", "with space", "ü"] {
         let result = setup
             .cloudflare
-            .preview(&bad.into(), "example.test", &wanted(), &[])
+            .preview(&bad.into(), "example.test", &wanted(), Known::default())
             .await;
         assert_eq!(result, Err(CloudflareError::Unauthorized));
     }
@@ -639,7 +675,7 @@ async fn errors_are_classified() {
                 .await;
             let error = setup
                 .cloudflare
-                .preview(&token(), "example.test", &wanted(), &[])
+                .preview(&token(), "example.test", &wanted(), Known::default())
                 .await
                 .unwrap_err();
             assert_eq!(error, expected, "{at}");
@@ -676,7 +712,7 @@ async fn a_refused_batch_changes_nothing_and_tells_no_secrets() {
 async fn an_unreachable_server_is_unavailable() {
     let closed = Cloudflare::without_proxy("http://127.0.0.1:1").unwrap();
     let error = closed
-        .preview(&token(), "example.test", &wanted(), &[])
+        .preview(&token(), "example.test", &wanted(), Known::default())
         .await;
     assert_eq!(
         error,
@@ -692,7 +728,7 @@ async fn an_unreachable_server_is_unavailable() {
         .await;
     let error = setup
         .cloudflare
-        .preview(&token(), "example.test", &wanted(), &[])
+        .preview(&token(), "example.test", &wanted(), Known::default())
         .await;
     assert_eq!(error, Err(CloudflareError::Unavailable("timed out")));
 }
@@ -757,26 +793,30 @@ async fn an_alias_to_a_right_record_stays() {
     .await;
     let records = [only(RecordPurpose::Dkim), only(RecordPurpose::Dmarc)].concat();
     let names = ["_dmarc.example.test".to_owned()];
+    let confirmed = Known {
+        confirmed: &names,
+        ..Known::default()
+    };
     let preview = setup
         .cloudflare
-        .preview(&token(), "example.test", &records, &names)
+        .preview(&token(), "example.test", &records, confirmed)
         .await
         .unwrap();
     assert_eq!(actions(&preview), [Conflict, Keep]);
     assert_eq!(preview.changes[1].existing, ["CNAME dmarc.other.test"]);
-    let apply = |names| {
+    let apply = |known| {
         let all = &RecordPurpose::ALL;
         let (cloudflare, print) = (&setup.cloudflare, &preview.fingerprint);
         let (token, records) = (token(), &records);
         async move {
             cloudflare
-                .apply(&token, "example.test", records, names, print, all)
+                .apply(&token, "example.test", records, known, print, all)
                 .await
         }
     };
     // It counts what was shown, not what has become of it since.
-    assert_eq!(apply(&[]).await, Err(CloudflareError::Changed));
-    apply(&names).await.unwrap();
+    assert_eq!(apply(Known::default()).await, Err(CloudflareError::Changed));
+    apply(confirmed).await.unwrap();
     assert_eq!(setup.ids(), ["d", "new1"]);
 }
 
@@ -805,4 +845,214 @@ async fn what_cannot_be_shown_or_kept_is_not_replaced() {
         .unwrap();
     assert_eq!(after, plan);
     assert!(setup.batches().await.is_empty());
+}
+
+/// What we asked for before the platform had names of its own.
+async fn setup_with_former(records: Vec<Value>) -> Setup {
+    Setup {
+        former: vec![
+            record(RecordPurpose::Mx, "example.test", "10 mail.old.test"),
+            record(RecordPurpose::Spf, "example.test", "v=spf1 mx ~all"),
+        ],
+        ..setup(records).await
+    }
+}
+
+fn permanent() -> Vec<ExpectedRecord> {
+    let spf = "v=spf1 include:_spf.names.test ~all";
+    vec![
+        record(RecordPurpose::Mx, "example.test", "10 abc.names.test"),
+        record(RecordPurpose::Spf, "example.test", spf),
+    ]
+}
+
+#[tokio::test]
+async fn our_own_earlier_values_give_way_without_consent() {
+    let site = txt("site", "example.test", "\"site-check=1\"");
+    let setup = setup_with_former(vec![
+        mx("m", "example.test", "mail.old.test", 10),
+        txt("s", "example.test", "\"v=spf1 mx ~all\""),
+        site,
+    ])
+    .await;
+    let plan = setup.preview(&permanent()).await;
+    assert_eq!(actions(&plan), [Add, Add]);
+    assert_eq!(plan.changes[0].existing, ["10 mail.old.test"]);
+    let done = setup.apply(&permanent(), &plan.fingerprint, &[]).await;
+    assert_eq!(actions(&done.unwrap()), [Keep, Keep]);
+    assert_eq!(setup.ids(), ["site", "new1", "new2"]);
+
+    // The new one is there already, the old one only left behind.
+    let left = setup_with_former(vec![
+        mx("m", "example.test", "mail.old.test", 10),
+        mx("n", "example.test", "abc.names.test", 10),
+    ])
+    .await;
+    let records = [permanent()[0].clone()];
+    let plan = left.preview(&records).await;
+    left.apply(&records, &plan.fingerprint, &[]).await.unwrap();
+    assert_eq!(left.ids(), ["n"]);
+}
+
+#[tokio::test]
+async fn what_customers_made_themselves_still_needs_consent() {
+    let setup = setup_with_former(vec![
+        mx("m", "example.test", "mail.old.test", 10),
+        mx("f", "example.test", "mail.other.test", 20),
+        // With the other mail server, `mx` means more than ours.
+        txt("s", "example.test", "\"v=spf1 mx ~all\""),
+    ])
+    .await;
+    let plan = setup.preview(&permanent()).await;
+    assert_eq!(actions(&plan), [Conflict, Conflict]);
+    let merged = "v=spf1 mx include:_spf.names.test ~all";
+    assert_eq!(plan.changes[1].value, merged);
+    setup
+        .apply(&permanent(), &plan.fingerprint, &[])
+        .await
+        .unwrap();
+    assert_eq!(setup.ids(), ["m", "f", "s"]);
+
+    // Senders were added to our value, so it is no longer ours.
+    let spf = "\"v=spf1 mx include:other.test ~all\"";
+    let more = setup_with_former(vec![txt("s", "example.test", spf)]).await;
+    assert_eq!(actions(&more.preview(&permanent()).await), [Add, Conflict]);
+}
+
+const NAMES: &str = "names.test";
+const MARK: &str = "Managed by the mail platform, do not change";
+
+async fn names(records: Vec<Value>) -> Setup {
+    setup_with(vec![zone("z1", NAMES, "active")], records).await
+}
+
+fn own(name: &str, kind: OwnType, value: Option<&str>) -> OwnEntry {
+    OwnEntry {
+        name: format!("{name}.{NAMES}"),
+        kind,
+        value: value.map(Into::into),
+    }
+}
+
+fn entry(id: &str, name: &str, kind: &str, content: &str, comment: Option<&str>) -> Value {
+    json!({"id": id, "type": kind, "name": format!("{name}.{NAMES}"), "content": content,
+        "ttl": 60, "proxied": false, "comment": comment})
+}
+
+impl Setup {
+    async fn place(&self, entries: &[OwnEntry], complete: bool) -> Placement {
+        self.cloudflare
+            .place(&token(), NAMES, entries, complete)
+            .await
+            .unwrap()
+    }
+    /// ID, name, content.
+    fn there(&self) -> Vec<[String; 3]> {
+        let state = self.fake.0.lock().unwrap();
+        let text = |r: &Value, key: &str| r[key].as_str().unwrap().to_owned();
+        let of = |r| ["id", "name", "content"].map(|key| text(r, key));
+        state.records.iter().map(of).collect()
+    }
+}
+
+#[tokio::test]
+async fn own_entries_are_created_changed_and_deleted() {
+    use OwnType::{A, Aaaa, Txt};
+    let setup = names(vec![]).await;
+    let spf = "v=spf1 ip4:192.0.2.1 -all";
+    let mut wanted = vec![
+        own("one", A, Some("192.0.2.1")),
+        own("one", Aaaa, Some("2001:db8::1")),
+        own("_spf", Txt, Some(spf)),
+    ];
+    let placed = setup.place(&wanted, true).await;
+    assert_eq!(placed.results, [Placed::Done; 3]);
+    let batches = setup.batches().await;
+    let posted = &batches[0]["posts"][0];
+    assert_eq!(
+        *posted,
+        json!({"type": "A", "name": "one.names.test", "content": "192.0.2.1", "ttl": 60,
+            "proxied": false, "comment": MARK})
+    );
+    assert_eq!(batches[0]["posts"][2]["content"], format!("\"{spf}\""));
+    // Nothing to do, neither for these entries nor for the zone.
+    for complete in [false, true] {
+        setup.place(&wanted, complete).await;
+    }
+    assert_eq!(setup.batches().await.len(), 1);
+
+    // The domain moves to a server without IPv6.
+    wanted[0].value = Some("192.0.2.2".into());
+    wanted[1].value = None;
+    setup.place(&wanted[..2], false).await;
+    let batches = setup.batches().await;
+    assert_eq!(batches.len(), 2, "both in one transaction");
+    let there = setup.there();
+    assert_eq!(there[0], ["new1", "one.names.test", "192.0.2.2"]);
+    assert_eq!(there.len(), 2);
+}
+
+#[tokio::test]
+async fn entries_of_others_stay_and_are_reported() {
+    use OwnType::{A, Txt};
+    let setup = names(vec![
+        entry("a", "one", "A", "198.51.100.9", None),
+        entry("b", "two", "CNAME", "www.other.test", None),
+        entry("c", "_spf", "TXT", "\"site-check=1\"", None),
+        // Made by hand, and right.
+        entry("d", "four", "A", "192.0.2.1", None),
+        // Ours, wrong, and twice.
+        entry("e", "five", "A", "192.0.2.9", Some(MARK)),
+        entry("f", "five", "A", "192.0.2.1", Some(MARK)),
+        // Ours, but unknown: a database was lost.
+        entry("g", "six", "A", "192.0.2.1", Some(MARK)),
+        entry("h", "www", "A", "192.0.2.1", None),
+    ])
+    .await;
+    let right = Some("192.0.2.1");
+    let wanted = [
+        own("one", A, right),
+        own("two", A, right),
+        own("_spf", Txt, Some("v=spf1 -all")),
+        own("four", A, right),
+        own("five", A, right),
+        own("www", A, None),
+    ];
+    let placed = setup.place(&wanted, true).await;
+    use Placed::{Done, InTheWay};
+    assert_eq!(placed.results, [InTheWay, InTheWay, Done, Done, Done, Done]);
+    assert_eq!(placed.unknown, 1);
+    assert_eq!(setup.ids(), ["a", "b", "c", "d", "f", "g", "h", "new1"]);
+    // From now on it is ours, and moves along.
+    let moved = own("four", A, Some("192.0.2.2"));
+    setup.place(&[moved], false).await;
+    let four = ["d", "four.names.test", "192.0.2.2"];
+    assert!(setup.there().contains(&four.map(Into::into)));
+}
+
+#[tokio::test]
+async fn one_refused_entry_does_not_hold_up_the_others() {
+    let setup = names(vec![]).await;
+    let mut wanted: Vec<OwnEntry> = (0..450)
+        .map(|n| own(&format!("n{n}"), OwnType::A, Some("192.0.2.1")))
+        .collect();
+    wanted[300].value = Some("192.0.2.66".into());
+    let placed = setup.place(&wanted, false).await;
+    let refused = |r: &Placed| *r == Placed::Refused;
+    assert_eq!(placed.results.iter().position(refused), Some(300));
+    assert_eq!(setup.there().len(), 449);
+    let batches = setup.batches().await;
+    assert!(batches.len() < 25, "{}", batches.len());
+    assert!(
+        batches
+            .iter()
+            .all(|b| b["posts"].as_array().unwrap().len() <= 200)
+    );
+
+    // Refused as a whole: no request for each of them.
+    let setup = names(vec![]).await;
+    setup.fake.0.lock().unwrap().refuse_batch = true;
+    let placed = setup.place(&wanted, false).await;
+    assert!(placed.results.iter().all(refused));
+    assert!(setup.batches().await.len() < 40);
 }

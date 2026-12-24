@@ -51,6 +51,9 @@ pub struct Settings {
     /// The provisioning worker looks records up, the API asks Cloudflare.
     #[serde(default)]
     pub dns: DnsSettings,
+    /// The provisioning worker, and the API without the token.
+    #[serde(default)]
+    pub mail_names: MailNamesSettings,
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
@@ -155,6 +158,51 @@ impl DnsSettings {
             .ok_or(ConfigError::Invalid(
                 "dns.resolvers must name two different resolvers",
             ))
+    }
+}
+
+/// Names of our own that customers publish, so that a domain can move to another
+/// mail server while nothing changes for its owner.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MailNamesSettings {
+    /// A domain that serves nothing else, such as `mailzone.example`. Absent:
+    /// customers publish the name of their mail server.
+    pub zone: Option<String>,
+    /// Only for the provisioning worker, and limited to this zone. Absent: people
+    /// make the entries.
+    pub cloudflare_token: Option<SecretString>,
+}
+
+impl MailNamesSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let Some(zone) = &self.zone else {
+            return if self.cloudflare_token.is_some() {
+                Err(ConfigError::Invalid(
+                    "mail_names.cloudflare_token needs mail_names.zone",
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        let label = |label: &str| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        // Leaves room for the longest name below it.
+        if zone.len() > 200
+            || !(2..=9).contains(&zone.split('.').count())
+            || !zone.split('.').all(label)
+        {
+            return Err(ConfigError::Invalid(
+                "mail_names.zone must be a domain in lower case, such as mailzone.example",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -377,6 +425,7 @@ impl Settings {
         if self.portals.is_some() || self.auth.is_some() || self.emails.is_some() {
             self.portals()?;
         }
+        self.mail_names.validate()?;
         self.razorpay.validate(production)?;
         if let Some(smtp) = &self.smtp
             && production
@@ -529,6 +578,35 @@ mod tests {
         assert!(dns("production", &local).is_err());
         let plain = [("RM__DNS__CLOUDFLARE_URL", "http://127.0.0.1")];
         assert!(dns("production", &plain).is_err());
+    }
+
+    #[test]
+    fn the_zone_of_the_mail_names_is_a_domain() {
+        let names = |extra: &[(&'static str, &'static str)]| {
+            load(&[&BASE[..], extra].concat()).map(|settings| settings.mail_names)
+        };
+        let token = ("RM__MAIL_NAMES__CLOUDFLARE_TOKEN", "hidden-token");
+        assert!(names(&[]).unwrap().zone.is_none());
+        let zone = ("RM__MAIL_NAMES__ZONE", "mail-zone.example");
+        assert!(names(&[zone]).is_ok());
+        let both = names(&[zone, token]).unwrap();
+        assert_eq!(both.zone.as_deref(), Some("mail-zone.example"));
+        assert!(both.cloudflare_token.is_some());
+        assert!(!format!("{both:?}").contains("hidden"));
+        assert!(names(&[token]).is_err());
+        for wrong in [
+            "example",
+            "Zone.example",
+            "zone.example.",
+            "a..example",
+            "-a.example",
+            "a b.example",
+        ] {
+            assert!(
+                names(&[("RM__MAIL_NAMES__ZONE", wrong)]).is_err(),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

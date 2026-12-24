@@ -8,8 +8,9 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::{
-    DnsError, ExpectedRecord, Finding, RecordState, RecordType, http,
+    DnsError, ExpectedRecord, Finding, OwnEntry, RecordState, http,
     judge::{Judgement, Verdict, judge},
+    own::judge_own,
     text,
 };
 
@@ -97,20 +98,36 @@ impl Resolver {
     /// Asks both resolvers at the same time.
     pub async fn check(&self, expected: &ExpectedRecord) -> Finding {
         let [first, second] = &self.endpoints;
-        let (first, second) = tokio::join!(self.ask(first, expected), self.ask(second, expected));
+        let kind = expected.record_type();
+        let ask = async |endpoint| {
+            self.ask(endpoint, &expected.name, (kind.as_str(), kind.code()))
+                .await
+                .map(|answers| judge(expected, &answers))
+        };
+        let (first, second) = tokio::join!(ask(first), ask(second));
         combine(first, second)
     }
 
-    /// None if the resolver gave no usable answer.
-    async fn ask(&self, endpoint: &Url, expected: &ExpectedRecord) -> Option<Judgement> {
-        match self
-            .lookup(endpoint, &expected.name, expected.record_type())
-            .await
-        {
-            Ok(answers) => Some(judge(expected, &answers)),
+    /// The same for an entry in the platform's own zone.
+    pub async fn check_own(&self, entry: &OwnEntry) -> Finding {
+        let [first, second] = &self.endpoints;
+        let kind = entry.kind;
+        let ask = async |endpoint| {
+            self.ask(endpoint, &entry.name, (kind.as_str(), kind.code()))
+                .await
+                .map(|answers| judge_own(entry, &answers))
+        };
+        let (first, second) = tokio::join!(ask(first), ask(second));
+        combine(first, second)
+    }
+
+    /// All values of the type. None if the resolver gave no usable answer.
+    async fn ask(&self, endpoint: &Url, name: &str, kind: (&str, u16)) -> Option<Vec<String>> {
+        match self.lookup(endpoint, name, kind).await {
+            Ok(answers) => Some(answers),
             Err(reason) => {
                 let resolver = endpoint.host_str().unwrap_or_default();
-                tracing::warn!(resolver, name = ?expected.name, reason, "DNS lookup failed");
+                tracing::warn!(resolver, ?name, reason, "DNS lookup failed");
                 None
             }
         }
@@ -120,12 +137,12 @@ impl Resolver {
         &self,
         endpoint: &Url,
         name: &str,
-        record_type: RecordType,
+        (kind, code): (&str, u16),
     ) -> Result<Vec<String>, &'static str> {
         let mut url = endpoint.clone();
         url.query_pairs_mut()
             .append_pair("name", name)
-            .append_pair("type", record_type.as_str());
+            .append_pair("type", kind);
         let response = self
             .http
             .get(url)
@@ -156,10 +173,10 @@ impl Resolver {
         // The resolvers follow aliases and return them next to the records.
         let answers = response.answers.into_iter();
         Ok(answers
-            .filter(|answer| answer.kind == record_type.code())
-            .map(|answer| match record_type {
-                RecordType::Txt => text::decode(&answer.data),
-                RecordType::Mx => answer.data,
+            .filter(|answer| answer.kind == code)
+            .map(|answer| match kind {
+                "TXT" => text::decode(&answer.data),
+                _ => answer.data,
             })
             .collect())
     }

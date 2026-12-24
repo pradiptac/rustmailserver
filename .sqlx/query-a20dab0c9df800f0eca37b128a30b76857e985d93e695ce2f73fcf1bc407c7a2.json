@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_names m\n             SET publish_error = r.error,\n                 publish_at = CASE WHEN r.error IS NULL THEN m.publish_at\n                                   ELSE now() + interval '10 minutes' END,\n                 published_value = CASE WHEN r.error IS NULL THEN r.value ELSE m.published_value END,\n                 works_since = CASE WHEN r.error IS NULL AND m.type <> 'TXT'\n                                    THEN coalesce(m.works_since, now()) ELSE m.works_since END,\n                 next_check_at = CASE WHEN r.error IS NULL\n                                           AND m.published_value IS DISTINCT FROM r.value\n                                      THEN now() + interval '5 seconds' ELSE m.next_check_at END\n             FROM unnest($1::uuid[], $2::text[], $3::text[]) r (id, value, error)\n             WHERE m.id = r.id AND m.value = r.value\n               AND (m.published_value IS DISTINCT FROM r.value\n                    OR m.publish_error IS DISTINCT FROM r.error OR r.error IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a20dab0c9df800f0eca37b128a30b76857e985d93e695ce2f73fcf1bc407c7a2"
+}

@@ -1,0 +1,121 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT z.zone, z.automatic, z.last_run_at, z.last_success_at, z.last_error,\n                      z.compared_at, z.unknown_entries,\n                      (SELECT count(*) FROM infrastructure.mail_names) AS \"total!\",\n                      (SELECT count(*) FROM infrastructure.mail_names m\n                       WHERE m.state IS DISTINCT FROM 'verified' OR m.publish_error IS NOT NULL\n                          OR m.value IS NULL) AS \"problems!\",\n                      ARRAY(SELECT n.name FROM infrastructure.mail_nodes n\n                            WHERE n.status <> 'removed' AND coalesce(n.ipv4, n.ipv6) IS NULL\n                            ORDER BY n.name) AS \"without_address!\"\n               FROM infrastructure.mail_zone z WHERE $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "zone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "zone"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "automatic",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "last_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "last_success_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "last_success_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "compared_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "compared_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "unknown_entries",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_zone",
+            "name": "unknown_entries"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "problems!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "without_address!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ba6167c41d8a9cc381b7e22b2122b229bceb76c707ade43a69f9582158a25bcb"
+}

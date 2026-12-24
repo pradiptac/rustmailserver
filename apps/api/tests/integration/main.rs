@@ -12,6 +12,7 @@ mod database;
 mod documents;
 mod domains;
 mod internet;
+mod mail_names;
 mod mail_nodes;
 mod mailboxes;
 mod matrix;

@@ -25,9 +25,10 @@ pub const CLOUDFLARE_API: &str = "https://api.cloudflare.com/client/v4";
 /// A page of 100 records with long TXT values stays well below.
 const MAX_BODY: usize = 4 * 1024 * 1024;
 const ZONES_PER_PAGE: usize = 50;
-const RECORDS_PER_PAGE: usize = 100;
-/// Per name. More records than this at one name are not a normal zone.
+/// For zones and for the records at one name. More are not normal.
 const MAX_PAGES: usize = 20;
+/// Records at one name: how many on a page, and how many pages.
+pub(crate) const PAGES: (usize, usize) = (100, MAX_PAGES);
 /// Each label costs a request while the zone is searched.
 pub const MAX_LABELS: usize = 10;
 const MAX_MESSAGE: usize = 300;
@@ -63,6 +64,7 @@ pub struct Change {
 pub enum ChangeAction {
     /// Already right.
     Keep,
+    /// Also when values that we asked for earlier give way to the new one.
     Add,
     /// Existing records have to go first, which needs consent.
     Conflict,
@@ -71,11 +73,22 @@ pub enum ChangeAction {
     Manual,
 }
 
+/// What the platform knows about the records of a domain.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Known<'a> {
+    /// Names whose DKIM or DMARC record public DNS already shows to be right. An
+    /// alias there leads to it and stays.
+    pub confirmed: &'a [String],
+    /// Values for MX and SPF that we asked for earlier. They give way without
+    /// consent.
+    pub former: &'a [ExpectedRecord],
+}
+
 /// Holds no credential. The token is passed to each call. Clones share their
 /// connections.
 #[derive(Clone, Debug)]
 pub struct Cloudflare {
-    http: reqwest::Client,
+    pub(crate) http: reqwest::Client,
     base: Url,
 }
 
@@ -98,28 +111,34 @@ struct ApiError {
 }
 
 #[derive(Deserialize)]
-struct ResultInfo {
+pub(crate) struct ResultInfo {
     total_pages: Option<usize>,
 }
 
 #[derive(Deserialize)]
-struct Zone {
-    id: String,
+pub(crate) struct Zone {
+    pub id: String,
     name: String,
     #[serde(default)]
     status: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
-struct Record {
-    id: String,
+pub(crate) struct Record {
+    pub id: String,
     #[serde(rename = "type")]
-    kind: String,
-    name: String,
+    pub kind: String,
+    pub name: String,
     #[serde(default)]
-    content: String,
+    pub content: String,
     #[serde(default)]
     priority: Option<u16>,
+    #[serde(default)]
+    pub ttl: Option<u32>,
+    #[serde(default)]
+    pub proxied: Option<bool>,
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -175,17 +194,16 @@ impl Cloudflare {
         Ok(Self { http, base })
     }
 
-    /// Only reads. `confirmed` are names whose DKIM or DMARC record public DNS
-    /// already shows to be right. An alias there leads to it and stays.
+    /// Only reads.
     pub async fn preview(
         &self,
         token: &SecretString,
         domain: &str,
         records: &[ExpectedRecord],
-        confirmed: &[String],
+        known: Known<'_>,
     ) -> Result<Plan, CloudflareError> {
         let (zone, wanted, existing) = self.read(token, domain, records).await?;
-        Ok(plan(&zone, &steps(&zone, &wanted, confirmed, &existing)))
+        Ok(plan(&zone, &steps(&zone, &wanted, known, &existing)))
     }
 
     /// Adds what is missing, and replaces what is in the way for the purposes
@@ -200,12 +218,12 @@ impl Cloudflare {
         token: &SecretString,
         domain: &str,
         records: &[ExpectedRecord],
-        confirmed: &[String],
+        known: Known<'_>,
         fingerprint: &str,
         replace: &[RecordPurpose],
     ) -> Result<Plan, CloudflareError> {
         let (zone, wanted, mut existing) = self.read(token, domain, records).await?;
-        let steps = steps(&zone, &wanted, confirmed, &existing);
+        let steps = steps(&zone, &wanted, known, &existing);
         let before = plan(&zone, &steps);
         if before.fingerprint != fingerprint {
             return Err(CloudflareError::Changed);
@@ -257,10 +275,7 @@ impl Cloudflare {
         );
         existing.retain(|record| !deletes.contains(&record.id));
         existing.extend(created);
-        Ok(plan(
-            &zone,
-            &self::steps(&zone, &wanted, confirmed, &existing),
-        ))
+        Ok(plan(&zone, &self::steps(&zone, &wanted, known, &existing)))
     }
 
     /// The zone, the checked records, and what exists at their names.
@@ -271,18 +286,13 @@ impl Cloudflare {
         records: &[ExpectedRecord],
     ) -> Result<(Zone, Vec<ExpectedRecord>, Vec<Record>), CloudflareError> {
         let (domain, wanted) = validate(domain, records)?;
-        // A header cannot hold anything else, and no real token does.
-        let token_text = token.expose_secret();
-        if token_text.is_empty() || !token_text.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(CloudflareError::Unauthorized);
-        }
         let zone = self.find_zone(token, &domain).await?;
         let names: BTreeSet<&str> = wanted.iter().map(|record| record.name.as_str()).collect();
         let mut existing = Vec::new();
         for name in names {
             let path = ["zones", &zone.id, "dns_records"];
             let found: Vec<Record> = self
-                .list(token, &path, ("name.exact", name), RECORDS_PER_PAGE, true)
+                .list(token, &path, ("name.exact", name), PAGES, true)
                 .await?;
             // A filter that is ignored must not widen what we touch.
             existing.extend(found.into_iter().filter(|r| same_name(&r.name, name)));
@@ -291,7 +301,16 @@ impl Cloudflare {
     }
 
     /// The longest suffix of the domain that is a zone visible to the token.
-    async fn find_zone(&self, token: &SecretString, domain: &str) -> Result<Zone, CloudflareError> {
+    pub(crate) async fn find_zone(
+        &self,
+        token: &SecretString,
+        domain: &str,
+    ) -> Result<Zone, CloudflareError> {
+        // A header cannot hold anything else, and no real token does.
+        let text = token.expose_secret();
+        if text.is_empty() || !text.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(CloudflareError::Unauthorized);
+        }
         let mut candidate = domain;
         while let Some((_, parent)) = candidate.split_once('.') {
             let zones: Vec<Zone> = self
@@ -299,7 +318,7 @@ impl Cloudflare {
                     token,
                     &["zones"],
                     ("name", candidate),
-                    ZONES_PER_PAGE,
+                    (ZONES_PER_PAGE, MAX_PAGES),
                     false,
                 )
                 .await?;
@@ -323,16 +342,16 @@ impl Cloudflare {
         Err(CloudflareError::ZoneNotFound)
     }
 
-    async fn list<T: DeserializeOwned>(
+    pub(crate) async fn list<T: DeserializeOwned>(
         &self,
         token: &SecretString,
         path: &[&str],
         filter: (&str, &str),
-        per_page: usize,
+        (per_page, max_pages): (usize, usize),
         zone_known: bool,
     ) -> Result<Vec<T>, CloudflareError> {
         let mut all = Vec::new();
-        for page in 1..=MAX_PAGES {
+        for page in 1..=max_pages {
             let (page_text, per_page_text) = (page.to_string(), per_page.to_string());
             let query = [
                 filter,
@@ -352,10 +371,14 @@ impl Cloudflare {
                 return Ok(all);
             }
         }
-        Err(CloudflareError::Protocol("too many records at one name"))
+        Err(CloudflareError::Protocol("too many records"))
     }
 
-    fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Url, CloudflareError> {
+    pub(crate) fn url(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<Url, CloudflareError> {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|()| CloudflareError::Invalid("not an API address"))?
@@ -369,7 +392,7 @@ impl Cloudflare {
 
     /// Neither bodies nor raw errors are logged or returned. `zone_known` says
     /// that the token has already proved itself.
-    async fn call<T: DeserializeOwned>(
+    pub(crate) async fn call<T: DeserializeOwned>(
         &self,
         request: RequestBuilder,
         token: &SecretString,
@@ -464,7 +487,7 @@ fn message(status: StatusCode, errors: &[ApiError], token: &SecretString) -> Str
     )
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a.trim_end_matches('.')
         .eq_ignore_ascii_case(b.trim_end_matches('.'))
 }
@@ -527,24 +550,60 @@ fn mx_parts(value: &str) -> Option<(u16, String)> {
 fn steps<'a>(
     zone: &Zone,
     wanted: &[ExpectedRecord],
-    confirmed: &[String],
+    known: Known<'_>,
     existing: &'a [Record],
 ) -> Vec<Step<'a>> {
+    // `mx` in our earlier SPF record also allows the mail server of someone else,
+    // as long as the domain has an MX record for it.
+    let foreign_mx = wanted
+        .iter()
+        .filter(|record| record.purpose == RecordPurpose::Mx)
+        .any(|ours| {
+            let ours = [std::slice::from_ref(ours), known.former].concat();
+            existing
+                .iter()
+                .filter(|record| record.kind == "MX")
+                .any(|record| !is_former(&ours, RecordPurpose::Mx, &record.value()))
+        });
+    let former: Vec<ExpectedRecord> = known
+        .former
+        .iter()
+        .filter(|old| !(foreign_mx && old.purpose == RecordPurpose::Spf))
+        .cloned()
+        .collect();
+    let known = Known {
+        former: &former,
+        ..known
+    };
     wanted
         .iter()
-        .map(|expected| {
-            let confirmed = confirmed.iter().any(|name| same_name(name, &expected.name));
-            step(zone, expected, confirmed, existing)
-        })
+        .map(|expected| step(zone, expected, known, existing))
         .collect()
+}
+
+/// Whether a published value is one that we asked for earlier. Without a word
+/// more in SPF: that would be the customer's.
+fn is_former(former: &[ExpectedRecord], purpose: RecordPurpose, value: &str) -> bool {
+    former
+        .iter()
+        .filter(|old| old.purpose == purpose)
+        .any(|old| match purpose {
+            RecordPurpose::Mx => judge::is_right(old, value),
+            RecordPurpose::Spf => old.value.eq_ignore_ascii_case(value.trim()),
+            _ => false,
+        })
 }
 
 fn step<'a>(
     zone: &Zone,
     expected: &ExpectedRecord,
-    confirmed: bool,
+    known: Known<'_>,
     existing: &'a [Record],
 ) -> Step<'a> {
+    let confirmed = known
+        .confirmed
+        .iter()
+        .any(|name| same_name(name, &expected.name));
     let here = || {
         existing
             .iter()
@@ -555,11 +614,13 @@ fn step<'a>(
     let aliases: Vec<&Record> = here()
         .filter(|record| record.kind == "CNAME" && !same_name(&expected.name, &zone.name))
         .collect();
-    let relevant: Vec<(&Record, String)> = here()
+    let (former, relevant): (Vec<_>, Vec<(&Record, String)>) = here()
         .filter(|record| record.kind == expected.record_type().as_str())
         .map(|record| (record, record.value()))
         .filter(|(_, value)| judge::is_relevant(expected, value))
-        .collect();
+        .partition(|(_, value)| {
+            is_former(known.former, expected.purpose, value) && !judge::is_right(expected, value)
+        });
     let values: Vec<String> = relevant.iter().map(|(_, value)| value.clone()).collect();
     let judged = judge::judge(expected, &values);
 
@@ -586,6 +647,7 @@ fn step<'a>(
     let shown: Vec<String> = aliases
         .iter()
         .map(|alias| alias.value())
+        .chain(former.iter().map(|(_, value)| value.clone()))
         .chain(values.iter().cloned())
         .collect();
     let existing = text::clean_all(shown.iter().map(String::as_str));
@@ -597,7 +659,7 @@ fn step<'a>(
         ChangeAction::Manual
     } else if conflict {
         ChangeAction::Conflict
-    } else if kept.is_empty() && !leads_to_it {
+    } else if kept.is_empty() && !leads_to_it || !former.is_empty() {
         ChangeAction::Add
     } else {
         ChangeAction::Keep
@@ -606,11 +668,10 @@ fn step<'a>(
         (RecordPurpose::Dmarc, Some((_, value))) if conflict => text::clean(value, MAX_MESSAGE),
         _ => judged.suggestion.unwrap_or_else(|| expected.value.clone()),
     };
-    let mut delete = if conflict {
-        aliases.clone()
-    } else {
-        Vec::new()
-    };
+    let mut delete: Vec<&Record> = former.iter().map(|(record, _)| *record).collect();
+    if conflict {
+        delete.extend(&aliases);
+    }
     if conflict && expected.purpose != RecordPurpose::Ownership {
         let stays = |record: &Record| kept.iter().any(|(kept, _)| kept.id == record.id);
         delete.extend(relevant.iter().map(|(r, _)| *r).filter(|r| !stays(r)));
@@ -627,7 +688,7 @@ fn step<'a>(
         add: kept.is_empty() && !leads_to_it,
         seen: aliases
             .into_iter()
-            .chain(relevant.iter().map(|(record, _)| *record))
+            .chain(former.iter().chain(&relevant).map(|(record, _)| *record))
             .collect(),
         delete,
     }

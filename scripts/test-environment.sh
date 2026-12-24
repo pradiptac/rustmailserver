@@ -109,8 +109,9 @@ if [[ -s .env.move ]]; then
   done < .env.move
   pass "no running process but the move worker holds a key that opens mailboxes"
 fi
-# The secrets of Razorpay are optional.
-for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET; do
+# These secrets are optional.
+for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET \
+  provisioning-worker:MAIL_NAMES_CLOUDFLARE_TOKEN; do
   service="${pair%%:*}" secret="$(value "${pair##*:}")"
   [[ -n "$secret" ]] || continue
   for other in "${!passed[@]}"; do

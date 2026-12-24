@@ -25,6 +25,27 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 - **A proven claim to a name in use** does not expire while the proof is there.
 - **A suspended domain** is switched off on the mail server, also while its deletion waits. Before each call the state there is stored as unknown, so a lost answer leads to another call. See [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).
 
+## Permanent names (Phase 8)
+
+With a zone of our own (`RM__MAIL_NAMES__ZONE`), customers publish names that never change. A domain can then move to another mail server while only our entries change.
+
+| Who | Record | Value |
+|---|---|---|
+| Customer | MX | `10 <code>.<zone>` |
+| Customer | SPF | `v=spf1 include:_spf.<zone> ~all` |
+| Platform | A, AAAA of `<code>.<zone>` | Addresses of the server in `mail_node_id`, never of another |
+| Platform | TXT of `_spf.<zone>` | Addresses of all servers that are not removed |
+
+- **Three loops** in the provisioning worker, every two seconds: write our entries, look them up, and change what customers have to publish. Only one worker writes at a time, with a lease of two minutes.
+- **The order matters.** Customers are asked for the new values only once our entries work: Cloudflare has confirmed the address, and public DNS shows the list for SPF. A new domain waits up to 20 seconds for its name; without it, it starts with the name of its server.
+- **Existing domains** show MX and SPF as `incorrect` until the owner changes them. Mail goes the old way meanwhile, `sending_since` stays and nothing is blocked. The set-up at Cloudflare replaces our earlier values without a question, and only those.
+- **We touch only our own entries,** which carry a comment. An entry with the right value is taken over. Another one at the same name stays and is reported as `in_the_way`. Entries with our comment that we do not know are counted, not deleted: after a lost database they may be all that keeps mail working.
+- **Every hour** the whole zone is compared. In between only changes are sent.
+- **A deleted domain** keeps its name for 30 days, because its MX record may still be there.
+- **Cloudflare is down:** repeated after 10 seconds, then at most every minute. Existing entries stay, so mail is not affected.
+- **A server without any address** gets no names. If its addresses are emptied, the last entries stay.
+- **Without a key** a person makes the entries from `GET /mail-names`. After a move the name leads to the old server until that person has changed it.
+
 ## Mailboxes (Phase 5)
 
 ```mermaid

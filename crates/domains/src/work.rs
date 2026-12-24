@@ -12,7 +12,11 @@ use serde_json::json;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use crate::{CLAIM_DAYS, DomainError, parse_purpose};
+use crate::{
+    CLAIM_DAYS, DomainError,
+    names::{Permanent, SPF, mx_of, permanent, spf_of},
+    parse_purpose,
+};
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
@@ -25,11 +29,9 @@ const DKIM_KEYS: usize = 2;
 /// Collects no reports and asks nobody to refuse mail: a stricter policy is
 /// right only after the owner has seen that all of their senders pass.
 const DMARC: &str = "v=DMARC1; p=none";
-/// `~all`, not the `-all` of the mail server: other services may send for the
-/// domain as well, and their mail should not be lost.
-const SPF: &str = "v=spf1 mx ~all";
 
-/// How long the worker waits for the mail server's DKIM keys within one step.
+/// How long the worker waits for the mail server's DKIM keys and for the
+/// permanent name within one step.
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
     pub keys_every: Duration,
@@ -362,7 +364,7 @@ impl Worker {
         };
         let engine_id = self.engine.create_domain(request).await?.value.id;
         let started = tokio::time::Instant::now();
-        let records = loop {
+        let mut records = loop {
             let zone = self.engine.get_domain_dns_records(&engine_id).await?;
             if let Some(records) = mail_records(&domain.name, zone) {
                 break records;
@@ -372,6 +374,19 @@ impl Worker {
             }
             tokio::time::sleep(self.pace.keys_every).await;
         };
+        // Its owner should not have to change the records soon after. Without the
+        // name they get those that work now; `Names::follow_once` changes them later.
+        loop {
+            match permanent(&self.db, domain.id).await? {
+                Permanent::Works { name, zone } => {
+                    use_permanent(&mut records, &name, &zone);
+                    break;
+                }
+                Permanent::Soon if started.elapsed() < self.pace.keys_at_most => {}
+                Permanent::Soon | Permanent::No => break,
+            }
+            tokio::time::sleep(self.pace.keys_every).await;
+        }
         let mut tx = self.db.begin_system().await?;
         let active = sqlx::query!(
             "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true
@@ -521,7 +536,8 @@ impl Worker {
     }
 }
 
-/// A failed lookup says nothing about the record, so the last result stays.
+/// A failed lookup says nothing about the record, so the last result stays. One for
+/// a value that has changed meanwhile says nothing either.
 async fn store(
     tx: &mut SystemTx,
     domain: Uuid,
@@ -533,10 +549,11 @@ async fn store(
             "UPDATE mail.domain_dns_records
              SET state = coalesce(state, 'provider_failure'),
                  failing_since = coalesce(failing_since, now())
-             WHERE domain_id = $1 AND purpose = $2 AND name = $3",
+             WHERE domain_id = $1 AND purpose = $2 AND name = $3 AND value = $4",
             domain,
             expected.purpose.as_str(),
-            expected.name
+            expected.name,
+            expected.value
         )
         .execute(tx.conn())
         .await?;
@@ -545,13 +562,14 @@ async fn store(
     sqlx::query!(
         "UPDATE mail.domain_dns_records
          SET state = $4, found = $5, suggestion = $6, checked_at = now(), failing_since = NULL
-         WHERE domain_id = $1 AND purpose = $2 AND name = $3",
+         WHERE domain_id = $1 AND purpose = $2 AND name = $3 AND value = $7",
         domain,
         expected.purpose.as_str(),
         expected.name,
         finding.state.as_str(),
         &finding.found,
-        finding.suggestion
+        finding.suggestion,
+        expected.value
     )
     .execute(tx.conn())
     .await?;
@@ -571,7 +589,7 @@ fn may_send(findings: &[(ExpectedRecord, Finding)]) -> bool {
         })
 }
 
-fn next_check(states: &[RecordState], seconds: f64) -> Duration {
+pub(crate) fn next_check(states: &[RecordState], seconds: f64) -> Duration {
     if states.contains(&RecordState::Propagating) {
         MINUTE
     } else if states.contains(&RecordState::ProviderFailure) {
@@ -580,6 +598,16 @@ fn next_check(states: &[RecordState], seconds: f64) -> Duration {
         DAY
     } else {
         patience(seconds)
+    }
+}
+
+fn use_permanent(records: &mut [ExpectedRecord], name: &str, zone: &str) {
+    for record in records {
+        match record.purpose {
+            RecordPurpose::Mx => record.value = mx_of(name),
+            RecordPurpose::Spf => record.value = spf_of(zone),
+            _ => {}
+        }
     }
 }
 

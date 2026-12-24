@@ -652,9 +652,9 @@ async fn a_mailbox_says_what_a_mail_program_needs() {
     assert_eq!(
         ports,
         [
-            &json!({"protocol": "imap", "host": "mx1.brands.test", "port": 993}),
-            &json!({"protocol": "pop3", "host": "mx1.brands.test", "port": 995}),
-            &json!({"protocol": "smtp", "host": "mx1.brands.test", "port": 465}),
+            &json!({"protocol": "imap", "host": "mail.test", "port": 993}),
+            &json!({"protocol": "pop3", "host": "mail.test", "port": 995}),
+            &json!({"protocol": "smtp", "host": "mail.test", "port": 465}),
         ]
     );
     let mailbox = get(w, &shop.reseller, &format!("mailboxes/{}", m.mailbox)).await;

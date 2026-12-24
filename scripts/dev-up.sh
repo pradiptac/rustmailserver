@@ -141,7 +141,7 @@ if ((${#incomplete[@]})); then
     echo "node01 http://$(compose port stalwart 8080) mail.platform.test $DEV_SUBNET.2.11 http://stalwart:8080"
     if [[ "${#nodes[@]}" == 2 ]]; then
       echo "node02 http://$(compose port stalwart2 8080) node02.platform.test $DEV_SUBNET.2.12 http://stalwart2:8080"
-      export DEV_DNS="$DEV_SUBNET.2.53" MAIL_CERTIFICATES=.certificates
+      export DEV_DNS="$DEV_SUBNET.2.53" MAIL_CERTIFICATES=.certificates MAIL_AUTHORITY=.certificates/ca.crt
       certificates
     fi
   } > .mail-nodes

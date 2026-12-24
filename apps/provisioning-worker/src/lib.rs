@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
+use resellermail_domains::Names;
 use resellermail_mailboxes::Lane;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
@@ -36,6 +37,16 @@ pub async fn work(nodes: Vec<Workers>, idle: Duration) -> anyhow::Result<()> {
         .await
         .context("no job loop")?
         .context("a job loop failed")
+}
+
+/// Our own DNS entries. Never ends. Lookups can be slow, so writing does not wait
+/// for them.
+pub async fn work_on_names(names: &Names, idle: Duration) {
+    let ((), (), ()) = tokio::join!(
+        repeat(idle, || names.publish_once()),
+        repeat(idle, || names.look_once()),
+        repeat(idle, || names.follow_once()),
+    );
 }
 
 fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {

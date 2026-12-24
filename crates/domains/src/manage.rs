@@ -345,7 +345,7 @@ impl Domains {
         .await?;
         let customer = resolve_customer(&mut tx, customer).await?.as_uuid();
         let name = normalize(&new.name)?;
-        if self.reserved.contains(&name) {
+        if self.reserved.contains(&name) || self.is_mail_server(&name).await? {
             return Err(DomainError::Invalid {
                 field: "name",
                 message: "This name belongs to the platform.",
