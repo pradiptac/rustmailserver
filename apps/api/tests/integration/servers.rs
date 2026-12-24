@@ -567,7 +567,7 @@ async fn the_domains_of_a_server_are_listed_only_for_the_platform() {
 
     // The same answer for a server that exists and for one that does not.
     let master = w.reseller(None).await;
-    let reseller = w.user(Home::Master(master), "MASTER_ADMIN").await;
+    let reseller = w.user(Home::Master(master), "MASTER_RESELLER").await;
     let reseller = w.sign_in(&reseller).await;
     for token in [&token, &reseller] {
         let mut answers = Vec::new();
