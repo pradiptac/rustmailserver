@@ -2,6 +2,7 @@
 //! integration tests can run the loop.
 
 pub mod conditions;
+pub mod hooks;
 
 use std::{
     sync::Arc,

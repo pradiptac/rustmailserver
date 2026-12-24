@@ -2,7 +2,7 @@
 
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, Nonce, RandomizedNonceKey},
-    digest, hmac, rand,
+    constant_time, digest, hmac, rand,
 };
 use base64::{Engine, engine::general_purpose::STANDARD, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
@@ -108,6 +108,21 @@ pub fn is_hmac_sha256(key: &SecretString, message: &[u8], signature: &str) -> bo
     hmac::verify(&key, message, &tag).is_ok()
 }
 
+/// The same with a `signature` in base64.
+pub fn is_hmac_sha256_base64(key: &SecretString, message: &[u8], signature: &str) -> bool {
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key.expose_secret().as_bytes());
+    STANDARD
+        .decode(signature)
+        .is_ok_and(|tag| hmac::verify(&key, message, &tag).is_ok())
+}
+
+/// Whether somebody named the right secret. The time it takes says nothing about the
+/// secret, not even its length.
+pub fn is_secret(secret: &SecretString, named: &str) -> bool {
+    let hashes = [secret.expose_secret(), named].map(|text| sha256(text.as_bytes()));
+    constant_time::verify_slices_are_equal(&hashes[0], &hashes[1]).is_ok()
+}
+
 fn from_hex(text: &str) -> Option<[u8; 32]> {
     let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
         return None;
@@ -196,6 +211,28 @@ mod tests {
             &"é".repeat(32),
         ] {
             assert!(!is_hmac_sha256(&key, message, wrong), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn checks_signatures_in_base64() {
+        let key = SecretString::from("Jefe");
+        let message = b"what do ya want for nothing?";
+        let right = "W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=";
+        assert!(is_hmac_sha256_base64(&key, message, right));
+        assert!(!is_hmac_sha256_base64(&"other".into(), message, right));
+        assert!(!is_hmac_sha256_base64(&key, b"what", right));
+        for wrong in ["", "W9zB", &right[..43], &right.to_lowercase(), "é"] {
+            assert!(!is_hmac_sha256_base64(&key, message, wrong), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn compares_secrets() {
+        let secret = SecretString::from("right");
+        assert!(is_secret(&secret, "right"));
+        for wrong in ["", "righ", "right ", "Right"] {
+            assert!(!is_secret(&secret, wrong), "{wrong}");
         }
     }
 

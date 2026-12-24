@@ -3658,13 +3658,18 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "resellermail-crypto",
  "resellermail-mail-engine",
  "resellermail-metrics",
  "resellermail-nodes",
  "resellermail-rbac",
  "resellermail-runtime",
+ "secrecy",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
 ]
 
