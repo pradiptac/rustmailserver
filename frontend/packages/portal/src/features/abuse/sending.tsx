@@ -26,7 +26,7 @@ export function SendingBlocked({ box }: { box: Mailbox }) {
   const provider = links.support ? <Link href={links.support} className="link">your provider</Link> : "your provider";
   return (
     <div role="group" aria-label="Sending is blocked" className="alert alert-soft alert-error block space-y-3">
-      <p className="font-semibold">This mailbox cannot send mail since {dateTime(block.since)}.</p>
+      <p className="font-semibold">This mailbox cannot send mail. It was blocked on {dateTime(block.since)}.</p>
       <p>
         It looks as if somebody else uses it. Mail still arrives and can be read. Its app passwords no longer work, and mail that waited to be
         sent was cancelled.

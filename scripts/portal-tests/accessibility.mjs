@@ -301,7 +301,7 @@ async function person(name, portal) {
 async function oneCustomer(page) {
   await go(page, `${ADMIN}/support`);
   await settled(page);
-  await page.getByRole("button", { name: "Open Northwind Traders" }).click();
+  await page.getByRole("button", { name: "Open customer Northwind Traders" }).click();
   const box = page.locator("dialog.modal[open]");
   await box.getByLabel("Why do you open it?").fill("Test of the accessibility");
   await check(page, "support “Open customer”", "dialog.modal[open]");

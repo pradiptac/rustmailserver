@@ -79,7 +79,7 @@ async function openCustomer(on, name, reason) {
   await on.goto(`${PORTAL}/support`);
   await settled(on);
   await on.getByRole("searchbox", { name: "Search customers" }).fill(name);
-  await on.getByRole("row", { name }).getByRole("button", { name: `Open ${name}` }).click();
+  await on.getByRole("row", { name }).getByRole("button", { name: `Open customer ${name}` }).click();
   const box = on.getByRole("dialog");
   await box.getByText("can read").first().waitFor();
   await box.getByLabel("Why do you open it?").fill(reason);

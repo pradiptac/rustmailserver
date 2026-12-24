@@ -202,7 +202,7 @@ function History({ of, manage, changed }: { of: AbuseCaseDetail; manage: boolean
                 <div className="min-w-0">
                   <p className="font-medium">{eventText(event)}</p>
                   <p className="text-sm text-base-content/75">
-                    {dateTime(event.at)}, {event.automatic ? "by itself" : (event.by ?? "the platform or somebody above you")}
+                    {dateTime(event.at)}, {event.automatic ? "automatically" : (event.by ?? "the platform or somebody above you")}
                   </p>
                   {event.text && <p className="mt-1 break-words whitespace-pre-line">{event.text}</p>}
                   {event.kind !== "platform_only" && event.signs && (
