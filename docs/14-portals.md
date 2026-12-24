@@ -61,7 +61,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 
 ## Admin portal
 
-- **Two kinds of people**: administrators, and support agents. Agents see names of customers and resellers, mail servers and alarms. They open one customer with a reason for an hour, and read there what the customer sees. A bar at the top shows whom they have opened, how long it lasts, and a button to end it. They change nothing. See [07](07-authorization.md#support-access).
+- **Two kinds of people**: administrators, and support agents. Agents see names of customers and resellers, mail servers and alarms. They open one customer with a reason for an hour, and read there what the customer sees. A bar at the top shows whom they have opened, how long it lasts, and a button to end it. The access is only in the memory of this tab; after a reload "Go on" takes it up again. Entries with `when: notSupport` are hidden from them, and a page that needs an open customer leads to "Support access". They change nothing. See [07](07-authorization.md#support-access).
 - **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down, show password hashes or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown. The dashboard and the status page never say that all is well while an urgent alarm is open or the alarms cannot be read.
 - **Status page:** its headline only says that all is well if every mail server in use runs as well. A server that is down, not checked lately or in maintenance changes it, and so does a failure to read them. Until everything is read, the page shows that it is loading.
 - **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use, and the domains on it. A server that shows password hashes after a move that was cut off is critical, and both say what it means and which command ends it. Only a super admin has the buttons (`mail-nodes:manage`).
@@ -71,6 +71,8 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **A domain without a place** on a mail server is "being prepared" in every portal. Only the admin portal says why, and names servers at all.
 - **Monitoring:** what is out of order comes first, then mail, servers and portals over 24 hours, 7 or 30 days. Without Prometheus the page says how to switch it on.
 - **Alarms:** urgent before important, each with what to do first. A new alarm rule needs a name in `alarms/names.ts`; the test compares them.
+- **Abuse:** cases with their history, "Block sending" and "Allow sending again". Resellers have the same page for their own customers. What the platform blocks, only the platform ends, until it chooses "Let the reseller decide".
+- **Usage:** days or months for each reseller or customer, also as CSV. What was not counted is a gap or "Not counted", never 0.
 - **Backups:** problems first. The limits in `backups/states.ts` are those of the alarm rules. There is no button to restore, only the commands. While a restore is not finished, every page of the admin portal says so.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
 - **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
@@ -91,6 +93,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. Customers of a brand never read the name of the platform: not in emails, in the app for sign-in codes, in the DNS record that proves a domain (`_mail-verify`), or in the PDF files of invoices.
 - **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
 - **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
+- **Sending is blocked:** customers never see cases. The page of the mailbox says that sending is off and names three steps: new password, check the devices, ask the provider.
 - **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.
 
