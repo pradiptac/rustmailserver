@@ -515,12 +515,12 @@ def create_keys():
 
 
 # What the permanent key of the moving process needs, on every server: what its
-# short-lived keys get (crates/mail-engine/src/moving/keys.rs), and these three.
+# short-lived keys get (crates/mail-engine/src/moving/keys.rs), and the three for keys.
 MOVE_KEY = """
 authenticate impersonate unlimitedRequests unlimitedUploads
 sysApiKeyGet sysApiKeyCreate sysApiKeyDestroy
 sysSystemSettingsUpdate sysActionCreate actionReloadSettings actionReloadLookupStores
-sysDomainGet sysAccountGet sysDkimSignatureGet sysDkimSignatureQuery
+sysAccountGet sysDkimSignatureGet sysDkimSignatureQuery
 sysMemoryLookupKeyValueGet sysMemoryLookupKeyValueQuery sysMemoryLookupKeyValueCreate
 sysMemoryLookupKeyValueDestroy
 sysQueuedMessageGet sysQueuedMessageQuery
@@ -530,13 +530,13 @@ sysAccountSettingsGet sysAccountSettingsUpdate
 jmapBlobGet jmapEmailGet jmapEmailQuery jmapEmailImport jmapEmailUpdate jmapEmailDestroy
 jmapMailboxGet jmapMailboxCreate jmapMailboxUpdate jmapMailboxDestroy
 jmapAddressBookGet jmapAddressBookCreate jmapAddressBookUpdate jmapAddressBookDestroy
-jmapContactCardGet jmapContactCardQuery jmapContactCardCreate jmapContactCardUpdate
+jmapContactCardGet jmapContactCardQuery jmapContactCardCreate
 jmapContactCardDestroy
 jmapCalendarGet jmapCalendarCreate jmapCalendarUpdate jmapCalendarDestroy
-jmapCalendarEventGet jmapCalendarEventQuery jmapCalendarEventCreate jmapCalendarEventUpdate
+jmapCalendarEventGet jmapCalendarEventQuery jmapCalendarEventCreate
 jmapCalendarEventDestroy
 jmapFileNodeGet jmapFileNodeQuery jmapFileNodeCreate jmapFileNodeUpdate jmapFileNodeDestroy
-jmapIdentityGet jmapIdentityCreate jmapIdentityUpdate jmapIdentityDestroy
+jmapIdentityGet jmapIdentityCreate jmapIdentityDestroy
 jmapSieveScriptGet jmapSieveScriptCreate jmapSieveScriptDestroy
 jmapVacationResponseGet jmapVacationResponseUpdate
 sysMailRuleGet sysMailRuleCreate sysMailRuleDestroy
