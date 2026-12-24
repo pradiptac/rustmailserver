@@ -410,7 +410,11 @@ impl LostMailbox for StalwartLostMailbox {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::method};
+
     use super::*;
+    use crate::client::JmapClient;
 
     /// Blob IDs of two owners of the same content.
     fn message(id: &str, letter: char, owner: &str, folders: &[&str]) -> Message {
@@ -459,6 +463,51 @@ mod tests {
         let mut broken = message("b", 'a', "", &[]);
         broken.blob_id.truncate(20);
         assert!(missing(&then, &listing(vec![broken])).is_err());
+    }
+
+    /// Another version could write the same content under another ID.
+    #[tokio::test]
+    async fn the_same_content_with_another_id_is_not_lost() {
+        let server = MockServer::start().await;
+        let digest = |request: &Request| {
+            let body: Value = request.body_json().unwrap();
+            let call = &body["methodCalls"][0];
+            let ids = call[1]["ids"].as_array().unwrap();
+            // The hash is the last letter, and "z" is too large to be hashed.
+            let list: Vec<Value> = ids
+                .iter()
+                .filter_map(|id| id.as_str().filter(|id| !id.ends_with('z')))
+                .map(|id| json!({"id": id, "digest:sha-256": &id[id.len() - 1..]}))
+                .collect();
+            let result = json!({"list": list});
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"methodResponses": [[call[0], result, "0"]]}))
+        };
+        Mock::given(method("POST"))
+            .respond_with(digest)
+            .mount(&server)
+            .await;
+        let client = JmapClient::for_content(&server.uri(), "key".into(), None).unwrap();
+        let side = Side {
+            client: Arc::new(client),
+            account: "a".into(),
+        };
+        let then = listing(vec![
+            message("same", 'a', "1", &["in"]),
+            message("other", 'b', "2", &["in"]),
+            message("unknown", 'c', "z", &["in"]),
+            Message {
+                size: 11,
+                ..message("another size", 'd', "1", &["in"])
+            },
+        ]);
+        let now = listing(vec![message("x", 'e', "1", &["in"])]);
+        let mut lost = missing(&then, &now).unwrap();
+        assert_eq!(lost.len(), 4);
+        drop_known(&side, &side, &then, &now, &mut lost)
+            .await
+            .unwrap();
+        assert_eq!(lost.into_keys().collect::<Vec<_>>(), [1, 2, 3]);
     }
 
     #[test]

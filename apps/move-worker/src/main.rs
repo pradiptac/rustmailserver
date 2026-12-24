@@ -3,6 +3,7 @@
 //! them. `--wait` keeps it running. `redirections` only prints which domains each mail
 //! server passes on to another one, for `scripts/after-restore.sh`. `restore-mailbox`
 //! brings back the lost mail of one mailbox, for `scripts/restore-mailbox.sh`.
+#![expect(clippy::print_stdout, reason = "commands that a person runs")]
 
 use std::sync::Arc;
 

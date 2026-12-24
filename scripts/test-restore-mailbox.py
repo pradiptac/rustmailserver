@@ -122,7 +122,8 @@ def everything(address):
             _, items = server.fetch("1:*", "(FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT)])")
             for item in items:
                 if isinstance(item, tuple):
-                    flags = {flag.decode() for flag in imaplib.ParseFlags(item[0])} - {"\\Recent"}
+                    # The server adds the second one itself.
+                    flags = {flag.decode() for flag in imaplib.ParseFlags(item[0])} - {"\\Recent", "$hasnoattachment"}
                     date = int(time.mktime(imaplib.Internaldate2tuple(item[0])))
                     subject = item[1].decode().split(":", 1)[1].strip()
                     found.append((folder, subject, " ".join(sorted(flags)), date))
@@ -130,12 +131,14 @@ def everything(address):
 
 
 def change(address, subject, how, folder="INBOX"):
-    """`how` gets the connection and the number of the message."""
+    """`how` gets the connection and the numbers of the messages."""
     with Imap(address) as server:
         server.select(f'"{folder}"')
         _, found = server.search(None, "SUBJECT", f'"{subject}"')
-        for number in reversed(found[0].split()):
-            how(server, number)
+        numbers = [int(number) for number in found[0].split()]
+        # At once, because the server limits commands and their length.
+        expect("numbers in a row", numbers, list(range(numbers[0], numbers[-1] + 1)))
+        how(server, f"{numbers[0]}:{numbers[-1]}")
         server.expunge()
 
 
@@ -144,16 +147,16 @@ def delete(address, subject, folder="INBOX"):
 
 
 def move(address, subject, to):
-    def how(server, number):
+    def how(server, numbers):
         server.create(f'"{to}"')
-        expect("move", server._simple_command("MOVE", number, f'"{to}"')[0], "OK")
+        expect("move", server._simple_command("MOVE", numbers, f'"{to}"')[0], "OK")
     # imaplib does not know the command in this state.
     imaplib.Commands.setdefault("MOVE", ("SELECTED",))
     change(address, subject, how)
 
 
 def restored(address):
-    return [(f, s, flags) for f, s, flags, _ in everything(address) if f.startswith("Restored")]
+    return [(f, s, flags) for f, s, flags, _ in everything(address) if f.lower().startswith("restored")]
 
 
 def audit(customer, action):
@@ -183,6 +186,22 @@ def queue_of_the_server():
     time.sleep(3)
     node = sql("SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01'")
     return node, call("GET", f"/mail-nodes/{node}/queue?address={A}")["messages"]
+
+
+def keys_of_the_moves():
+    """From the network of the workers, because the key works only there."""
+    key = re.search(r"^RM__MOVE_NODES__NODE01__API_KEY=(.*)$", open(".env.move").read(), re.M)[1]
+    def ask(path, body=None):
+        command = ["docker", "run", "--rm", "-i", "--network", f"{PROJECT}_mail-admin", "--entrypoint", "curl",
+                   "resellermail/stalwart:1.3.2-agpl", "-sS", "-H", "content-type: application/json",
+                   *(["-d", json.dumps(body)] if body else []), "-K", "-", f"http://stalwart:8080/jmap/{path}"]
+        done = subprocess.run(command, input=f'header = "authorization: Bearer {key}"', check=True,
+                              capture_output=True, text=True)
+        return json.loads(done.stdout)
+    own = next(iter(ask("session")["accounts"]))
+    using = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+    found = ask("", {"using": using, "methodCalls": [["x:ApiKey/get", {"accountId": own, "ids": None}, "0"]]})
+    return sorted(key["description"] for key in found["methodResponses"][0][1]["list"])
 
 
 # --- cases ---------------------------------------------------------------
@@ -216,6 +235,10 @@ def look_at_the_copy(running):
                  "http://mailpit:1025", "http://stalwart:8080"):
         code = inside(f"curl -s -o /dev/null -m 2 {goal}").returncode
         expect(f"{goal} from the copy", code in (6, 7, 28), True)
+    outside = f"{PROJECT}-stalwart-1"
+    code = subprocess.run(["docker", "exec", outside, "curl", "-s", "-m", "2", f"http://{here('mailpit')}:1025"],
+                          capture_output=True).returncode
+    expect("the same from the real server", code not in (6, 7, 28), True)
     expect("the copy itself", inside("curl -s -m 5 http://127.0.0.1:8080/healthz/live").returncode, 0)
     listening = inside("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null").stdout.splitlines()
     ports = {int(line.split()[1].split(":")[1], 16) for line in listening if line.split()[3:4] == ["0A"]}
@@ -254,7 +277,7 @@ def main():
     append(anna, "gone work", "Work/2025", "\\Seen \\Flagged")
     append(anna, "gone old folder", "Old")
     append(anna, "only first")
-    append(carl, "of carl", flags="\\Answered")
+    append(carl, "letter", flags="\\Answered")
     append(info, "private of A")
     append(other, "of the other customer")
     for number in range(3):
@@ -306,6 +329,8 @@ def main():
     make_domain(b, C)
     make_mailbox(info)
     make_mailbox(carl)
+    with Imap(carl) as server:
+        server.create("RESTORED")
     ok("two moments in the backup storage, and changes after them")
 
     # Refusals, each without a copy.
@@ -332,7 +357,7 @@ def main():
     # "keep" and the others stay as they are, wherever they are.
     expect("what was there", [m for m in after if not m[0].startswith("Restored")], before)
     expect("what came back", sorted(set(after) - set(before)), [
-        ("Restored/INBOX" if any(m[0] == "Restored/INBOX" for m in after) else "Restored/Inbox", "gone", "", OLD),
+        ("Restored/Inbox", "gone", "", OLD),
         ("Restored/Inbox", "only first", "", OLD),
         ("Restored/Old", "gone old folder", "", OLD),
         ("Restored/Work/2025", "gone work", "\\Flagged \\Seen", OLD)])
@@ -353,7 +378,7 @@ def main():
     expect("started", len(audit(a, "_started")), 3)
 
     restore(carl, *to)
-    expect("a destroyed mailbox", restored(carl), [("Restored/Inbox", "of carl", "\\Answered")])
+    expect("a destroyed mailbox", restored(carl), [("RESTORED/Inbox", "letter", "\\Answered")])
     refused(small, *to, words="too little room", copied=True)
     expect("a full mailbox", everything(small), [])
     expect("entry of the failure", audit(a, "_failed")[-1]["messages"], 0)
@@ -398,7 +423,7 @@ def main():
     restore(large, *to)
     expect("large messages", len(restored(large)), LARGE)
 
-    for text in ("gone work", "only first", "secret content", "many 1", "of carl"):
+    for text in ("gone work", "only first", "secret content", "many 1", "letter"):
         logs = [t for t in said if text in t.replace(f"many@{A}", "")]
         expect(f"'{text}' on the screen", logs, [])
         entries = sql(f"SELECT count(*) FROM audit.audit_logs WHERE detail::text LIKE '%{text}%'")
@@ -409,10 +434,7 @@ def main():
     files = compose("exec", "-T", "-u", "postgres", "backup-node01", "pgbackrest", "repo-ls", "--recurse", "archive/node01")
     expect("new histories in the storage", re.findall(r"\S*0000000[2-9]\S*\.history", files), [])
     compose("exec", "-T", "backup-node01", "backup.sh", "report")
-    keys = manage(f"http://127.0.0.1:{port('stalwart', 8080)}",
-                  "recovery:" + re.search(r"^STALWART_RECOVERY_PASSWORD=(.*)$", open(".env").read(), re.M)[1],
-                  "x:ApiKey/get", {"ids": None}) if "STALWART_RECOVERY_PASSWORD=" in open(".env").read() else {}
-    expect("keys that are left", [k for k in keys.get("list", []) if "lost mail" in (k.get("description") or "")], [])
+    expect("keys that are left", keys_of_the_moves(), ["ResellerMail moves"])
     expect("mail of the other customer", [m[1] for m in everything(other) if m[1] != "clock"], ["of the other customer"])
     ok("no old mail left, the real database and its backups go on, and no subject was shown")
 

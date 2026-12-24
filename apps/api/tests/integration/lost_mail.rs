@@ -217,9 +217,8 @@ async fn a_failure_half_way_is_written_down_with_what_was_added() {
     let mut mailbox = Mailbox::of(&case.domain);
     (mailbox.breaks_after, mailbox.slow) = (Some(1), true);
     let request = case.request();
-    let done = case
-        .lost_mail()
-        .bring_back(&request, &mailbox, std::future::ready(()));
+    let lost_mail = case.lost_mail();
+    let done = lost_mail.bring_back(&request, &mailbox, std::future::ready(()));
     assert!(done.await.is_err());
     let entries = case.entries().await;
     assert_eq!(entries[3].0, "mailbox.mail_restore_failed");
