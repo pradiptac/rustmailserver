@@ -25,6 +25,7 @@ mod subscriptions;
 mod summary;
 mod support;
 mod tax_settings;
+mod usage;
 mod users;
 mod wallets;
 mod webhooks;
@@ -162,4 +163,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(support::resellers))
         .routes(routes!(support::list, support::open))
         .routes(routes!(support::end))
+        .routes(routes!(usage::list))
+        .routes(routes!(usage::export))
+        .routes(routes!(usage::customer))
 }

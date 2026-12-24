@@ -17,6 +17,7 @@ resellermail-nodes.workspace = true
 resellermail-metrics.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
+resellermail-tenants.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

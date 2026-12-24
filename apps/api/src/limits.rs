@@ -88,6 +88,8 @@ pub const SUMMARY: Limit = Limit {
     fail_open: true,
     ..limit("summary", 60, 60)
 };
+/// Files with the usage of all tenants, per user: read up to 400 days of each.
+pub const EXPORT: Limit = limit("export", 20, 3600);
 /// The limit for a list, which can also be searched.
 pub fn reading(search: Option<&str>) -> Limit {
     if search.is_some_and(|text| !text.is_empty()) {

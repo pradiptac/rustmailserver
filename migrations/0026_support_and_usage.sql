@@ -139,3 +139,9 @@ CREATE POLICY writing ON tenant.usage_daily
     WITH CHECK ((SELECT identity.scope_kind()) = 'system');
 CREATE POLICY kept ON tenant.usage_daily AS RESTRICTIVE FOR DELETE
     USING (day < billing.today() - interval '3 years');
+
+-- The list of resellers counts the customers of each. With the status in the index the
+-- count does not read the table, which matters for a reseller with thousands of them.
+CREATE INDEX customers_reseller_newest_status ON customer.customers (reseller_id, id DESC)
+    INCLUDE (status);
+DROP INDEX customer.customers_reseller_newest;

@@ -33,6 +33,7 @@ mod subscriptions;
 mod support;
 mod tenants;
 mod two_servers;
+mod usage;
 mod users;
 mod wallets;
 mod world;

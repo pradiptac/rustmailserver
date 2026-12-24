@@ -520,6 +520,12 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/subscriptions/{id}/resume",
             On(Subscription, "billing:manage", none.clone()),
         ),
+        ("GET /api/v1/usage", Permission),
+        ("GET /api/v1/usage/export", Permission),
+        (
+            "GET /api/v1/customers/{id}/usage",
+            On(Customer, "customers:read", none.clone()),
+        ),
         ("GET /api/v1/support/customers", Permission),
         ("GET /api/v1/support/resellers", Permission),
         ("GET /api/v1/support-grants", Permission),
@@ -891,6 +897,9 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers",
     "POST /api/v1/customers",
     "GET /api/v1/customers/{id}",
+    "GET /api/v1/customers/{id}/usage",
+    "GET /api/v1/usage",
+    "GET /api/v1/usage/export",
     "PATCH /api/v1/customers/{id}",
     "POST /api/v1/customers/{id}/suspend",
     "POST /api/v1/customers/{id}/restore",
@@ -1029,6 +1038,7 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/summary",
     "GET /api/v1/search",
     "GET /api/v1/customers/{id}",
+    "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/users",
     "GET /api/v1/users/{id}",
     "GET /api/v1/users/{id}/permissions",
@@ -2172,9 +2182,10 @@ async fn foreign_ids_do_not_exist() {
 async fn list(w: &World, token: &str, path: &str) -> Vec<Value> {
     let mut items: Vec<Value> = Vec::new();
     let mut cursor = String::new();
+    let and = if path.contains('?') { '&' } else { '?' };
     loop {
         let page = w
-            .get(&format!("{path}?limit=2{cursor}"))
+            .get(&format!("{path}{and}limit=2{cursor}"))
             .token(token)
             .send()
             .await
@@ -2240,6 +2251,12 @@ async fn lists_contain_exactly_the_scope() {
             ),
             ("/api/v1/plans", "billing:read", Kind::Plan, None),
             ("/api/v1/prices", SELLER, Kind::Price, None),
+            (
+                "/api/v1/usage?of=customers",
+                "customers:read",
+                Kind::Customer,
+                Some("reseller"),
+            ),
             (
                 "/api/v1/support/resellers",
                 "support:access",
@@ -2496,6 +2513,14 @@ async fn filters_return_only_the_named_tenant() {
             format!("customers?reseller={}", a.master),
             vec![scene.customer_of[&a.master_customer_admin.id]],
         ),
+        (
+            format!("usage?of=customers&reseller={}", a.reseller),
+            vec![a.customer],
+        ),
+        (
+            format!("usage?of=resellers&reseller={}", a.reseller),
+            vec![a.reseller],
+        ),
         (format!("users?reseller={}", a.reseller), staff.to_vec()),
         (
             format!("users?customer={}", a.customer),
@@ -2673,6 +2698,9 @@ async fn no_answer_names_anybody_outside_the_scope() {
             ("prices", SELLER),
             ("wallets", "billing:read"),
             ("audit-logs", "audit:read"),
+            ("usage", "customers:read"),
+            ("usage?of=customers", "customers:read"),
+            ("usage?of=resellers", "customers:read"),
             ("support/customers", "support:access"),
             ("support/resellers", "support:access"),
             ("support-grants", "support:access"),
