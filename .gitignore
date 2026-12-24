@@ -12,3 +12,4 @@ __pycache__/
 .demo-accounts.json
 .mail-nodes
 /.certificates/
+.upgrade-test.json

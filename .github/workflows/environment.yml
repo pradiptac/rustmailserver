@@ -52,3 +52,36 @@ jobs:
       - run: scripts/test-environment.sh
       - if: failure()
         run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200
+
+  # An environment of the last accepted phase with the demo data becomes this version.
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      FROM: 3ff9f3e # Phase 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: stalwart
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/stalwart.tar.zst
+          key: stalwart-${{ hashFiles('infrastructure/stalwart/Dockerfile') }}
+      - if: steps.stalwart.outputs.cache-hit == 'true'
+        run: zstd -dc /tmp/stalwart.tar.zst | docker load
+      - name: The old version, with data
+        run: |
+          cp scripts/test-upgrade.py /tmp/
+          git checkout -q "$FROM"
+          scripts/dev-up.sh
+          python3 scripts/demo-data.py
+          cp /tmp/test-upgrade.py scripts/
+          python3 scripts/test-upgrade.py before
+          rm scripts/test-upgrade.py
+          git checkout -q "$GITHUB_SHA"
+      - run: scripts/dev-up.sh --build
+      - run: python3 scripts/test-upgrade.py after
+      - run: python3 scripts/test-mailboxes.py
+      - if: failure()
+        run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200
