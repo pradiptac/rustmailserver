@@ -60,7 +60,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **DKIM keys are not replaced by themselves.** Stalwart does that every 90 days only when it publishes DNS itself, which we do not use. Published records stay valid.
 - **We propose softer policies than the server.** It suggests SPF `-all` and DMARC `p=reject`, which loses mail of a domain that also sends through other services. Customers get `~all` in SPF (see [09](09-provisioning-workflow.md#permanent-names-phase-8)) and `v=DMARC1; p=none`, and any valid DMARC policy of their own counts as right.
 - **Deleting an account is final** in the Community edition. Retention happens on our side, before the call.
-- **Settings such as routes and sending limits** take effect when the server restarts.
+- **Settings such as routes** take effect when the server restarts. **Sending limits** also after `ReloadSettings`.
 - **Five SMTP connections per second** are accepted from one IP address, whatever is sent in them, and **10 messages in one connection** (then `452 4.4.5`). JMAP is not affected, so the webmail needs no exception.
 - **`x:Http` takes effect** after the action `ReloadSettings` or a restart.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
@@ -79,7 +79,9 @@ They keep one stolen password from putting the server's IP address on blocklists
 
 The last two replace a rule of Stalwart, "Sender address to recipient throttle": 25 an hour from one domain to one recipient, everywhere. Inside it hit normal businesses, because it counts per *domain*: alerts and a scanner that write to one mailbox of their own company reach 25 soon, and so do all senders at one big provider together. The live test proves both numbers.
 
-The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. **Forwarded mail is not covered,** see below.
+The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. Forwarded mail has a limit of its own, see below.
+
+The webmail does not learn that a limit was reached: it shows a message as sent, and the sender gets a message that it could not be delivered.
 
 ## Forwarding
 
@@ -92,7 +94,8 @@ Shown by the live test:
 
 Known limits:
 
-- Forwarded mail uses the reputation of our IP address, and the sending limits do not cover it. What the platform limits instead: five destinations per address, 20 addresses per domain, and no forwarding from one of a customer's addresses to another.
+- Forwarded mail uses the reputation of our IP address, and the sender is not rewritten: this mail server cannot do it.
+- **Limit:** 1,000 forwarded messages an hour to one outside domain (`MAIL_FORWARDED_PER_HOUR`), shared by all customers of the mail server. What is above it waits in the queue for up to three days. It does not count what a member writes to its own list. Besides, there are at most five destinations per address and 20 addresses per domain, and no forwarding from one of a customer's addresses to another.
 - Loops through other servers end only when a server counts too many hops.
 - `x:MailingList/query` cannot filter by domain. Forwarding addresses that only the mail server knows are therefore not found by the daily comparison.
 
@@ -101,7 +104,7 @@ Known limits:
 - A message with several recipients is one queue entry. A retry delivers only to those still missing.
 - Cancelling is final, and the sender is **not** told.
 - While a message is being delivered it is locked; the engine reports `Busy`.
-- Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. **Open:** nothing cancels it, because the provisioning worker has no key for the queue. The platform can do it by hand.
+- Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. **Open:** nothing cancels it. The platform can do it by hand. Waiting mail *from* a mailbox is cancelled when its sending is blocked.
 
 ## Addresses of clients and bans
 
@@ -120,6 +123,23 @@ Known limits:
 - **Whoever reaches the HTTP port directly can claim any address** and get it banned. The port must therefore be reachable only from the proxy, the webmail and our own processes, see [10](10-docker-deployment.md#networks-of-the-mail-server).
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
 - **To lift a ban early,** destroy the `x:BlockedIp` and run the action `ReloadBlockedIps`. None of our keys may do that; it needs the recovery administrator.
+
+## Abuse
+
+Stalwart has no figures per mailbox. It sends events (`x:WebHook`), and the monitoring worker counts them per mailbox and hour. Proven on the running server: sign-in, message queued and delivered, refusal, reached limit, each with the account.
+
+- **Events arrive at `/hooks/mail-events`** on the port for metrics, signed with a secret that every mail server has for itself. The worker refuses a wrong signature, an old time stamp, and events about mailboxes of another server. Repeated ones count once.
+- **They can be lost:** when the connection breaks, or when the mail server restarts while the worker is down. So they are hints. If a server reports nothing for 15 minutes, there is an alarm.
+- **Block of sending.** The worker blocks a mailbox that reached its limit in two hours of one day, whose mail many recipients refuse or do not exist, or that sends much while people sign in from many networks at once. One weak sign alone only opens a case. The thresholds are `RM__ABUSE__*`; `RM__ABUSE__HOURLY_RECIPIENTS` must be the same as the hourly limit of the mail server.
+- **What a block does:** the mail server refuses to send, waiting mail is cancelled, app passwords and open sessions end. Mail still arrives, and its owner can read it with the password. `scripts/test-abuse.py` shows it on the running system, about a minute after the mailbox starts to misbehave.
+- **Complaints and DMARC reports** are read from the mail server, which keeps them (`x:ArfExternalReport`, `x:DmarcExternalReport`). They go to an address of the platform (`MAIL_REPORTS_TO`). Anybody can send such a report, so a complaint opens a case and blocks nothing.
+- **Blocklists** are asked every hour for the addresses of all mail servers. Spamhaus does not answer public resolvers, so the state stays `unknown` until you use a resolver or an account of your own.
+
+Known limits:
+
+- Sign-ins to the webmail come from its proxy, so their networks are not known. A limit reached in the webmail is not reported either; the number of messages is.
+- Hardly any DMARC report will arrive, because the record that we propose names no address for reports. Each customer would have to agree to it.
+- While a domain moves, waiting mail on its old server is not cancelled.
 
 ## Several mail servers
 

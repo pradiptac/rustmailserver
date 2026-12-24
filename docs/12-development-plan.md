@@ -37,14 +37,10 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 5 | **Open:** deleting a mailbox does not cancel mail that waits for it in the queue, see [08](08-stalwart-integration.md#queue) |
 | 6 | **Open:** pay, notify and refund for real in Razorpay's test mode. Also unknown until then: a payment on an expired link, and how long repeated requests are recognised |
 | 6 | **Open:** an accountant confirms vouchers for wallet money, service code and rounding, before the first real invoice |
-| 9 | Limit forwarded mail, which the sending limits do not cover, and decide whether to rewrite its sender |
 | 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
 | 8 | **Open:** choose the neutral domain for the permanent names before the first customer. It can practically never be changed. Check how many DNS entries the plan at Cloudflare allows: one or two per domain |
 | 8 | **Open:** the first real move with a mailbox of several GB: note its time, and look at the junk folder of the new server afterwards |
-| 9 | Processor, memory and disk of the mail servers. Until then storage is what the mailboxes use, against the capacity that was entered |
-| 9 | Audit entries name the kind of thing they are about, not always its name; lists of resellers with tens of thousands of customers may be slow |
 | 10 | Wildcard certificate, Traefik and the addresses of the brands on a real server |
-| 9 | Alerts for the readiness check `wallet_ledger` and for a Razorpay key that is refused |
 
 ## Differences from the blueprint
 

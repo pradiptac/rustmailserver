@@ -144,10 +144,9 @@ What remains:
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
 - A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs. Both stay in the same session until it is replaced or ended.
 - Someone who has the password of an account that must have MFA, but has not set it up yet, can set it up first. The invitation link is the protection until then.
-- Reads by staff are not audited, only changes and views of the mail queue. Support access to customer data gets its own rule in Phase 9.
+- Reads by staff are not audited, only changes, views of the mail queue, and support access to a customer.
 
 ## Open before the first external customer
 
 - Delivery from and to the internet is unproven: it needs a server with port 25. Until then the limits, SPF and DKIM are tested only with local mail.
 - The sender of forwarded mail is not rewritten, so SPF fails at outside destinations. See [08](08-stalwart-integration.md#forwarding).
-- Signals of abuse are planned for Phase 9. Until then someone has to look at the queue and the logs.
