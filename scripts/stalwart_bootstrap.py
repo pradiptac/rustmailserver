@@ -504,10 +504,15 @@ def create_keys():
             },
         ),
         # Can count waiting messages, also by sender or recipient, but not read
-        # them. Stalwart has no narrower permission.
+        # them. Stalwart has no narrower permission. And sees whether the server
+        # masks passwords, by that of its own account: this right shows no other.
         "MONITOR_KEY": (
             "ResellerMail monitoring",
-            {"authenticate": True, **permissions(("QueuedMessage",), ("Query",))},
+            {
+                "authenticate": True,
+                "sysAccountPasswordGet": True,
+                **permissions(("QueuedMessage",), ("Query",)),
+            },
         ),
     }
     prefix = "STALWART_" if NODE == "node01" else f"STALWART_{NODE.upper()}_"

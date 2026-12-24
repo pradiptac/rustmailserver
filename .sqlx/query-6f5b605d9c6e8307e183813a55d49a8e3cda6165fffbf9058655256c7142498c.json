@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves SET target_enabled = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f5b605d9c6e8307e183813a55d49a8e3cda6165fffbf9058655256c7142498c"
+}

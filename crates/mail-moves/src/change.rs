@@ -151,6 +151,9 @@ pub(crate) enum Opening {
     Done,
     /// A provisioning worker is at work on the old server.
     Busy,
+    /// The new server refuses mail that it should take, or the other way round:
+    /// somebody has just suspended the domain, or lifted that.
+    Changed,
     /// Something in the domain was not compared. Must not happen.
     Incomplete,
 }
@@ -158,18 +161,22 @@ pub(crate) enum Opening {
 /// The domain belongs to the other server from here on, after [`lock`]. The
 /// mailboxes there are still closed: only the provisioning worker of that server
 /// opens them, each as the platform wants it then, and none before a suspended
-/// domain is switched off there.
+/// domain is switched off there. `infrastructure.lock_target` comes first, before [`lock`].
 pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Opening, sqlx::Error> {
     let found = sqlx::query!(
         r#"SELECT m.domain_id,
                d.mail_node_id = m.source_node_id AND d.moving_since IS NOT NULL
-                   AND d.status = 'active' AND m.target_engine_id IS NOT NULL AS "right!"
+                   AND d.status = 'active' AND m.target_engine_id IS NOT NULL AS "right!",
+               m.target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(d.id) AS "changed!"
            FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id
            WHERE m.id = $1"#,
         move_id
     )
     .fetch_one(&mut *conn)
     .await?;
+    if found.changed {
+        return Ok(Opening::Changed);
+    }
     lock_all(conn, found.domain_id).await?;
     if busy(conn, found.domain_id, false).await? {
         return Ok(Opening::Busy);
@@ -231,7 +238,7 @@ pub(crate) async fn open(conn: &mut PgConnection, move_id: Uuid) -> Result<Openi
     sqlx::query!(
         "UPDATE mail.domains d
          SET mail_node_id = m.target_node_id, engine_id = m.target_engine_id,
-             engine_enabled = true, moving_since = NULL, leased_until = NULL,
+             engine_enabled = m.target_enabled, moving_since = NULL, leased_until = NULL,
              next_run_at = now(), failures = 0, last_error = NULL, mailboxes_compared_at = NULL
          FROM infrastructure.mail_moves m WHERE m.id = $1 AND d.id = m.domain_id",
         move_id

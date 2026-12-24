@@ -79,6 +79,8 @@ pub struct FakeQueue {
     /// Answer to every call from now on.
     pub fails: Mutex<Option<MailError>>,
     pub hangs: Mutex<bool>,
+    /// Answers about secrets, each once and then the last one again. Empty: masked.
+    pub secrets: Mutex<Vec<Result<bool, MailError>>>,
     /// Each call, with the number of audit entries about queues at that moment.
     pub calls: Mutex<Vec<(String, i64)>>,
 }
@@ -108,6 +110,15 @@ impl MailQueue for FakeQueue {
     async fn queue_length(&self) -> Result<u64, MailError> {
         self.answer().await?;
         Ok(self.waiting.lock().unwrap().len() as u64)
+    }
+    async fn shows_secrets(&self) -> Result<bool, MailError> {
+        self.answer().await?;
+        let mut answers = self.secrets.lock().unwrap();
+        match answers.len() {
+            0 => Ok(false),
+            1 => answers[0].clone(),
+            _ => answers.remove(0),
+        }
     }
     async fn queued_messages(
         &self,
@@ -406,6 +417,7 @@ impl World {
             waiting: Mutex::default(),
             fails: Mutex::default(),
             hangs: Mutex::default(),
+            secrets: Mutex::default(),
             calls: Mutex::default(),
         });
         let nodes = Nodes::new(
@@ -656,6 +668,7 @@ impl World {
 
     pub async fn provision_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) {
         let worker = self.worker_on(node, engine);
+        worker.block_moving_once().await.unwrap();
         while worker.run_once().await.unwrap() {}
         let worker = self.mailbox_worker_on(node, engine);
         for lane in [Lane::Urgent, Lane::Mailboxes, Lane::Rest] {

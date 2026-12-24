@@ -8,7 +8,7 @@ mod items;
 mod keys;
 mod mail;
 mod rest;
-mod secrets;
+pub(crate) mod secrets;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -168,8 +168,8 @@ impl Mover for StalwartMover {
     async fn silence(&self, item: &MoveItem, silent: bool) -> Result<(), MailError> {
         self.silence_(item, silent).await
     }
-    async fn redirect(&self) -> Result<(), MailError> {
-        self.redirect_().await
+    async fn redirect(&self, refused: bool) -> Result<(), MailError> {
+        self.redirect_(refused).await
     }
     async fn leave_source(&self) -> Result<(), MailError> {
         self.leave_source_().await

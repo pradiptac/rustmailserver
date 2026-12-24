@@ -59,6 +59,11 @@ pass "no mail key reads settings, provisioning cannot create administrators"
 # one key may, and it can do nothing else. The monitoring key may count.
 allowed QUEUE x:QueuedMessage/get '{"ids":[]}'
 allowed MONITOR x:QueuedMessage/query '{}'
+# It sees whether the server masks passwords, by its own one only.
+[[ "$(jmap MONITOR x:AccountPassword/get '{"ids":["singleton"]}')" == *'"secret":"****"'* ]] ||
+  fail "the monitoring key cannot see that passwords are masked"
+refused QUEUE x:AccountPassword/get '{"ids":["singleton"]}'
+refused MONITOR x:Account/get '{"ids":null}'
 for key in API MONITOR; do refused "$key" x:QueuedMessage/get '{"ids":[]}'; done
 refused MONITOR x:QueuedMessage/set '{"destroy":["a"]}'
 for key in QUEUE MONITOR; do

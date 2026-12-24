@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT domain_id, target_engine_id AS \"engine_id!\" FROM infrastructure.mail_moves\n               WHERE id = $1 AND status = 'redirecting' AND target_engine_id IS NOT NULL\n                 AND target_enabled IS NOT FALSE AND mail.domain_refuses_mail(domain_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "engine_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "target_engine_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "415480e5f1b25fb19dafc5946b672fac898d88dd603cd313594d5dbf072f3c07"
+}

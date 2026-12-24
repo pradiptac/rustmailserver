@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO monitoring.mail_node_checks\n             (mail_node_id, reachable, response_ms, queue_length, error, shows_secrets)\n         SELECT id, $2, $3, $4, $5, $6 FROM infrastructure.mail_nodes\n         WHERE name = $1 AND status <> 'removed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Int4",
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99e98ce16439286e5e0a9aeeb4d10e532ab776a53bf755c2261fbc048b721450"
+}

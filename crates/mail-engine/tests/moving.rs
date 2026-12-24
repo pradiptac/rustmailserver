@@ -1860,7 +1860,7 @@ async fn a_domain_moves_with_everything() {
     for refused in [
         mover.clean_item(&item).await,
         mover.clean_source().await,
-        mover.redirect().await,
+        mover.redirect(false).await,
         mover.leave_source().await,
     ] {
         assert!(
@@ -1894,8 +1894,8 @@ async fn a_domain_moves_with_everything() {
     world.copy(&*mover).await;
     world.check(&*mover).await;
     mover.switch_target(true).await.unwrap();
-    mover.redirect().await.unwrap();
-    mover.redirect().await.unwrap();
+    mover.redirect(false).await.unwrap();
+    mover.redirect(false).await.unwrap();
     mover.leave_source().await.unwrap();
     mover.leave_source().await.unwrap();
     eventually("settling", || async { mover.settled().await.unwrap() }).await;
@@ -1910,12 +1910,11 @@ async fn a_domain_moves_with_everything() {
     assert_eq!(has(Source, &a, "passed on").await, 0);
     world.copy(&*mover).await;
     world.check(&*mover).await;
-    for refused in [mover.drop_target().await, mover.switch_target(false).await] {
-        assert!(
-            matches!(refused, Err(MailError::Conflict(_))),
-            "{refused:?}"
-        );
-    }
+    let refused = mover.drop_target().await;
+    assert!(
+        matches!(refused, Err(MailError::Conflict(_))),
+        "{refused:?}"
+    );
     let wanted = inventory(Source, &a).await;
     for item in &world.items {
         mover.finish_item(item).await.unwrap();
@@ -2234,6 +2233,54 @@ async fn whatever_a_killed_process_leaves_is_taken_back() {
     Source.ready().await;
     assert!(!Source.reveals().await);
     drop(left);
+    world.remove().await;
+}
+
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn monitoring_sees_shown_hashes_but_only_its_own() {
+    let world = World::new(&["monitor", "other"]).await;
+    let account = world.s(0);
+    // The rights of STALWART_MONITOR_KEY that this needs.
+    let key = json!({"description": "monitoring", "permissions": {"@type": "Replace",
+        "permissions": {"authenticate": true, "sysAccountPasswordGet": true}}});
+    let made = Source
+        .admin(
+            "x:ApiKey/set",
+            json!({"accountId": account, "create": {"new": key}}),
+        )
+        .await;
+    let secret = made["created"]["new"]["secret"].as_str().unwrap();
+    let monitor = StalwartQueue::new(&Source.env("URL"), secret.into(), None).unwrap();
+    assert_eq!(monitor.shows_secrets().await, Ok(false));
+    Source.reveal(true).await;
+    let shows = monitor.shows_secrets().await;
+    let read = async |method: &str, arguments: Value| {
+        let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [[method, arguments, "0"]]});
+        let reply = http()
+            .post(format!("{}/jmap/", Source.env("URL")))
+            .bearer_auth(secret)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        reply.text().await.unwrap()
+    };
+    let other = read(
+        "x:AccountPassword/get",
+        json!({"accountId": world.s(1), "ids": ["singleton"]}),
+    )
+    .await;
+    let all = read("x:Account/get", json!({"ids": null})).await;
+    // What the move worker does when it starts.
+    world.movers.tidy().await.unwrap();
+    assert_eq!(shows, Ok(true));
+    for answer in [other, all] {
+        assert!(!answer.contains("$argon2") && answer.contains("error"));
+    }
+    assert_eq!(monitor.shows_secrets().await, Ok(false));
     world.remove().await;
 }
 

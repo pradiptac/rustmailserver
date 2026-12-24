@@ -334,9 +334,6 @@ impl Mover for FakeMover {
         self.servers
             .enter("switch_target", &enabled.to_string())
             .await?;
-        if !enabled && self.servers.is_redirected(&self.job.domain) {
-            return Err(conflict());
-        }
         self.target()
             .domains
             .lock()
@@ -532,9 +529,9 @@ impl Mover for FakeMover {
         Ok(())
     }
 
-    async fn redirect(&self) -> Result<(), MailError> {
+    async fn redirect(&self, refused: bool) -> Result<(), MailError> {
         self.servers.enter("redirect", &self.job.domain).await?;
-        if self.target().has(&self.job.domain) != Some(true) {
+        if self.target().has(&self.job.domain) != Some(true) && !refused {
             return Err(conflict());
         }
         let domain = self.job.domain.clone();

@@ -889,6 +889,7 @@ async fn queue_is_watched_retried_and_cancelled() {
     assert_eq!(due(&shorter), due(&page));
     // Other tests use the queue too, so there may be more.
     assert!(monitor.queue_length().await.unwrap() >= 2);
+    assert_eq!(monitor.shows_secrets().await, Ok(false));
     assert!(
         matches!(
             monitor.queued_messages(None, 1).await,
