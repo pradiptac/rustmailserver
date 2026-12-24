@@ -48,14 +48,74 @@ x-stalwart: &stalwart
 # repairing the platform must not throw back anybody's mail.
 x-postgres: &postgres
   <<: *logging
-  image: docker.io/library/postgres:18
+  # With `dev-up.sh --backup` our own image, which hands the log to the backup
+  # container. Without it, everything about backups here has no effect.
+  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
   restart: unless-stopped
+  command:
+    - postgres
+    - -c
+    - archive_mode=${BACKUP_LOG:-off}
+    - -c
+    - archive_command=pgbackrest archive-push %p
+    # 60 seconds, or 0 for never.
+    - -c
+    - archive_timeout=${BACKUP_LOG:+6}0
+  # Enough time to hand over the last piece of the log.
+  stop_grace_period: 1m
   healthcheck:
     # Over TCP: the temporary server of the init phase listens on a socket only.
     test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
     interval: 3s
     timeout: 3s
     retries: 20
+
+# Of a PostgreSQL server that a backup container looks after.
+x-postgres-env: &postgres-env
+  PGBACKREST_CONFIG: /etc/pgbackrest/database.conf
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+  # Their database is never made anew by mistake.
+  BACKED_UP_SERVERS: ${BACKED_UP_SERVERS:-}
+
+# The backup of one PostgreSQL server: takes its log, makes the backups and tests them.
+# Alone it holds the key and the passphrase of the storage. A copy of what must be
+# gone 21 days after somebody destroyed it lives at most: KEEP_DAYS (14), until the next
+# full backup pushes it out (2) and one is made (1), and as long as the storage keeps
+# deleted objects (4, a setting of the bucket).
+x-backup: &backup
+  <<: *logging
+  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
+  profiles: [backup]
+  restart: unless-stopped
+  init: true
+  user: postgres
+  entrypoint: ["server.sh"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  healthcheck:
+    test: ["CMD", "pgbackrest", "server-ping", "--log-level-console=off"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+x-storage-env: &storage-env
+  PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION:-}
+  PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+x-mail-backup-env: &mail-backup-env
+  <<: *storage-env
+  KEEP_DAYS: ${BACKUP_MAIL_KEEP_DAYS:-14}
+  FULL_EVERY_DAYS: ${BACKUP_MAIL_FULL_EVERY_DAYS:-2}
+  TEST_EVERY_DAYS: ${BACKUP_TEST_EVERY_DAYS:-7}
+  STORAGE_GB: ${BACKUP_STORAGE_GB:-}
+# Writes one data volume, for scripts/restore.sh only.
+x-restore: &restore
+  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
+  profiles: [restore]
+  init: true
+  user: postgres
+  entrypoint: ["restore-database.sh"]
+  networks: [backup-storage]
 
 # A second mail server exists only after `dev-up.sh --nodes 2`. Empty values count
 # as absent, so without it the processes know one server.
@@ -67,35 +127,51 @@ services:
   postgres:
     <<: *postgres
     environment:
+      <<: *postgres-env
+      PGBACKREST_STANZA: platform
+      PGBACKREST_REPO1_HOST: backup-platform
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:?}
       PLATFORM_APP_PASSWORD: ${PLATFORM_APP_PASSWORD:?}
     volumes:
       - postgres:/var/lib/postgresql
       - ../postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
-    networks: [data]
+      - postgres-run:/var/run/postgresql
+      - platform-backup-link:/etc/pgbackrest-link:ro
+    # The backup containers report here, under a name that no mail server uses.
+    networks: { data: , backup-reports: { aliases: [platform-postgres] } }
 
   # `postgres` for its mail server, which stored this name.
   mail-postgres:
     <<: *postgres
     environment:
+      <<: *postgres-env
+      PGBACKREST_STANZA: node01
+      PGBACKREST_REPO1_HOST: backup-node01
       POSTGRES_PASSWORD: ${MAIL_POSTGRES_PASSWORD:?run scripts/dev-up.sh}
       MAIL_NODE: node01
       MAIL_NODE_PASSWORD: ${STALWART_DB_PASSWORD:?}
     volumes:
       - mail-postgres:/var/lib/postgresql
       - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
+      - mail-postgres-run:/var/run/postgresql
+      - mail-backup-link:/etc/pgbackrest-link:ro
     networks: { mail-data: { aliases: [postgres] } }
   mail-postgres2:
     <<: *postgres
     profiles: [node02]
     environment:
+      <<: *postgres-env
+      PGBACKREST_STANZA: node02
+      PGBACKREST_REPO1_HOST: backup-node02
       POSTGRES_PASSWORD: ${MAIL_POSTGRES2_PASSWORD:-}
       MAIL_NODE: node02
       MAIL_NODE_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
     volumes:
       - mail-postgres2:/var/lib/postgresql
       - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
+      - mail-postgres2-run:/var/run/postgresql
+      - mail-backup2-link:/etc/pgbackrest-link:ro
     networks: { mail-data2: { aliases: [postgres] } }
 
   redis:
@@ -461,6 +537,177 @@ services:
       webmail: { condition: service_healthy }
       usage-worker: { condition: service_healthy }
 
+  # --- Backups, with `dev-up.sh --backup`. In production the storage is a bought one in
+  # another place, whose key cannot destroy older versions of an object.
+  backup-platform:
+    <<: *backup
+    environment:
+      <<: *storage-env
+      HOST_NAME: backup-platform
+      PGBACKREST_STANZA: platform
+      PGBACKREST_TLS_SERVER_AUTH: platform=platform
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/platform
+      BACKUP_AT: ${BACKUP_PLATFORM_AT:-20:30}
+      # Nothing that must be gone soon, and the only record of money.
+      KEEP_DAYS: ${BACKUP_PLATFORM_KEEP_DAYS:-35}
+      FULL_EVERY_DAYS: ${BACKUP_PLATFORM_FULL_EVERY_DAYS:-7}
+      TEST_EVERY_DAYS: ${BACKUP_TEST_EVERY_DAYS:-7}
+      STORAGE_GB: ${BACKUP_STORAGE_GB:-}
+    configs:
+      - &secrets-platform { source: storage-platform, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+    volumes:
+      - postgres:/var/lib/postgresql:ro
+      - postgres-run:/var/run/postgresql
+      - platform-backup-link:/etc/pgbackrest-link
+      - platform-backup-state:/var/lib/pgbackrest
+      - platform-backup-scratch:/scratch
+      - backup-unsent:/unsent
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+    networks: [data, backup-reports, backup-storage]
+  restore-platform:
+    <<: *restore
+    environment:
+      <<: *storage-env
+      PGBACKREST_STANZA: platform
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/platform
+    configs: [*secrets-platform]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+
+  backup-node01:
+    <<: *backup
+    environment:
+      <<: *mail-backup-env
+      HOST_NAME: backup-node01
+      PGBACKREST_STANZA: node01
+      PGBACKREST_TLS_SERVER_AUTH: node01=node01
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node01
+      BACKUP_AT: ${BACKUP_NODE01_AT:-21:00}
+    configs:
+      - &secrets-node01 { source: storage-node01, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+    volumes:
+      - mail-postgres:/var/lib/postgresql:ro
+      - mail-postgres-run:/var/run/postgresql
+      - mail-backup-link:/etc/pgbackrest-link
+      - mail-backup-state:/var/lib/pgbackrest
+      - mail-backup-scratch:/scratch
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+    networks: [mail-data, backup-reports, backup-storage]
+  restore-node01:
+    <<: *restore
+    environment:
+      <<: *storage-env
+      PGBACKREST_STANZA: node01
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node01
+    configs: [*secrets-node01]
+    volumes:
+      - mail-postgres:/var/lib/postgresql
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+
+  backup-node02:
+    <<: *backup
+    profiles: [backup-node02]
+    environment:
+      <<: *mail-backup-env
+      HOST_NAME: backup-node02
+      PGBACKREST_STANZA: node02
+      PGBACKREST_TLS_SERVER_AUTH: node02=node02
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node02
+      BACKUP_AT: ${BACKUP_NODE02_AT:-21:30}
+    configs:
+      - &secrets-node02 { source: storage-node02, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+    volumes:
+      - mail-postgres2:/var/lib/postgresql:ro
+      - mail-postgres2-run:/var/run/postgresql
+      - mail-backup2-link:/etc/pgbackrest-link
+      - mail-backup2-state:/var/lib/pgbackrest
+      - mail-backup2-scratch:/scratch
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+    networks: [mail-data2, backup-reports, backup-storage]
+  restore-node02:
+    <<: *restore
+    environment:
+      <<: *storage-env
+      PGBACKREST_STANZA: node02
+      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node02
+    configs: [*secrets-node02]
+    volumes:
+      - mail-postgres2:/var/lib/postgresql
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+
+  # Settings, certificates and the data of the webmail. Reads files that only their owner
+  # can read, and writes none of them.
+  backup-files:
+    <<: *logging
+    image: resellermail/backup-files:${DEV_IMAGE_TAG:-dev}
+    profiles: [backup]
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      S3_REGION: ${BACKUP_S3_REGION:-}
+      S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      S3_PATH: ${BACKUP_S3_PATH:-}
+      AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_AT: ${BACKUP_FILES_AT:-20:00}
+      # With 1 day until the next run and 4 days in the storage: gone after 21.
+      KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-16}
+      PLATFORM_FILES: >-
+        platform/.env platform/.env.move platform/.mail-nodes platform/.certificates
+        webmail stalwart stalwart2
+    configs: [{ source: storage-files, target: /etc/storage-key.curl, mode: 0400 }]
+    volumes:
+      # The folder, not the files: a script that replaces one would leave the old here.
+      - ../..:/files/platform:ro
+      - webmail-data:/files/webmail:ro
+      - stalwart-etc:/files/stalwart:ro
+      - stalwart2-etc:/files/stalwart2:ro
+      - backup-unsent:/unsent
+      - backup-files-state:/var/lib/backup-files
+      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
+    tmpfs: [/tmp]
+    networks: [backup-storage]
+
+  # Development only: the storage.
+  backup-storage:
+    <<: *logging
+    image: docker.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    profiles: [backup-storage]
+    restart: unless-stopped
+    command: ["--port", ":7070", "--cert", "/tls/storage.crt", "--key", "/tls/storage.key", "--iam-dir", "/data/iam", "--quiet", "posix", "--versioning-dir", "/data/versions", "/data/buckets"]
+    environment:
+      ROOT_ACCESS_KEY: storage-owner
+      ROOT_SECRET_KEY: ${BACKUP_STORAGE_OWNER_SECRET:-}
+    volumes:
+      - backup-storage:/data
+      - ../../.certificates/storage:/tls:ro
+    networks: { backup-storage: { aliases: [storage.platform.test] } }
+    ports: ["127.0.0.1:${DEV_STORAGE_PORT:-7070}:7070"]
+    depends_on: { backup-storage-folders: { condition: service_completed_successfully } }
+  backup-storage-folders:
+    image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
+    profiles: [backup-storage]
+    entrypoint: ["mkdir", "-p", "/data/versions", "/data/buckets", "/data/iam"]
+    volumes: ["backup-storage:/data"]
+    network_mode: none
+
+# As files that only the containers get that need them. `docker inspect` does not show
+# them.
+configs:
+  backup-reporter:
+    content: "platform-postgres:5432:resellermail_platform:backup_reporter:${BACKUP_REPORT_PASSWORD:-none}\n"
+  storage-platform: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_PLATFORM:-}\n" }
+  storage-node01: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE01:-}\n" }
+  storage-node02: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE02:-}\n" }
+  storage-files: { content: "user = \"${BACKUP_S3_KEY_ID:-}:${BACKUP_S3_KEY_SECRET:-}\"\n" }
+
 networks:
   # Published ports need a network that is not internal.
   edge:
@@ -482,6 +729,10 @@ networks:
   webmail: { internal: true }
   # From the webmail to the mail servers, for the gateway only.
   mail-web: { internal: true }
+  # Between the backup containers and the PostgreSQL of the platform.
+  backup-reports: { internal: true }
+  # To the backup storage, which is elsewhere in production.
+  backup-storage:
 
 volumes:
   postgres:
@@ -497,3 +748,22 @@ volumes:
   webmail-data:
   proxy-config:
   webmail-domains:
+  postgres-run:
+  mail-postgres-run:
+  mail-postgres2-run:
+  # Certificates of the way from a database to its backup container.
+  platform-backup-link:
+  mail-backup-link:
+  mail-backup2-link:
+  # When which job last worked.
+  platform-backup-state:
+  mail-backup-state:
+  mail-backup2-state:
+  # For test restores: as big as the database.
+  platform-backup-scratch:
+  mail-backup-scratch:
+  mail-backup2-scratch:
+  # Reports of `backup-files`, which reaches no database.
+  backup-unsent:
+  backup-files-state:
+  backup-storage:

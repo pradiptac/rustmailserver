@@ -2,21 +2,24 @@
 # Starts the development environment. Safe to run again at any time.
 #   --build     rebuild the platform and portal images first
 #   --nodes 2   start a second mail server, now and from now on
+#   --backup    make backups, now and from now on. The storage is a container here,
+#               unless .env has the BACKUP_S3_* settings of another one.
 # A second environment on the same machine: docs/10-docker-deployment.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-build='' wanted_nodes=''
+build='' wanted_nodes='' backup=''
 while (($#)); do
   case "$1" in
     --build) build=yes ;;
+    --backup) backup=yes ;;
     --nodes) wanted_nodes="${2:-}"; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift || { echo "--nodes needs a number" >&2; exit 2; }
 done
 
-for tool in docker openssl python3; do
+for tool in docker openssl python3 curl; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 
@@ -47,6 +50,17 @@ setting() { # name default
 DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)" DEV_SUBNET="$(setting DEV_SUBNET 10.213)"
 export DEV_IMAGE_TAG DEV_SUBNET
 
+# Compose reads them from .env, so every script sees the same services.
+add_profile() {
+  local known; known="$(sed -n 's/^COMPOSE_PROFILES=//p' .env)"
+  [[ ",$known," != *",$1,"* ]] || return 0
+  change COMPOSE_PROFILES "${known:+$known,}$1"
+}
+change() { # name value
+  sed -i "/^$1=/d" .env
+  echo "$1=$2" >> .env
+}
+
 nodes=(node01)
 case "$wanted_nodes" in
   '' | 1 | 2) ;;
@@ -64,8 +78,27 @@ if [[ "$wanted_nodes" == 2 || "$has_second" != 0 ]]; then
   add STALWART_NODE02_URL echo http://stalwart2:8080
   add STALWART_NODE02_HOSTNAME echo mail2.localhost
   add MAIL_NAMES_ZONE echo mailzone.test
-  # Compose reads it from .env, so every script sees both servers.
-  add COMPOSE_PROFILES echo node02
+  add_profile node02
+fi
+
+# Every server is backed up on its own, with a passphrase of its own.
+[[ -n "$backup" ]] || backup="$(sed -n 's/^BACKUP_LOG=on$/yes/p' .env)"
+if [[ -n "$backup" ]]; then
+  for name in BACKUP_REPORT_PASSWORD BACKUP_CIPHER_PLATFORM; do add "$name" secret; done
+  for node in "${nodes[@]}"; do add "BACKUP_CIPHER_${node^^}" secret; done
+  if ! grep -q '^BACKUP_S3_ENDPOINT=.' .env; then
+    add BACKUP_S3_ENDPOINT echo storage.platform.test:7070
+    add BACKUP_S3_REGION echo us-east-1
+    add BACKUP_S3_BUCKET echo backups
+    add BACKUP_S3_KEY_ID echo platform-backup
+    add BACKUP_S3_KEY_SECRET secret
+    add BACKUP_S3_CA_FILE echo ../../.certificates/storage/ca.crt
+    add BACKUP_STORAGE_OWNER_SECRET secret
+    add_profile backup-storage
+  fi
+  add BACKUP_POSTGRES_IMAGE echo resellermail/postgres:18-pgbackrest-2.60.2
+  add_profile backup
+  [[ "${#nodes[@]}" == 1 ]] || add_profile backup-node02
 fi
 
 echo "==> Images"
@@ -78,6 +111,17 @@ fi
 if [[ -n "$build" ]] || ! exists "resellermail/customer-portal:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh portal
 fi
+if [[ -n "$backup" ]]; then
+  exists "$(setting BACKUP_POSTGRES_IMAGE '')" && [[ -z "$build" ]] && exists "resellermail/backup-files:$DEV_IMAGE_TAG" ||
+    scripts/build-images.sh backup
+  # In production this is made on another machine, and only the public half comes here.
+  if ! grep -q '^BACKUP_AGE_RECIPIENT=.' .env; then
+    (umask 077; docker run --rm --network none --entrypoint age-keygen "resellermail/backup-files:$DEV_IMAGE_TAG" > .env.backup-key 2>/dev/null)
+    change BACKUP_AGE_RECIPIENT "$(sed -n 's/^# public key: //p' .env.backup-key)"
+  fi
+  # Last, so that a start that was cut off begins here again.
+  add BACKUP_LOG echo on
+fi
 
 # Until version 0.8 one PostgreSQL held everything.
 scripts/split-mail-databases.sh "${nodes[@]}"
@@ -87,6 +131,11 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # Raise the number when stalwart_bootstrap.py sets something new.
 mail_setup=7
 incomplete=()
+curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
+authority() {
+  [[ -s ca.crt ]] || openssl req -x509 "${curve[@]}" -subj "/CN=ResellerMail development" \
+    -keyout ca.key -out ca.crt 2>/dev/null
+}
 for node in "${nodes[@]}"; do
   prefix=STALWART
   [[ "$node" == node01 ]] || prefix="STALWART_${node^^}"
@@ -131,9 +180,7 @@ if ((${#incomplete[@]})); then
       mkdir -p .certificates
       zone="$(setting MAIL_NAMES_ZONE '')"
       cd .certificates
-      curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
-      [[ -s ca.crt ]] || openssl req -x509 "${curve[@]}" -subj "/CN=ResellerMail development" \
-        -keyout ca.key -out ca.crt 2>/dev/null
+      authority
       for name in "node01 mail.platform.test" "node02 node02.platform.test"; do
         read -r node host <<<"$name"
         [[ -s "$node.crt" ]] || openssl req -x509 "${curve[@]}" -subj "/CN=$host" \
@@ -167,11 +214,42 @@ if ((${#incomplete[@]})); then
   end_recovery
 fi
 
+profiles="$(setting COMPOSE_PROFILES '')"
+if [[ ",$profiles," == *,backup-storage,* ]]; then
+  echo "==> Backup storage"
+  (
+    umask 077
+    mkdir -p .certificates/storage
+    cd .certificates/storage
+    authority
+    # The containers that read it have other users.
+    chmod 644 ca.crt
+    [[ -s storage.crt ]] || openssl req -x509 "${curve[@]}" -subj "/CN=storage.platform.test" \
+      -addext "subjectAltName=DNS:storage.platform.test" -addext "basicConstraints=critical,CA:FALSE" \
+      -CA ca.crt -CAkey ca.key -keyout storage.key -out storage.crt 2>/dev/null
+  )
+  compose up -d --wait backup-storage
+  infrastructure/backup/dev-storage.sh
+fi
+
 echo "==> Starting services"
 # `migrate` runs as a dependency of the others. Naming it here would make
 # --wait fail, because that treats every exited container as an error.
 mapfile -t services < <(compose config --services | grep -vx migrate)
 compose up -d --wait --remove-orphans "${services[@]}"
+if [[ -n "$backup" ]]; then
+  # The role that the backup containers report with.
+  BACKUP_REPORT_PASSWORD="$(setting BACKUP_REPORT_PASSWORD '')" compose exec -T -e BACKUP_REPORT_PASSWORD postgres \
+    psql -qX -U postgres -d resellermail_platform < infrastructure/backup/reporter.sql
+  # From now on an empty volume is an accident for these. See database.sh.
+  if [[ "$(setting BACKED_UP_SERVERS '')" != "platform ${nodes[*]}" ]]; then
+    change BACKED_UP_SERVERS "platform ${nodes[*]}"
+    compose up -d --wait "${services[@]}"
+  fi
+  backup_note="Backups          docker compose --env-file .env -f infrastructure/compose/dev.yml logs backup-platform"
+else
+  backup_note="Backups          none. What is lost stays lost. Start them with scripts/dev-up.sh --backup"
+fi
 
 cat <<EOF
 
@@ -183,6 +261,7 @@ Ready.
   Emails           http://$(compose port mailpit 8025)
   API health       http://$(compose port api 8000)/health/ready
   OpenAPI          http://$(compose port api 8000)/api/v1/openapi.json
+  $backup_note
 EOF
 
 # Known since the monitoring worker runs. In reality an administrator enters the

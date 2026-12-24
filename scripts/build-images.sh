@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the images. The first Stalwart build compiles the whole mail server.
-# Usage: scripts/build-images.sh [stalwart|platform|portal|webmail ...]   (default: all)
-# `portal` builds all three portals.
+# Usage: scripts/build-images.sh [stalwart|platform|portal|webmail|backup ...]   (default: all)
+# `portal` builds all three portals, `backup` both images for backups.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,7 +16,7 @@ if [[ -n "${BUILD_CA_FILE:-${SSL_CERT_FILE:-}}" ]]; then
   args+=(--secret "id=ca,src=${BUILD_CA_FILE:-$SSL_CERT_FILE}")
 fi
 
-(($#)) || set -- stalwart platform portal webmail
+(($#)) || set -- stalwart platform portal webmail backup
 for image in "$@"; do
   case "$image" in
     stalwart)
@@ -35,6 +35,11 @@ for image in "$@"; do
       done ;;
     webmail)
       docker build "${args[@]}" -t resellermail/webmail:1.25.1 infrastructure/webmail ;;
+    backup)
+      docker build "${args[@]}" -t resellermail/postgres:18-pgbackrest-2.60.2 infrastructure/backup
+      docker build "${args[@]}" -f infrastructure/backup/files.Dockerfile \
+        --build-arg "BASE_IMAGE=resellermail/platform:$tag" \
+        -t "resellermail/backup-files:$tag" infrastructure/backup ;;
     *) echo "unknown image: $image" >&2; exit 2 ;;
   esac
 done
