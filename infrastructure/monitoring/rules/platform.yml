@@ -7,8 +7,8 @@
 # - An alarm that explains others has `causes: <word>`. Alarms that follow from it name
 #   the word in `hidden_by`, several with spaces, and nobody is told about them meanwhile.
 #   The words are in scripts/render-monitoring.py. `node` must be equal in both. It also
-#   has `keep_firing_for: 2m`, so that it ends after them: what is noticed late would
-#   be told otherwise as soon as all is well again.
+#   has `keep_firing_for`, two minutes more than the longest of those: whatever ends
+#   after it would be told as news when all is well again.
 # - Nothing about a mail server that is new or in maintenance:
 #   `unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0`.
 # - Each rule has a test in ../tests, for the alarm and for silence.
@@ -75,7 +75,7 @@ groups:
       - alert: MailDatabaseDown
         expr: pg_up{node!=""} == 0 unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
         for: 1m
-        keep_firing_for: 2m
+        keep_firing_for: 4m
         labels: { severity: urgent, causes: mail_database }
         annotations:
           summary: "The database of the mail server {{ $labels.node }} is down, so its customers have no mail."

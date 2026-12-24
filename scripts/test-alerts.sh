@@ -48,7 +48,7 @@ echo "==> Rules"
 python3 - "$monitoring" <<'PY'
 import pathlib, re, sys
 
-folder, wrong = pathlib.Path(sys.argv[1]), []
+folder, wrong, causes, hidden = pathlib.Path(sys.argv[1]), [], [], []
 words = set(re.findall(r'"(\w+)"', re.search(r"for cause in \((.*?)\)", pathlib.Path("scripts/render-monitoring.py").read_text()).group(1)))
 for rules in sorted((folder / "rules").glob("*.yml")):
     tests = folder / "tests" / rules.name
@@ -59,11 +59,16 @@ for rules in sorted((folder / "rules").glob("*.yml")):
         severity = re.search(r"severity: (\w+)", rule)
         need(severity and severity[1] in ("urgent", "important") or name == "Watchdog", "has no severity urgent or important")
         need("summary: " in rule and "action: " in rule, "needs summary and action")
-        need("causes: " not in rule or "keep_firing_for: 2m" in rule, "ends before the alarms that it hides")
-        for label in re.findall(r"(?:causes|hidden_by): ([\w ]+?) *[,}\n]", rule):
+        minutes = int((re.search(r"keep_firing_for: (\d+)m", rule) or [0, 0])[1])
+        for kind, label in re.findall(r"(causes|hidden_by): ([\w ]+?) *[,}\n]", rule):
             need(set(label.split()) <= words, f"has an unknown word in '{label}'")
+            (causes if kind == "causes" else hidden).append((name, set(label.split()), minutes))
         need(re.search(rf"alertname: {name}\n +exp_alerts:\n", tested), "has no test that it comes")
         need(re.search(rf"alertname: {name}, exp_alerts: \[\]", tested) or name == "Watchdog", "has no test that it stays away")
+for name, word, minutes in causes:
+    for follower, by, longer in hidden:
+        if word & by and minutes < longer + 2:
+            wrong.append(f"{name} has to outlast {follower}: keep_firing_for of at least {longer + 2}m")
 sys.exit("\n".join(wrong) or 0)
 PY
 for tests in "$monitoring"/tests/*.yml; do

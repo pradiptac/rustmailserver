@@ -464,4 +464,11 @@ tests:
             exp_annotations:
               summary: "The database of the mail server node01 is down, so its customers have no mail."
               action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
-      - { eval_time: 6m, alertname: MailDatabaseDown, exp_alerts: [] }
+      - eval_time: 6m45s
+        alertname: MailDatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_database, database: node01, node: node01 }
+            exp_annotations:
+              summary: "The database of the mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
+      - { eval_time: 8m, alertname: MailDatabaseDown, exp_alerts: [] }
