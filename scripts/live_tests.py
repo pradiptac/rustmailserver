@@ -80,6 +80,7 @@ def totp(secret):
 
 
 def sign_in(email):
+    """Gives the secret of the second factor."""
     global token
     output = compose("exec", "-T", "api", "resellermail-api", "create-admin", email)
     link = re.search(r"#token=(\S+)", output)[1]
@@ -87,6 +88,7 @@ def sign_in(email):
     token = call("POST", "/auth/login", {"email": email, "password": PASSWORD})["access_token"]
     secret = call("POST", "/me/mfa/setup", {})["secret"]
     token = call("POST", "/me/mfa/confirm", {"code": totp(secret)})["sign_in"]["access_token"]
+    return secret
 
 
 def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):

@@ -2,11 +2,13 @@
 // the documentation in crates/payments/samples, changed only where the request
 // decides, as the one of the integration tests (apps/api/tests/integration/razorpay.rs).
 // It also has what that one lacks: a page to pay on.
-//   node razorpay.mjs HOST PORT API     alone, for scripts/test-recovery.py. The platform
-//   hears of a payment only after POST /notify/LINK.
+//   node razorpay.mjs HOST PORT API FOLDER    alone, for scripts/test-recovery.py, with
+//   razorpay.crt and razorpay.key of the folder. The platform hears of a payment only after
+//   POST /notify/LINK.
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import path from "node:path";
 
 export const KEY_ID = "rzp_test_simulated";
@@ -26,7 +28,7 @@ const page = (title, body) =>
   `<!doctype html><html lang="en"><title>${title}</title><h1>${title}</h1>${body}</html>`;
 
 /** `api` is the platform that hears of payments. */
-export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
+export async function startRazorpay({ port, api, host = "127.0.0.1", tls }) {
   const links = [];
   const payments = new Map();
   const refunds = [];
@@ -67,6 +69,7 @@ export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
     ...sample("payment_fetch_card"),
     id: payment.id,
     amount: payment.amount,
+    created_at: Math.floor(payment.at),
     order_id: payment.order,
     amount_refunded: payment.refunded,
     refund_status: payment.refunded === 0 ? null : payment.refunded === payment.amount ? "full" : "partial",
@@ -74,7 +77,7 @@ export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
   const showLink = (form, link, paid) => ({
     ...form,
     id: link.id,
-    short_url: `http://${host}:${port}/pay/${link.id}`,
+    short_url: `${tls ? "https" : "http"}://${host}:${port}/pay/${link.id}`,
     amount: link.amount,
     amount_paid: link.status === "paid" ? link.amount : 0,
     accept_partial: false,
@@ -233,7 +236,7 @@ export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
     return page("Simulated payment", `<p>${link.description}</p><p>INR <b>${amount}</b></p><form method="post"><button>Pay now</button></form>`);
   }
 
-  const server = createServer(async (request, response) => {
+  const listener = async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -251,12 +254,14 @@ export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
         ? await answer(request, { pathname: url.pathname.replace(/\/$/, ""), searchParams: url.searchParams }, chunks.length ? JSON.parse(Buffer.concat(chunks)) : null)
         : [401, sample("payment_link_fetch_error")];
     response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-  });
+  };
+  const server = tls ? createSecureServer(tls, listener) : createServer(listener);
   await new Promise((resolve, reject) => server.once("error", reject).listen(port, host, resolve));
   return sim;
 }
 
 if (alone) {
-  const [host, port, api] = process.argv.slice(2);
-  (await startRazorpay({ host, port: Number(port), api })).notifies = false;
+  const [host, port, api, folder] = process.argv.slice(2);
+  const tls = { cert: readFileSync(`${folder}/razorpay.crt`), key: readFileSync(`${folder}/razorpay.key`) };
+  (await startRazorpay({ host, port: Number(port), api, tls })).notifies = false;
 }

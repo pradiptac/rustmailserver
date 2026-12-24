@@ -1,0 +1,710 @@
+#!/usr/bin/env python3
+"""The parts of scripts/test-recovery.sh, which starts an environment for each and runs
+this inside it: platform, node, both, faults."""
+
+import shutil, signal, threading
+import live_tests as live
+from live_tests import *
+
+PART = sys.argv[1]
+A, B, GAP = f"a{RUN}.example", f"b{RUN}.example", f"g{RUN}.example"
+ADMIN = f"recovery-{RUN}@platform.test"
+# Compose services by server: database, and what uses it.
+DATABASE = {"platform": "postgres", "node01": "mail-postgres", "node02": "mail-postgres2"}
+OLD_ENVIRONMENT = os.getcwd()
+secret = None
+
+
+def setting(name):
+    return re.search(rf"^{name}=(.*)$", open(".env").read(), re.M)[1]
+
+
+PROJECT = setting("COMPOSE_PROJECT_NAME")
+
+
+def script(*command, good=True, show=()):
+    """Runs one of the scripts, says how long it took, and gives what it printed."""
+    began = time.time()
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if (done.returncode == 0) != good:
+        sys.exit(f"FAIL  {' '.join(command)} ended with {done.returncode}:\n{done.stdout[-6000:]}")
+    print(f"      {time.time() - began:4.0f} s  {' '.join(command)[:90]}", flush=True)
+    for line in done.stdout.splitlines():
+        if any(word in line for word in show):
+            print(f"              {line.strip()}", flush=True)
+    return done.stdout
+
+
+def on(server, text, database="postgres"):
+    """SQL in the PostgreSQL of one server."""
+    psql = ["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-tAc"]
+    return compose("exec", "-T", DATABASE[server], *psql, text).strip()
+
+
+def in_storage(server):
+    """Everything until now, also the last minute."""
+    last = on(server, "SELECT pg_walfile_name(pg_switch_wal())")
+    until(f"log of {server} in the storage",
+          lambda: on(server, "SELECT last_archived_wal FROM pg_stat_archiver") >= last, 90)
+
+
+def destroy(server):
+    """The database and its volume, with the container that reads it."""
+    compose("rm", "-sf", DATABASE[server], f"backup-{server}")
+    volume = f"{PROJECT}_{DATABASE[server]}"
+    subprocess.run(["docker", "volume", "rm", volume], check=True, capture_output=True)
+
+
+def back(server, *moment):
+    return script("scripts/restore.sh", server, *(moment or ["--newest"]), "--yes",
+                  show=["Backup  ", "Copied in"])
+
+
+def says(text, *wanted):
+    open("report.log", "w").write(text)
+    for words in wanted:
+        lines = [line for line in text.splitlines() if all(word in line for word in words)]
+        expect(f"a line with {words}", bool(lines), True)
+
+
+def enter():
+    """Signs in again: every session ends with a restore of the platform."""
+    live.token = None
+    live.token = call("POST", "/auth/login", {"email": ADMIN, "password": PASSWORD})["access_token"]
+
+    def verify():
+        try:
+            return call("POST", "/auth/mfa/verify", {"code": totp(secret)})
+        except SystemExit:
+            # Each code works once.
+            time.sleep(8)
+    live.token = until("a new code", verify, 70)["access_token"]
+
+
+class Program:
+    """A mail program that stays connected and remembers what it has loaded."""
+
+    def __init__(self, address, node="node01"):
+        self.address, self.node = address, node
+        self.validity, self.known = None, {}
+        self.connect()
+
+    def connect(self):
+        self.imap = imaplib.IMAP4_SSL("127.0.0.1", port(SERVERS[self.node], 993), ssl_context=TLS, timeout=15)
+        self.imap.login(self.address, PASSWORD)
+
+    def look(self):
+        """Loads what is new, as every program does it: by number. A number that now
+        stands for another message would show the wrong one for ever."""
+        self.imap.select("INBOX")
+        validity = int(self.imap.response("UIDVALIDITY")[1][0])
+        _, found = self.imap.uid("FETCH", "1:*", "(UID BODY.PEEK[HEADER.FIELDS (SUBJECT)])")
+        now = {int(re.search(rb"UID (\d+)", part[0])[1]): part[1].decode().split(":", 1)[1].strip()
+               for part in found if isinstance(part, tuple)}
+        if validity != self.validity:
+            self.validity, self.known = validity, {}
+        for number, subject in now.items():
+            expect(f"message {number} of {self.address}", self.known.setdefault(number, subject), subject)
+        expect(f"messages of {self.address}", sorted(self.known), sorted(now))
+        return sorted(now.values())
+
+    def again(self):
+        """The connection broke, what is loaded stays."""
+        def connected():
+            try:
+                self.connect()
+                return True
+            except (OSError, imaplib.IMAP4.error):
+                return False
+        until(f"connection of {self.address}", connected, 60)
+        return self.look()
+
+
+def signing_keys(node, name):
+    """Public keys that this server says it signs with."""
+    key = setting("STALWART_API_KEY" if node == "node01" else "STALWART_NODE02_API_KEY")
+    body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [["x:Domain/get", {"ids": None, "properties": ["name", "dnsZoneFile"]}, "0"]]}
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port(SERVERS[node], 8080)}/jmap/", json.dumps(body).encode(),
+        {"authorization": f"Bearer {key}", "content-type": "application/json"})
+    with NO_PROXY.open(request, timeout=15) as reply:
+        domains = json.load(reply)["methodResponses"][0][1]["list"]
+    zone = next((d["dnsZoneFile"] for d in domains if d["name"] == name), "")
+    records = re.sub(r'"\s+"', "", re.sub(r"[()]", " ", zone))
+    return sorted(set(re.findall(r"p=([A-Za-z0-9+/=]{40,})", records)))
+
+
+# --- money ---------------------------------------------------------------
+
+def razorpay(method, path):
+    """The simulated one, from this machine."""
+    address = subprocess.run(
+        ["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", f"{PROJECT}-razorpay"],
+        check=True, capture_output=True, text=True).stdout.strip()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=TLS))
+    with opener.open(urllib.request.Request(f"https://{address}:3103{path}", method=method), timeout=15) as reply:
+        return reply.read().decode()
+
+
+def pay_link(url, notify=True):
+    link = url.rsplit("/", 1)[1]
+    expect("payment", "Payment successful" in razorpay("POST", f"/pay/{link}"), True)
+    if notify:
+        expect("notification", razorpay("POST", f"/notify/{link}"), "204")
+
+
+def top_up(reseller, amount, key):
+    made = call("POST", f"/wallets/{reseller}/top-ups", {"amount_minor": amount}, 202, key=key)["id"]
+    return until("payment link", lambda: call("GET", f"/wallets/top-ups/{made}")["url"], 60)
+
+
+def balance(reseller):
+    return call("GET", f"/wallets/{reseller}")["balance_minor"]
+
+
+def buyer(name):
+    """A customer of the platform itself, with an order that waits for its payment."""
+    customer = call("POST", "/customers", {"name": f"{name} {RUN}"}, 201)["id"]
+    call("PUT", f"/billing-profiles/{customer}", {"legal_name": name, "address": "Street 1", "state_code": "29"})
+    order = {"customer": customer, "plan": world["plan"], "interval": "month"}
+    order["amount_minor"] = call("POST", "/subscriptions/preview", order)["amount_minor"]
+    made = call("POST", "/subscriptions", order, 201, key=f"{name}-{RUN}")
+    path = f"/subscriptions/{made['id']}"
+    url = until("payment link", lambda: (call("GET", path)["payment"] or {}).get("url"), 60)
+    return {"path": path, "url": url}
+
+
+def paid(order):
+    until("paid order", lambda: call("GET", order["path"])["status"] == "active", 60)
+
+
+def numbers():
+    return set(filter(None, sql("SELECT number FROM billing.documents").split("\n")))
+
+
+def books_are_right():
+    wrong = """SELECT count(*) FROM reseller.reseller_wallets w WHERE balance_minor <>
+        (SELECT coalesce(sum(credit_minor - debit_minor), 0) FROM reseller.wallet_ledger l
+         WHERE l.reseller_id = w.reseller_id)"""
+    expect("wallets that differ from their entries", sql(wrong), "0")
+    jumps = """SELECT count(*) FROM (SELECT balance_before_minor
+          - lag(balance_after_minor, 1, 0::bigint) OVER o AS jump, sequence - row_number() OVER o AS gap
+        FROM reseller.wallet_ledger WINDOW o AS (PARTITION BY reseller_id ORDER BY sequence)) l
+        WHERE jump <> 0 OR gap <> 0"""
+    expect("entries that do not follow each other", sql(jumps), "0")
+    twice = "SELECT count(*) - count(DISTINCT provider_payment_id) FROM billing.payments"
+    expect("payments that were taken twice", sql(twice), "0")
+
+
+# --- the world before and after the backup -------------------------------
+
+world = {}
+
+
+def before():
+    """What the backup knows."""
+    global secret
+    secret = sign_in(ADMIN)
+    customer = call("POST", "/customers", {"name": f"Recovery {RUN}"}, 201)["id"]
+    # Its mail is not about subscriptions.
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
+    world.update(customer=customer, a=make_domain(customer, A), b=make_domain(customer, B, "node02"))
+    sql(f"UPDATE mail.domains SET sending_since = now() WHERE customer_id = '{customer}'")
+    for name in ("anna", "gone", "back", "shut", "early", "pass"):
+        world[name] = make_mailbox(f"{name}@{A}")
+    world["ben"] = make_mailbox(f"ben@{B}")
+    for name in ("anna", "gone", "back", "shut", "early", "pass"):
+        expect(f"mail to {name}", send(f"anna@{A}", f"{name}@{A}", "before"), True)
+        arrives(f"{name}@{A}", "before")
+    expect("mail to ben", send(f"ben@{B}", f"ben@{B}", "before", node="node02"), True)
+    arrives(f"ben@{B}", "before", node="node02")
+    act(world["early"], "suspend", {"reason": "abuse"})
+
+    call("POST", "/tax-settings", {
+        "valid_from": sql("SELECT billing.today()"), "legal_name": "Test only", "address": "Test only",
+        "state_code": "19", "sac": "998315", "gstin": "19AAACD1234E1Z6", "rate_bp": 1800,
+        "receipt_vouchers": True}, 201)
+    world["plan"] = call("POST", "/plans", {
+        "name": f"Recovery {RUN}", "mailboxes": 1, "storage_bytes": 100 * MIB, "domains": 1,
+        "forwarders": 1, "aliases": 1, "api_access": False}, 201)["id"]
+    call("POST", "/prices", {"plan": world["plan"], "interval": "month", "base_minor": 100_00}, 201)
+    reseller = call("POST", "/resellers", {"kind": "reseller", "name": f"Recovery {RUN}"}, 201)["id"]
+    call("PUT", f"/billing-profiles/{reseller}", {"legal_name": "Reseller", "address": "Street 1", "state_code": "29"})
+    world["reseller"] = reseller
+    pay_link(top_up(reseller, 1000_00, "first"))
+    until("first top-up", lambda: balance(reseller) > 0, 60)
+    world["asked"] = top_up(reseller, 500_00, "asked")
+    first = buyer("First")
+    pay_link(first["url"])
+    paid(first)
+    world["second"] = buyer("Second")
+    world["third"] = buyer("Third")
+    until("documents", lambda: len(numbers()) >= 2, 60)
+    world["balance"] = balance(reseller)
+
+    # To be destroyed for good within minutes, and taken back in time, after the backup.
+    call("DELETE", f"/mailboxes/{world['back']}", status=202)
+    settled(world["back"])
+    sql(f"UPDATE mail.mailboxes SET purge_at = now() + interval '3 minutes' WHERE id = '{world['back']}'")
+    world["keys"] = {name: signing_keys(node, name) for node, name in (("node01", A), ("node02", B))}
+    expect("domains with signing keys", all(world["keys"].values()), True)
+
+
+def gap():
+    """What the backup does not know."""
+    act(world["back"], "restore")
+    world["new"] = make_mailbox(f"new@{A}")
+    call("DELETE", f"/mailboxes/{world['gone']}", status=202)
+    settled(world["gone"])
+    act(world["shut"], "suspend", {"reason": "admin"})
+    call("POST", f"/mailboxes/{world['pass']}/password", {"password": OTHER}, 202)
+    settled(world["pass"])
+    world["g"] = make_domain(world["customer"], GAP)
+    world["gina"] = make_mailbox(f"gina@{GAP}")
+    for address in (f"anna@{A}", f"new@{A}", f"back@{A}", f"gina@{GAP}"):
+        expect(f"mail to {address}", send(f"anna@{A}", address, "in the gap"), True)
+        arrives(address, "in the gap")
+    expect("mail to ben", send(f"ben@{B}", f"ben@{B}", "in the gap", node="node02"), True)
+    arrives(f"ben@{B}", "in the gap", node="node02")
+    world["gap_keys"] = signing_keys("node01", GAP)
+
+    reseller, start = world["reseller"], balance(world["reseller"])
+    pay_link(world["asked"])
+    until("top-up", lambda: balance(reseller) == start + 500_00, 60)
+    call("POST", f"/wallets/{reseller}/adjustments", {
+        "kind": "payment", "direction": "credit", "amount_minor": 70_00, "reference": "by bank"}, 201, key="bank")
+    pay_link(top_up(reseller, 30_00, "unknown"))
+    until("another top-up", lambda: balance(reseller) == start + 600_00, 60)
+    pay_link(world["second"]["url"])
+    paid(world["second"])
+    # Razorpay has it, and its notification comes only after the restore.
+    pay_link(world["third"]["url"], notify=False)
+    world["gap_balance"] = balance(reseller)
+    until("documents of the gap", lambda: len(numbers()) >= 5, 60)
+    world["numbers"] = numbers()
+
+
+def moment(servers):
+    """A time that lies between two changes on every server."""
+    time.sleep(3)
+    now = sql("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")
+    time.sleep(3)
+    return now
+
+
+def back_up(servers):
+    for server in servers:
+        compose("exec", "-T", f"backup-{server}", "backup.sh", "full")
+        size = on(server, "SELECT pg_size_pretty(sum(pg_database_size(oid))) FROM pg_database")
+        used = compose("exec", "-T", "backup-storage", "du", "-sk", f"/data/buckets/{setting('BACKUP_S3_BUCKET')}/{server}")
+        print(f"              {server}: databases {size}, storage {int(used.split()[0]) / 1024:.0f} MB", flush=True)
+
+
+def access_is(address, wanted, node="node01", password=PASSWORD):
+    until(f"{address} {'opens' if wanted else 'is closed'}",
+          lambda: (inbox(address, password, node) is not None) == wanted, 60)
+
+
+def platform_works():
+    expect("what waits for a comparison", sql("SELECT infrastructure.recovery_needed()"), "{}")
+    late = f"late{uuid.uuid4().hex[:4]}@{B}"
+    make_mailbox(late)
+    expect("mail after everything", send(f"ben@{B}", late, "after", node="node02"), True)
+    arrives(late, "after", node="node02")
+
+
+def nothing_is_destroyed():
+    """The time of its destruction, from before the restore, is over."""
+    wait = """SELECT count(*) FROM mail.mailboxes WHERE purge_at < now() + interval '6 days'
+              AND status NOT IN ('deleted')"""
+    expect("mailboxes that are to be destroyed soon", sql(wait), "0")
+
+
+def money_after_the_platform_went_back(report):
+    says(report, ["bank transfer"], ["missing and is settled now"], ["left out"])
+    reseller = world["reseller"]
+    # The payment that the platform had asked for. Another one was asked for in the gap,
+    # and only a person can say whose it is.
+    expect("balance", balance(reseller), world["balance"] + 500_00)
+    says(report, ["30.00"])
+    for name in ("second", "third"):
+        paid(world[name])
+    # The notification comes after all.
+    razorpay("POST", f"/notify/{world['third']['url'].rsplit('/', 1)[1]}")
+    more = buyer("Fourth")
+    pay_link(more["url"])
+    paid(more)
+    pay_link(top_up(reseller, 11_00, "later"))
+    until("top-up after the restore", lambda: balance(reseller) == world["balance"] + 511_00, 60)
+    until("new documents", lambda: len(numbers()) >= 7, 60)
+    books_are_right()
+
+
+def no_number_twice(old):
+    """`old` are those that the platform still has from before the restore."""
+    again = (numbers() - old) & world["numbers"]
+    expect("numbers that were given twice", again, set())
+    ok(f"books balance, payments of the gap are credited once, no number twice: "
+       f"{len(world['numbers'] - old)} lost, {len(numbers() - old)} new")
+
+
+# --- the parts ------------------------------------------------------------
+
+def platform_part():
+    before()
+    back_up(["platform"])
+    then, old = moment(["platform"]), numbers()
+    gap()
+    anna = Program(f"anna@{A}")
+    expect("mail of anna", anna.look(), ["before", "in the gap"])
+    in_storage("platform")
+    destroy("platform")
+    ok("worked on after the backup, then the database of the platform was destroyed")
+    expect("mail without the platform", send(f"anna@{A}", f"anna@{A}", "no platform"), True)
+    arrives(f"anna@{A}", "no platform")
+    back("platform", "--to", then)
+    report = script("scripts/after-restore.sh", "--yes")
+    enter()
+    expect("the open connection of a mail program", anna.look(), ["before", "in the gap", "no platform"])
+    expect("a new connection", anna.again(), ["before", "in the gap", "no platform"])
+    for address in (f"new@{A}", f"back@{A}", f"gina@{GAP}"):
+        expect(f"mail of {address}", "in the gap" in (inbox(address) or []), True)
+    says(report, ["DECIDE", GAP, "adopt"])
+    expect("the domain from after the backup",
+           sql(f"SELECT count(*) FROM mail.domains WHERE name = '{GAP}'"), "0")
+    script("scripts/after-restore.sh", "adopt", GAP, "--on", "node01", "--customer", world["customer"])
+    known = {m["address"]: m for m in call("GET", f"/mailboxes?customer={world['customer']}&limit=200")}
+    for address in (f"new@{A}", f"gina@{GAP}", f"back@{A}"):
+        expect(f"{address} on the platform", known[address]["status"], "active")
+    ok("a mailbox from after the backup is taken over, a domain too once a person says whose it is; "
+       "the deletion that was taken back stays so; open and old connections see the right mail")
+    for name in ("shut", "gone", "early"):
+        access_is(f"{name}@{A}", False)
+    access_is(f"pass@{A}", True, password=OTHER)
+    access_is(f"pass@{A}", False)
+    ok("suspended and deleted ones are closed, and the newer password still counts")
+    expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B), signing_keys("node01", GAP)],
+           [world["keys"][A], world["keys"][B], world["gap_keys"]])
+    nothing_is_destroyed()
+    money_after_the_platform_went_back(report)
+    no_number_twice(old)
+    platform_works()
+    ok("signing keys are the same, nothing is about to be destroyed, everything works")
+
+
+def node_part():
+    before()
+    back_up(["node01"])
+    then = moment(["node01"])
+    anna, ben = Program(f"anna@{A}"), Program(f"ben@{B}", "node02")
+    gap()
+    anna.look()
+    seen = anna.validity
+    ben.look()
+    in_storage("node01")
+    wallets = balance(world["reseller"])
+    destroy("node01")
+    ok("worked on after the backup, then the database of one mail server was destroyed")
+    back("node01", "--to", then)
+    report = script("scripts/after-restore.sh", "--yes")
+    expect("an open connection to the other mail server", ben.look(), ["before", "in the gap"])
+    enter()
+    expect("mail of anna after the restore", anna.again(), ["before"])
+    expect("other numbers for the mail program", anna.validity != seen, True)
+    expect("mail to anna", send(f"anna@{A}", f"anna@{A}", "after"), True)
+    arrives(f"anna@{A}", "after")
+    expect("a mail program with an old copy", anna.look(), ["after", "before"])
+    ok("mail from before is there, mail programs load everything anew and see the right messages")
+    for name in ("shut", "gone", "early"):
+        access_is(f"{name}@{A}", False)
+    access_is(f"back@{A}", True)
+    expect("mail of back", inbox(f"back@{A}"), ["before"])
+    ok("suspended and deleted ones are closed again, the deletion that was taken back stays so")
+    says(report, [f"pass@{A}", "password"], [f"new@{A}"], [GAP, "created again"])
+    access_is(f"pass@{A}", True)
+    for name, address in (("new", f"new@{A}"), ("gina", f"gina@{GAP}")):
+        call("POST", f"/mailboxes/{world[name]}/password", {"password": OTHER}, 202)
+        settled(world[name])
+        until(f"mail of {address}", lambda: inbox(address, OTHER) == [], 60)
+    ok("what the mail server had forgotten exists again, empty, and was reported")
+    expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B)], [world["keys"][A], world["keys"][B]])
+    expect("a new key for the domain of the gap", bool(signing_keys("node01", GAP)), True)
+    expect("balance", balance(world["reseller"]), wallets)
+    books_are_right()
+    nothing_is_destroyed()
+    platform_works()
+    ok("signing keys are the same, money is untouched, everything works")
+
+
+def both_part():
+    before()
+    everything = ["platform", "node01", "node02"]
+    back_up(everything)
+    then, old = moment(everything), numbers()
+    gap()
+    anna, ben = Program(f"anna@{A}"), Program(f"ben@{B}", "node02")
+    anna.look(), ben.look()
+    for server in everything:
+        in_storage(server)
+    for server in everything:
+        destroy(server)
+    ok("worked on after the backup, then all three databases were destroyed")
+    for server in everything:
+        back(server, "--to", then)
+    report = script("scripts/after-restore.sh", "--yes")
+    enter()
+    for program in (anna, ben):
+        expect(f"mail of {program.address}", program.again(), ["before"])
+        expect("mail after", send(program.address, program.address, "after", node=program.node), True)
+        arrives(program.address, "after", node=program.node)
+        expect("a mail program with an old copy", program.look(), ["after", "before"])
+    ok("mail from before is there on both, mail programs see the right messages")
+    access_is(f"early@{A}", False)
+    # Its deletion was not over, and that it was taken back is forgotten everywhere.
+    access_is(f"back@{A}", False)
+    nothing_is_destroyed()
+    act(world["back"], "restore")
+    expect("mail of back", inbox(f"back@{A}"), ["before"])
+    ok("suspended stays closed; what was to be destroyed by now is still there and can be taken back")
+    expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B)], [world["keys"][A], world["keys"][B]])
+    money_after_the_platform_went_back(report)
+    no_number_twice(old)
+    platform_works()
+    ok("signing keys are the same, everything works")
+
+
+def log_piece(server):
+    """The file in the storage with a piece of the log from the middle of the last ones."""
+    folder = f"/data/buckets/{setting('BACKUP_S3_BUCKET')}/{server}/archive"
+    files = compose("exec", "-T", "backup-storage", "find", folder, "-type", "f").split()
+    pieces = sorted((f for f in files if re.search(r"/[0-9A-F]{24}-[0-9a-f]{40}", f)),
+                    key=lambda f: f.rsplit("/", 1)[1])
+    return pieces[-2]
+
+
+def changed_setting(name, value):
+    text = open(".env").read()
+    open(".env", "w").write(re.sub(rf"^{name}=.*$", f"{name}={value}", text, flags=re.M))
+
+
+class Running:
+    """One of the scripts in the background, to be disturbed at a certain line."""
+
+    def __init__(self, *command):
+        self.command, self.said, self.began = command, "", time.time()
+        self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, start_new_session=True)
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for line in self.process.stdout:
+            self.said += line
+
+    def reaches(self, words):
+        until(f"{words!r} of {self.command}", lambda: words in self.said, 120, lambda: self.said[-3000:])
+
+    def ends(self, good):
+        code = self.process.wait(timeout=600)
+        time.sleep(0.5)
+        if (code == 0) != good:
+            sys.exit(f"FAIL  {self.command} ended with {code}:\n{self.said[-6000:]}")
+        print(f"      {time.time() - self.began:4.0f} s  {' '.join(self.command)[:90]}", flush=True)
+        return self.said
+
+    def killed(self):
+        os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
+
+
+def health(service):
+    """Of a worker, asked in its own network."""
+    return compose("ps", "--format", "{{.Health}}", service).strip()
+
+
+def refused(method, path, body):
+    said = {}
+    try:
+        call(method, path, body, 503)
+    except SystemExit as error:
+        said = str(error)
+    expect(f"{method} {path} is refused", said, {})
+
+
+def last_job(server, kind):
+    return sql(f"""SELECT result || ' ' || coalesce(error, '') FROM infrastructure.backup_jobs
+                   WHERE server = '{server}' AND kind = '{kind}' ORDER BY finished_at DESC LIMIT 1""").strip()
+
+
+def faults_part():
+    before()
+    back_up(["platform", "node01", "node02"])
+    enter()
+
+    right = setting("BACKUP_CIPHER_NODE01")
+    changed_setting("BACKUP_CIPHER_NODE01", "0" * 48)
+    said = script("scripts/restore.sh", "node01", "--newest", "--yes", good=False)
+    changed_setting("BACKUP_CIPHER_NODE01", right)
+    says(said, ["passphrase"], ["Nothing was changed"])
+    said = script("scripts/restore.sh", "node01", "--to", "2020-01-01 00:00:00", "--yes", good=False)
+    says(said, ["cannot be restored"], ["Nothing was changed"])
+    expect("mail of anna", inbox(f"anna@{A}"), ["before"])
+    ok("wrong passphrase, and a moment that is too old: refused before anything stops")
+
+    compose("stop", "backup-storage")
+    full = ["exec", "-T", "backup-node01", "backup.sh", "full"]
+    expect("a backup without storage", subprocess.run([*COMPOSE, *full], capture_output=True).returncode != 0, True)
+    until("report of the failure", lambda: last_job("node01", "full") == "failed storage", 90)
+    expect("mail without storage", send(f"anna@{A}", f"anna@{A}", "no storage"), True)
+    arrives(f"anna@{A}", "no storage")
+    compose("start", "backup-storage")
+    in_storage("node01")
+    compose(*full)
+    until("report of the next one", lambda: last_job("node01", "full").strip() == "ok", 90)
+    ok("storage away during a backup: reported, mail goes on, and the log arrives later")
+
+    # The storage goes away while the files are copied, and then while the log is repeated.
+    for n in range(6):
+        expect("mail", send(f"anna@{A}", f"anna@{A}", f"piece {n}", size=2 * MIB), True)
+        arrives(f"anna@{A}", f"piece {n}")
+        in_storage("node01")
+    wanted = inbox(f"anna@{A}")
+    middle = sql("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")
+    time.sleep(2)
+    expect("mail", send(f"anna@{A}", f"anna@{A}", "last"), True)
+    arrives(f"anna@{A}", "last")
+    for server in ("node01", "platform"):
+        in_storage(server)
+    # To be destroyed as soon as a worker looks.
+    call("DELETE", f"/mailboxes/{world['gone']}", status=202)
+    settled(world["gone"])
+    sql(f"UPDATE mail.mailboxes SET purge_at = now() + interval '40 seconds' WHERE id = '{world['gone']}'")
+    in_storage("platform")
+    destroy("node01"), destroy("platform")
+    restore = ("scripts/restore.sh", "node01", "--newest", "--yes")
+    first = Running(*restore)
+    first.reaches("==> Copying")
+    compose("kill", "backup-storage")
+    says(first.ends(False), ["did not finish"])
+    compose("start", "backup-storage")
+    second = Running(*restore)
+    second.reaches("==> Repeating")
+    compose("kill", "backup-storage")
+    time.sleep(20)
+    expect("a restore without storage goes on", second.process.poll(), None)
+    log = compose("logs", "--no-log-prefix", "mail-postgres")
+    print(f"              {log.count('restore_command')} times stopped by the missing storage", flush=True)
+    compose("start", "backup-storage")
+    second.ends(True)
+    back("platform")
+    ok("storage away while a database is restored: first it says so and can be repeated, then "
+       "it waits and goes on")
+
+    # Somebody starts everything at once.
+    script("scripts/dev-up.sh", good=False, show=["First run"])
+    compose("up", "-d", "--no-deps", "api", "provisioning-worker", "billing-worker")
+    until("API", lambda: "healthy" in health("api"), 60)
+    enter()
+    refused("POST", f"/mailboxes/{world['anna']}/suspend", {"reason": "admin"})
+    refused("POST", f"/wallets/{world['reseller']}/adjustments",
+            {"kind": "payment", "direction": "credit", "amount_minor": 1_00, "reference": "early"})
+    time.sleep(45)
+    due = sql(f"SELECT status || ' ' || (purge_at < now())::text FROM mail.mailboxes WHERE id = '{world['gone']}'")
+    expect("the mailbox whose time is over", due, "deleting true")
+    ok("workers started too early do nothing, the API refuses changes, administrators can sign in")
+
+    for words in ("==> New numbers for IMAP", "==> Setting it right"):
+        after = Running("scripts/after-restore.sh", "--yes")
+        after.reaches(words)
+        time.sleep(1.5)
+        after.killed()
+        # What runs in a container does not end with the script.
+        once = compose("ps", "-aq", "--orphans").split()
+        names = subprocess.run(["docker", "inspect", "-f", "{{.Name}}", *once], capture_output=True, text=True).stdout
+        for name in re.findall(r"^/(\S+-run-\S+)$", names, re.M):
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        print(f"              killed at {words!r}, waits: {sql('SELECT infrastructure.recovery_needed()')}", flush=True)
+        expect("still locked", "node01" in sql("SELECT infrastructure.recovery_needed()"), True)
+    script("scripts/after-restore.sh", "--yes")
+    enter()
+    access_is(f"anna@{A}", True)
+    expect("mail of anna", inbox(f"anna@{A}"), sorted([*wanted, "last"]))
+    nothing_is_destroyed()
+    expect("numbers left out once", sql("""SELECT max(n) FROM (SELECT count(*) AS n FROM audit.audit_logs
+        WHERE action = 'recovery.changed' AND detail->>'change' = 'numbers_left_out'
+        GROUP BY detail->>'subject') c"""), "1")
+    books_are_right()
+    platform_works()
+    ok("after-restore killed twice in the middle and run again: finished, nothing done twice")
+
+    back("node01", "--to", middle)
+    script("scripts/after-restore.sh", "--yes")
+    enter()
+    until("mail of the second restore", lambda: inbox(f"anna@{A}") == wanted, 60)
+    ok("a second restore, to a moment before the first one")
+
+    expect("mail", send(f"anna@{A}", f"anna@{A}", "now"), True)
+    arrives(f"anna@{A}", "now")
+    for _ in range(3):
+        in_storage("node01")
+    piece = log_piece("node01")
+    compose("exec", "-T", "backup-storage", "rm", piece)
+    check = ["exec", "-T", "backup-node01", "backup.sh", "log_check"]
+    expect("a check of the log", subprocess.run([*COMPOSE, *check], capture_output=True).returncode != 0, True)
+    until("report of the gap", lambda: last_job("node01", "log_check") == "failed gap", 90)
+    says(script("scripts/restore.sh", "node01", "--newest", "--yes", good=False), ["missing"], ["Nothing was changed"])
+    compose(*full)
+    ok("a gap in the log: reported, a restore across it is refused, and a full backup ends it")
+
+    new_machine()
+
+
+def new_machine():
+    """Only .env from the encrypted copy, the key from the safe and the storage are left."""
+    anna = inbox(f"anna@{A}")
+    keys, documents = signing_keys("node01", A), numbers()
+    compose("exec", "-T", "backup-files", "files.sh", "now")
+    for server in DATABASE:
+        in_storage(server)
+    services = [s for s in compose("config", "--services").split() if not s.startswith("backup-storage")]
+    compose("rm", "-sf", *services)
+    names = subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={PROJECT}"],
+                           capture_output=True, text=True).stdout.split()
+    volumes = [name for name in names if not name.endswith("_backup-storage")]
+    subprocess.run(["docker", "volume", "rm", *volumes], check=True, capture_output=True)
+    print(f"              {len(volumes)} volumes destroyed, {len(names) - len(volumes)} left", flush=True)
+    began = time.time()
+    # From Git.
+    folder = f"{OLD_ENVIRONMENT}-new"
+    shutil.copytree("scripts", f"{folder}/scripts")
+    shutil.copytree("infrastructure", f"{folder}/infrastructure")
+    storage = {name: setting(name) for name in
+               re.findall(r"^(BACKUP_S3_\w+)=", open(".env").read(), re.M) if name != "BACKUP_S3_CA_FILE"}
+    os.environ.update(storage, BACKUP_NETWORK=f"{PROJECT}_backup-storage", DEV_IMAGE_TAG=setting("DEV_IMAGE_TAG"),
+                      BACKUP_S3_CA_FILE=f"{OLD_ENVIRONMENT}/.certificates/storage/ca.crt")
+    os.chdir(folder)
+    script("scripts/backup-secrets.sh", "open", f"{OLD_ENVIRONMENT}/.env.backup-key", "opened")
+    for name in (*storage, "BACKUP_NETWORK", "DEV_IMAGE_TAG", "BACKUP_S3_CA_FILE"):
+        del os.environ[name]
+    script("scripts/backup-secrets.sh", "place", "opened")
+    shutil.rmtree("opened")
+    for server in DATABASE:
+        back(server)
+    script("scripts/after-restore.sh", "--yes")
+    script("scripts/dev-up.sh")
+    print(f"      {time.time() - began:4.0f} s  from nothing to a platform that works", flush=True)
+    enter()
+    expect("mail of anna", inbox(f"anna@{A}"), anna)
+    expect("signing keys", signing_keys("node01", A), keys)
+    expect("documents", numbers() >= documents, True)
+    books_are_right()
+    platform_works()
+    ok("a new machine: all from the storage, the encrypted copy of .env and one key")
+
+
+def main():
+    print(f"      mail for {A} and {B}", flush=True)
+    {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part}[PART]()
+
+
+main()
