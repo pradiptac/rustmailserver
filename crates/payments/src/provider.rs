@@ -96,6 +96,18 @@ pub trait PaymentProvider: Send + Sync {
     /// `None` if the provider knows no link that this payment belongs to.
     async fn link_of(&self, payment: &Payment) -> Result<Option<Link>, ProviderError>;
     async fn payment(&self, id: &str) -> Result<Payment, ProviderError>;
+    /// All payments that were begun in this time.
+    async fn payments_between(
+        &self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<Payment>, ProviderError>;
+    /// Payments of which something was paid back in this time.
+    async fn refunded_between(
+        &self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<String>, ProviderError>;
     /// The same `id` with the same amount never pays back twice.
     async fn refund(&self, payment: &str, amount: i64, id: Uuid) -> Result<Refund, ProviderError>;
     /// All refunds of a payment, whoever asked for them.

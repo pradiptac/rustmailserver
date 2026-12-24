@@ -21,7 +21,12 @@ use crate::{
 
 const REPORTER: &str = include_str!("../../../../infrastructure/backup/reporter.sql");
 
-async fn report(on: &PgPool, server: &str, state: Value, job: Value) -> Result<(), sqlx::Error> {
+pub async fn report(
+    on: &PgPool,
+    server: &str,
+    state: Value,
+    job: Value,
+) -> Result<(), sqlx::Error> {
     let or_null = |value: Value| (!value.is_null()).then_some(value);
     sqlx::query("SELECT infrastructure.report_backup($1, $2, $3)")
         .bind(server)

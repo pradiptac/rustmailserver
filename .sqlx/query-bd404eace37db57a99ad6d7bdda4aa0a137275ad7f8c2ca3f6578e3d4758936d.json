@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'verified', engine_id = NULL, engine_enabled = true,\n                 moving_since = NULL, next_run_at = now(), leased_until = NULL, failures = 0,\n                 last_error = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd404eace37db57a99ad6d7bdda4aa0a137275ad7f8c2ca3f6578e3d4758936d"
+}

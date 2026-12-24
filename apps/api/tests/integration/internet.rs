@@ -433,6 +433,10 @@ impl MailEngine for FakeEngine {
         self.called(format!("find {name}"))?;
         Ok(self.domains.lock().unwrap().get(name).cloned())
     }
+    async fn list_domains(&self) -> Result<Vec<EngineDomain>, MailError> {
+        self.called("domains".into())?;
+        Ok(self.domains.lock().unwrap().values().cloned().collect())
+    }
     async fn get_domain_dns_records(
         &self,
         id: &EngineDomainId,
@@ -612,6 +616,42 @@ impl MailEngine for FakeEngine {
             .keys()
             .filter(|address| address.ends_with(&end))
             .cloned()
+            .collect())
+    }
+    async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError> {
+        let end = self.address(domain, "")?;
+        self.called(format!("describe {end}"))?;
+        let accounts = self.accounts.lock().unwrap();
+        let found = accounts.iter().filter(|(name, _)| name.ends_with(&end));
+        Ok(found
+            .map(|(address, found)| {
+                let mut settings = found.settings.clone();
+                settings.allowed.sending &= settings.access == AccountAccess::Full;
+                if settings.access == AccountAccess::NoSending {
+                    settings.access = AccountAccess::Full;
+                }
+                EngineAccount {
+                    account: AccountRef {
+                        id: found.id.clone(),
+                        address: address.clone(),
+                    },
+                    owner_ref: found.new_for,
+                    settings,
+                }
+            })
+            .collect())
+    }
+    async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError> {
+        self.called("forwarders".into())?;
+        let forwarders = self.forwarders.lock().unwrap();
+        Ok(forwarders
+            .iter()
+            .map(|(address, (owner, to))| EngineForwarder {
+                id: EngineForwarderId(address.clone()),
+                address: address.clone(),
+                owner_ref: Some(*owner),
+                destinations: to.clone(),
+            })
             .collect())
     }
     async fn provide_forwarder(

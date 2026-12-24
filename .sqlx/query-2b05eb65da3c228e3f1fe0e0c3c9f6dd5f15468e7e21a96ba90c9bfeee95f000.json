@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.addresses WHERE mailbox_id = $1 AND alias AND local_part = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b05eb65da3c228e3f1fe0e0c3c9f6dd5f15468e7e21a96ba90c9bfeee95f000"
+}

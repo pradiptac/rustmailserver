@@ -22,6 +22,10 @@ create-keys creates the control-plane service account and its API keys, and
 create-move-keys creates the two accounts of the move worker, each with one key, the
             same way. They work only from the given addresses and networks
             and open every mailbox
+new-imap-numbers only after the database of this server was restored, and before
+            anybody signs in: mail programs would take new messages for lost
+            ones with the same number. They load all mailboxes anew. Restart
+            the server afterwards
 
 All can be repeated, and take effect when the server restarts. Reads
 STALWART_URL, STALWART_RECOVERY_PASSWORD, and STALWART_NODE, the name of the
@@ -35,6 +39,7 @@ import json
 import os
 import secrets
 import sys
+import time
 import urllib.request
 
 NODE = os.environ.get("STALWART_NODE", "node01")
@@ -571,6 +576,49 @@ def create_move_keys(*addresses):
     replace_keys(account, keys, prefix, addresses)
 
 
+def every(kind):
+    """The IDs of all objects."""
+    ids = []
+    while page := call(f"x:{kind}/query", {"position": len(ids), "limit": 500})["ids"]:
+        ids += page
+    return ids
+
+
+def new_imap_numbers():
+    accounts = every("Account")
+    began = time.monotonic()
+    for start in range(0, len(accounts), 100):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        tasks = {
+            account: {
+                "@type": "AccountMaintenance",
+                "accountId": account,
+                "maintenanceType": "recalculateImapUid",
+                "status": {"@type": "Pending", "due": now},
+            }
+            for account in accounts[start : start + 100]
+        }
+        created = call("x:Task/set", {"create": tasks})["created"]
+        left = {task["id"]: account for account, task in created.items()}
+        while left:
+            time.sleep(0.5)
+            # A task that is done is gone.
+            waiting = {}
+            for task in call("x:Task/get", {"ids": list(left)})["list"]:
+                if task["status"]["@type"] in ("Failed", "Stalled"):
+                    sys.exit(f"account {left[task['id']]}: {json.dumps(task['status'])}")
+                waiting[task["id"]] = left[task["id"]]
+            left = waiting
+        print(f"{min(start + 100, len(accounts))} of {len(accounts)} accounts", flush=True)
+    queued = len(every("QueuedMessage"))
+    print(f"new numbers for IMAP in {time.monotonic() - began:.0f} s")
+    if queued:
+        print(
+            f"{queued} messages wait to be sent. They waited at the moment to which the server "
+            "went back, so some were probably sent since: they arrive twice."
+        )
+
+
 if __name__ == "__main__":
     commands = {
         "init": (init, 0),
@@ -583,6 +631,7 @@ if __name__ == "__main__":
         "webmail": (webmail, 0),
         "create-keys": (create_keys, 0),
         "create-move-keys": (create_move_keys, None),
+        "new-imap-numbers": (new_imap_numbers, 0),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))
     if command is None or count not in (None, len(sys.argv) - 2):

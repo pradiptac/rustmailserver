@@ -6,7 +6,9 @@ use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
 use resellermail_billing::{BillingError, work::Worker};
 use resellermail_mail_moves::Watch;
-use resellermail_payments::Lane;
+use resellermail_payments::{Lane, Missing};
+use resellermail_rbac::Db;
+use resellermail_recovery::{Note, NoteKind, payments_due, store_payments};
 use resellermail_runtime::repeat;
 use tokio::{
     sync::Semaphore,
@@ -50,6 +52,52 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
         }));
     }
     first_end(loops).await
+}
+
+/// Finds and settles the payments that the platform forgot when it was restored.
+pub async fn compare_payments(
+    db: &Db,
+    payments: Option<&resellermail_payments::Worker>,
+    apply: bool,
+) -> anyhow::Result<()> {
+    let Some(due) = payments_due(db).await? else {
+        println!("The platform was not restored. Nothing to do.");
+        return Ok(());
+    };
+    if due.done {
+        println!("The payments were compared already.");
+        return Ok(());
+    }
+    if apply && !due.begun {
+        anyhow::bail!("run `after-restore --apply` first");
+    }
+    let mut notes = Vec::new();
+    match payments {
+        None => notes.push(Note {
+            kind: NoteKind::Check,
+            text: "Online payment is off, so there was nothing to compare.".into(),
+        }),
+        Some(payments) => {
+            for found in payments.compare(due.since, apply).await? {
+                notes.push(Note {
+                    kind: match found.what {
+                        Missing::Unknown => NoteKind::Decide,
+                        Missing::Refund => NoteKind::Check,
+                        Missing::Payment | Missing::Unwanted => NoteKind::Changed,
+                    },
+                    text: found.text,
+                });
+            }
+        }
+    }
+    for note in &notes {
+        println!("{note}");
+    }
+    if apply {
+        store_payments(db, &notes).await?;
+    }
+    println!("Payments since {}: {} differences.", due.since, notes.len());
+    Ok(())
 }
 
 /// Looks after domains that are closed for a move. The move worker is off most of

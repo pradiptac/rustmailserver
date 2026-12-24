@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, local_part, destinations, status, on_server FROM mail.mail_forwarders\n         WHERE domain_id = $1 AND (status <> 'deleted' OR id = ANY($2)) ORDER BY id FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "destinations",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "destinations"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "on_server",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "on_server"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "192667d9bb03499c4bd7275add6febf26541c3b38adffefbadd45076fa2d57c6"
+}

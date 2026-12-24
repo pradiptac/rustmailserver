@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations,\n             engine_id, on_server)\n         SELECT $1, $2, $3, $4, $5, $6, true\n         WHERE NOT EXISTS (SELECT 1 FROM mail.addresses WHERE domain_id = $3 AND local_part = $4)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c741bc5276530cc916ece782fdff98aa4cfb46430025ed53fbf1e335c87fad79"
+}

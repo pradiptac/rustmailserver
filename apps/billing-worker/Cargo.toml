@@ -19,6 +19,7 @@ resellermail-documents-pdf.workspace = true
 resellermail-mail-moves.workspace = true
 resellermail-payments.workspace = true
 resellermail-rbac.workspace = true
+resellermail-recovery.workspace = true
 resellermail-runtime.workspace = true
 tokio.workspace = true
 tracing.workspace = true

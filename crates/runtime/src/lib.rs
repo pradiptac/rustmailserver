@@ -15,8 +15,9 @@ use std::{
 use anyhow::Context;
 use axum::{Router, extract::State, routing::get};
 use resellermail_api_common::health::{self, Checks, HealthCheck, HealthStatus};
-use resellermail_config::{Environment, MailSettings, Settings};
-use resellermail_database::PgPool;
+pub use resellermail_config::Settings;
+use resellermail_config::{Environment, MailSettings};
+pub use resellermail_database::PgPool;
 use resellermail_metrics::{Gauges, Job};
 use secrecy::ExposeSecret;
 use tokio::signal::unix::{SignalKind, signal};
@@ -219,6 +220,17 @@ impl<F> Parts<F> {
             routes: Router::new(),
         }
     }
+}
+
+/// Entry point of a command that a person runs and that ends. It works also while the
+/// workers are locked after a restore.
+pub async fn run_command(
+    work: impl AsyncFnOnce(&Settings, PgPool) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let settings = Settings::load()?;
+    init_logging(settings.environment);
+    let pool = resellermail_database::connect_lazy(&settings.database.url, 4)?;
+    work(&settings, pool).await
 }
 
 /// Entry point of a background worker. `start` builds the job loop, which is

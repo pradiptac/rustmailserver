@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT nullif(current_setting('resellermail.restored_to', true), '')::timestamptz\n               AS since",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bcb31047455f5e5826e6071ae792315a4e68b67adcd2da979cc42ddf6d4af319"
+}

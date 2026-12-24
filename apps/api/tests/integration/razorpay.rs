@@ -124,6 +124,8 @@ impl Razorpay {
             .route("/v1/payment_links/", post(create_link).get(find_links))
             .route("/v1/payment_links/{id}", get(fetch_link))
             .route("/v1/payment_links/{id}/cancel", post(cancel_link))
+            .route("/v1/payments", get(all_payments))
+            .route("/v1/refunds", get(all_refunds))
             .route("/v1/payments/{id}", get(fetch_payment))
             .route("/v1/payments/{id}/refund", post(refund))
             .route("/v1/payments/{id}/refunds", get(list_refunds))
@@ -502,6 +504,56 @@ async fn cancel_link(
         }
     };
     answer(lost, response).await
+}
+
+/// One page of a list. Ten unless asked otherwise, a hundred at most.
+fn one_page(items: impl Iterator<Item = Value>, query: &BTreeMap<String, usize>) -> Value {
+    let now = usize::try_from(crate::world::unix_now()).unwrap();
+    assert!(query["from"] < query["to"] && query["to"] <= now + 1);
+    let items: Vec<Value> = items
+        .skip(query.get("skip").copied().unwrap_or(0))
+        .take(query.get("count").copied().unwrap_or(10).min(100))
+        .collect();
+    json!({"entity": "collection", "count": items.len(), "items": items})
+}
+
+async fn all_payments(
+    State(books): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<BTreeMap<String, usize>>,
+) -> Response {
+    let lost = match enter(&books, &headers, "GET /payments").await {
+        Ok(lost) => lost,
+        Err(response) => return response,
+    };
+    let body = {
+        let books = books.lock().unwrap();
+        let payments = books.payments.iter().map(|(id, paid)| {
+            let mut body = sample!("payment_fetch_card");
+            fill_payment(&mut body, id, paid);
+            body
+        });
+        one_page(payments, &query)
+    };
+    answer(lost, Json(body).into_response()).await
+}
+
+async fn all_refunds(
+    State(books): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<BTreeMap<String, usize>>,
+) -> Response {
+    let lost = match enter(&books, &headers, "GET /refunds").await {
+        Ok(lost) => lost,
+        Err(response) => return response,
+    };
+    let body = {
+        let form = sample!("refund_list_for_payment_response")["items"][0].clone();
+        let books = books.lock().unwrap();
+        let refunds = books.refunds.iter();
+        one_page(refunds.map(|r| show_refund(form.clone(), r)), &query)
+    };
+    answer(lost, Json(body).into_response()).await
 }
 
 async fn fetch_payment(

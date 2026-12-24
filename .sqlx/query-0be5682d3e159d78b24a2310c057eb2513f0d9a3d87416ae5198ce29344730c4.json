@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders SET engine_id = $2, on_server = NULL,\n                 destinations = CASE WHEN $3 THEN $4 ELSE destinations END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0be5682d3e159d78b24a2310c057eb2513f0d9a3d87416ae5198ce29344730c4"
+}

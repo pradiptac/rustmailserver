@@ -3450,6 +3450,7 @@ dependencies = [
  "resellermail-mail-moves",
  "resellermail-payments",
  "resellermail-rbac",
+ "resellermail-recovery",
  "resellermail-runtime",
  "tokio",
  "tracing",
@@ -3770,7 +3771,9 @@ dependencies = [
  "resellermail-mail-engine",
  "resellermail-mailboxes",
  "resellermail-rbac",
+ "resellermail-recovery",
  "resellermail-runtime",
+ "time",
  "tokio",
  "tracing",
 ]
@@ -3792,6 +3795,7 @@ dependencies = [
 name = "resellermail-recovery"
 version = "0.8.0"
 dependencies = [
+ "base64 0.23.1",
  "resellermail-audit",
  "resellermail-core",
  "resellermail-mail-engine",

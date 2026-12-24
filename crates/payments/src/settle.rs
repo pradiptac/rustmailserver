@@ -117,8 +117,21 @@ impl Worker {
         is_known(tx.conn(), payment).await
     }
 
+    /// Whether the platform asked for this payment.
+    pub(crate) async fn is_expected(
+        &self,
+        payment: &Payment,
+        link: Option<&Link>,
+    ) -> Result<bool, sqlx::Error> {
+        let request = match link.and_then(|link| link.reference.as_deref()) {
+            Some(reference) => self.request_of(reference).await?,
+            None => None,
+        };
+        Ok(request.is_some_and(|request| request.amount == payment.amount))
+    }
+
     /// Settles a payment that is new, and looks at what was paid back.
-    async fn record_payment(
+    pub(crate) async fn record_payment(
         &self,
         payment: &Payment,
         link: Option<&Link>,

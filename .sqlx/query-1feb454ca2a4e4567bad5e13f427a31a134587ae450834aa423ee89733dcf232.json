@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.name, u.email FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id\n         WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())\n         ORDER BY u.email, k.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.api_keys",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1feb454ca2a4e4567bad5e13f427a31a134587ae450834aa423ee89733dcf232"
+}

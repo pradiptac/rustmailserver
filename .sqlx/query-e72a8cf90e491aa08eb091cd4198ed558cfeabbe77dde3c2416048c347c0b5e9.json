@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET status = 'active', deleted_at = NULL, engine_id = $2,\n             purge_at = now() + make_interval(days => $3), missing_since = NULL,\n             revision = revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,\n             failures = 0, last_error = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e72a8cf90e491aa08eb091cd4198ed558cfeabbe77dde3c2416048c347c0b5e9"
+}

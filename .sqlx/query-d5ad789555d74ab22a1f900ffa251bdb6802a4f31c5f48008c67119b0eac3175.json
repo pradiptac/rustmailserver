@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves m SET clean_at = now(), next_run_at = now()\n             FROM mail.domains d\n             WHERE d.id = m.domain_id AND m.status = 'opened' AND d.status = 'deleted'\n               AND m.clean_at > now() AND m.held_since IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d5ad789555d74ab22a1f900ffa251bdb6802a4f31c5f48008c67119b0eac3175"
+}

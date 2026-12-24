@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.servers, EXISTS (SELECT 1 FROM infrastructure.recovery_steps s\n                                     WHERE s.recovery_id = r.id AND s.step = 'payments') AS \"done!\"\n           FROM infrastructure.recoveries r WHERE r.finished_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "servers",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.recoveries",
+            "name": "servers"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "done!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7b870431e3c5c481f8157f041c4ee07474498b2c9c2234d887e7cfd417d99f66"
+}

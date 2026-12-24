@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::{
     AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
-    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineDomain,
-    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, Provisioned,
-    TwoStep,
+    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineAccount,
+    EngineDomain, EngineDomainId, EngineForwarder, EngineForwarderId, ForwarderRequest, MailEngine,
+    MailError, Provisioned, TwoStep,
     client::{JmapClient, ignore_missing},
     dns,
 };
@@ -28,6 +28,7 @@ const ACCOUNT_PROPERTIES: [&str; 8] = [
     "credentials",
     "domainId",
 ];
+const FORWARDER_PROPERTIES: [&str; 3] = ["emailAddress", "description", "recipients"];
 /// The server returns at most this many objects at a time.
 const PAGE: usize = 200;
 
@@ -122,6 +123,7 @@ impl RawCredential {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawForwarder {
+    id: String,
     email_address: String,
     description: Option<String>,
     recipients: BTreeMap<String, bool>,
@@ -150,6 +152,34 @@ pub(crate) enum Permissions {
 }
 
 impl Permissions {
+    /// What [`Self::with_access`] has decided, as far as it can be seen.
+    fn access(&self) -> (AccountAccess, AccountUses) {
+        let disabled = match self {
+            Self::Inherit => return (AccountAccess::Full, AccountUses::ALL),
+            Self::Merge {
+                disabled_permissions,
+                ..
+            }
+            | Self::Replace {
+                disabled_permissions,
+                ..
+            } => disabled_permissions,
+        };
+        let on = |name: &str| !disabled.contains_key(name);
+        let access = match (on(EMAIL_RECEIVE), on(AUTHENTICATE)) {
+            (false, _) => AccountAccess::Refused,
+            (true, false) => AccountAccess::Blocked,
+            (true, true) => AccountAccess::Full,
+        };
+        let allowed = AccountUses {
+            imap: on(IMAP),
+            pop3: on(POP3),
+            manage_sieve: on(MANAGE_SIEVE),
+            sending: on(EMAIL_SEND),
+        };
+        (access, allowed)
+    }
+
     /// Changes only the permissions in [`MANAGED`] and keeps any other
     /// customisation of the account.
     pub fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
@@ -207,16 +237,36 @@ impl Permissions {
     }
 }
 
+fn read_marker(description: Option<&str>) -> Option<Uuid> {
+    description?.strip_prefix(OWNER_MARKER)?.parse().ok()
+}
+
 impl From<RawDomain> for EngineDomain {
     fn from(raw: RawDomain) -> Self {
         Self {
-            owner_ref: raw
-                .description
-                .as_deref()
-                .and_then(|text| text.strip_prefix(OWNER_MARKER)?.parse().ok()),
+            owner_ref: read_marker(raw.description.as_deref()),
             id: EngineDomainId(raw.id),
             name: raw.name,
             enabled: raw.enable,
+        }
+    }
+}
+
+impl From<RawAccount> for EngineAccount {
+    fn from(raw: RawAccount) -> Self {
+        let owner_ref = read_marker(raw.description.as_deref());
+        let (access, allowed) = raw.permissions.access();
+        let names = raw.aliases.values().map(|alias| alias.name.clone());
+        Self {
+            settings: AccountSettings {
+                display_name: raw.description.clone().filter(|_| owner_ref.is_none()),
+                quota_bytes: raw.quotas.get("maxDiskQuota").copied().unwrap_or_default(),
+                aliases: names.filter(|name| !is_masked(name)).collect(),
+                access,
+                allowed,
+            },
+            owner_ref,
+            account: raw.into(),
         }
     }
 }
@@ -380,11 +430,7 @@ impl StalwartEngine {
 
     async fn raw_forwarder(&self, id: &str) -> Result<RawForwarder, MailError> {
         self.client
-            .get(
-                "MailingList",
-                id,
-                &["emailAddress", "description", "recipients"],
-            )
+            .get("MailingList", id, &FORWARDER_PROPERTIES)
             .await
     }
 
@@ -488,6 +534,19 @@ impl MailEngine for StalwartEngine {
     async fn find_domain(&self, name: &str) -> Result<Option<EngineDomain>, MailError> {
         let name = normalize_domain(name)?;
         Ok(self.lookup_domain(&name).await?.map(Into::into))
+    }
+
+    async fn list_domains(&self) -> Result<Vec<EngineDomain>, MailError> {
+        let ids = self.client.query_all("Domain", json!({}), PAGE).await?;
+        let mut domains = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<RawDomain> = self
+                .client
+                .get_many("Domain", ids, &["name", "enable", "description"])
+                .await?;
+            domains.extend(found.into_iter().map(EngineDomain::from));
+        }
+        Ok(domains)
     }
 
     async fn get_domain_dns_records(
@@ -788,6 +847,42 @@ impl MailEngine for StalwartEngine {
         Ok(addresses)
     }
 
+    async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError> {
+        self.own_domain(domain).await?;
+        let filter = json!({"domainId": domain.id.0});
+        let ids = self.client.query_all("Account", filter, PAGE).await?;
+        let mut accounts = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<RawAccount> = self
+                .client
+                .get_many("Account", ids, &ACCOUNT_PROPERTIES)
+                .await?;
+            accounts.extend(found.into_iter().map(EngineAccount::from));
+        }
+        Ok(accounts)
+    }
+
+    async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError> {
+        let ids = self
+            .client
+            .query_all("MailingList", json!({}), PAGE)
+            .await?;
+        let mut forwarders = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<RawForwarder> = self
+                .client
+                .get_many("MailingList", ids, &FORWARDER_PROPERTIES)
+                .await?;
+            forwarders.extend(found.into_iter().map(|raw| EngineForwarder {
+                id: EngineForwarderId(raw.id),
+                address: raw.email_address,
+                owner_ref: read_marker(raw.description.as_deref()),
+                destinations: raw.recipients.into_keys().collect(),
+            }));
+        }
+        Ok(forwarders)
+    }
+
     async fn provide_forwarder(
         &self,
         request: ForwarderRequest,
@@ -915,6 +1010,17 @@ mod tests {
         let changed = open.with_access(Full, no_programs);
         assert_eq!(blocked(&changed), [POP3, MANAGE_SIEVE]);
         assert_eq!(changed.with_access(Full, ALL), Permissions::Inherit);
+    }
+
+    #[test]
+    fn access_is_read_back() {
+        let uses = AccountUses { pop3: false, ..ALL };
+        for access in [Full, Blocked, Refused] {
+            let (found, allowed) = Permissions::Inherit.with_access(access, uses).access();
+            assert_eq!(found, access);
+            let sending = access == Full;
+            assert_eq!(allowed, AccountUses { sending, ..uses });
+        }
     }
 
     #[test]

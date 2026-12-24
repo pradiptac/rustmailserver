@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.recovery_steps (recovery_id, step, report)\n         SELECT id, $1, $2 FROM infrastructure.recoveries WHERE finished_at IS NULL\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9684af1f63dc522a60b7116aa638df5db28fb5fb66d3c968ef7a07504f4458fa"
+}

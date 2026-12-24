@@ -2,7 +2,7 @@
 # Entry point of a database container. PostgreSQL makes a new, empty database when its
 # volume is empty. If there are backups of this server, that is never what is wanted.
 set -euo pipefail
-if [[ "${1:-}" == postgres && " ${BACKED_UP_SERVERS:-} " == *" ${PGBACKREST_STANZA:-none} "* &&
+if [[ "${1:-}" == postgres && ",${BACKED_UP_SERVERS:-}," == *",${PGBACKREST_STANZA:-none},"* &&
   ! -s "$PGDATA/PG_VERSION" ]]; then
   echo "The volume of this database is empty, but there are backups of it." >&2
   echo "Restore them with: scripts/restore.sh $PGBACKREST_STANZA --newest" >&2

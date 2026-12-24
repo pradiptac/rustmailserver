@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false\n             WHERE name = $1 AND customer_id = $2 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe9690f451c82c9adbea4591281f5a66b895320d5b9072b0887857c3af5124e2"
+}

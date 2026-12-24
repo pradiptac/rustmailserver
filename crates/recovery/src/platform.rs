@@ -1,0 +1,209 @@
+//! What only matters if the platform itself went back: money, documents, sessions and
+//! emails.
+
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    RecoveryError,
+    after::{NoteKind, Run, Step},
+};
+
+impl Run<'_> {
+    pub async fn platform(&mut self, since: OffsetDateTime) -> Result<(), RecoveryError> {
+        let jump = self.options.series_jump;
+        self.step("documents", async |step| numbers(step, jump, since).await)
+            .await?;
+        self.step("money", async |step| money(step, since).await)
+            .await?;
+        self.step("people", async |step| people(step, since).await)
+            .await?;
+        self.step("emails", async |step| emails(step, since).await)
+            .await
+    }
+}
+
+/// A number must never be given twice, and nobody knows which were given after the last
+/// backup. All kinds, because the first one of a year may have been among them.
+async fn numbers(step: &mut Step, jump: i32, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    let series = sqlx::query!(
+        r#"WITH years AS (
+               SELECT DISTINCT extract(year FROM day - interval '3 months')::smallint AS year
+               FROM unnest(ARRAY[billing.today(), ($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date]) day
+           )
+           INSERT INTO billing.number_series AS s (kind, fiscal_year, last_number)
+           SELECT k.kind, y.year, $1
+           FROM unnest(ARRAY['invoice', 'credit_note', 'receipt_voucher', 'refund_voucher']) k(kind),
+                years y
+           ORDER BY 1, 2
+           ON CONFLICT (kind, fiscal_year) DO UPDATE SET last_number = s.last_number + $1
+           RETURNING kind, fiscal_year, last_number"#,
+        jump,
+        since
+    )
+    .fetch_all(step.conn())
+    .await?;
+    for one in series {
+        let name = format!("{} {}", one.kind, one.fiscal_year);
+        step.changed(
+            "numbers_left_out",
+            ("number_series", Uuid::nil()),
+            &name,
+            format!(
+                "{} of the financial year {}: the numbers {} to {} are left out. Documents with \
+                 them may have been sent after the last backup. Tell the accountant.",
+                one.kind,
+                one.fiscal_year,
+                one.last_number - jump + 1,
+                one.last_number
+            ),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// What nobody but a person knows.
+async fn money(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    for question in [
+        "Which payments by bank transfer were entered by hand, and which credits, debits and \
+         credit limits of wallets were changed? Enter them once more.",
+        "Which refunds were asked for? Those that Razorpay has made are found by the comparison of \
+         the payments. The others have to be asked for once more.",
+        "Were there disputes at Razorpay? Look there; their notifications were lost.",
+        "Which orders, plans, prices and tax settings were changed? They are as before.",
+    ] {
+        step.check(format!("After {since}: {question}"));
+    }
+    let last = sqlx::query!(
+        r#"SELECT l.created_at, l.kind, l.credit_minor - l.debit_minor AS "amount!", r.name
+           FROM reseller.wallet_ledger l JOIN reseller.resellers r ON r.id = l.reseller_id
+           WHERE l.kind IN ('manual_payment', 'manual_credit', 'manual_debit')
+           ORDER BY l.created_at DESC LIMIT 1"#
+    )
+    .fetch_optional(step.conn())
+    .await?;
+    if let Some(last) = last {
+        step.check(format!(
+            "The last entry by hand that is still there: {} of {}.{:02} INR for {} at {}.",
+            last.kind,
+            last.amount / 100,
+            (last.amount % 100).abs(),
+            last.name,
+            last.created_at
+        ));
+    }
+    let wrong = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM reseller.reseller_wallets w
+           WHERE balance_minor <> (SELECT coalesce(sum(credit_minor - debit_minor), 0)
+                                   FROM reseller.wallet_ledger l WHERE l.reseller_id = w.reseller_id)"#
+    )
+    .fetch_one(step.conn())
+    .await?;
+    if wrong > 0 {
+        step.note(
+            NoteKind::Decide,
+            format!("THE BOOKS DO NOT BALANCE: {wrong} wallets differ from their entries."),
+        );
+    }
+    Ok(())
+}
+
+async fn people(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    // Whoever signed out or was thrown out after the backup would be in again.
+    let sessions = sqlx::query!(
+        "UPDATE identity.user_sessions SET revoked_at = now(), revoke_reason = 'restored'
+         WHERE revoked_at IS NULL"
+    )
+    .execute(step.conn())
+    .await?
+    .rows_affected();
+    let links = sqlx::query!(
+        "UPDATE identity.user_tokens SET used_at = now()
+         WHERE used_at IS NULL AND purpose = 'password_reset'"
+    )
+    .execute(step.conn())
+    .await?
+    .rows_affected();
+    step.changed(
+        "sessions_ended",
+        ("platform", Uuid::nil()),
+        "all",
+        format!("{sessions} sessions and {links} links for a new password have ended."),
+    )
+    .await?;
+    // Not every version has this table. Ending the session ends them too.
+    let grants = sqlx::query_scalar!(
+        r#"SELECT to_regclass('identity.support_grants') IS NOT NULL AS "there!""#
+    )
+    .fetch_one(step.conn())
+    .await?;
+    if grants {
+        sqlx::query("UPDATE identity.support_grants SET ended_at = now() WHERE ended_at IS NULL")
+            .execute(step.conn())
+            .await?;
+    }
+    step.check(format!(
+        "After {since}: passwords of the portals, two-step sign-in and rights that were changed are \
+         as before, and users who were blocked can sign in again. Who was that?"
+    ));
+    let invitations = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM identity.user_tokens
+           WHERE used_at IS NULL AND purpose = 'invitation' AND expires_at > now()"#
+    )
+    .fetch_one(step.conn())
+    .await?;
+    if invitations > 0 {
+        step.check(format!(
+            "{invitations} invitations can be accepted, also those that were cancelled or accepted \
+             after the last backup."
+        ));
+    }
+    let keys = sqlx::query!(
+        "SELECT k.name, u.email FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id
+         WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())
+         ORDER BY u.email, k.name"
+    )
+    .fetch_all(step.conn())
+    .await?;
+    for key in keys {
+        step.check(format!(
+            "API key {} of {} works. If it was revoked after the last backup, revoke it once more. \
+             Keys made after it no longer work.",
+            key.name, key.email
+        ));
+    }
+    Ok(())
+}
+
+/// Most were sent within seconds, so they went out after the last backup. A missing email
+/// does less harm than one that comes twice and refers to something that has changed.
+async fn emails(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
+    let dropped = sqlx::query!(
+        "WITH dropped AS (
+             UPDATE identity.outgoing_emails SET status = 'failed', payload = NULL,
+                 finished_at = now(), last_error = 'not_sent_after_restore'
+             WHERE status = 'queued' AND created_at <= $1 RETURNING id, user_id, created_at
+         )
+         SELECT d.id AS \"id!\", d.created_at AS \"created_at!\", u.email AS \"email?\" FROM dropped d
+         LEFT JOIN identity.users u ON u.id = d.user_id ORDER BY d.created_at",
+        since
+    )
+    .fetch_all(step.conn())
+    .await?;
+    for email in dropped {
+        let to = email.email.unwrap_or_else(|| "somebody".into());
+        step.changed(
+            "email_not_sent",
+            ("email", email.id),
+            &to,
+            format!(
+                "An email to {to} from {} waited to be sent. It probably was, so it is not sent \
+                 again.",
+                email.created_at
+            ),
+        )
+        .await?;
+    }
+    Ok(())
+}

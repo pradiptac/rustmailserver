@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name AS node, d.name FROM infrastructure.mail_moves m\n         JOIN infrastructure.mail_nodes n ON n.id = m.source_node_id\n         JOIN mail.domains d ON d.id = m.domain_id\n         WHERE m.status IN ('redirecting', 'opened')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d2c7a80463bf04c4a16e91887a1b7b27b02ba15e3d2276ca6580771f43af1bba"
+}

@@ -101,6 +101,17 @@ if [[ -n "$backup" ]]; then
   [[ "${#nodes[@]}" == 1 ]] || add_profile backup-node02
 fi
 
+# Starting everything would open a restored mail server before anybody compared it.
+if [[ "$(setting BACKED_UP_SERVERS '')" == *platform* ]]; then
+  compose up -d --no-deps --wait postgres >/dev/null
+  restored="$(compose exec -T postgres psql -XAtq -U postgres -d resellermail_platform \
+    -c "SELECT array_to_string(infrastructure.recovery_needed(), ', ')")"
+  if [[ -n "$restored" ]]; then
+    echo "Restored: $restored. First run scripts/after-restore.sh" >&2
+    exit 1
+  fi
+fi
+
 echo "==> Images"
 exists() { docker image inspect "$1" >/dev/null 2>&1; }
 exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
@@ -242,8 +253,10 @@ if [[ -n "$backup" ]]; then
   BACKUP_REPORT_PASSWORD="$(setting BACKUP_REPORT_PASSWORD '')" compose exec -T -e BACKUP_REPORT_PASSWORD postgres \
     psql -qX -U postgres -d resellermail_platform < infrastructure/backup/reporter.sql
   # From now on an empty volume is an accident for these. See database.sh.
-  if [[ "$(setting BACKED_UP_SERVERS '')" != "platform ${nodes[*]}" ]]; then
-    change BACKED_UP_SERVERS "platform ${nodes[*]}"
+  # Without spaces, because cargo reads .env too.
+  backed_up="$(IFS=,; echo "platform,${nodes[*]}")"
+  if [[ "$(setting BACKED_UP_SERVERS '')" != "$backed_up" ]]; then
+    change BACKED_UP_SERVERS "$backed_up"
     compose up -d --wait "${services[@]}"
   fi
   backup_note="Backups          docker compose --env-file .env -f infrastructure/compose/dev.yml logs backup-platform"

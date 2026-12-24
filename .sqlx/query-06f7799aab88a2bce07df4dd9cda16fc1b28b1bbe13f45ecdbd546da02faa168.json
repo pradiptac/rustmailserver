@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id)\n         SELECT domain_id, local_part, customer_id, id FROM mail.mailboxes WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06f7799aab88a2bce07df4dd9cda16fc1b28b1bbe13f45ecdbd546da02faa168"
+}

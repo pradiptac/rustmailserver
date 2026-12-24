@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.recovery_state (server, timeline, restore_id)\n                 VALUES ($1, $2, $3)\n                 ON CONFLICT (server) DO UPDATE SET timeline = excluded.timeline,\n                     restore_id = excluded.restore_id, known_since = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d442c033e23a3282a098feebeeca0178929d318120e74fc1fadcc459c9e4db5"
+}

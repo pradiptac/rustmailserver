@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.user_tokens SET used_at = now()\n         WHERE used_at IS NULL AND purpose = 'password_reset'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fd626891814f4a2555987ffbb54e233dfb6eb699b2f88f6698fbeac3cf0eefb7"
+}

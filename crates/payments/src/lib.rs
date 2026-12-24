@@ -12,6 +12,7 @@
 //! Locks as in `resellermail_billing::charge`: customer, subscription,
 //! resellers, wallets, then payment request, refund or dispute.
 
+mod compare;
 mod disputes;
 mod http;
 mod links;
@@ -24,6 +25,7 @@ mod view;
 mod webhook;
 mod work;
 
+pub use compare::{Difference, Missing};
 pub use provider::{
     Link, LinkState, NewLink, Payment as ProviderPayment, PaymentProvider, ProviderError,
     Refund as ProviderRefund, RefundState,

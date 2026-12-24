@@ -26,6 +26,7 @@ mod own_data;
 mod payments;
 mod plans;
 mod razorpay;
+mod recovery;
 mod renewals;
 mod servers;
 mod sign_in;

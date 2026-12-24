@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT server FROM infrastructure.backup_servers\n             WHERE timeline IS NOT NULL AND reported_at < now() - interval '3 minutes'\n             ORDER BY server LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "server"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7adf3a622c75e8d032a50ff30d5712b2b463f3961241377bad208a86d8570af1"
+}

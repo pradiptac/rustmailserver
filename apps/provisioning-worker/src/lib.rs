@@ -1,5 +1,7 @@
 //! The job loops. A library, so that the integration tests can run them.
 
+pub mod after_restore;
+
 use std::time::Duration;
 
 use anyhow::Context;

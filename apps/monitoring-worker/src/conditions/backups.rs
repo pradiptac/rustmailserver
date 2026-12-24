@@ -99,9 +99,15 @@ impl Conditions for Backups {
         let whole = sqlx::query!(
             r#"SELECT (SELECT (sum(stored_bytes) / max(storage_bytes))::float8
                        FROM infrastructure.backup_servers) AS used,
-                   (SELECT count(*) FROM infrastructure.mail_moves m
-                    WHERE m.held_since IS NOT NULL
-                      AND (m.ended_at IS NULL OR m.clean_at IS NOT NULL))::float8 AS "held!""#
+                   ((SELECT count(*) FROM infrastructure.mail_moves m
+                     WHERE m.held_since IS NOT NULL
+                       AND (m.ended_at IS NULL OR m.clean_at IS NOT NULL))
+                    -- Closed although nothing moves it.
+                    + (SELECT count(*) FROM mail.domains d
+                       WHERE d.moving_since IS NOT NULL AND NOT EXISTS (
+                           SELECT 1 FROM infrastructure.mail_moves m
+                           WHERE m.domain_id = d.id AND m.ended_at IS NULL)))::float8
+                       AS "held!""#
         )
         .fetch_one(tx.conn())
         .await?;

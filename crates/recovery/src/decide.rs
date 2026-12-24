@@ -1,0 +1,311 @@
+//! What a person decides after a restore, one domain at a time.
+
+use resellermail_audit::{Action, Event};
+use resellermail_mail_engine::{DomainRef, EngineDomain};
+use resellermail_rbac::{SystemTx, Tenant};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{AfterRestore, RecoveryError, mail};
+
+/// Where a held domain belongs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// On this server. The copy elsewhere stays, switched off.
+    On(&'a str),
+    /// Where the platform thinks. Its held move goes on.
+    GoOn,
+}
+
+/// What came with a domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Adopted {
+    pub mailboxes: usize,
+    pub forwarders: usize,
+}
+
+fn refused(text: impl Into<String>) -> RecoveryError {
+    RecoveryError::Refused(text.into())
+}
+
+async fn record(
+    tx: &mut SystemTx,
+    what: &str,
+    domain: Uuid,
+    subject: &str,
+    node: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let event = Event {
+        action: Action::RecoveryChanged,
+        actor: None,
+        resource: ("domain", domain),
+        tenant: Tenant::Platform,
+        client: None,
+        detail: json!({"change": what, "subject": subject, "server": node}),
+    };
+    resellermail_audit::record(tx.conn(), event).await
+}
+
+impl AfterRestore {
+    async fn found_on(&self, node: &str, name: &str) -> Result<EngineDomain, RecoveryError> {
+        let found = self.engine(node)?.find_domain(name).await;
+        found
+            .map_err(|error| RecoveryError::Mail {
+                node: node.to_owned(),
+                error,
+            })?
+            .ok_or_else(|| refused(format!("{name} is not on {node}")))
+    }
+
+    /// Ends the hold of a domain. Its workers go on after that. Possible before and after
+    /// the end of `after-restore`.
+    pub async fn settle(&self, name: &str, place: Place<'_>) -> Result<(), RecoveryError> {
+        let mut tx = self.db.begin_system().await?;
+        let row = sqlx::query!(
+            r#"SELECT d.id, d.status, d.moving_since IS NOT NULL AS "closed!", n.name AS "node?",
+                   d.next_run_at > now() + interval '1 year' AS "held!"
+               FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+               WHERE d.name = $1 AND d.status IN ('verified', 'active', 'deleting')
+               FOR UPDATE OF d"#,
+            name
+        )
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or_else(|| refused(format!("the platform has no domain {name}")))?;
+        let held = sqlx::query!(
+            r#"SELECT m.id, m.status, s.name AS source, t.name AS target
+               FROM infrastructure.mail_moves m
+               JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
+               JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
+               WHERE m.domain_id = $1 AND m.held_since IS NOT NULL ORDER BY m.id FOR UPDATE OF m"#,
+            row.id
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let own_hold = row.closed
+            && !held
+                .iter()
+                .any(|m| ["closing", "redirecting"].contains(&m.status.as_str()));
+        if held.is_empty() && !own_hold && !row.held {
+            return Err(refused(format!("{name} is not held")));
+        }
+        let node = match place {
+            Place::GoOn => {
+                if own_hold || row.held {
+                    return Err(refused(format!(
+                        "{name} was found on another server than expected: say on which it belongs"
+                    )));
+                }
+                sqlx::query!(
+                    "UPDATE infrastructure.mail_moves SET held_since = NULL, next_run_at = now()
+                     WHERE domain_id = $1 AND held_since IS NOT NULL",
+                    row.id
+                )
+                .execute(tx.conn())
+                .await?;
+                record(&mut tx, "move_goes_on", row.id, name, None).await?;
+                return Ok(tx.commit().await?);
+            }
+            Place::On(node) => node,
+        };
+        let found = self.found_on(node, name).await?;
+        if found.owner_ref != Some(row.id) {
+            return Err(refused(format!(
+                "{name} on {node} belongs to somebody else"
+            )));
+        }
+        self.point_to(&mut tx, row.id, node, &found).await?;
+        for held in held {
+            // Neither end deletes a copy: that is for a person.
+            let there = ["opened", "redirecting"].contains(&held.status.as_str());
+            let status = if there && held.target == node {
+                "finished"
+            } else {
+                "cancelled"
+            };
+            sqlx::query!(
+                "UPDATE infrastructure.mail_moves SET status = $2,
+                     ended_at = coalesce(ended_at, now()), held_since = NULL,
+                     opened_at = CASE WHEN $2 = 'finished' THEN coalesce(opened_at, now())
+                                      ELSE opened_at END,
+                     clean_at = CASE WHEN $2 = 'finished' THEN coalesce(clean_at, now()) END,
+                     cancel_reason = CASE WHEN $2 = 'cancelled'
+                                          THEN coalesce(cancel_reason, 'restored') END
+                 WHERE id = $1",
+                held.id,
+                status
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        record(&mut tx, "domain_settled", row.id, name, Some(node)).await?;
+        // The others must not take mail or let anybody in.
+        for (other, engine) in &self.engines {
+            if other == node {
+                continue;
+            }
+            let failed = |error| RecoveryError::Mail {
+                node: other.clone(),
+                error,
+            };
+            let copy = engine.find_domain(name).await.map_err(failed)?;
+            if let Some(copy) = copy.filter(|c| c.enabled && c.owner_ref == Some(row.id)) {
+                let own = DomainRef {
+                    id: copy.id,
+                    owner_ref: row.id,
+                };
+                engine
+                    .set_domain_enabled(&own, false)
+                    .await
+                    .map_err(failed)?;
+            }
+        }
+        Ok(tx.commit().await?)
+    }
+
+    /// The domain is here from now on, with everything that the server has of it. The rest
+    /// counts as missing.
+    async fn point_to(
+        &self,
+        tx: &mut SystemTx,
+        domain: Uuid,
+        node: &str,
+        found: &EngineDomain,
+    ) -> Result<(), RecoveryError> {
+        let engine = self.engine(node)?;
+        let failed = |error| RecoveryError::Mail {
+            node: node.to_owned(),
+            error,
+        };
+        let own = DomainRef {
+            id: found.id.clone(),
+            owner_ref: domain,
+        };
+        let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
+        let (addresses, ids): (Vec<String>, Vec<String>) = accounts
+            .into_iter()
+            .map(|a| (a.account.address, a.account.id))
+            .unzip();
+        sqlx::query!(
+            "UPDATE mail.domains SET
+                 mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),
+                 engine_id = $3, engine_enabled = $4, moving_since = NULL, next_run_at = now(),
+                 leased_until = NULL, failures = 0, last_error = NULL, mailboxes_compared_at = NULL
+             WHERE id = $1",
+            domain,
+            node,
+            found.id.0,
+            found.enabled
+        )
+        .execute(tx.conn())
+        .await?;
+        sqlx::query!(
+            "UPDATE mail.mailboxes m SET
+                 engine_id = coalesce(a.id, m.engine_id),
+                 missing_since = CASE WHEN a.id IS NULL AND m.engine_id IS NOT NULL
+                                      THEN coalesce(m.missing_since, now()) END,
+                 revision = m.revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,
+                 failures = 0, last_error = NULL
+             FROM mail.mailboxes o JOIN mail.domains d ON d.id = o.domain_id
+             LEFT JOIN unnest($2::text[], $3::text[]) a(address, id)
+                 ON a.address = o.local_part || '@' || d.name
+             WHERE m.id = o.id AND o.domain_id = $1 AND o.status <> 'deleted'",
+            domain,
+            &addresses,
+            &ids
+        )
+        .execute(tx.conn())
+        .await?;
+        sqlx::query!(
+            "UPDATE mail.mail_forwarders SET on_server = NULL, engine_id = NULL,
+                 revision = revision + 1, next_run_at = now(), leased_until = NULL, failures = 0,
+                 last_error = NULL
+             WHERE domain_id = $1 AND status <> 'deleted'",
+            domain
+        )
+        .execute(tx.conn())
+        .await?;
+        Ok(())
+    }
+
+    /// Gives a domain that only a mail server knows to a customer, with everything in it.
+    pub async fn adopt_domain(
+        &self,
+        name: &str,
+        node: &str,
+        customer: Uuid,
+    ) -> Result<Adopted, RecoveryError> {
+        let found = self.found_on(node, name).await?;
+        let Some(id) = found.owner_ref else {
+            return Err(refused(format!(
+                "{name} on {node} is not from the platform"
+            )));
+        };
+        let mut tx = self.db.begin_system().await?;
+        let active = sqlx::query_scalar!(
+            r#"SELECT status = 'active' AS "active!" FROM customer.customers
+               WHERE id = $1 FOR NO KEY UPDATE"#,
+            customer
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if active != Some(true) {
+            return Err(refused("there is no active customer with this ID"));
+        }
+        // Its customer may have added it once more; that claim cannot succeed.
+        sqlx::query!(
+            "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
+             WHERE name = $1 AND customer_id = $2 AND status = 'pending'",
+            name,
+            customer
+        )
+        .execute(tx.conn())
+        .await?;
+        let added = sqlx::query!(
+            "INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id,
+                 engine_id, engine_enabled, suspension_reason, suspension_rank)
+             SELECT $1, $2, $3, 'verified', now(), n.id, $5, $6,
+                 CASE WHEN NOT $6 THEN 'admin' END, CASE WHEN NOT $6 THEN 100::smallint END
+             FROM infrastructure.mail_nodes n WHERE n.name = $4 ON CONFLICT DO NOTHING",
+            id,
+            customer,
+            name,
+            node,
+            found.id.0,
+            found.enabled
+        )
+        .execute(tx.conn())
+        .await?;
+        if added.rows_affected() == 0 {
+            return Err(refused(format!("the platform has {name} already")));
+        }
+        let domain = mail::one_domain(tx.conn(), id)
+            .await?
+            .ok_or(RecoveryError::Data("a new domain"))?;
+        let failed = |error| RecoveryError::Mail {
+            node: node.to_owned(),
+            error,
+        };
+        let engine = self.engine(node)?;
+        let own = DomainRef {
+            id: found.id,
+            owner_ref: id,
+        };
+        let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
+        let end = format!("@{name}");
+        let mut forwarders = engine.list_forwarders().await.map_err(failed)?;
+        forwarders.retain(|forwarder| forwarder.address.ends_with(&end));
+        record(&mut tx, "domain_taken_over", id, name, Some(node)).await?;
+        let mut step = crate::after::Step::of(tx);
+        for account in &accounts {
+            mail::adopt(&mut step, &domain, node, account).await?;
+        }
+        let newer = Some(crate::after::Server::Newer);
+        mail::forwarders(&mut step, &domain, node, newer, &forwarders).await?;
+        step.commit().await?;
+        Ok(Adopted {
+            mailboxes: accounts.len(),
+            forwarders: forwarders.len(),
+        })
+    }
+}

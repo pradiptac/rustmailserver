@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# After scripts/restore.sh: compares the platform with the mail servers, shows what does
+# not fit, sets it right and lets everything work again. Until then the platform refuses
+# all changes, its jobs do nothing, and a restored mail server is closed. Can be started
+# again at any time.
+#   scripts/after-restore.sh            first shows everything, then asks
+#   scripts/after-restore.sh --yes      without the question, for tests
+#   scripts/after-restore.sh --show     changes nothing
+#   --series-jump NUMBER                numbers left out in each series of documents (1000)
+#   --since SERVER=2026-05-01T12:00:00Z if a server does not say how far it went back
+#
+# For what it leaves to you, before or after its end:
+#   scripts/after-restore.sh settle DOMAIN --on SERVER | --go-on
+#   scripts/after-restore.sh adopt DOMAIN --on SERVER --customer ID
+set -euo pipefail
+cd "$(dirname "$0")/.."
+files=(--env-file .env -f infrastructure/compose/dev.yml)
+compose() { docker compose "${files[@]}" "$@"; }
+closed() { docker compose "${files[@]}" -f infrastructure/compose/closed.yml "$@"; }
+fail() { echo "$*" >&2; exit 1; }
+# One command of a worker, in a container of its own.
+once() { compose run --rm --no-deps -T "$@" 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2); }
+worker() { once provisioning-worker resellermail-provisioning-worker "$@"; }
+sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d resellermail_platform -c "$1"; }
+
+case "${1:-}" in
+  settle) shift; worker settle-domain "$@"; exit ;;
+  adopt) shift; worker adopt-domain "$@"; exit ;;
+esac
+yes='' show='' options=()
+while (($#)); do
+  case "$1" in
+    --yes) yes=yes ;;
+    --show) show=yes ;;
+    --series-jump | --since) options+=("$1" "${2:?}"); shift ;;
+    *) sed -n '6,14p' "$0" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+running="$(compose ps --services --status running)"
+grep -qx postgres <<<"$running" || fail "The PostgreSQL of the platform does not run: docker compose up -d postgres"
+for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|files'); do
+  grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
+  compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
+done
+mapfile -t restored < <(sql 'SELECT unnest(infrastructure.recovery_needed())')
+if ((${#restored[@]} == 0)); then
+  echo "No database was restored. Nothing to do."
+  exit
+fi
+echo "==> Restored: ${restored[*]}"
+# The backup can be from before the last release.
+if [[ " ${restored[*]} " == *' platform '* ]]; then
+  once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
+fi
+
+service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
+nodes=()
+for server in "${restored[@]}"; do [[ "$server" == platform ]] || nodes+=("$server"); done
+if ((${#nodes[@]})); then
+  echo "==> Starting closed: ${nodes[*]}"
+  mapfile -t services < <(for node in "${nodes[@]}"; do service "$node"; done)
+  # Gone with the container that has it, at the end or if this is cut off.
+  password="$(openssl rand -hex 24)"
+  trap 'closed stop "${services[@]}" >/dev/null 2>&1; compose rm -sf "${services[@]}" >/dev/null 2>&1' EXIT
+  STALWART_RECOVERY_ADMIN="recovery:$password" \
+    closed up -d --no-deps --force-recreate --wait "${services[@]}" >/dev/null 2>&1 ||
+    fail "A restored mail server does not start: docker compose logs ${services[*]}"
+fi
+
+# Domains that the mail servers pass on to each other.
+if [[ -s .env.move ]]; then
+  if passed="$(once move-worker resellermail-move-worker redirections)"; then
+    while IFS= read -r line; do [[ -z "$line" ]] || options+=(--redirected "$line"); done <<<"$passed"
+  else
+    echo "The move worker cannot look which domains the mail servers pass on." >&2
+  fi
+fi
+
+echo "==> What does not fit"
+worker after-restore "${options[@]}" || fail "
+Nothing was changed. If a key is not accepted, it is newer than the backup of that mail
+server: see \"Restoring\" in docs/09-backup-and-recovery.md."
+platform=''
+if [[ " ${restored[*]} " == *' platform '* ]]; then
+  platform=yes
+  echo "==> Payments that the platform does not know"
+  once billing-worker resellermail-billing-worker compare-payments
+fi
+[[ -z "$show" ]] || { echo; echo "Nothing was changed."; exit; }
+if [[ -z "$yes" ]]; then
+  cat <<'TEXT'
+
+Keep what is above: some of it is only for you. "change" is done now, "check" and "DECIDE"
+stay as they are until you do something. Nothing is destroyed.
+TEXT
+  read -rp "Type yes to go on: " answer
+  [[ "$answer" == yes ]] || fail "Nothing was changed. The platform stays locked."
+fi
+
+for node in "${nodes[@]}"; do
+  done_before="$(sql "SELECT count(*) FROM infrastructure.recovery_steps s JOIN infrastructure.recoveries r
+    ON r.id = s.recovery_id WHERE r.finished_at IS NULL AND s.step = 'imap:$node'")"
+  if [[ "$done_before" == 0 ]]; then
+    echo "==> New numbers for IMAP on $node"
+    container="$(closed ps -q "$(service "$node")")"
+    # Its port is not published, but this machine reaches it.
+    address="$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' "$container" |
+      sed -n 's/^.*mail-admin //p')"
+    STALWART_NODE="$node" STALWART_URL="http://$address:8080" STALWART_RECOVERY_PASSWORD="$password" \
+      python3 scripts/stalwart_bootstrap.py new-imap-numbers
+  fi
+  options+=(--imap-renewed "$node")
+done
+echo "==> Setting it right"
+if [[ -n "$platform" ]]; then
+  # It ends without success, because it waits for the payments.
+  said="$(worker after-restore --apply "${options[@]}" 2>&1)" || true
+  once billing-worker resellermail-billing-worker compare-payments --apply || {
+    tail -5 <<<"$said" >&2
+    fail "The payments could not be compared. Everything stays locked. Start this again when the cause is gone."
+  }
+fi
+worker after-restore --apply "${options[@]}" || fail "
+Everything stays locked. Start this again when the cause is gone; what is done stays done."
+
+echo "==> Opening"
+trap - EXIT
+mapfile -t all < <(compose config --services | grep -vx migrate)
+# A mail server gets its networks and ports back, and forgets the administrator.
+((${#nodes[@]} == 0)) || compose rm -sf "${services[@]}" >/dev/null 2>&1
+# So that no process waits for its next look.
+compose up -d --wait "${all[@]}" >/dev/null 2>&1 ||
+  fail "The platform is set right, but not everything runs yet: docker compose ps -a"
+echo "Everything works again."

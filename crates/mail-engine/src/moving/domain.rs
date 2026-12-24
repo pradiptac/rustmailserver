@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
 use super::{
-    StalwartMover,
+    StalwartMover, StalwartMovers,
     keys::Purpose,
     secrets::{MASK, act},
 };
@@ -69,6 +69,36 @@ pub(super) fn without_text(error: MailError) -> MailError {
     }
 }
 
+/// Everything that the server passes on.
+async fn all_moved(client: &JmapClient) -> Result<Vec<Lookup>, MailError> {
+    let filter = json!({"namespace": MOVED});
+    let ids = client
+        .query_all("MemoryLookupKeyValue", filter, 500)
+        .await?;
+    let mut all = Vec::with_capacity(ids.len());
+    for ids in ids.chunks(500) {
+        let found: Vec<Lookup> = client
+            .get_many("MemoryLookupKeyValue", ids, &["key", "value"])
+            .await?;
+        all.extend(found);
+    }
+    Ok(all)
+}
+
+impl StalwartMovers {
+    /// The domains that each server passes on to another one.
+    pub async fn redirections(&self) -> Result<BTreeMap<String, Vec<String>>, MailError> {
+        let mut all = BTreeMap::new();
+        for (name, node) in &self.nodes {
+            let key = node.create_key("look", Purpose::Route).await?;
+            let found = all_moved(&key.client).await;
+            node.destroy_key(&key.description).await?;
+            all.insert(name.clone(), found?.into_iter().map(|e| e.key).collect());
+        }
+        Ok(all)
+    }
+}
+
 impl StalwartMover {
     fn is_ours(&self, domain: &RawDomain) -> bool {
         domain.name == self.job.domain
@@ -114,19 +144,8 @@ impl StalwartMover {
 
     /// The name of the server to which `client` passes the domain on.
     async fn moved_to(&self, client: &JmapClient) -> Result<Option<Lookup>, MailError> {
-        let filter = json!({"namespace": MOVED});
-        let ids = client
-            .query_all("MemoryLookupKeyValue", filter, 500)
-            .await?;
-        for ids in ids.chunks(500) {
-            let found: Vec<Lookup> = client
-                .get_many("MemoryLookupKeyValue", ids, &["key", "value"])
-                .await?;
-            if let Some(entry) = found.into_iter().find(|e| e.key == self.job.domain) {
-                return Ok(Some(entry));
-            }
-        }
-        Ok(None)
+        let all = all_moved(client).await?;
+        Ok(all.into_iter().find(|entry| entry.key == self.job.domain))
     }
 
     pub(super) async fn redirected(&self) -> Result<bool, MailError> {

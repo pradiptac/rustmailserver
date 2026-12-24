@@ -144,8 +144,9 @@ impl Moves {
             return Err(MoveError::NotFound);
         }
         let domain = sqlx::query!(
-            "SELECT id, name, customer_id, status, mail_node_id, engine_id
-             FROM mail.domains WHERE id = $1 AND status <> 'deleted' FOR UPDATE",
+            r#"SELECT id, name, customer_id, status, mail_node_id, engine_id,
+                   moving_since IS NOT NULL AS "closed!"
+             FROM mail.domains WHERE id = $1 AND status <> 'deleted' FOR UPDATE"#,
             new.domain
         )
         .fetch_optional(tx.conn())
@@ -181,6 +182,9 @@ impl Moves {
                 ));
             }
             None => {}
+        }
+        if domain.closed {
+            return Err(conflict(HELD));
         }
         if source == new.mail_node {
             return Err(conflict("The domain is on this mail server already."));
@@ -287,6 +291,9 @@ impl Moves {
     ) -> Result<MoveDetail, MoveError> {
         let mut tx = self.begin(actor, Permission::MailNodesManage).await?;
         let before = lock_move(&mut tx, id).await?;
+        if before.held {
+            return Err(conflict(HELD));
+        }
         if !matches!(before.status.as_str(), "planned" | "copying") {
             return Err(conflict("It is too late to change the time of this move."));
         }
@@ -335,6 +342,12 @@ impl Moves {
         let mut tx = self.begin(actor, Permission::MailNodesManage).await?;
         // Not found, before anything is locked.
         find(&mut tx, id).await?;
+        // Taking it back would delete the copy on the new server, and perhaps the
+        // domain works there.
+        change::lock(tx.conn(), id).await?;
+        if lock_move(&mut tx, id).await?.held {
+            return Err(conflict(HELD));
+        }
         let why = Cancel {
             reason: "person",
             person: Some((actor.user_id, client)),
@@ -463,7 +476,12 @@ impl Moves {
     }
 }
 
+/// Set by `after-restore` and ended by its `settle`.
+const HELD: &str = "This is held because a database was restored. An administrator of the \
+                    servers has to say first where the domain belongs.";
+
 struct Before {
+    held: bool,
     status: String,
     close_at: OffsetDateTime,
     customer_id: Uuid,
@@ -473,8 +491,8 @@ async fn lock_move(tx: &mut ScopedTx, id: Uuid) -> Result<Before, MoveError> {
     let all = tx.scope().filter().all;
     sqlx::query_as!(
         Before,
-        "SELECT status, close_at, customer_id FROM infrastructure.mail_moves
-         WHERE id = $1 AND $2 FOR UPDATE",
+        r#"SELECT held_since IS NOT NULL AS "held!", status, close_at, customer_id
+         FROM infrastructure.mail_moves WHERE id = $1 AND $2 FOR UPDATE"#,
         id,
         all
     )
