@@ -278,8 +278,8 @@ impl Node {
         accounts.to_string().contains("$argon2")
     }
 
-    async fn reveal(self) {
-        let on = json!({"update": {"singleton": {"includeSecrets": true}}});
+    async fn reveal(self, on: bool) {
+        let on = json!({"update": {"singleton": {"includeSecrets": on}}});
         self.admin("x:SystemSettings/set", on).await;
         self.act("ReloadSettings").await;
     }
@@ -427,11 +427,12 @@ struct World {
 
 impl World {
     async fn new(mailboxes: &[&str]) -> Self {
-        // A failed test leaves servers that are stopped, and keys.
+        // A failed test leaves servers that are stopped or hold mail back, and keys.
         for node in [Source, Target] {
             node.docker("start");
             node.ready().await;
         }
+        Source.act("ResumeMtaQueue").await;
         let tag = Uuid::new_v4().simple().to_string();
         let domain = format!("m{}.test", &tag[..10]);
         let engine = Source.engine();
@@ -843,6 +844,14 @@ async fn a_folder_with_others_inside_moves_deep_down() {
     Source
         .update("Mailbox", &a, &drafts, json!({"parentId": deep[7]}))
         .await;
+    // Eleven levels, which only moving can make.
+    let patch = json!({"parentId": drafts});
+    Source.update("Mailbox", &a, &inside[2], patch).await;
+    let reason = mover.check_item(&item).await.unwrap();
+    assert_eq!(reason, Some("folders_too_deep"));
+    let patch = json!({"parentId": null});
+    Source.update("Mailbox", &a, &inside[2], patch).await;
+    assert_eq!(mover.check_item(&item).await.unwrap(), None);
     copy(&*mover, &item).await;
     let wanted = inventory(Source, &a).await;
     assert_same(&wanted, &inventory(Target, world.t(0)).await);
@@ -863,6 +872,23 @@ impl Dice {
             .wrapping_add(1);
         (self.0 >> 33) as usize % limit
     }
+}
+
+/// Levels above a folder, and levels from it down to the deepest one inside.
+fn levels(folders: &[Value], id: &str) -> (usize, usize) {
+    let of = |id: &str| folders.iter().find(|f| f["id"] == id).unwrap();
+    let above = |id: &str| {
+        let mut above = vec![id.to_owned()];
+        while let Some(parent) = of(above.last().unwrap())["parentId"].as_str() {
+            above.push(parent.to_owned());
+        }
+        above
+    };
+    let inside = folders.iter().filter_map(|folder| {
+        let above = above(folder["id"].as_str().unwrap());
+        Some(above.iter().position(|a| a == id)? + 1)
+    });
+    (above(id).len() - 1, inside.max().unwrap())
 }
 
 /// Somebody who does everything at once with a mailbox, for some seconds.
@@ -930,7 +956,16 @@ async fn work_wildly(a: String, address: String, seconds: u64) -> usize {
                     .await,
                 ),
                 8 => {
-                    let patch = json!({"name": name, "parentId": pick(&mut dice, &folders)});
+                    // As they are now, because others have just been moved.
+                    let folders = Source.get("Mailbox", &a).await;
+                    if !folders.iter().any(|f| f["id"] == folder) {
+                        continue;
+                    }
+                    let parent = pick(&mut dice, &folders);
+                    if levels(&folders, &parent).0 + 1 + levels(&folders, &folder).1 > 10 {
+                        continue;
+                    }
+                    let patch = json!({"name": name, "parentId": parent});
                     set("Mailbox", json!({"update": {folder: patch}})).await;
                 }
                 _ => {
@@ -1544,22 +1579,6 @@ async fn signing_keys(node: Node, domain: &EngineDomainId) -> Vec<String> {
     keys
 }
 
-/// Sets the time of the next attempt for all that waits. `false` if one is being
-/// delivered at the moment.
-async fn retry_queue(node: Node, at: &str) -> bool {
-    let waiting = node
-        .admin("x:QueuedMessage/get", json!({"ids": null}))
-        .await;
-    let mut all = true;
-    for message in waiting["list"].as_array().unwrap() {
-        let id = message["id"].as_str().unwrap();
-        let patch = json!({"update": {id: {"nextRetry": at}}});
-        let done = node.admin("x:QueuedMessage/set", patch).await;
-        all &= done.get("notUpdated").is_none();
-    }
-    all
-}
-
 fn message(subject: &str) -> String {
     format!(
         "From: someone@outside.test\r\nTo: you@example.test\r\nSubject: {subject}\r\n\
@@ -1644,6 +1663,12 @@ async fn a_domain_moves_with_everything() {
         has(Source, &b, "secret").await == 1
     })
     .await;
+
+    // And he has a second factor.
+    let factor = "otpauth://totp/Mail:ben?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Mail";
+    let patch = json!({"update": {&b: {"credentials/0/otpUrl": factor}}});
+    let done = Source.admin("x:Account/set", patch).await;
+    assert!(done.get("notUpdated").is_none(), "{done}");
 
     let mover = world.prepare().await;
     world.copy(&*mover).await;
@@ -1783,10 +1808,17 @@ async fn a_domain_moves_with_everything() {
             .await
             .unwrap();
         assert!(!state.changed, "masked addresses are no change");
+        assert_eq!(state.two_step, index == 1);
     }
     assert!(Target.signs_in(&anna, new_password));
     assert!(!Target.signs_in(&anna, PASSWORD));
-    assert!(Target.signs_in(&ben, PASSWORD));
+    assert!(!Target.signs_in(&ben, PASSWORD), "the code is missing");
+    Target.reveal(true).await;
+    let found = Target
+        .admin("x:Account/get", json!({"ids": [world.t(1)]}))
+        .await;
+    assert!(found.to_string().contains(factor));
+    Target.reveal(false).await;
     for (to, subject) in [
         (masked.as_str(), "to the masked address"),
         (&format!("sales@{domain}"), "to the alias"),
@@ -1823,20 +1855,13 @@ async fn a_domain_moves_with_everything() {
     let content = String::from_utf8_lossy(&content);
     assert!(content.contains("application/pkcs7-mime") && !content.contains("Hello"));
 
-    // Something waits at the source while the target is away.
-    Target.docker("stop");
+    // Something waits at the source.
+    Source.act("PauseMtaQueue").await;
     assert_eq!(
         Source.deliver("x@outside.test", &anna, &message("waiting")),
         "250"
     );
     assert!(!mover.drained().await.unwrap());
-    // The first attempt must be over, or it would set the time itself.
-    eventually("the end of the first attempt", || {
-        retry_queue(Source, "2050-01-01T00:00:00Z")
-    })
-    .await;
-    Target.docker("start");
-    Target.ready().await;
     for item in &world.items {
         let expected = inventory(Source, &item.source_id);
         if item.id != forwarder {
@@ -1851,8 +1876,8 @@ async fn a_domain_moves_with_everything() {
     }
     let refused = mover.clean_source().await;
     assert!(matches!(refused, Err(MailError::Busy)), "{refused:?}");
+    Source.act("ResumeMtaQueue").await;
     eventually("the end of the queue", || async {
-        retry_queue(Source, "2020-01-01T00:00:00Z").await;
         mover.drained().await.unwrap()
     })
     .await;
@@ -2013,8 +2038,8 @@ async fn whatever_a_killed_process_leaves_is_taken_back() {
 
     // The process is gone, and the server restarts with the wrong setting.
     let left = world.open().await;
-    Source.reveal().await;
-    Target.reveal().await;
+    Source.reveal(true).await;
+    Target.reveal(true).await;
     Source.docker("restart");
     Source.ready().await;
     assert!(Source.reveals().await && Target.reveals().await);

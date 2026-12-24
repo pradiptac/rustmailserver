@@ -545,6 +545,19 @@ fn from_the_top(folders: Vec<Folder>) -> Result<Vec<Folder>, MailError> {
     Ok(sorted)
 }
 
+/// Whether the target would refuse to create some of the folders. They can only
+/// get so deep when one with others inside is moved. The limit is the default of
+/// `x:Email.maxMailboxDepth`.
+pub(super) fn are_too_deep(folders: Vec<Folder>) -> Result<bool, MailError> {
+    const DEEPEST: usize = 10;
+    let mut depths: HashMap<String, usize> = HashMap::new();
+    for folder in from_the_top(folders)? {
+        let above = folder.parent_id.as_ref().and_then(|id| depths.get(id));
+        depths.insert(folder.id, above.unwrap_or(&0) + 1);
+    }
+    Ok(depths.values().any(|depth| *depth > DEEPEST))
+}
+
 /// ID of each folder, with the names from the top down to it.
 pub(super) fn paths(folders: Vec<Folder>) -> Result<Vec<(String, Folder)>, MailError> {
     let mut paths: HashMap<String, Vec<String>> = HashMap::new();
@@ -693,7 +706,7 @@ async fn update_folder(
     id: &str,
     value: &Value,
 ) -> Result<(), MailError> {
-    for _ in 0..3 {
+    for _ in 0..2 {
         let arguments = json!({"update": {id: value}});
         let mut done = target
             .client
@@ -703,16 +716,8 @@ async fn update_folder(
             return Ok(());
         };
         if refused.properties.iter().any(|p| p == "parentId") {
-            // With what is still inside it, it would be too deep there.
-            let inside: Vec<String> = there
-                .iter()
-                .filter(|folder| folder.parent_id.as_deref() == Some(id))
-                .map(|folder| folder.id.clone())
-                .collect();
-            for inside in inside {
-                make_room(target, there, finished, &inside).await?;
-            }
-            continue;
+            // The one above has just gone.
+            return Err(MailError::Busy);
         }
         let Some(existing) = refused.existing_id.clone() else {
             return Err(refusal("Mailbox", refused));
@@ -722,8 +727,8 @@ async fn update_folder(
     Err(MailError::Busy)
 }
 
-/// Another folder is in the way now, but will not stay there: names at the source
-/// are unique. It gets its place when its turn comes, or it goes.
+/// Another folder has the name now, but will not keep it: names at the source are
+/// unique. It gets its own when its turn comes, or it goes.
 async fn make_room(
     target: &Side,
     there: &mut [Folder],
@@ -734,12 +739,11 @@ async fn make_room(
         return Err(MailError::Busy);
     }
     let name = format!("rmv {id}");
-    let arguments = json!({"update": {id: {"name": name, "parentId": null}}});
+    let arguments = json!({"update": {id: {"name": name}}});
     target.change("Mailbox", arguments).await?;
     for folder in there {
         if folder.id == id {
             folder.name.clone_from(&name);
-            folder.parent_id = None;
         }
     }
     Ok(())

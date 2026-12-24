@@ -151,7 +151,7 @@ Reports appear in the API for the platform and in the log. Alerts follow in Phas
 
 ## Moving a domain to another server
 
-The move worker (`apps/move-worker`, `crates/mail-moves`) does this. Copying itself is in `mail-engine` behind the traits `Movers` and `Mover`.
+The move worker (`apps/move-worker`, `crates/mail-moves`) does this. Copying itself is in `mail-engine` behind the traits `Movers` and `Mover`. `scripts/test-moves.sh` tests everything together with two running mail servers.
 
 | Status | What happens | People |
 |---|---|---|
