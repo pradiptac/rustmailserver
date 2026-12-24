@@ -9,6 +9,7 @@ import { ago, bytes, date, number } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { BillingProfile } from "./billing-profile";
+import { useFocusHeading } from "./focus";
 import { OrderForm } from "./order";
 import { Hint } from "./parts";
 import { awaiting, missedText, PayBox, Preparing, useOwnRequests } from "./pay";
@@ -95,6 +96,7 @@ function DirectSubscription({ current, reload }: {
   const { missed } = requests;
   const purpose = requests.open.find((request) => request.id === current?.payment?.id)?.purpose;
   const [choosing, setChoosing] = useState(false);
+  const focusHeading = useFocusHeading();
   const notify = useNotice();
   const status = current?.status;
   const fresh = !current || status === "blocked";
@@ -104,6 +106,7 @@ function DirectSubscription({ current, reload }: {
       cancel={current && (() => setChoosing(false))}
       done={(next) => {
         setChoosing(false);
+        focusHeading();
         reload();
         void requests.reload();
         notify(

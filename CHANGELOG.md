@@ -15,6 +15,7 @@ Portals for the platform, resellers and customers.
 - First orders that nobody pays end after 14 days.
 - Everybody can change their name and email address, administrators their company data and support contact.
 - Dashboards, search, list of wallets, and names instead of IDs in all lists.
+- Billing screens say when a payment is awaited, has arrived, came too late or could not be made, and what is missing before an order.
 - One version number for everything, shown in the footer of every page.
 - The API describes every operation with a unique name. `resellermail-api openapi` prints the description.
 - Lists have a request limit of their own (300 a minute). Searching stays at 60.

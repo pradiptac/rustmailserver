@@ -4,8 +4,8 @@
 //
 //   node scripts/portal-tests/billing.mjs
 //
-// Needs Docker, the image resellermail/platform:dev and `pnpm install`. Uses the
-// ports 3100 to 3103, 8100, 8101, 25432 and 26379. SHOTS=<folder> also takes
+// Needs Docker, the image resellermail/platform:dev, `pnpm install` and pdftotext.
+// Uses the ports 3100 to 3104, 8100, 8101, 25432 and 26379. SHOTS=<folder> also takes
 // pictures and keeps the PDF files. KEEP=1 leaves everything running, and the
 // next run uses it again. ONLY=<journey> runs one part.
 import { execFileSync } from "node:child_process";
@@ -76,6 +76,8 @@ const content = async (page) => plain(await page.locator("#content").innerText()
 const sees = (page, text) => page.locator("#content").getByText(text).filter({ visible: true }).first().waitFor();
 const fact = async (page, label) =>
   plain((await page.locator("#content dt", { hasText: new RegExp(`^${label}$`) }).first().locator("xpath=following-sibling::dd").innerText()).trim());
+/** The button is gone with what it did, so the heading of the page has the focus. */
+const headingHasFocus = (page) => page.waitForFunction(() => document.activeElement?.tagName === "H1", null, { timeout: 5000 });
 const payLink = (page) => page.getByRole("link", { name: /^Pay ₹/ });
 const requestsOf = (tenant) =>
   rows(`SELECT id, status, purpose, amount_minor, url FROM billing.payment_requests
@@ -212,6 +214,7 @@ journeys.order = async () => {
   razorpay.holds = new Promise((resolve) => (release = resolve));
   await order.dblclick();
   await sees(page, "is being prepared");
+  await headingHasFocus(page);
   assert.equal(await payLink(page).count(), 0);
   await shoot(page, SHOTS, "04-page-to-pay-is-prepared");
   await page.reload();
@@ -450,6 +453,7 @@ journeys.trouble = async () => {
   await button(page, "Withdraw the order").click();
   await button(dialog(page), "Withdraw order").click();
   await gone(page);
+  await headingHasFocus(page);
   await until("the page to pay is closed", () => razorpay.link(late.id).status === "cancelled");
   razorpay.refundsBecome = "pending";
   await razorpay.pay(razorpay.link(late.id));
@@ -484,7 +488,20 @@ journeys.wallet = async () => {
   await sees(page, "enter your billing address");
   assert.equal(await button(page, "Top up").count(), 0);
   await shoot(page, SHOTS, "40-wallet-without-address");
+  await go(page, `/subscriptions/new?customer=${customer}`);
+  await sees(page, "Your billing address is missing");
+  assert.equal(await page.getByRole("radio").count(), 0, "nothing can be ordered without the address");
+  assert.equal(await page.getByRole("link", { name: "Enter it now" }).getAttribute("href"), "/company");
+  await shoot(page, SHOTS, "40a-order-without-address");
   await call("PUT", `/billing-profiles/${master}`, { legal_name: "BlueWave Hosting Private Limited", ...KOLKATA });
+  await go(page, `/subscriptions/new?customer=${customer}`);
+  await sees(page, "Your wallet has ₹0.00 to spend");
+  const early = await choose(page, "Starter Mail");
+  await dialog(page).getByText("which is too little for ₹352.82").waitFor();
+  assert.equal(await early.order.innerText(), "Choose again", "an order that the wallet cannot pay is not offered");
+  assert.equal(await dialog(page).getByRole("link", { name: "Add money" }).getAttribute("href"), "/wallet");
+  await shoot(page, SHOTS, "40b-order-with-an-empty-wallet");
+  step("order page: a missing address and an empty wallet are said before the order, with the way to repair them");
   await go(page, "/wallet");
   await button(page, "Top up").click();
   await dialog(page).getByLabel("Amount (₹)").fill("0.50");
@@ -565,10 +582,12 @@ journeys.wallet = async () => {
   await first.order.click();
   await page.getByRole("heading", { name: `Subscription of Northwind ${id}` }).waitFor();
   await settled(page);
+  await headingHasFocus(page);
   await button(page, "Change").click();
   const more = await choose(page, "Business Mail", { extra: 1 });
   await more.order.click();
   await gone(page);
+  await headingHasFocus(page);
   assert.equal(ledger(), 2000_50 - first.amount - more.amount);
   await go(page, "/invoices");
   await shoot(page, SHOTS, "50-invoices-before-the-first-month");
@@ -651,6 +670,17 @@ journeys.wallet = async () => {
   assert.equal(await balance(page), plain(money(ledger())));
   step("refused refund: the money is back in the wallet, and everybody sees why");
 
+  // A bank transfer that the bank took back.
+  await call("POST", `/wallets/${master}/adjustments`, { kind: "payment", direction: "credit", amount_minor: 70_00, reference: `UTR ${id}` }, `bank-${id}`);
+  await go(boss, `/wallets/${master}`);
+  await button(boss, `Take back the payment UTR ${id}`).click();
+  await button(dialog(boss), "Take back payment").dblclick();
+  await gone(boss);
+  await headingHasFocus(boss);
+  assert.equal(ledger(), middle + 118_00 - 50_00);
+  await shoot(boss, SHOTS, "59a-bank-transfer-taken-back");
+  step("bank transfer taken back: once; the focus goes to the heading");
+
   // The wallet is empty when the customer has to be renewed.
   await call("POST", `/wallets/${master}/adjustments`, { kind: "correction", direction: "debit", amount_minor: ledger(), reference: `empty ${id}` }, `empty-${id}`);
   ended(customer, 1);
@@ -661,7 +691,11 @@ journeys.wallet = async () => {
   await sees(page, "Unpaid");
   await shoot(page, SHOTS, "60-subscriptions-unpaid");
   await go(page, `/subscriptions/${subscription}`);
-  await sees(page, "paid by itself as soon as the wallet covers it");
+  await sees(page, "by itself as soon as your wallet covers it");
+  await go(boss, `/subscriptions/${subscription}`);
+  await sees(boss, `by itself as soon as the wallet of BlueWave ${id} covers it`);
+  assert.equal(await boss.locator(".alert").getByRole("link", { name: "wallet" }).getAttribute("href"), `/wallets/${master}`);
+  await shoot(boss, SHOTS, "61a-admin-says-whose-wallet-pays");
   await shoot(page, SHOTS, "61-subscription-unpaid");
   await go(page, "/");
   await shoot(page, SHOTS, "62-dashboard-of-master-unpaid");
@@ -730,6 +764,22 @@ journeys.admin = async () => {
   assert.match(plain(await strange.innerText()), /₹1\.00[\s\S]*Not assigned/);
   await shoot(page, SHOTS, "72-payment-not-assigned");
   step("administrator: requests and payments with their amounts; a wrong amount gives nothing and is shown");
+
+  const month = one(`SELECT count(*) AS count, sum(amount_minor) AS sum FROM billing.payments WHERE outcome = 'applied'
+                     AND created_at >= date_trunc('month', now(), 'Asia/Kolkata')`);
+  await go(page, "/");
+  const figure = plain(await page.locator("#content a", { hasText: "Online payments this month" }).innerText());
+  assert(figure.includes(money(month.sum ?? 0)) && figure.includes(`${month.count} payment`), figure);
+  const without = await directCustomer("Nilgiri Tea");
+  await go(page, `/subscriptions/new?customer=${without}`);
+  await sees(page, `The billing address of Nilgiri Tea ${id} is missing`);
+  assert.equal(await page.getByRole("link", { name: "Enter it now" }).getAttribute("href"), `/customers/${without}?tab=billing`);
+  person(`Agent-${id}`, "SUPPORT_AGENT", "platform");
+  const agent = await as("admin", `Agent-${id}`);
+  await go(agent.page, "/subscriptions/new");
+  await sees(agent.page, "Your account may not order");
+  await agent.close();
+  step("administrator: figure of the online payments, missing address of a customer, support agents cannot order");
 
   for (const at of ["/payments", "/payment-requests", "/invoices", "/wallets", "/subscriptions", "/"]) {
     await go(page, at);

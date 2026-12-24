@@ -17,6 +17,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { useFocusHeading } from "./focus";
 import { amount, Hint, MoneyField, rupees, wrong } from "./parts";
 import { missedText, PayBox, useOwnRequests } from "./pay";
 
@@ -220,6 +221,7 @@ export function WalletDetails({ reseller }: { reseller: string }) {
   const [open, setOpen] = useState<"payment" | "correction" | "limit" | WalletEntry | null>(null);
   const notify = useNotice();
   const close = () => setOpen(null);
+  const focusHeading = useFocusHeading();
   const platform = me.tenant.kind === "platform";
   // Whoever is right above keeps the wallet, and nobody their own.
   const keeper =
@@ -262,7 +264,10 @@ export function WalletDetails({ reseller }: { reseller: string }) {
               <AdjustDialog wallet={wallet} what={open} close={close} done={() => changed(open === "payment" ? "The payment was entered." : "The correction was entered.")} />
             )}
             {open !== null && typeof open === "object" && (
-              <AdjustDialog wallet={wallet} what="correction" reverses={open} close={close} done={() => changed("The payment was taken back.")} />
+              <AdjustDialog wallet={wallet} what="correction" reverses={open} close={close} done={() => {
+                  changed("The payment was taken back.");
+                  focusHeading();
+                }} />
             )}
             {open === "limit" && (
               <FormDialog

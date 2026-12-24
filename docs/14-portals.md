@@ -66,3 +66,11 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
 - **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.
+
+## Money
+
+- **A payment counts when the API says so.** The way back from the page of the provider proves nothing and is not read. While something is to be paid, the page reads again every few seconds, and also when people come back to it from another tab (`refresh` of `useApi` and `useList`).
+- **States of a page to pay** (`features/billing/pay.tsx`): being prepared, open, waiting for the confirmation, arrived, time is over, could not be made. The last two stay visible for a week and say that nothing was charged.
+- **Before an order** (`payer.tsx`): a missing billing address and a wallet that cannot pay the exact amount are said on the page, with a link to where it is repaired. The API checks both again.
+- **Focus:** if a button goes away with what it did, the heading of the page gets the focus (`focus.ts`).
+- **Test:** `node scripts/portal-tests/billing.mjs`. It starts a platform of its own next to the development system, with a simulated Razorpay, and removes it at the end. It needs Docker, the image `resellermail/platform:dev`, `pnpm install` and `pdftotext`, and the ports 3100 to 3104, 8100, 8101, 25432 and 26379. `ONLY=order,trouble,wallet,admin,brand` runs some parts, `SHOTS=<folder>` takes pictures and keeps the PDF files, `KEEP=1` leaves everything running for the next run. Time is moved by changing dates in its database.

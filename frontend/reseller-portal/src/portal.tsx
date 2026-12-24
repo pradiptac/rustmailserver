@@ -20,6 +20,8 @@ const LINKS = {
   invoice: (id: string) => `/invoices/${id}`,
   wallet: (id: string) => `/wallets/${id}`,
   order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
+  ownWallet: "/wallet",
+  ownAddress: "/company",
   resellers: "/resellers",
   customers: "/customers",
   users: "/staff",

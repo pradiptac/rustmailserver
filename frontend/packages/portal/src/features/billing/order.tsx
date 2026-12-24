@@ -12,9 +12,12 @@ import { api } from "../../lib/api";
 import type { Choice, Interval, Offer, Plan, Quote, Subscription } from "../../lib/api-types";
 import { date, money } from "../../lib/format";
 import { useLinks } from "../../lib/links";
+import { may } from "../../lib/roles";
 import { useApi, useAttempt } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { CustomerSelect } from "../tenants/customer-select";
+import { announceArrival } from "./focus";
+import { MissingAddress, Spendable, usePayer, type Payer } from "./payer";
 import { Hint, includes, includesMore, IntervalSelect, per, period, plural, price, whole } from "./parts";
 
 /** What the API calculated: nothing here is worked out by the browser. */
@@ -61,10 +64,12 @@ function Offers({ offers, chosen }: { offers: Offer[]; chosen: Interval }) {
  * `customer` is whom it is for, absent for one's own; with `change`, that
  * subscription is changed.
  */
-export function OrderForm({ customer, change, done, cancel }: {
+export function OrderForm({ customer, change, payer, done, cancel }: {
   /** `via` is the reseller in between, whose wallet is charged as well. */
   customer?: { id: string; name: string; via?: string | null };
   change?: Subscription;
+  /** To say early that a wallet cannot pay. */
+  payer?: Payer;
   done: (subscription: Subscription) => void;
   cancel?: () => void;
 }) {
@@ -108,7 +113,8 @@ export function OrderForm({ customer, change, done, cancel }: {
   const extra = chosen && offersOf(chosen).find((offer) => offer.interval === interval)?.extra_mailbox_minor;
   const { choice, quote } = quoted ?? {};
   const online = quote?.effect === "payment";
-  const blocked = Boolean(!change && quote?.too_much);
+  const poor = Boolean(quote?.effect === "now" && payer?.wallet && quote.amount_minor > Math.max(payer.wallet.left, 0));
+  const blocked = Boolean(!change && quote?.too_much) || poor;
   const label = !quote
     ? ""
     : quote.effect === "renewal"
@@ -204,6 +210,7 @@ export function OrderForm({ customer, change, done, cancel }: {
                   {choice.interval === "month" ? "monthly" : "yearly"}
                 </p>
                 <QuoteFacts quote={quote} />
+                {poor && payer && <Spendable payer={payer} amount={quote.amount_minor} />}
                 {quote.too_much && (
                   <Hint tone={blocked ? "error" : "warning"}>
                     <p>{quote.too_much}</p>
@@ -274,6 +281,7 @@ export function OrderSubscription({ customer }: { customer?: string }) {
   const [first] = useState(customer ? undefined : id);
   const initial = useApi("/api/v1/customers/{id}", first ? { path: { id: first } } : null);
   const found = useApi("/api/v1/customers/{id}", id ? { path: { id } } : null);
+  const payer = usePayer(found.data);
   const links = useLinks();
   const router = useRouter();
   const notify = useNotice();
@@ -281,7 +289,19 @@ export function OrderSubscription({ customer }: { customer?: string }) {
   function done(subscription: Subscription) {
     notify(subscription.status === "active" ? "The subscription has started." : "Ordered. It starts once it is paid.");
     const place = links.subscription?.(subscription.id);
-    if (place) router.push(place);
+    if (!place) return;
+    announceArrival();
+    router.push(place);
+  }
+  if (!may(me, "billing:manage")) {
+    return (
+      <>
+        <PageHeader title="New subscription" />
+        <Hint>
+          <p>Your account may not order. Please ask an administrator of your company.</p>
+        </Hint>
+      </>
+    );
   }
   return (
     <>
@@ -311,6 +331,10 @@ export function OrderSubscription({ customer }: { customer?: string }) {
                   {links.customer && <Link className="link" href={links.customer(data.id)}>Open the customer</Link>} to change it.
                 </p>
               </Hint>
+            ) : payer.loading ? (
+              <Loading />
+            ) : payer.noAddress ? (
+              <MissingAddress of={payer.noAddress} platform={payer.platform} />
             ) : (
               <>
                 {data.reseller && data.reseller === me.tenant.id && (
@@ -319,7 +343,8 @@ export function OrderSubscription({ customer }: { customer?: string }) {
                   </Card>
                 )}
                 <Card title={me.tenant.kind === "platform" ? "Plan" : "Plan and what it costs you"}>
-                  <OrderForm key={data.id} customer={{ id: data.id, name: data.name, via: data.reseller === me.tenant.id ? null : data.reseller_name }} done={done} />
+                  <Spendable payer={payer} />
+                  <OrderForm key={data.id} payer={payer} customer={{ id: data.id, name: data.name, via: data.reseller === me.tenant.id ? null : data.reseller_name }} done={done} />
                 </Card>
               </>
             )

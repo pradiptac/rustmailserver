@@ -16,6 +16,8 @@ import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { OrderForm } from "./order";
+import { useArrival, useFocusHeading } from "./focus";
+import { PaidFrom, usePayer, type Payer } from "./payer";
 import { Hint, includes, includesMore, known, lastDay, mailboxesOf, options, PAID, per, period, plural, STATUS, total } from "./parts";
 
 /** What happens next, in a few words. */
@@ -107,7 +109,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
 }
 
 /** Why something is unpaid and what to do, for those who sell to the customer. */
-function Explanation({ subscription, own }: { subscription: Subscription; own: boolean }) {
+function Explanation({ subscription, payer }: { subscription: Subscription; payer: Payer }) {
   const { status, period_end, customer_name } = subscription;
   if (status === "grace") {
     return (
@@ -116,7 +118,7 @@ function Explanation({ subscription, own }: { subscription: Subscription; own: b
           The period has ended and the next one is not paid. Everything still works for 7 days after {period_end && date(period_end)}. Then the
           mail of {customer_name} is blocked.
         </p>
-        <p>{own ? "It is paid by itself as soon as the wallet covers it." : "It goes on as soon as it is paid."}</p>
+        <p><PaidFrom payer={payer} /></p>
       </Hint>
     );
   }
@@ -127,7 +129,7 @@ function Explanation({ subscription, own }: { subscription: Subscription; own: b
           The mail of {customer_name} is blocked because nothing was paid. Nobody there can open or send mail. New mail still arrives
           and is kept; nothing is deleted.
         </p>
-        <p>{own ? "It goes on by itself as soon as the wallet covers it, or order again." : "It goes on as soon as it is paid."}</p>
+        <p><PaidFrom payer={payer} /> You can also order again.</p>
       </Hint>
     );
   }
@@ -149,6 +151,7 @@ export function SubscriptionActions({ subscription, changed, change }: {
 }) {
   const [cancel, setCancel] = useState(false);
   const [resume, setResume] = useState(false);
+  const focusHeading = useFocusHeading();
   const notify = useNotice();
   const { id, status, cancel_at_period_end: ending, period_end } = subscription;
   if (status === "ended") return null;
@@ -191,6 +194,7 @@ export function SubscriptionActions({ subscription, changed, change }: {
           close={() => setCancel(false)}
           action={async () => {
             changed(await api("post", "/api/v1/subscriptions/{id}/cancel", { path: { id } }));
+            focusHeading();
             notify(now ? "The subscription has ended." : "The subscription will end with its period.");
           }}
         >
@@ -257,8 +261,10 @@ export function SubscriptionDetails({ id }: { id: string }) {
   const notify = useNotice();
   const manage = may(me, "billing:manage");
   const row = found.data;
-  // Only its direct seller and the platform learn what the customer is asked for.
-  const direct = platform && row && !row.sale_price;
+  const customer = useApi("/api/v1/customers/{id}", row && may(me, "customers:read") ? { path: { id: row.customer } } : null);
+  const payer = usePayer(customer.data);
+  const focusHeading = useFocusHeading();
+  useArrival();
   return (
     <>
       <PageHeader title={row ? `Subscription of ${row.customer_name}` : "Subscription"} back={links.subscriptions ? { href: links.subscriptions, label: "Subscriptions" } : undefined}>
@@ -272,16 +278,18 @@ export function SubscriptionDetails({ id }: { id: string }) {
       <Loaded from={found}>
         {(subscription) => (
           <>
-            <Explanation subscription={subscription} own={!direct} />
+            {!payer.loading && <Explanation subscription={subscription} payer={payer} />}
             {changing && (
               <Card title="Change the subscription">
                 <OrderForm
                   customer={{ id: subscription.customer, name: subscription.customer_name }}
                   change={subscription}
+                  payer={payer}
                   cancel={() => setChanging(false)}
                   done={(next) => {
                     found.set(next);
                     setChanging(false);
+                    focusHeading();
                     notify(next.payment ? "Ordered. The change begins once it is paid." : next.next ? "The change begins with the next period." : "The subscription was changed.");
                   }}
                 />

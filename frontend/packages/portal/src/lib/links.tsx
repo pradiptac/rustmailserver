@@ -23,6 +23,9 @@ export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
   Partial<Record<Lists, string>> & {
     /** Page to order a subscription, with the customer already chosen if one is given. */
     order?: (customer?: string) => string;
+    /** One's own wallet, and the page with one's own billing address. */
+    ownWallet?: string;
+    ownAddress?: string;
   };
 
 const Links = createContext<PortalLinks>({});
