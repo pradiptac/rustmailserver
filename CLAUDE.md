@@ -16,6 +16,10 @@ scripts/api-types.sh         # after every change of the API: contract and types
 scripts/test-live.sh         # mail engine against the running Stalwart
 python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker killed
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
+scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
+python3 scripts/test-nodes.py # two mail servers: mail between them, passing on, bans
+scripts/test-move-engine.sh  # copying of a domain, on two throwaway mail servers
+scripts/test-moves.sh        # whole moves on two throwaway mail servers, worker killed
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cd frontend && pnpm lint && pnpm typecheck && pnpm build

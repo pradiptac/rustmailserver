@@ -2,11 +2,12 @@
 
 Commercial reseller platform for hosted email. A Rust control plane manages resellers, customers, domains and mailboxes; [Stalwart](https://stalw.art) Community handles the mail.
 
-**Status: Phase 7 (portals) is finished. Not ready for production.** Still open: a real domain, mail from and to the internet, and online payment with a real Razorpay test account.
+**Status: Phase 8 (several mail servers) is in its final check. Not ready for production.** Still open: a real domain and its DNS at Cloudflare, mail from and to the internet, and online payment with a real Razorpay test account.
 
 - **Portals** for the platform, resellers and customers. A reseller can show customers its own name, logo, colour and address.
 - **Mail:** domains with proof of ownership and DNS checks, mailboxes, aliases, forwarding, CSV import, [Bulwark](https://github.com/bulwarkmail/webmail) as webmail.
 - **Sales:** plans, prices per seller, subscriptions, prepaid wallets, GST invoices as PDF, online payment through Razorpay.
+- **Several mail servers:** new domains go to one with room; a domain moves to another with all its mail, the same passwords and unchanged DNS of the customer.
 - **Operation:** state of the mail servers, queue of waiting mail, audit trail, API keys.
 
 ## Start
@@ -18,6 +19,12 @@ scripts/dev-up.sh
 ```
 
 The first run compiles Stalwart from source, which takes a while. Later runs reuse the image. The script prints the addresses of the portals, webmail and API when everything is healthy, and can be repeated safely. After pulling a new version, use `scripts/dev-up.sh --build`.
+
+With a second mail server, also added later to an environment that has mail already:
+
+```bash
+scripts/dev-up.sh --nodes 2
+```
 
 Create the first administrator. The command prints a link to set the password:
 
@@ -65,6 +72,8 @@ scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker
 scripts/test-environment.sh    # restarts services briefly
+scripts/test-moves.sh          # moves between two throwaway mail servers; kills the move worker
+python3 scripts/test-nodes.py  # two mail servers write to each other; after scripts/dev-up.sh --nodes 2
 ```
 
 ## Documentation

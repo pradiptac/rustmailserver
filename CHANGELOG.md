@@ -2,7 +2,27 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
-## 0.7.0 (in development)
+## 0.8.0 (in development)
+
+Several mail servers.
+
+- Mail servers in the admin portal: add, edit, limits, maintenance, empty, remove.
+- New domains go to a server with room, preferably where the customer already is. The administrator can choose another.
+- Every domain has a permanent mail name. It stays when the domain changes servers, so customers change nothing.
+- The platform keeps its own DNS entries at Cloudflare, or shows what to enter by hand.
+- Domains move to another server with mail, folders, filters, calendars, contacts, files and passwords. Customers get an email before and after. A move can be cancelled until new mail is redirected.
+- One address of the webmail for the customers of all mail servers.
+- If one mail server fails, the API and the other servers go on working.
+- Repaired: a person with two-step sign-in was signed out of the webmail by reloading the page.
+
+**Upgrading from 0.7:**
+
+- `RM__MAIL__...` became `RM__MAIL_NODES__<NAME>__...`. While an old name is set, the programs stop with a message that says so.
+- `RM__WEBMAIL__DOMAINS_DIR` is new and required. `RM__WEBMAIL__MAIL_URL` now points to the gateway.
+- The keys of the mail server are issued again. `scripts/dev-up.sh --build` does this in development; elsewhere see [10](docs/10-docker-deployment.md).
+- Without `RM__MAIL_NAMES__ZONE` everything stays as it was, but no domain can move.
+
+## 0.7.0
 
 Portals for the platform, resellers and customers.
 
