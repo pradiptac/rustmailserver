@@ -1458,6 +1458,28 @@ async fn a_domain_opens_again_although_the_worker_is_gone() {
     assert_eq!(lab.status().await, "redirecting");
 }
 
+/// Otherwise the copy could never be removed, and the domain never moved again.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_stays_until_the_copy_of_a_cancelled_move_is_gone() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "closing").await;
+    assert!(lab.cancel().await);
+    assert!(lab.servers.mailbox(TARGET, ANNA).is_some());
+    let empty = "UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'node02';
+         INSERT INTO monitoring.mail_node_checks (mail_node_id, reachable, response_ms, queue_length)
+         SELECT id, true, 1, 0 FROM infrastructure.mail_nodes WHERE name = 'node02'";
+    lab.w.sql(empty).await;
+    let path = format!("/mail-nodes/{}", lab.target);
+    let refused = lab.send("DELETE", &path, Value::Null).await;
+    refused.expect_error(409, "CONFLICT");
+    lab.until(&worker, "removed").await;
+    let removed = lab.send("DELETE", &path, Value::Null).await;
+    assert!(removed.status.is_success(), "{}", removed.body);
+}
+
 /// A worker of the old server that began before the move and answers after it.
 #[tokio::test]
 #[ignore = "needs services"]
