@@ -121,6 +121,12 @@ pub trait Mover: Send + Sync {
     /// that must not get mail: what the source passes on goes back to its sender.
     async fn switch_target(&self, enabled: bool) -> Result<(), MailError>;
 
+    /// [`MailEngine::refresh`] at both servers. After a step before was cut off, and
+    /// always before the domain opens.
+    ///
+    /// [`MailEngine::refresh`]: crate::MailEngine::refresh
+    async fn refresh(&self) -> Result<(), MailError>;
+
     /// Why this mailbox cannot be moved, in one word of up to 50 letters like
     /// `encrypted_mailbox`. The move is then cancelled. Not called any more once
     /// the domain is redirected.

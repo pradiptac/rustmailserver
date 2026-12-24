@@ -664,6 +664,8 @@ impl World {
     /// Lets the provisioning worker do everything that is due now.
     pub async fn provision(&self) {
         self.provision_on(NODE, &self.engine).await;
+        let stale = *self.engine.stale.lock().unwrap();
+        assert!(!stale, "the mail server still acts on the old state");
     }
 
     pub async fn provision_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) {

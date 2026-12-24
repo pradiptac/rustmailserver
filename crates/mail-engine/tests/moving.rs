@@ -109,6 +109,20 @@ impl Node {
             .await
     }
 
+    /// Sends a request as administrator, and ends the connection after this time.
+    async fn hang_up(self, method: &str, arguments: Value, after: Duration) {
+        let password = env("MOVE_ADMIN_PASSWORD");
+        let using = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"];
+        let request = http()
+            .post(format!("{}/jmap/", self.env("URL")))
+            .basic_auth("recovery", Some(password))
+            .json(&json!({"using": using, "methodCalls": [[method, arguments, "0"]]}))
+            .send();
+        let _ = tokio::time::timeout(after, request).await;
+        // Whatever the server still does with it.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
     async fn get(self, object: &str, account: &str) -> Vec<Value> {
         let arguments = json!({"accountId": account, "ids": null});
         let mut result = self.call(&format!("{object}/get"), arguments).await;
@@ -2286,6 +2300,71 @@ async fn monitoring_sees_shown_hashes_but_only_its_own() {
     }
     assert_eq!(monitor.shows_secrets().await, Ok(false));
     world.remove().await;
+}
+
+/// The server stores a change, then forgets the old state. A connection that ends in
+/// between leaves it with the old one, and repeating the change changes nothing.
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn after_a_lost_answer_the_server_needs_a_refresh() {
+    let engine = Target.engine();
+    let name = format!("lost-{}.test", Uuid::new_v4().simple());
+    let owner = Uuid::new_v4();
+    let request = CreateDomainRequest {
+        name: name.clone(),
+        owner_ref: owner,
+    };
+    let domain = DomainRef {
+        id: engine.create_domain(request).await.unwrap().value.id,
+        owner_ref: owner,
+    };
+    let ann = json!({
+        "@type": "User", "name": "ann", "domainId": domain.id.0,
+        "credentials": {"0": {"@type": "Password", "secret": PASSWORD}},
+    });
+    let created = json!({"create": {"new": ann}});
+    let created = Target.admin("x:Account/set", created).await;
+    let account = created["created"]["new"]["id"].as_str().unwrap();
+    let address = format!("ann@{name}");
+    assert!(Target.signs_in(&address, PASSWORD));
+
+    let stored = async || {
+        let ids = json!({"ids": [domain.id.0], "properties": ["enable"]});
+        let found = Target.admin("x:Domain/get", ids).await;
+        found["list"][0]["enable"].as_bool().unwrap()
+    };
+    // Each way round, until it was cut off at the wrong moment.
+    for wanted in [true, false] {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        for attempt in 0_u64.. {
+            assert!(
+                Instant::now() < deadline,
+                "never cut off in between: is the fault gone from this version?"
+            );
+            engine.set_domain_enabled(&domain, !wanted).await.unwrap();
+            engine.refresh().await.unwrap();
+            // Now the server knows the old state by heart.
+            assert_eq!(Target.signs_in(&address, PASSWORD), !wanted);
+            Target
+                .hang_up(
+                    "x:Domain/set",
+                    json!({"update": {&domain.id.0: {"enable": wanted}}}),
+                    Duration::from_micros(1000 + attempt * 370 % 5000),
+                )
+                .await;
+            if stored().await == wanted && Target.signs_in(&address, PASSWORD) != wanted {
+                break;
+            }
+        }
+        engine.set_domain_enabled(&domain, wanted).await.unwrap();
+        assert_ne!(Target.signs_in(&address, PASSWORD), wanted);
+        engine.refresh().await.unwrap();
+        assert_eq!(Target.signs_in(&address, PASSWORD), wanted);
+    }
+    Target
+        .admin("x:Account/set", json!({"destroy": [account]}))
+        .await;
+    engine.delete_domain(&domain.id).await.unwrap();
 }
 
 #[tokio::test]

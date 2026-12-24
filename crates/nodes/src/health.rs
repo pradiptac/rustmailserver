@@ -108,7 +108,7 @@ impl From<&MailError> for Failure {
             MailError::InvalidInput { .. } => Self::InvalidInput,
             MailError::InUse => Self::InUse,
             MailError::Busy => Self::Busy,
-            MailError::Unavailable(_) => Self::Unavailable,
+            MailError::Unreached(_) | MailError::Unavailable(_) => Self::Unavailable,
             MailError::Protocol(_) => Self::Protocol,
         }
     }

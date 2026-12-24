@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH due AS (\n                SELECT id FROM infrastructure.mail_moves\n                WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))\n                  AND next_run_at <= now() AND (leased_until IS NULL OR leased_until <= now())\n                -- First where people wait.\n                ORDER BY status IN ('closing', 'redirecting') DESC,\n                         (status = 'copying' AND close_at <= now()) DESC, next_run_at\n                LIMIT 1 FOR UPDATE SKIP LOCKED\n            )\n            UPDATE infrastructure.mail_moves m\n            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)\n            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t\n            WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id\n              AND t.id = m.target_node_id\n            RETURNING m.id, m.lease_id AS \"lease!\", m.status, m.domain_id, m.customer_id,\n                d.name AS domain, d.status AS domain_status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", s.name AS source,\n                t.name AS target, t.status = 'active' AS \"target_active!\", m.source_engine_id,\n                m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,\n                extract(epoch FROM m.close_at - now())::float8 AS \"seconds_left!\",\n                coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS \"fresh!\",\n                m.close_at < now() - make_interval(mins => $4) AS \"late!\",\n                coalesce(m.closed_at < now() - make_interval(mins => $5), false)\n                    AS \"closed_too_long!\",\n                coalesce(m.clean_at <= now(), false) AS \"may_clean!\",\n                m.failures, m.next_run_at\n            ",
+  "query": "\n            WITH due AS (\n                SELECT id FROM infrastructure.mail_moves\n                WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))\n                  AND next_run_at <= now() AND (leased_until IS NULL OR leased_until <= now())\n                -- First where people wait.\n                ORDER BY status IN ('closing', 'redirecting') DESC,\n                         (status = 'copying' AND close_at <= now()) DESC, next_run_at\n                LIMIT 1 FOR UPDATE SKIP LOCKED\n            )\n            UPDATE infrastructure.mail_moves m\n            SET lease_id = $1, leased_until = now() + make_interval(secs => $2),\n                unconfirmed = true\n            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t\n            WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id\n              AND t.id = m.target_node_id\n            RETURNING m.id, m.lease_id AS \"lease!\", m.status, m.domain_id, m.customer_id,\n                d.name AS domain, d.status AS domain_status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", s.name AS source,\n                t.name AS target, t.status = 'active' AS \"target_active!\", m.source_engine_id,\n                m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,\n                extract(epoch FROM m.close_at - now())::float8 AS \"seconds_left!\",\n                coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS \"fresh!\",\n                m.close_at < now() - make_interval(mins => $4) AS \"late!\",\n                coalesce(m.closed_at < now() - make_interval(mins => $5), false)\n                    AS \"closed_too_long!\",\n                coalesce(m.clean_at <= now(), false) AS \"may_clean!\",\n                m.failures, old.unconfirmed AS \"unconfirmed!\", m.next_run_at\n            ",
   "describe": {
     "columns": [
       {
@@ -212,6 +212,17 @@
       },
       {
         "ordinal": 22,
+        "name": "unconfirmed!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "unconfirmed"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -254,8 +265,9 @@
       null,
       null,
       false,
+      false,
       false
     ]
   },
-  "hash": "addecbb3021472817e877ca5e680c877514538fe234cd8b5c7e167434d5b453e"
+  "hash": "e0a20cdf52b2c7b762a650a5ca2f716e2986a6d8e7753a308d4e89faf6df10bc"
 }

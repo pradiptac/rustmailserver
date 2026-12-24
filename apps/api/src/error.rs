@@ -243,7 +243,7 @@ impl From<NodeError> for Failure {
                 ErrorCode::Conflict,
                 "The mail server is delivering this message right now. Try again in a moment.",
             ),
-            NodeError::Mail(error @ MailError::Unavailable(_)) => {
+            NodeError::Mail(error @ (MailError::Unreached(_) | MailError::Unavailable(_))) => {
                 tracing::warn!(%error, "mail queue");
                 ApiError::new(
                     ErrorCode::ServiceUnavailable,

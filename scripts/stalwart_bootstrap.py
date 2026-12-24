@@ -467,6 +467,9 @@ def provisioning():
             ("Domain", "Account", "DkimSignature", "MailingList"),
             ("Get", "Query", "Create", "Update", "Destroy"),
         ),
+        # After a call without an answer: the server may still act on the old state.
+        "sysActionCreate": True,
+        "actionInvalidateCaches": True,
     }
 
 

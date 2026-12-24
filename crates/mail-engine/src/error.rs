@@ -20,6 +20,9 @@ pub enum MailError {
     /// The server is working on this object right now.
     #[error("the mail server is busy with this object")]
     Busy,
+    /// The request never got there, or was turned away at the door. Nothing happened.
+    #[error("the mail server was not reached: {0}")]
+    Unreached(String),
     /// No usable answer. The operation may or may not have been applied.
     #[error("the mail server is unavailable: {0}")]
     Unavailable(String),
@@ -30,6 +33,6 @@ pub enum MailError {
 impl MailError {
     /// Whether repeating the same idempotent operation later may succeed.
     pub fn is_retryable(&self) -> bool {
-        matches!(self, Self::Unavailable(_) | Self::Busy)
+        matches!(self, Self::Unreached(_) | Self::Unavailable(_) | Self::Busy)
     }
 }

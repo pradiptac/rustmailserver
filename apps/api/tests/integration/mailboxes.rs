@@ -123,6 +123,85 @@ async fn dies_and_is_replaced(w: &World, lane: Lane) {
     .await;
 }
 
+/// As for domains: a block, a destroyed mailbox and a deleted forwarding address
+/// count only when the mail server no longer acts on the old state.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nothing_counts_before_the_server_forgets_the_old_state() {
+    let (w, _, token, id) = with_anna().await;
+    w.provision().await;
+    let again = async |lane: Lane| {
+        w.sql(
+            "UPDATE mail.mailboxes SET next_run_at = now(), leased_until = NULL;
+             UPDATE mail.mail_forwarders SET next_run_at = now(), leased_until = NULL",
+        )
+        .await;
+        assert!(w.mailbox_worker().run_once(lane).await.unwrap());
+    };
+    let refresh = |error: Option<MailError>| *w.engine.cannot_refresh.lock().unwrap() = error;
+    let mailbox_state = async || -> (String, bool, bool, bool) {
+        sqlx::query_as(
+            "SELECT status, urgent, server_work, unconfirmed FROM mail.mailboxes WHERE id = $1::uuid",
+        )
+        .bind(&id)
+        .fetch_one(&w.root)
+        .await
+        .unwrap()
+    };
+
+    mailbox(&w, &token, &id, "suspend", because("abuse"))
+        .await
+        .expect(200);
+    dies_and_is_replaced(&w, Lane::Urgent).await;
+    refresh(Some(MailError::Forbidden("sysActionCreate".into())));
+    again(Lane::Urgent).await;
+    assert_eq!(mailbox_state().await, ("active".into(), true, true, true));
+    refresh(None);
+    again(Lane::Urgent).await;
+    assert_eq!(
+        mailbox_state().await,
+        ("active".into(), false, false, false)
+    );
+    assert!(!*w.engine.stale.lock().unwrap());
+    let refreshes = calls(&w, "refresh");
+    w.provision_later().await;
+    assert_eq!(calls(&w, "refresh"), refreshes);
+
+    remove(&w, &token, &id, "?permanent=true").await.expect(202);
+    dies_and_is_replaced(&w, Lane::Urgent).await;
+    assert!(w.engine.account(ANNA).is_none());
+    refresh(Some(MailError::Unavailable("lost".into())));
+    again(Lane::Urgent).await;
+    assert_eq!(mailbox_state().await.0, "purging");
+    refresh(None);
+    again(Lane::Urgent).await;
+    assert_eq!(mailbox_state().await.0, "deleted");
+
+    let body = json!({"address": "team@example.com", "destinations": ["x@example.org"]});
+    let team = call(&w, &token, "POST", "/forwarders", body)
+        .await
+        .expect(202);
+    let path = format!("/forwarders/{}", team.data()["id"].as_str().unwrap());
+    w.provision().await;
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(204);
+    dies_and_is_replaced(&w, Lane::Rest).await;
+    assert_eq!(w.engine.forwards("team@example.com"), None);
+    let forwarder = async || -> (String, bool) {
+        sqlx::query_as("SELECT status, unconfirmed FROM mail.mail_forwarders")
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    refresh(Some(MailError::Unauthorized));
+    again(Lane::Rest).await;
+    assert_eq!(forwarder().await, ("deleting".into(), true));
+    refresh(None);
+    again(Lane::Rest).await;
+    assert_eq!(forwarder().await, ("deleted".into(), false));
+}
+
 // Creating ---------------------------------------------------------------------
 
 #[tokio::test]

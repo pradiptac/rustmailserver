@@ -162,10 +162,18 @@ pub struct ForwarderRequest {
 ///
 /// Every method is idempotent: repeating a call that already took effect
 /// succeeds. This is what lets a worker retry after [`MailError::Unavailable`].
+/// Such a retry needs [`Self::refresh`] before its result counts, see
+/// [`Unconfirmed`](crate::Unconfirmed).
 #[async_trait::async_trait]
 pub trait MailEngine: Send + Sync {
     /// Checks that the server answers and accepts the credential.
     async fn health(&self) -> Result<(), MailError>;
+    /// Makes the server read everything from its database again. It stores a
+    /// change first and forgets the old state after that. If the connection ends
+    /// in between, because of a timeout or a killed worker, it goes on with the
+    /// old state until it is restarted: a suspended domain stays open, or an open
+    /// one closed. Repeating the change does not help, as nothing differs.
+    async fn refresh(&self) -> Result<(), MailError>;
 
     async fn create_domain(
         &self,

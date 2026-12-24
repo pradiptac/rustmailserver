@@ -494,6 +494,87 @@ async fn a_lost_answer_does_not_leave_a_suspension_undone() {
     }
 }
 
+/// The mail server may act on the old state after a call without an answer. Until it
+/// was made to read everything again, nothing counts as done.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nothing_counts_before_the_server_forgets_the_old_state() {
+    let (w, _, token) = world().await;
+    let boss = platform(&w).await;
+    let id = active(&w, &token, "example.com").await;
+    let refreshes = || {
+        let calls = w.engine.calls.lock().unwrap();
+        calls.iter().filter(|call| *call == "refresh").count()
+    };
+    let state = async || -> (String, Option<bool>, bool) {
+        sqlx::query_as("SELECT status, engine_enabled, unconfirmed FROM mail.domains")
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    let again = async || {
+        w.sql("UPDATE mail.domains SET next_run_at = now(), leased_until = NULL")
+            .await;
+        assert!(w.worker().run_once().await.unwrap());
+    };
+    let cut_off = async || {
+        *w.engine.hangs.lock().unwrap() = true;
+        let worker = w.worker();
+        let step = tokio::time::timeout(Duration::from_millis(500), worker.run_once());
+        assert!(step.await.is_err());
+        *w.engine.hangs.lock().unwrap() = false;
+    };
+    assert_eq!(refreshes(), 0);
+    assert_eq!(state().await, ("active".into(), Some(true), false));
+
+    act(&w, &boss, &id, "suspend").await.expect(200);
+    cut_off().await;
+    assert_eq!(w.engine.has("example.com"), Some(false));
+    // Whatever the reason: the mark stays.
+    for error in [
+        MailError::Unavailable("lost".into()),
+        MailError::Forbidden("sysActionCreate".into()),
+        MailError::Unauthorized,
+    ] {
+        *w.engine.cannot_refresh.lock().unwrap() = Some(error.clone());
+        again().await;
+        assert_eq!(state().await, ("active".into(), None, true), "{error}");
+    }
+    *w.engine.cannot_refresh.lock().unwrap() = None;
+    again().await;
+    assert_eq!(state().await, ("active".into(), Some(false), false));
+    assert!(!*w.engine.stale.lock().unwrap());
+    let before = refreshes();
+
+    // Without a lost answer never.
+    act(&w, &boss, &id, "restore").await.expect(200);
+    w.provision().await;
+    assert_eq!(state().await, ("active".into(), Some(true), false));
+    // Nor if the server could not be reached at all.
+    act(&w, &boss, &id, "suspend").await.expect(200);
+    *w.engine.fails.lock().unwrap() = Some(MailError::Unreached("refused".into()));
+    again().await;
+    assert_eq!(state().await, ("active".into(), None, false));
+    assert_eq!(row(&w, &id).await.1.as_deref(), Some("unavailable"));
+    *w.engine.fails.lock().unwrap() = None;
+    again().await;
+    assert_eq!(refreshes(), before);
+    act(&w, &boss, &id, "restore").await.expect(200);
+    again().await;
+
+    delete(&w, &token, &id).await.expect(204);
+    cut_off().await;
+    assert_eq!(w.engine.has("example.com"), None);
+    *w.engine.cannot_refresh.lock().unwrap() = Some(MailError::Unauthorized);
+    again().await;
+    let (status, _, unconfirmed) = state().await;
+    assert_eq!((status.as_str(), unconfirmed), ("deleting", true));
+    *w.engine.cannot_refresh.lock().unwrap() = None;
+    again().await;
+    let (status, _, unconfirmed) = state().await;
+    assert_eq!((status.as_str(), unconfirmed), ("deleted", false));
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_domain_being_deleted_can_be_suspended() {

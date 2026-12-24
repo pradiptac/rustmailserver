@@ -113,6 +113,14 @@ impl Servers {
         }
     }
 
+    /// After a change of the server: stored, but it does not act on it yet. If the
+    /// worker dies there, it never does.
+    async fn changed(&self, engine: &FakeEngine) {
+        let before = std::mem::replace(&mut *engine.stale.lock().unwrap(), true);
+        self.point().await;
+        *engine.stale.lock().unwrap() = before;
+    }
+
     /// Before the effect of a method.
     async fn enter(&self, method: &'static str, what: &str) -> Result<(), MailError> {
         self.calls.lock().unwrap().push(format!("{method} {what}"));
@@ -148,6 +156,10 @@ impl Servers {
             AccountAccess::Full | AccountAccess::NoSending
         );
         if !open || self.engine(node).has(domain) != Some(true) {
+            return None;
+        }
+        // It still keeps the domain closed, whatever it has stored.
+        if node == TARGET && *self.engine(node).stale.lock().unwrap() {
             return None;
         }
         self.with(node, &account.id, change);
@@ -341,6 +353,15 @@ impl Mover for FakeMover {
             .get_mut(&self.job.domain)
             .ok_or(MailError::NotFound)?
             .enabled = enabled;
+        self.servers.changed(self.target()).await;
+        Ok(())
+    }
+
+    async fn refresh(&self) -> Result<(), MailError> {
+        self.servers.enter("refresh", "").await?;
+        for engine in [self.source(), self.target()] {
+            *engine.stale.lock().unwrap() = false;
+        }
         self.servers.point().await;
         Ok(())
     }
@@ -551,10 +572,16 @@ impl Mover for FakeMover {
         {
             return Err(conflict());
         }
-        let mut domains = self.source().domains.lock().unwrap();
-        if let Some(domain) = domains.get_mut(&self.job.domain) {
+        if let Some(domain) = self
+            .source()
+            .domains
+            .lock()
+            .unwrap()
+            .get_mut(&self.job.domain)
+        {
             domain.enabled = false;
         }
+        self.servers.changed(self.source()).await;
         Ok(())
     }
 

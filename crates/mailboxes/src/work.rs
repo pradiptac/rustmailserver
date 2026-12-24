@@ -5,6 +5,7 @@ use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
     AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, DomainRef,
     EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, TwoStep,
+    Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -78,6 +79,11 @@ impl StepError {
             Self::Mailbox(_) => "internal",
         }
     }
+
+    /// The mail server may have done something nevertheless.
+    const fn cut_off(&self) -> bool {
+        matches!(self, Self::Timeout | Self::Mail(MailError::Unavailable(_)))
+    }
 }
 
 /// 10 s, 20 s, 40 s, ... up to one hour. After an outage, whoever has to be
@@ -122,6 +128,8 @@ struct Claimed {
     /// Until a deleted mailbox is destroyed.
     seconds_left: Option<f64>,
     failures: i16,
+    /// The work before this was cut off.
+    unconfirmed: Unconfirmed,
     /// To notice a request that arrives during the work.
     next_run_at: OffsetDateTime,
     /// Unique among the claims of this mailbox. Whoever comes too late, perhaps
@@ -162,6 +170,8 @@ struct ClaimedForwarder {
     on_server: Option<bool>,
     revision: i64,
     failures: i16,
+    /// The work before this was cut off.
+    unconfirmed: Unconfirmed,
     next_run_at: OffsetDateTime,
     leased_until: OffsetDateTime,
 }
@@ -236,15 +246,34 @@ impl Worker {
         found.await?.ok_or(StepError::Moved)
     }
 
+    /// Does the work. Also when the server refuses it, it should act on what it has
+    /// stored before.
+    async fn attempt<T>(
+        &self,
+        unconfirmed: &Unconfirmed,
+        step: impl Future<Output = Result<T, StepError>>,
+    ) -> Result<T, StepError> {
+        let work = async {
+            let result = step.await;
+            if !result.as_ref().is_err_and(StepError::cut_off) {
+                unconfirmed.settle(self.engine.refresh()).await?;
+            }
+            result
+        };
+        let result = tokio::time::timeout(STEP_TIMEOUT, work).await;
+        result.unwrap_or(Err(StepError::Timeout))
+    }
+
     // Mailboxes -------------------------------------------------------------
 
     async fn run_mailbox(&self, urgent_only: bool) -> Result<bool, sqlx::Error> {
         let Some(mailbox) = self.claim(urgent_only).await? else {
             return Ok(false);
         };
-        let result = tokio::time::timeout(STEP_TIMEOUT, self.step(&mailbox))
-            .await
-            .unwrap_or(Err(StepError::Timeout));
+        let result = self
+            .attempt(&mailbox.unconfirmed, self.step(&mailbox))
+            .await;
+        let unconfirmed = result.as_ref().is_err_and(StepError::cut_off);
         let (next, error) = match result {
             Ok(next) => (next, None),
             Err(error) => {
@@ -267,13 +296,14 @@ impl Worker {
                  next_run_at = CASE WHEN next_run_at = $2
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
-                 last_error = $4
+                 last_error = $4, unconfirmed = $6
              WHERE id = $1 AND leased_until = $5",
             mailbox.id,
             mailbox.next_run_at,
             next,
             error,
-            mailbox.leased_until
+            mailbox.leased_until,
+            unconfirmed || mailbox.unconfirmed.get()
         )
         .execute(tx.conn())
         .await?;
@@ -283,7 +313,7 @@ impl Worker {
 
     async fn claim(&self, urgent_only: bool) -> Result<Option<Claimed>, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
-        let id = sqlx::query_scalar!(
+        let found = sqlx::query!(
             "WITH due AS (
                  SELECT m.id FROM mail.mailboxes m
                  JOIN mail.domains d ON d.id = m.domain_id
@@ -303,18 +333,19 @@ impl Worker {
                  ORDER BY m.server_work DESC, m.next_run_at
                  LIMIT 1 FOR UPDATE OF m SKIP LOCKED
              )
-             UPDATE mail.mailboxes m SET leased_until = now() + make_interval(secs => $2)
-             FROM due WHERE m.id = due.id RETURNING m.id",
+             UPDATE mail.mailboxes m
+             SET leased_until = now() + make_interval(secs => $2), unconfirmed = true
+             FROM due WHERE m.id = due.id RETURNING m.id, old.unconfirmed",
             &*self.node,
             LEASE_SECONDS,
             urgent_only
         )
         .fetch_optional(tx.conn())
         .await?;
-        let claimed = match id {
+        let claimed = match found {
             // A statement of its own: it sees the revision and what belongs to
             // it, also of the customer, at one moment.
-            Some(id) => {
+            Some(found) => {
                 sqlx::query_as!(
                     Claimed,
                     r#"
@@ -326,6 +357,7 @@ impl Worker {
                              THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
                         m.password_hash, m.remove_two_step, m.revoke_requested_at, m.revision, m.server_work, m.urgent, m.failures,
+                        $3::boolean AS "unconfirmed!",
                         m.next_run_at, m.leased_until AS "leased_until!",
                         m.status = 'purging' AS "purging!",
                         CASE WHEN d.moving_since IS NULL
@@ -336,8 +368,9 @@ impl Worker {
                     JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
                     WHERE m.id = $1 AND n.name = $2
                     "#,
-                    id,
-                    &*self.node
+                    found.id,
+                    &*self.node,
+                    found.unconfirmed
                 )
                 .fetch_optional(tx.conn())
                 .await?
@@ -422,6 +455,7 @@ impl Worker {
         };
         match work.await {
             Ok(state) => {
+                mailbox.unconfirmed.settle(self.engine.refresh()).await?;
                 self.applied(mailbox, state).await?;
                 Ok(mailbox.seconds_left.unwrap_or(DAY).min(DAY))
             }
@@ -567,6 +601,7 @@ impl Worker {
                 .delete_account(&mailbox.domain()?, &account)
                 .await?;
         }
+        mailbox.unconfirmed.settle(self.engine.refresh()).await?;
         let mut tx = self.result_of(mailbox).await?;
         let ended = sqlx::query!(
             "UPDATE mail.mailboxes
@@ -607,9 +642,9 @@ impl Worker {
         let Some(forwarder) = self.claim_forwarder().await? else {
             return Ok(false);
         };
-        let result = tokio::time::timeout(STEP_TIMEOUT, self.step_forwarder(&forwarder))
-            .await
-            .unwrap_or(Err(StepError::Timeout));
+        let step = self.step_forwarder(&forwarder);
+        let result = self.attempt(&forwarder.unconfirmed, step).await;
+        let unconfirmed = result.as_ref().is_err_and(StepError::cut_off);
         let (next, error) = match result {
             Ok(()) => (DAY, None),
             Err(error) => {
@@ -631,13 +666,14 @@ impl Worker {
                  next_run_at = CASE WHEN next_run_at = $2
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
-                 last_error = $4
+                 last_error = $4, unconfirmed = $6
              WHERE id = $1 AND leased_until = $5",
             forwarder.id,
             forwarder.next_run_at,
             next,
             error,
-            forwarder.leased_until
+            forwarder.leased_until,
+            unconfirmed || forwarder.unconfirmed.get()
         )
         .execute(tx.conn())
         .await?;
@@ -647,7 +683,7 @@ impl Worker {
 
     async fn claim_forwarder(&self) -> Result<Option<ClaimedForwarder>, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
-        let id = sqlx::query_scalar!(
+        let found = sqlx::query!(
             "WITH due AS (
                  SELECT f.id FROM mail.mail_forwarders f
                  JOIN mail.domains d ON d.id = f.domain_id
@@ -659,15 +695,16 @@ impl Worker {
                  ORDER BY f.server_work DESC, f.next_run_at
                  LIMIT 1 FOR UPDATE OF f SKIP LOCKED
              )
-             UPDATE mail.mail_forwarders f SET leased_until = now() + make_interval(secs => $2)
-             FROM due WHERE f.id = due.id RETURNING f.id",
+             UPDATE mail.mail_forwarders f
+             SET leased_until = now() + make_interval(secs => $2), unconfirmed = true
+             FROM due WHERE f.id = due.id RETURNING f.id, old.unconfirmed",
             &*self.node,
             LEASE_SECONDS
         )
         .fetch_optional(tx.conn())
         .await?;
-        let claimed = match id {
-            Some(id) => {
+        let claimed = match found {
+            Some(found) => {
                 sqlx::query_as!(
                     ClaimedForwarder,
                     r#"
@@ -676,15 +713,16 @@ impl Worker {
                         mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
                             = 'refused' AS "refused!",
                         d.engine_id AS "domain_engine_id?", f.engine_id, f.on_server, f.revision,
-                        f.failures, f.next_run_at, f.leased_until AS "leased_until!"
+                        f.failures, $3::boolean AS "unconfirmed!", f.next_run_at, f.leased_until AS "leased_until!"
                     FROM mail.mail_forwarders f
                     JOIN mail.domains d ON d.id = f.domain_id
                     JOIN customer.customers c ON c.id = f.customer_id
                     JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
                     WHERE f.id = $1 AND n.name = $2
                     "#,
-                    id,
-                    &*self.node
+                    found.id,
+                    &*self.node,
+                    found.unconfirmed
                 )
                 .fetch_optional(tx.conn())
                 .await?
@@ -717,6 +755,7 @@ impl Worker {
                 Ok(id) => {
                     self.store_forwarder(forwarder, Some(&id)).await?;
                     if wanted {
+                        forwarder.unconfirmed.settle(self.engine.refresh()).await?;
                         self.forwarder_applied(forwarder, true).await?;
                         return Ok(());
                     }
@@ -730,6 +769,7 @@ impl Worker {
             let id = EngineForwarderId(id.clone());
             self.engine.delete_forwarder(&id, forwarder.id).await?;
         }
+        forwarder.unconfirmed.settle(self.engine.refresh()).await?;
         if !forwarder.deleting {
             self.forwarder_applied(forwarder, false).await?;
             return Ok(());

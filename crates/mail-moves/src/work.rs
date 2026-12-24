@@ -8,7 +8,7 @@ use resellermail_config::Portals;
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{
     AccountAccess, AccountSettings, AccountUses, CopyStep, EngineDomainId, MailError, MoveItem,
-    MoveJob, MoveWhat, Mover, Movers, Progress,
+    MoveJob, MoveWhat, Mover, Movers, Progress, Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_notifications::QueueError;
@@ -105,8 +105,16 @@ impl StepError {
         };
         let pause = (10_u64 << failures.clamp(0, 9)).min(longest);
         // The request may still run on the server.
-        let unclear = matches!(self, Self::Timeout | Self::Mail(MailError::Unavailable(_)));
-        Duration::from_secs(if unclear { pause.max(120) } else { pause })
+        Duration::from_secs(if self.cut_off() {
+            pause.max(120)
+        } else {
+            pause
+        })
+    }
+
+    /// A mail server may have done something nevertheless.
+    const fn cut_off(&self) -> bool {
+        matches!(self, Self::Timeout | Self::Mail(MailError::Unavailable(_)))
     }
 }
 
@@ -158,6 +166,8 @@ struct Claimed {
     closed_too_long: bool,
     may_clean: bool,
     failures: i16,
+    /// The work before this was cut off.
+    unconfirmed: Unconfirmed,
     next_run_at: OffsetDateTime,
 }
 
@@ -320,6 +330,8 @@ impl Worker {
             result = self.step(&claimed) => result,
             () = self.lose(&claimed) => Err(StepError::Lost),
         };
+        let unconfirmed =
+            claimed.unconfirmed.get() || result.as_ref().is_err_and(StepError::cut_off);
         let (next, error) = match result {
             Ok(next) => (next, None),
             Err(StepError::Lost) => {
@@ -333,7 +345,7 @@ impl Worker {
                 (Next::In(pause), Some(error.kind()))
             }
         };
-        self.release(&claimed, next, error).await?;
+        self.release(&claimed, next, error, unconfirmed).await?;
         Ok(true)
     }
 
@@ -361,7 +373,8 @@ impl Worker {
                 LIMIT 1 FOR UPDATE SKIP LOCKED
             )
             UPDATE infrastructure.mail_moves m
-            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)
+            SET lease_id = $1, leased_until = now() + make_interval(secs => $2),
+                unconfirmed = true
             FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t
             WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id
               AND t.id = m.target_node_id
@@ -376,7 +389,7 @@ impl Worker {
                 coalesce(m.closed_at < now() - make_interval(mins => $5), false)
                     AS "closed_too_long!",
                 coalesce(m.clean_at <= now(), false) AS "may_clean!",
-                m.failures, m.next_run_at
+                m.failures, old.unconfirmed AS "unconfirmed!", m.next_run_at
             "#,
             Uuid::new_v4(),
             LEASE_SECONDS,
@@ -423,6 +436,7 @@ impl Worker {
         claimed: &Claimed,
         next: Next,
         error: Option<&str>,
+        unconfirmed: bool,
     ) -> Result<(), sqlx::Error> {
         let (seconds, at) = match next {
             Next::Now => (0.0, None),
@@ -437,14 +451,15 @@ impl Worker {
                  next_run_at = CASE WHEN next_run_at <> $3 THEN next_run_at
                                     ELSE coalesce($5, now() + make_interval(secs => $4)) END,
                  failures = CASE WHEN $6::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
-                 last_error = $6
+                 last_error = $6, unconfirmed = $7
              WHERE id = $1 AND lease_id = $2",
             claimed.id,
             claimed.lease,
             claimed.next_run_at,
             seconds,
             at,
-            error
+            error,
+            unconfirmed
         )
         .execute(tx.conn())
         .await?;
@@ -505,16 +520,26 @@ impl Worker {
             "cancelled" => self.take_back(claimed, &*mover).await,
             _ => Err(StepError::Why("internal")),
         };
+        // Also when a server refuses the work, it should act on what it has stored
+        // before.
+        let settled = if result.as_ref().is_err_and(StepError::cut_off) {
+            Ok(())
+        } else {
+            claimed.unconfirmed.settle(within(mover.refresh())).await
+        };
         if let Err(error) = within(mover.end()).await {
             tracing::warn!(move_id = %claimed.id, %error, "short-lived keys are left until they expire");
         }
-        result
+        settled.and(result)
     }
 
     // The steps, in their order ---------------------------------------------
 
     async fn prepare(&self, claimed: &Claimed, mover: &dyn Mover) -> Result<Next, StepError> {
         let id = within(mover.prepare_domain()).await?;
+        // Needed once nobody can sign in any more. A key without the right to it has to
+        // show now.
+        within(mover.refresh()).await?;
         let mut tx = self.begin(claimed).await?;
         sqlx::query!(
             "UPDATE infrastructure.mail_moves SET status = 'copying', target_engine_id = $2
@@ -619,6 +644,7 @@ impl Worker {
         // that, which also switches it on at the old server.
         self.switch_target(claimed, &**mover).await?;
         within(mover.leave_source()).await?;
+        claimed.unconfirmed.settle(within(mover.refresh())).await?;
         if !within(mover.settled()).await? {
             return Ok(Next::In(SOON));
         }
@@ -641,6 +667,8 @@ impl Worker {
             Part::Done => {}
         }
         self.follow_suspension(claimed, &**mover).await?;
+        // Otherwise a call without an answer, perhaps days ago, could keep people out.
+        within(mover.refresh()).await?;
         self.open(claimed).await
     }
 
@@ -796,6 +824,7 @@ impl Worker {
             or_gone(within(mover.clean_item(&item.of)).await)?;
         }
         or_gone(within(mover.clean_source()).await)?;
+        claimed.unconfirmed.settle(within(mover.refresh())).await?;
         let mut tx = self.begin(claimed).await?;
         sqlx::query!(
             "UPDATE infrastructure.mail_moves SET status = 'finished', ended_at = now()
@@ -862,6 +891,7 @@ impl Worker {
             }
         }
         or_gone(within(mover.drop_target()).await)?;
+        claimed.unconfirmed.settle(within(mover.refresh())).await?;
         let mut tx = self.begin(claimed).await?;
         sqlx::query!(
             "UPDATE infrastructure.mail_moves SET clean_at = NULL WHERE id = $1",

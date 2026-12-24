@@ -2,7 +2,7 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
-## 0.8.0 (in development)
+## 0.8.0
 
 Several mail servers.
 
@@ -13,13 +13,15 @@ Several mail servers.
 - Domains move to another server with mail, folders, filters, calendars, contacts, files and passwords. Customers get an email before and after. A move can be cancelled until new mail is redirected.
 - One address of the webmail for the customers of all mail servers.
 - If one mail server fails, the API and the other servers go on working.
+- An alarm if a mail server shows password hashes.
+- Repaired: after a call to the mail server without an answer, a suspended domain or mailbox could stay open, or a restored one closed.
 - Repaired: a person with two-step sign-in was signed out of the webmail by reloading the page.
 
 **Upgrading from 0.7:**
 
 - `RM__MAIL__...` became `RM__MAIL_NODES__<NAME>__...`. While an old name is set, the programs stop with a message that says so.
 - `RM__WEBMAIL__DOMAINS_DIR` is new and required. `RM__WEBMAIL__MAIL_URL` now points to the gateway.
-- The keys of the mail server are issued again. `scripts/dev-up.sh --build` does this in development; elsewhere see [10](docs/10-docker-deployment.md).
+- The keys of the mail server are issued again, because the platform and the monitoring need further rights. `scripts/dev-up.sh --build` does this in development; elsewhere see [10](docs/10-docker-deployment.md).
 - Without `RM__MAIL_NAMES__ZONE` everything stays as it was, but no domain can move.
 
 ## 0.7.0

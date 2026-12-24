@@ -429,7 +429,7 @@ fn check_status(status: StatusCode) -> Result<(), MailError> {
         status if status.is_success() => Ok(()),
         StatusCode::UNAUTHORIZED => Err(MailError::Unauthorized),
         StatusCode::FORBIDDEN => Err(MailError::Forbidden("HTTP 403".into())),
-        StatusCode::TOO_MANY_REQUESTS => Err(MailError::Unavailable(format!("HTTP {status}"))),
+        StatusCode::TOO_MANY_REQUESTS => Err(MailError::Unreached(format!("HTTP {status}"))),
         status if status.is_server_error() => Err(MailError::Unavailable(format!("HTTP {status}"))),
         status => Err(MailError::Protocol(format!("HTTP {status}"))),
     }
@@ -439,10 +439,11 @@ fn transport(error: reqwest::Error) -> MailError {
     if error.is_decode() && !error.is_timeout() {
         return MailError::Protocol("response is not valid JMAP".into());
     }
+    if error.is_connect() {
+        return MailError::Unreached("connection failed".into());
+    }
     let reason = if error.is_timeout() {
         "timed out"
-    } else if error.is_connect() {
-        "connection failed"
     } else {
         "connection lost"
     };

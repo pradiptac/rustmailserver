@@ -1580,6 +1580,26 @@ async fn a_server_stays_until_the_copy_of_a_cancelled_move_is_gone() {
     assert!(removed.status.is_success(), "{}", removed.body);
 }
 
+/// A key from before the refresh was needed stops a move while it can be cancelled,
+/// and not after the redirection, when nobody can sign in.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_key_that_cannot_refresh_stops_a_move_at_its_beginning() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    let old_key = MailError::Forbidden("sysActionCreate".into());
+    lab.servers.fails.lock().unwrap().insert("refresh", old_key);
+    for _ in 0..2 {
+        lab.now().await;
+        lab.turn(&worker).await;
+        assert_eq!(lab.status().await, "planned");
+        assert_eq!(lab.error().await.as_deref(), Some("forbidden"));
+    }
+    lab.servers.fails.lock().unwrap().clear();
+    lab.until(&worker, "opened").await;
+}
+
 /// Aliases, quota, forwarding addresses and deleted mailboxes, at each step and on
 /// the day after.
 #[tokio::test]

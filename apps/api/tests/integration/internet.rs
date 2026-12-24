@@ -308,6 +308,11 @@ pub struct FakeEngine {
     pub fails: Mutex<Option<MailError>>,
     /// Takes effect, but the answer never arrives.
     pub hangs: Mutex<bool>,
+    /// A call without an answer was stored, and the server still acts on the old
+    /// state, as the real one may.
+    pub stale: Mutex<bool>,
+    /// Answer to `refresh` alone.
+    pub cannot_refresh: Mutex<Option<MailError>>,
     /// How long every change takes.
     pub slow: Mutex<Option<Duration>>,
     /// Domains with mailboxes that the platform does not know.
@@ -335,6 +340,7 @@ impl FakeEngine {
             .unwrap_or(Duration::from_millis(5));
         tokio::time::sleep(slow).await;
         if *self.hangs.lock().unwrap() {
+            *self.stale.lock().unwrap() = true;
             std::future::pending::<()>().await;
         }
     }
@@ -385,6 +391,14 @@ impl FakeEngine {
 impl MailEngine for FakeEngine {
     async fn health(&self) -> Result<(), MailError> {
         self.called("health".into())
+    }
+    async fn refresh(&self) -> Result<(), MailError> {
+        self.called("refresh".into())?;
+        if let Some(error) = self.cannot_refresh.lock().unwrap().clone() {
+            return Err(error);
+        }
+        *self.stale.lock().unwrap() = false;
+        Ok(())
     }
     async fn create_domain(
         &self,

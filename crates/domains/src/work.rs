@@ -4,7 +4,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_dns::{ExpectedRecord, Finding, RecordPurpose, RecordState, Resolver};
 use resellermail_mail_engine::{
-    CreateDomainRequest, DnsRecord, DomainRef, EngineDomainId, MailEngine, MailError,
+    CreateDomainRequest, DnsRecord, DomainRef, EngineDomainId, MailEngine, MailError, Unconfirmed,
 };
 use resellermail_nodes::{Failure, choose_node};
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -72,6 +72,8 @@ struct Claimed {
     /// None: a call to the mail server was not confirmed.
     engine_enabled: Option<bool>,
     failures: i16,
+    /// The work before this was cut off.
+    unconfirmed: Unconfirmed,
     /// None: not on any mail server yet.
     mail_node_id: Option<Uuid>,
     /// Proven, but no mail server had room.
@@ -118,6 +120,11 @@ impl StepError {
             Self::Timeout => "timeout",
             Self::Domain(_) => "internal",
         }
+    }
+
+    /// The mail server may have done something nevertheless.
+    const fn cut_off(&self) -> bool {
+        matches!(self, Self::Timeout | Self::Mail(MailError::Unavailable(_)))
     }
 }
 
@@ -167,7 +174,16 @@ impl Worker {
         let Some(domain) = self.claim().await? else {
             return Ok(false);
         };
-        let result = tokio::time::timeout(STEP_TIMEOUT, self.step(&domain))
+        let work = async {
+            let result = self.step(&domain).await;
+            // Also when the server refuses the work, it should act on what it has
+            // stored before.
+            if !result.as_ref().is_err_and(StepError::cut_off) {
+                domain.unconfirmed.settle(self.engine.refresh()).await?;
+            }
+            result
+        };
+        let result = tokio::time::timeout(STEP_TIMEOUT, work)
             .await
             .unwrap_or(Err(StepError::Timeout));
         match result {
@@ -190,7 +206,7 @@ impl Worker {
                 let next = Duration::from_secs(10 << exponent).min(longest);
                 tracing::warn!(domain_id = %domain.id, status = domain.status, %error,
                     failures = domain.failures + 1, "domain step failed");
-                self.release(&domain, next, Some(error.kind())).await?;
+                self.release(&domain, next, Some(&error)).await?;
             }
         }
         Ok(true)
@@ -252,6 +268,8 @@ impl Worker {
             owner_ref: found.domain_id,
         };
         self.engine.set_domain_enabled(&own, false).await?;
+        // Always, because nothing notes whether a call before this was cut off.
+        self.engine.refresh().await?;
         sqlx::query!(
             "UPDATE infrastructure.mail_moves SET target_enabled = false WHERE id = $1",
             move_id
@@ -278,11 +296,12 @@ impl Worker {
                   AND ($4 OR d.status <> 'pending')
                 ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED
             )
-            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)
+            UPDATE mail.domains d
+            SET leased_until = now() + make_interval(secs => $2), unconfirmed = true
             FROM due, node WHERE d.id = due.id
             RETURNING d.id, d.customer_id, d.name, d.status,
                 d.suspension_reason IS NOT NULL AS "suspended!", d.engine_id, d.engine_enabled,
-                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,
+                d.failures, old.unconfirmed AS "unconfirmed!", d.name_taken, d.mail_node_id, d.next_run_at,
                 d.last_error IS NOT DISTINCT FROM $5 AS "waits!",
                 d.leased_until AS "leased_until!",
                 extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
@@ -325,7 +344,7 @@ impl Worker {
         &self,
         domain: &Claimed,
         next: Duration,
-        error: Option<&str>,
+        error: Option<&StepError>,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         if !Self::still_here(&mut tx, domain).await? {
@@ -338,13 +357,14 @@ impl Worker {
                  next_run_at = CASE WHEN next_run_at = $2
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
-                 last_error = $4
+                 last_error = $4, unconfirmed = $6
              WHERE id = $1 AND leased_until = $5",
             domain.id,
             domain.next_run_at,
             next.as_secs_f64(),
-            error,
-            domain.leased_until
+            error.map(StepError::kind),
+            domain.leased_until,
+            domain.unconfirmed.get() || error.is_some_and(StepError::cut_off)
         )
         .execute(tx.conn())
         .await?;
@@ -522,6 +542,7 @@ impl Worker {
             }
             tokio::time::sleep(self.pace.keys_every).await;
         }
+        domain.unconfirmed.settle(self.engine.refresh()).await?;
         let mut tx = self.db.begin_system().await?;
         if !Self::still_here(&mut tx, domain).await? {
             return Err(StepError::Moved);
@@ -609,6 +630,7 @@ impl Worker {
             owner_ref: domain.id,
         };
         self.engine.set_domain_enabled(&own, enabled).await?;
+        domain.unconfirmed.settle(self.engine.refresh()).await?;
         self.set_engine_enabled(domain, Some(enabled)).await?;
         tracing::info!(domain_id = %domain.id, enabled, "domain switched on the mail server");
         Ok(())
@@ -651,6 +673,7 @@ impl Worker {
             }
             None => {}
         }
+        domain.unconfirmed.settle(self.engine.refresh()).await?;
         self.end(domain, "deleting", Action::DomainDeleted).await?;
         tracing::info!(domain_id = %domain.id, "domain deleted");
         Ok(DAY)

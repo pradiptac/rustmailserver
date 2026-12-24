@@ -22,6 +22,7 @@ mod mover;
 mod moving;
 mod queue;
 mod stalwart;
+mod unconfirmed;
 
 pub use dns::DnsRecord;
 pub use engine::*;
@@ -30,3 +31,4 @@ pub use mover::*;
 pub use moving::{MoveNode, StalwartMovers};
 pub use queue::*;
 pub use stalwart::StalwartEngine;
+pub use unconfirmed::Unconfirmed;

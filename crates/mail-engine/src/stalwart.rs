@@ -312,6 +312,15 @@ fn destination_set(destinations: &[String]) -> Result<BTreeMap<String, bool>, Ma
 }
 
 impl StalwartEngine {
+    /// What was asked for exists, although the answer was this error. Without an answer
+    /// the server may still think that it does not.
+    async fn after(&self, error: &MailError) -> Result<(), MailError> {
+        match error {
+            MailError::Unavailable(_) => self.refresh().await,
+            _ => Ok(()),
+        }
+    }
+
     /// `ca_certificate` is an extra trusted CA in PEM format.
     pub fn new(
         base_url: &str,
@@ -457,7 +466,11 @@ impl MailEngine for StalwartEngine {
                 created: true,
             }),
             Err(error) if may_exist(&error) => match self.lookup_domain(&name).await {
-                Ok(Some(existing)) => adopt_domain(existing, &marker),
+                Ok(Some(existing)) => {
+                    let adopted = adopt_domain(existing, &marker)?;
+                    self.after(&error).await?;
+                    Ok(adopted)
+                }
                 _ => Err(error),
             },
             Err(error) => Err(error),
@@ -480,6 +493,11 @@ impl MailEngine for StalwartEngine {
         }
         let zone: Zone = self.client.get("Domain", &id.0, &["dnsZoneFile"]).await?;
         dns::parse_zone(&zone.dns_zone_file)
+    }
+
+    async fn refresh(&self) -> Result<(), MailError> {
+        let action = json!({"@type": "InvalidateCaches"});
+        self.client.create("Action", action).await.map(drop)
     }
 
     async fn set_domain_enabled(&self, domain: &DomainRef, enabled: bool) -> Result<(), MailError> {
@@ -554,7 +572,11 @@ impl MailEngine for StalwartEngine {
             }),
             Err(error) if may_exist(&error) => {
                 match self.lookup_account(domain_id, &local_part).await {
-                    Ok(Some(existing)) => adopt_account(existing, &marker),
+                    Ok(Some(existing)) => {
+                        let adopted = adopt_account(existing, &marker)?;
+                        self.after(&error).await?;
+                        Ok(adopted)
+                    }
                     _ => Err(error),
                 }
             }

@@ -20,8 +20,8 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
-    Comparison, CopyStep, EngineDomainId, MailError, MoveItem, MoveJob, Mover, Movers, Progress,
-    StalwartEngine, client::JmapClient, stalwart::normalize_domain,
+    Comparison, CopyStep, EngineDomainId, MailEngine as _, MailError, MoveItem, MoveJob, Mover,
+    Movers, Progress, StalwartEngine, client::JmapClient, stalwart::normalize_domain,
 };
 use keys::ShortKey;
 
@@ -141,6 +141,10 @@ impl Mover for StalwartMover {
     }
     async fn switch_target(&self, enabled: bool) -> Result<(), MailError> {
         self.switch_target_(enabled).await
+    }
+    async fn refresh(&self) -> Result<(), MailError> {
+        self.source.engine.refresh().await?;
+        self.target.engine.refresh().await
     }
     async fn check_item(&self, item: &MoveItem) -> Result<Option<&'static str>, MailError> {
         self.check_item_(item).await
