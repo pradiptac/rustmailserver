@@ -279,8 +279,8 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
                 <table className="table table-xs table-pin-rows">
                   <thead>
                     <tr>
-                      <th scope="col">{times[0] && isDay(times[0]) ? "Day" : "Time"}</th>
-                      {all.map((line) => <th key={nameOf(line)} scope="col" className="text-right">{line.name ?? unit ?? title}</th>)}
+                      <th scope="col" className="text-base-content/75">{times[0] && isDay(times[0]) ? "Day" : "Time"}</th>
+                      {all.map((line) => <th key={nameOf(line)} scope="col" className="text-right text-base-content/75">{line.name ?? unit ?? title}</th>)}
                     </tr>
                   </thead>
                   <tbody>

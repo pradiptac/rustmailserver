@@ -108,7 +108,7 @@ export function CustomerDetails({ id }: { id: string }) {
             </>
           ),
         },
-        { id: "usage", label: "Usage", content: <UsageOf kind="customer" id={id} /> },
+        !me.opened && { id: "usage", label: "Usage", content: <UsageOf kind="customer" id={id} /> },
         may(me, "audit:read") && { id: "history", label: "History", content: <AuditLog customer={id} section /> },
       ]} />
       {open === "edit" && <EditTenant of={of} {...dialog} />}

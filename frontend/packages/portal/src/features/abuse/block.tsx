@@ -1,7 +1,7 @@
 "use client";
 
 import { FormDialog } from "../../components/dialog";
-import { Checkbox, optional, text, TextArea } from "../../components/form";
+import { optional, text, TextArea } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { api } from "../../lib/api";
@@ -22,7 +22,7 @@ export function BlockSending({ box, direct, close, done }: {
     <FormDialog title={`Stop ${box.address} from sending?`} submit="Block sending" danger close={close} action={async (data) => {
       const opened = await api("post", "/api/v1/mailboxes/{id}/sending-block", {
         path: { id: box.id },
-        body: { reason: text(data, "reason"), platform_only: data.has("platform_only") },
+        body: { reason: text(data, "reason"), platform_only: platform },
       });
       await done(opened);
       notify(`${box.address} cannot send any more.`);
@@ -31,10 +31,13 @@ export function BlockSending({ box, direct, close, done }: {
         <>
           <p>Do this if somebody else may know the password. What happens:</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Nobody can send from it, not with mail programs and not in webmail. Mail still arrives and can be read.</li>
+            <li>Nobody can send from it, not with mail programs, not in webmail and no invitations. Mail still arrives and can be read.</li>
             <li>Its app passwords stop working for good, and mail that waits to be sent is cancelled.</li>
             <li>The administrators of the customer{platform && !direct ? " and of its reseller" : ""} get an email that says what to do.</li>
-            <li>It can send again only after it got a new password and somebody allows it here.</li>
+            <li>
+              It can send again only after it got a new password and {platform ? "you allow" : "somebody allows"} it.
+              {platform && !direct && " The reseller cannot do that, unless you choose “Let the reseller decide” in the case."}
+            </li>
           </ul>
           <TextArea
             label="Reason"
@@ -44,9 +47,6 @@ export function BlockSending({ box, direct, close, done }: {
             maxLength={2000}
             required
           />
-          {platform && !direct && (
-            <Checkbox name="platform_only" label="Only the platform may end the block" hint="Otherwise a reseller of this customer can end it as well, after a new password." />
-          )}
         </>
       )}
     </FormDialog>

@@ -21,6 +21,11 @@ python3 scripts/test-nodes.py # two mail servers: mail between them, passing on,
 scripts/test-move-engine.sh  # copying of a domain, on two throwaway mail servers
 scripts/test-moves.sh        # whole moves on two throwaway mail servers, worker killed
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
+scripts/dev-up.sh --monitoring --backup # with alarms, charts and backups
+scripts/test-alerts.sh       # every alarm rule, without starting anything
+python3 scripts/test-monitoring.py # breaks the running system, waits for the alarms
+python3 scripts/test-abuse.py # a stolen mailbox is blocked, a busy one is not
+scripts/test-recovery.sh     # destroys and brings back databases, in a system of its own
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cd frontend && pnpm lint && pnpm typecheck && pnpm build
 ```

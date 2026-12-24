@@ -2,17 +2,17 @@
 // with the demo accounts:
 //   node scripts/portal-tests/admin.mjs [folder for screenshots]
 // ONLY=tenants,keys runs a part of it.
-// Creates its own reseller and customer and closes them at the end. For the part
-// `servers` it writes further mail servers into the database (servers.mjs), and
+// Creates its own reseller and customer and closes them at the end. For the parts
+// `servers` and `watching` it writes further mail servers into the database (servers.mjs), and
 // removes them again.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
-import { manyServers, setZone, sql, ZONE } from "./servers.mjs";
+import { FIGURES, manyServers, setZone, sql, ZONE } from "./servers.mjs";
 import { BLOCKLIST, caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
@@ -60,7 +60,7 @@ async function menus() {
   assert.deepEqual([...all].sort(), [
     "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Plans",
     "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail servers",
-    "Moves", "DNS entries", "Mail queue", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact", "Support access", "Abuse", "Usage",
+    "Moves", "DNS entries", "Mail queue", "Monitoring", "Alarms", "Backups", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact", "Support access", "Abuse", "Usage",
   ].sort());
   step("every entry of the menu opens for an administrator, also on a phone");
 
@@ -111,7 +111,8 @@ async function support() {
     wrong.push(...(await on.locator("#content .alert-error").allInnerTexts()).map((text) => `${at.pathname}${at.search}: ${text}`));
   };
 
-  assert.deepEqual(await walkMenu(on, PORTAL), ["Dashboard", "Mail servers", "Status", "Support access"]);
+  const OUTSIDE = ["Dashboard", "Mail servers", "Monitoring", "Alarms", "Status", "Support access"];
+  assert.deepEqual(await walkMenu(on, PORTAL), OUTSIDE);
   await on.goto(`${PORTAL}/mailboxes`);
   await on.getByRole("link", { name: "Open a customer" }).waitFor();
   for (const address of ["/abuse", "/customers", "/subscriptions/new"]) {
@@ -158,7 +159,7 @@ async function support() {
   await on.waitForURL(/\/support/);
   await settled(on);
   assert.equal(await on.getByText("Your access to").count(), 0, "who ends it needs no explanation");
-  assert.deepEqual((await menuEntries(on)).map(([name]) => name), ["Dashboard", "Mail servers", "Status", "Support access"]);
+  assert.deepEqual((await menuEntries(on)).map(([name]) => name), OUTSIDE);
   step("support: “End now” leads back to the names");
 
   // An administrator sees the access and ends it. The next question of the agent is refused.
@@ -242,6 +243,9 @@ async function abuse() {
     await page.getByText("Before it may, it needs a new password").waitFor();
     assert.equal(await button("Allow sending").count(), 0, "without a new password");
     assert.equal(await button("Close case").count(), 0, "of a blocked mailbox");
+    // What the platform blocks, only the platform ends.
+    await confirm("Let the reseller decide", "Let the reseller decide");
+    await button("Only the platform decides").waitFor();
     await shoot(page, folder, "52-case-blocked");
 
     await go(`/mailboxes/${world.mailbox.id}`);
@@ -882,6 +886,168 @@ async function several({ nodes, domains, moves }) {
   ] : []) await shots(name, address);
 }
 
+async function watching() {
+  const world = manyServers();
+  try {
+    await watched();
+  } finally {
+    await page.unrouteAll();
+    world.end();
+  }
+}
+
+async function watched() {
+  const content = page.locator("#content");
+  const seen = (text) => content.getByText(text).first().waitFor();
+  const answer = (target, route, data) => target.route(route, (one) => one.fulfill({ json: { data, page: {} } }));
+
+  // --- alarms ---
+  await go("/alarms");
+  const open = await page.locator("section", { has: page.getByRole("heading", { name: "Open", exact: true }) }).locator("li").allInnerTexts();
+  const place = (text) => open.findIndex((alarm) => alarm.includes(text));
+  assert(place("testfull is down") >= 0 && place("testfull is down") < place("Many messages wait on the mail server testold"), "urgent alarms come first");
+  assert(open.every((alarm, index) => index === 0 || !alarm.startsWith("Urgent") || open[index - 1].startsWith("Urgent")), "urgent alarms come first");
+  assert.match(open[place("testfull is down")], /What to do first: Look at the state and the log/);
+  assert.match(open[place("testfull is down")], /25 minutes ago/);
+  const over = page.locator("tbody > tr");
+  await over.filter({ hasText: "The API does not answer" }).filter({ hasText: "Not known" }).filter({ hasText: "Nobody reported the end." }).filter({ hasText: "At least 2 hours" }).waitFor();
+  await page.getByLabel("Alarm", { exact: true }).selectOption("DiskFilling");
+  await over.filter({ hasText: "The API does not answer" }).waitFor({ state: "detached" });
+  await over.filter({ hasText: "A disk of the machine testold" }).filter({ hasText: "24 hours" }).waitFor();
+  await page.getByLabel("Severity").selectOption("urgent");
+  await seen("No alarm of this kind is over.");
+  await fits(page);
+  const rules = path.join(import.meta.dirname, "../../infrastructure/monitoring/rules");
+  const names = readdirSync(rules).flatMap((file) => [...readFileSync(path.join(rules, file), "utf8").matchAll(/^ *- alert: (\w+)/gm)].map(([, name]) => name));
+  const known = await page.getByLabel("Alarm", { exact: true }).locator("option").evaluateAll((all) => all.map((option) => option.value).filter(Boolean));
+  assert.deepEqual(known.sort(), names.filter((name) => name !== "Watchdog").sort(), "alarms/names.ts has other alarms than the rules");
+  step("alarms: urgent first with what to do, how long they lasted, and the filter knows every rule");
+
+  // --- dashboard and status ---
+  await go("/");
+  await page.getByRole("link", { name: /The mail server testfull is down, so its customers have no mail/ }).waitFor();
+  assert.equal(await page.getByRole("link", { name: /testfull is down, so/ }).getAttribute("href"), "/alarms");
+  await page.getByRole("link", { name: /important alarms? (is|are) open/ }).waitFor();
+  await page.route(/\/api\/v1\/summary$/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.data.mail_nodes, { down: 0, unknown: 0, maintenance: 0 });
+    await route.fulfill({ response, json: body });
+  });
+  await go("/status");
+  await page.getByRole("status").getByText(/urgent alarms? (is|are) open/).waitFor();
+  assert.equal(await page.getByText("All services are running").count(), 0);
+  await page.route(/\/api\/v1\/service-alerts/, (route) => route.abort());
+  await go("/status");
+  await page.getByRole("status").getByText("The alarms could not be read").waitFor();
+  await go("/");
+  await page.getByRole("link", { name: /The alarms could not be read/ }).waitFor();
+  await page.unrouteAll();
+  step("dashboard and status name urgent alarms, and never say that all is well without knowing them");
+
+  // --- monitoring ---
+  await answer(page, /\/monitoring\/figures/, { ...FIGURES, available: false, figures: [] });
+  await go("/monitoring");
+  await seen("The monitoring is not running, or does not answer.");
+  await seen("scripts/dev-up.sh --monitoring");
+  assert.equal(await page.getByRole("slider").count(), 0);
+  await page.unrouteAll();
+  const asked = [];
+  await page.route(/\/monitoring\/figures/, (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("range"));
+    return route.fulfill({ json: { data: FIGURES } });
+  });
+  await go("/monitoring");
+  await seen("The mail server testfull is down");
+  const chart = page.getByRole("slider", { name: "Waiting mail" });
+  await chart.focus();
+  assert.match(await chart.getAttribute("aria-valuetext"), /node01: [\d.]+, testold: [\d.]+$/);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("PageDown");
+  assert.match(await chart.getAttribute("aria-valuetext"), /node01: not measured, testold: [\d.]+$/);
+  await chart.getByText("not measured").waitFor();
+  await page.keyboard.press("Escape");
+  await chart.getByText("not measured").waitFor({ state: "detached" });
+  await page.getByRole("slider", { name: "Processor in use" }).hover();
+  await page.getByRole("slider", { name: "Processor in use" }).getByText(/^[\d.]+%$/).waitFor();
+  assert.equal(await content.getByText("There was none in this time, or nothing was measured.").count(), 1);
+  assert.equal(await content.getByText("This could not be read just now.").count(), 1);
+  await page.locator("summary", { hasText: "Waiting mail" }).click();
+  const table = page.getByRole("region", { name: "Waiting mail, table" });
+  assert.equal(await table.locator("tbody tr").count(), 96);
+  assert.equal(await table.getByText("–", { exact: true }).count(), 11);
+  await fits(page);
+  await shoot(page, folder, "52-monitoring");
+  await page.getByLabel("Period").selectOption("30d");
+  await page.waitForURL(/range=30d/);
+  await settled(page);
+  assert.deepEqual([...new Set(asked)], ["24h", "30d"]);
+  await page.unrouteAll();
+  step("monitoring: charts with the pointer, the keyboard and as a table; gaps stay gaps; a calm answer without Prometheus");
+
+  // --- backups ---
+  await go("/backups");
+  const card = (name) => page.locator("section section", { has: page.getByRole("heading", { name, exact: true }) });
+  await card("Mail server testnew").getByText("There is no backup. If this disk breaks, everything on it is lost.").waitFor();
+  await card("Mail server testnew").getByText("No backup", { exact: true }).waitFor();
+  for (const text of [
+    "The last good backup is more than 26 hours old.", /Its backup container has reported nothing since/, /140 log files wait/,
+    /Backup of the changes failed on .*The storage does not answer/, /Test restore failed on .*less in it than the database/,
+  ]) await card("Mail server testfull").getByText(text).waitFor();
+  await card("Mail server testold").getByText("Nobody has tried yet whether this backup can be brought back.").waitFor();
+  await card("Mail server testeast").getByText("Good", { exact: true }).waitFor();
+  await card("Mail server testeast").getByText(/To any moment from .* until/).waitFor();
+  const order = await page.locator("section section h3").allInnerTexts();
+  assert(order.indexOf("Mail server testfull") < order.indexOf("Mail server testold") && order.indexOf("Mail server testold") < order.indexOf("Mail server testeast"), "problems come first");
+  await page.getByText("How to bring a database back").click();
+  await page.getByLabel("Bring back").selectOption("node01");
+  await page.getByText("scripts/restore.sh node01 --newest", { exact: true }).waitFor();
+  await page.getByText("scripts/after-restore.sh", { exact: true }).waitFor();
+  assert.equal(await content.getByRole("button", { name: /restore|bring back/i }).count(), 0, "no button restores");
+  await page.getByLabel("Of", { exact: true }).selectOption("testfull");
+  await page.getByLabel("Result", { exact: true }).selectOption("failed");
+  await page.waitForURL(/result=failed/);
+  await settled(page);
+  assert.equal(await over.count(), 2);
+  await fits(page);
+  step("backups: what is wrong comes first and in sentences, and the commands instead of a button");
+
+  for (const [name, address] of [["50-dashboard-alarms", "/"], ["51-alarms", "/alarms"], ["53-backups", "/backups"], ["54-status-alarms", "/status"]]) {
+    if (folder) await shots(name, address);
+  }
+
+  // A restore that is not finished would stop the whole development system, so the answer is changed here.
+  await page.route(/\/api\/v1\/backups$/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data[0].recovery_needed = true;
+    await route.fulfill({ response, json: body });
+  });
+  for (const address of ["/", "/customers"]) {
+    await go(address);
+    await page.getByRole("alert").getByText("The platform stands still: a restore is not finished.").waitFor();
+    await seen("Gone back in time: Database of the platform.");
+  }
+  await shoot(page, folder, "55-restore-not-finished");
+  await page.unrouteAll();
+  const support = await test.as("support");
+  await answer(support.page, /\/service-alerts\?.*name=RecoveryNotFinished/, [{
+    id: "00000000-0000-7000-8000-000000000001", name: "RecoveryNotFinished", severity: "urgent", summary: "x", action: "x", labels: {},
+    started_at: new Date().toISOString(), end_unknown: false,
+  }]);
+  await support.page.goto(`${PORTAL}/customers`);
+  await support.page.getByRole("alert").getByText("Tell an administrator now.").waitFor();
+  await support.page.goto(`${PORTAL}/alarms`);
+  await support.page.getByText("The mail server testfull is down").waitFor();
+  const calls = [];
+  support.page.on("request", (request) => request.url().includes("/backup") && request.url().includes("/api/") && calls.push(request.url()));
+  await support.page.goto(`${PORTAL}/backups`);
+  await settled(support.page);
+  assert.equal(await support.page.getByText("What was done").count(), 0);
+  assert.deepEqual(calls, []);
+  await support.close();
+  step("a restore that is not finished is said on every page; a support agent sees alarms and no backups");
+}
+
 async function rest() {
   await go("/");
   await page.locator("footer").getByRole("link", { name: /list of changes/ }).click();
@@ -914,7 +1080,7 @@ async function pictures() {
   }
 }
 
-const parts = { menus, support, abuse, tenants, refusals, keys, queue, servers, rest, pictures };
+const parts = { menus, support, abuse, tenants, refusals, keys, queue, servers, watching, rest, pictures };
 const wanted = process.env.ONLY?.split(",") ?? Object.keys(parts);
 try {
   for (const name of wanted) await parts[name]();

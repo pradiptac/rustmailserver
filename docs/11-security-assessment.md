@@ -135,6 +135,26 @@ What remains:
 - The mail server can be cut off between two of its own steps, with rare leftovers. See [08](08-stalwart-integration.md), "A call without an answer". The same can happen if somebody closes the browser at the moment of changing their password in the webmail; the platform does not see that.
 - Not tried: request smuggling at the gateway, real Cloudflare, large mailboxes over a real network, a full disk of a mail server during a move, an import or a change of the reseller during a move.
 
+## Review of Phase 9
+
+A second pair of eyes attacked support access, the block of sending, the hooks, metrics, secrets and usage. Found and repaired, each with a test that failed first:
+
+- **A mailbox that was blocked from sending could still send spam** as invitations to events and polls, because the mail server does not ask for the right to send there. Four further rights are switched off with it.
+- A backup container could report a backup from the future and so hide for good that there is none.
+- An old, recorded batch of events counted again after a day.
+- Support staff could read the usage history of an opened customer.
+- An email promised resellers that they could end a block that only the platform can end.
+- A reason for support access could consist of invisible characters.
+- All backup containers shared one password, so that one could report for another. Each has a role of its own.
+
+Known and accepted for now:
+
+- **A block belongs to one address.** The customer can go on with another mailbox, which is counted and blocked for itself.
+- **Mail of polls** (`polls@` the domain) is not counted. The mail server allows 100 invitations a day for each mailbox.
+- **Port 9000 of the monitoring worker** reads up to 32 MB before it checks a signature. Only the mail servers and the monitoring may reach it.
+- **After a customer has moved,** the new reseller reads the notes in its old cases.
+- **Forged complaints** open cases, but block nothing.
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.

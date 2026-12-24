@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { assert, menuEntries, open, settled, step } from "./common.mjs";
-import { manyServers } from "./servers.mjs";
+import { FIGURES, manyServers } from "./servers.mjs";
 import { caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
 // The scripts have no packages of their own; those of the portals are installed anyway.
@@ -271,6 +271,16 @@ async function person(name, portal) {
     for (const node of [nodes.testnew, nodes.testold, nodes.node01]) await visit(`/mail-nodes/${node}`);
     for (const move of Object.values(moves)) await visit(`/mail-moves/${move}`);
     for (const domain of [domains.waiting, domains.movable, domains.closed]) await visit(`/domains/${domain}`);
+  }
+  if (["admin", "support"].includes(name)) {
+    // The development system may run without Prometheus.
+    await page.route(/\/monitoring\/figures/, (route) => route.fulfill({ json: { data: FIGURES } }));
+    await go(page, `${portal}/monitoring`);
+    await settled(page);
+    await page.locator("summary", { hasText: "Waiting mail" }).click();
+    await page.getByRole("slider").first().focus();
+    await check(page, `${name} charts`);
+    await page.unrouteAll();
   }
   for (const link of [...details.values()].flat()) {
     await visit(link);

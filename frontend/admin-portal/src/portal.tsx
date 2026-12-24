@@ -5,11 +5,13 @@ import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links"
 import type { Portal } from "@resellermail/portal/lib/portal";
 import { isSupport, type Viewer } from "@resellermail/portal/lib/support";
 import {
-  Activity, ArrowRightLeft, AtSign, Building2, ChartColumn, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  Activity, ArrowRightLeft, AtSign, BellRing, Building2, ChartColumn, ChartLine, DatabaseBackup, Forward, Globe, HandCoins, HardDrive, Inbox,
+  IndianRupee, KeyRound, LayoutDashboard,
   ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
   Shield, ShieldAlert, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { RecoveryNotice } from "./app/(app)/backups/recovery";
 
 const LINKS = {
   reseller: (id: string) => `/resellers/${id}`,
@@ -104,6 +106,9 @@ const PORTAL: Portal = {
         { label: "Moves", href: "/mail-moves", icon: ArrowRightLeft, needs: ["mail-nodes:read"], when: notSupport },
         { label: "DNS entries", href: "/mail-names", icon: Signpost, needs: ["mail-nodes:read"], when: notSupport },
         { label: "Mail queue", href: "/mail-queue", icon: ListOrdered, needs: ["mail-nodes:read", "mail-queue:manage"] },
+        { label: "Monitoring", href: "/monitoring", icon: ChartLine, needs: ["monitoring:read"] },
+        { label: "Alarms", href: "/alarms", icon: BellRing, needs: ["monitoring:read"] },
+        { label: "Backups", href: "/backups", icon: DatabaseBackup, needs: ["backups:read"] },
         { label: "Status", href: "/status", icon: Activity },
       ],
     },
@@ -138,7 +143,7 @@ function Links({ children }: { children: ReactNode }) {
 
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
-    <Shell portal={PORTAL}>
+    <Shell portal={PORTAL} above={<RecoveryNotice />}>
       <Links>{children}</Links>
     </Shell>
   );

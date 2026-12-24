@@ -768,7 +768,10 @@ impl Fixture {
         for account in &self.accounts {
             self.engine.delete_account(&domain, account).await.unwrap();
         }
-        self.engine.delete_domain(&self.domain.id).await.unwrap();
+        // The server removes the polls of a mailbox a moment after the mailbox.
+        let gone = async || self.engine.delete_domain(&self.domain.id).await;
+        let gone = eventually("deletion", gone, |r| *r != Err(MailError::InUse)).await;
+        gone.unwrap();
     }
 }
 
@@ -1162,5 +1165,96 @@ async fn one_mailbox_gets_many_messages_and_an_outside_address_25_an_hour() {
         .take_while(Result::is_ok)
         .count();
     assert_eq!(sent, 25);
+    world.remove().await;
+}
+
+/// One request of a mail program to the server, as the owner of the mailbox.
+async fn jmap(user: &str, method: &str, arguments: Value) -> Value {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("{}/jmap/", env("LIVE_MAIL_URL"));
+    let session = client.get(format!("{url}session"));
+    let session = session.basic_auth(user, Some(PASSWORD)).send();
+    let session: Value = session.await.unwrap().json().await.unwrap();
+    let mut arguments = arguments;
+    arguments["accountId"] = session["primaryAccounts"]["urn:ietf:params:jmap:calendars"].clone();
+    let request = client.post(url).basic_auth(user, Some(PASSWORD));
+    let using = [
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:calendars",
+        "urn:stalwart:jmap",
+    ];
+    let request = request.json(&json!({"using": using, "methodCalls": [[method, arguments, "0"]]}));
+    let mut reply: Value = request.send().await.unwrap().json().await.unwrap();
+    reply["methodResponses"][0][1].take()
+}
+
+/// Invites somebody to an event and to a poll. Both send mail with a text that the
+/// sender chooses. True for each that the server took.
+async fn invite(user: &str, guest: &str) -> (bool, bool) {
+    let calendars = jmap(user, "Calendar/get", json!({"ids": null})).await;
+    let calendar = calendars["list"][0]["id"].as_str().unwrap();
+    let event = json!({
+        "@type": "Event", "calendarIds": {calendar: true}, "title": "Buy now",
+        "start": "2037-03-01T09:00:00", "timeZone": "Etc/UTC", "duration": "PT1H",
+        "organizerCalendarAddress": format!("mailto:{user}"),
+        "participants": {
+            "o": {"@type": "Participant", "calendarAddress": format!("mailto:{user}"),
+                "roles": {"owner": true, "attendee": true}, "participationStatus": "accepted"},
+            "g": {"@type": "Participant", "calendarAddress": format!("mailto:{guest}"),
+                "roles": {"attendee": true}, "expectReply": true},
+        },
+    });
+    let event = json!({"sendSchedulingMessages": true, "create": {"new": event}});
+    let event = jmap(user, "CalendarEvent/set", event).await;
+    let time = json!({"@type": "Slot", "start": "2037-03-01T09:00:00Z", "duration": 3_600_000});
+    let poll = json!({"create": {"new": {
+        "title": "Buy now", "participation": "invitedOnly",
+        "kind": {"@type": "Times", "options": {"a": {"when": time}}},
+    }}});
+    let poll = jmap(user, "x:Poll/set", poll).await;
+    let poll = &poll["created"]["new"]["id"];
+    assert!(poll.is_string());
+    let asked = json!({"create": {"new": {"pollId": poll, "email": guest}}});
+    let asked = jmap(user, "x:PollResponse/set", asked).await;
+    (
+        event["created"]["new"].is_object(),
+        asked["created"]["new"].is_object(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn a_mailbox_that_may_not_send_invites_nobody() {
+    let world = Fixture::new(&["alice"]).await;
+    let alice = world.address("alice");
+    let guest = |name: &str| format!("{name}@{}.outside.example", world.domain.name);
+    let _turn = OUTSIDE.lock().await;
+    // Both ways work, or the rest of the test says nothing.
+    assert_eq!(invite(&alice, &guest("before")).await, (true, true));
+    let arrived = async || arrived_outside(&guest("before")).await.len();
+    eventually("invitations", arrived, |n| *n == 2).await;
+
+    for (access, sending) in [
+        (AccountAccess::NoSending, true),
+        (AccountAccess::Full, false),
+    ] {
+        let settings = AccountSettings {
+            display_name: None,
+            quota_bytes: 10 * MIB,
+            aliases: Vec::new(),
+            access,
+            allowed: AccountUses {
+                sending,
+                ..AccountUses::ALL
+            },
+        };
+        let account = &world.accounts[0];
+        let configure = world.engine.configure_account(account, &settings);
+        configure.await.unwrap();
+        let taken = invite(&alice, &guest("after")).await;
+        assert_eq!(taken, (false, false), "{access:?}");
+    }
+    settle();
+    assert!(arrived_outside(&guest("after")).await.is_empty());
     world.remove().await;
 }
