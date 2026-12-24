@@ -425,7 +425,8 @@ async function nodes() {
   const page = await open(CARA);
   await write(page, ANNA, "From the second server");
   await until("mail to Anna", async () => (await subjects(ANNA)).includes("From the second server"));
-  const other = await open(ANNA);
+  // Anna may not send any more after `people`.
+  const other = await open(EVE);
   await write(other, CARA, "From the first server");
   await page.getByText("From the first server").first().waitFor({ timeout: 60_000 });
   await other.context().close();
