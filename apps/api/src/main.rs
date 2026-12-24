@@ -112,7 +112,9 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     let own_hosts = || {
         let reserved = settings.dns.reserved_names.split(',');
-        reserved.chain(node_hosts.iter().map(String::as_str))
+        reserved
+            .chain(node_hosts.iter().map(String::as_str))
+            .chain(settings.mail_names.zone.as_deref())
     };
     let domains = Domains::new(
         Db::new(pool.clone()),
@@ -120,9 +122,13 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         ReservedNames::new(own_hosts().chain(portals.hosts()))?,
     );
     let limits = Limits::new(redis.clone())?;
-    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts())
-        // Until every domain has a name of its own.
-        .with_mail_host(node_hosts.first().map(String::as_str));
+    let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts());
+    if settings.mail_names.cloudflare_token.is_some() {
+        bail!(
+            "mail_names.cloudflare_token is only for the provisioning worker; this process faces \
+             the internet"
+        );
+    }
     if settings.razorpay.key_secret.is_some() {
         bail!(
             "razorpay.key_secret is only for the billing worker; this process faces the internet"

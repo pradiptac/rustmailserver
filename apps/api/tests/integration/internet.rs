@@ -1,5 +1,5 @@
 //! The outside world of the domain tests: two DNS resolvers, Cloudflare with one
-//! zone, and a mail server that keeps its data in memory.
+//! zone of a customer and one of the platform, and a mail server that keeps its data in memory.
 
 use std::{
     collections::BTreeMap,
@@ -30,7 +30,9 @@ pub struct Zones {
     pub asked: Vec<String>,
     /// How long the resolvers think.
     pub slow: Duration,
-    /// Records of the zone at Cloudflare. Changes there are published at once.
+    /// How long Cloudflare takes to answer after a change.
+    pub slow_change: Duration,
+    /// Records of both zones at Cloudflare. Changes there are published at once.
     pub cloudflare: Vec<Value>,
     /// Requests to Cloudflare, without the token.
     pub calls: Vec<String>,
@@ -47,6 +49,12 @@ pub enum Fails {
 /// The zone at Cloudflare, and the only token that can change it.
 pub const ZONE: &str = "zone.example";
 pub const TOKEN: &str = "cf-secret-token-0123456789";
+/// The same for the platform's own names.
+pub const OWN_ZONE: &str = "mailzone.example";
+pub const OWN_TOKEN: &str = "cf-own-token-9876543210";
+
+/// ID, name and token of each zone.
+const ZONES: [(&str, &str, &str); 2] = [("z1", ZONE, TOKEN), ("z2", OWN_ZONE, OWN_TOKEN)];
 
 pub struct Internet {
     pub zones: Arc<Mutex<Zones>>,
@@ -59,9 +67,9 @@ impl Internet {
         let router = Router::new()
             .route("/dns/{resolver}", get(resolve))
             .route("/cloudflare/zones", get(find_zone))
-            .route("/cloudflare/zones/z1/dns_records", get(list_records))
+            .route("/cloudflare/zones/{zone}/dns_records", get(list_records))
             .route(
-                "/cloudflare/zones/z1/dns_records/batch",
+                "/cloudflare/zones/{zone}/dns_records/batch",
                 post(change_records),
             )
             .with_state(Arc::clone(&zones));
@@ -77,6 +85,8 @@ impl Internet {
         let name = record["name"].as_str().unwrap().to_owned();
         let kind = match record["type"].as_str().unwrap() {
             "MX" => "MX",
+            "A" => "A",
+            "AAAA" => "AAAA",
             _ => "TXT",
         };
         for resolver in resolvers {
@@ -89,6 +99,27 @@ impl Internet {
 
     pub fn publish(&self, record: &Value) {
         self.publish_at(&[0, 1], record);
+    }
+
+    /// Takes back what was published at a name.
+    pub fn unpublish(&self, name: &str, kind: &'static str) {
+        for seen in &mut self.zones.lock().unwrap().seen {
+            seen.remove(&(name.to_owned(), kind));
+        }
+    }
+
+    /// Name, type, content of the platform's entries at Cloudflare, sorted.
+    pub fn own_entries(&self) -> Vec<(String, String, String)> {
+        let zones = self.zones.lock().unwrap();
+        let text = |record: &Value, field: &str| record[field].as_str().unwrap().to_owned();
+        let mut found: Vec<_> = zones
+            .cloudflare
+            .iter()
+            .filter(|record| text(record, "name").ends_with(OWN_ZONE))
+            .map(|r| (text(r, "name"), text(r, "type"), text(r, "content")))
+            .collect();
+        found.sort();
+        found
     }
 
     pub fn down(&self, down: [bool; 2]) {
@@ -112,6 +143,8 @@ async fn resolve(
     let (kind, code) = match query["type"].as_str() {
         "MX" | "15" => ("MX", 15),
         "TXT" | "16" => ("TXT", 16),
+        "A" => ("A", 1),
+        "AAAA" => ("AAAA", 28),
         other => panic!("unexpected type {other}"),
     };
     let answer: Vec<Value> = zones.seen[resolver]
@@ -143,7 +176,13 @@ fn answer(result: Value) -> Answer {
 }
 
 /// Checks the token, as the real one does before anything else.
-fn enter(zones: &mut Zones, headers: &HeaderMap, call: String, change: bool) -> Result<(), Answer> {
+fn enter(
+    zones: &mut Zones,
+    headers: &HeaderMap,
+    zone: Option<&str>,
+    call: String,
+    change: bool,
+) -> Result<(), Answer> {
     zones.calls.push(call);
     match zones.fails {
         Some((status, fails)) if change || fails == Fails::Always => {
@@ -151,7 +190,11 @@ fn enter(zones: &mut Zones, headers: &HeaderMap, call: String, change: bool) -> 
         }
         _ => {}
     }
-    if headers["authorization"] != format!("Bearer {TOKEN}") {
+    let fits = |token: &str| headers["authorization"] == format!("Bearer {token}");
+    let known = ZONES
+        .iter()
+        .any(|(id, _, token)| zone.is_none_or(|zone| zone == *id) && fits(token));
+    if !known {
         return Err(refused(StatusCode::FORBIDDEN, 9109, "Invalid access token"));
     }
     Ok(())
@@ -163,56 +206,91 @@ type Filter = Query<BTreeMap<String, String>>;
 async fn find_zone(State(zones): Shared, headers: HeaderMap, Query(query): Filter) -> Answer {
     let name = &query["name"];
     let mut zones = zones.lock().unwrap();
-    if let Err(answer) = enter(&mut zones, &headers, format!("zone {name}"), false) {
+    if let Err(answer) = enter(&mut zones, &headers, None, format!("zone {name}"), false) {
         return answer;
     }
-    let found = (name == ZONE).then(|| json!({"id": "z1", "name": ZONE, "status": "active"}));
-    answer(json!(found.into_iter().collect::<Vec<_>>()))
+    let fits = |token: &str| headers["authorization"] == format!("Bearer {token}");
+    let found: Vec<Value> = ZONES
+        .iter()
+        .filter(|(_, zone, token)| name == zone && fits(token))
+        .map(|(id, zone, _)| json!({"id": id, "name": zone, "status": "active"}))
+        .collect();
+    answer(json!(found))
 }
 
-async fn list_records(State(zones): Shared, headers: HeaderMap, Query(query): Filter) -> Answer {
-    let name = &query["name.exact"];
+async fn list_records(
+    State(zones): Shared,
+    Path(zone): Path<String>,
+    headers: HeaderMap,
+    Query(query): Filter,
+) -> Answer {
     let mut zones = zones.lock().unwrap();
-    if let Err(answer) = enter(&mut zones, &headers, format!("list {name}"), false) {
+    let (all, filter) = match query.get("name.endswith") {
+        Some(end) => (true, end),
+        None => (false, &query["name.exact"]),
+    };
+    let call = format!("list {filter}");
+    if let Err(answer) = enter(&mut zones, &headers, Some(&zone), call, false) {
         return answer;
     }
-    let found = zones
-        .cloudflare
-        .iter()
-        .filter(|record| record["name"] == **name);
-    answer(json!(found.cloned().collect::<Vec<_>>()))
+    let number = |field: &str| query[field].parse::<usize>().unwrap();
+    let found = zones.cloudflare.iter().filter(|record| {
+        let name = record["name"].as_str().unwrap();
+        name == filter || all && name.ends_with(filter)
+    });
+    let page = found
+        .skip((number("page") - 1) * number("per_page"))
+        .take(number("per_page"));
+    answer(json!(page.cloned().collect::<Vec<_>>()))
 }
 
 async fn change_records(
     State(zones): Shared,
+    Path(zone): Path<String>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Answer {
-    let mut zones = zones.lock().unwrap();
-    if let Err(answer) = enter(&mut zones, &headers, "change".into(), true) {
-        return answer;
-    }
-    let all = |field: &str| body[field].as_array().cloned().unwrap_or_default();
-    let gone: Vec<Value> = all("deletes").iter().map(|d| d["id"].clone()).collect();
-    zones
-        .cloudflare
-        .retain(|record| !gone.contains(&record["id"]));
-    let mut added = all("posts");
-    for record in &mut added {
-        record["id"] = json!(Uuid::new_v4().simple().to_string());
-    }
-    zones.cloudflare.extend(added.iter().cloned());
-    let mut seen: BTreeMap<Key, Vec<String>> = BTreeMap::new();
-    for record in &zones.cloudflare {
-        let content = record["content"].as_str().unwrap();
-        let (kind, data) = match record["type"].as_str().unwrap() {
-            "MX" => ("MX", format!("{} {content}.", record["priority"])),
-            _ => ("TXT", content.to_owned()),
-        };
-        let name = record["name"].as_str().unwrap().to_owned();
-        seen.entry((name, kind)).or_default().push(data);
-    }
-    zones.seen = [seen.clone(), seen];
+    let (added, slow) = {
+        let mut zones = zones.lock().unwrap();
+        if let Err(answer) = enter(&mut zones, &headers, Some(&zone), "change".into(), true) {
+            return answer;
+        }
+        let all = |field: &str| body[field].as_array().cloned().unwrap_or_default();
+        let gone: Vec<Value> = all("deletes").iter().map(|d| d["id"].clone()).collect();
+        zones
+            .cloudflare
+            .retain(|record| !gone.contains(&record["id"]));
+        for patch in all("patches") {
+            let mut records = zones.cloudflare.iter_mut();
+            let found = records.find(|record| record["id"] == patch["id"]).unwrap();
+            let fields = patch.as_object().unwrap().clone();
+            found.as_object_mut().unwrap().extend(fields);
+        }
+        let mut added = all("posts");
+        for record in &mut added {
+            record["id"] = json!(Uuid::new_v4().simple().to_string());
+        }
+        zones.cloudflare.extend(added.iter().cloned());
+        let mut seen: BTreeMap<Key, Vec<String>> = BTreeMap::new();
+        for record in &zones.cloudflare {
+            let content = record["content"].as_str().unwrap();
+            let (kind, data) = match record["type"].as_str().unwrap() {
+                "MX" => ("MX", format!("{} {content}.", record["priority"])),
+                "A" => ("A", content.to_owned()),
+                "AAAA" => ("AAAA", content.to_owned()),
+                _ => ("TXT", content.to_owned()),
+            };
+            let name = record["name"].as_str().unwrap().to_owned();
+            seen.entry((name, kind)).or_default().push(data);
+        }
+        let elsewhere = |(name, _): &Key| !ZONES.iter().any(|(_, zone, _)| name.ends_with(zone));
+        for resolver in &mut zones.seen {
+            resolver.retain(|key, _| elsewhere(key));
+            resolver.extend(seen.clone());
+        }
+        (added, zones.slow_change)
+    };
+    tokio::time::sleep(slow).await;
     answer(json!({"deletes": [], "patches": [], "puts": [], "posts": added}))
 }
 

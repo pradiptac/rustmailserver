@@ -1,6 +1,6 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_core::{CustomerId, MailboxId};
+use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxStatus,
     NewMailbox,
@@ -298,8 +298,8 @@ pub struct MailServer {
 pub struct Connection {
     /// The user name for all of them.
     username: String,
-    /// Whether each of them is allowed says `allowed` of the mailbox. Empty if
-    /// the platform has not published the name of its mail server.
+    /// Whether each of them is allowed says `allowed` of the mailbox. The host is
+    /// the permanent name of the domain if there is one, else its mail server.
     servers: Vec<MailServer>,
     /// With the brand that the customer sees.
     webmail_url: String,
@@ -328,7 +328,11 @@ pub async fn connection(
         (MailProtocol::Pop3, 995),
         (MailProtocol::Smtp, 465),
     ];
-    let servers = state.mail_host.iter().flat_map(|host| {
+    let host = state
+        .domains
+        .mail_host(DomainId::from_uuid(mailbox.domain))
+        .await?;
+    let servers = host.iter().flat_map(|host| {
         all.map(|(protocol, port)| MailServer {
             protocol,
             host: host.to_string(),

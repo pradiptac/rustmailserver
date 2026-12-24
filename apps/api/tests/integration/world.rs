@@ -21,7 +21,7 @@ use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::{AuthSettings, PortalSettings, Portals};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
-use resellermail_domains::{Domains, Pace, ReservedNames, Worker};
+use resellermail_domains::{Domains, Names, Pace, ReservedNames, Worker};
 use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
@@ -40,7 +40,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::{
-    internet::{FakeEngine, Internet},
+    internet::{FakeEngine, Internet, OWN_TOKEN, OWN_ZONE},
     razorpay::{OLD_WEBHOOK_SECRET, Razorpay, WEBHOOK_SECRET},
 };
 
@@ -391,12 +391,16 @@ impl World {
         let domains = Domains::new(
             Db::new(app.clone()),
             Cloudflare::without_proxy(&format!("{}/cloudflare", internet.url)).unwrap(),
-            ReservedNames::new(["platform.test"].into_iter().chain(portals().hosts())).unwrap(),
+            ReservedNames::new(
+                ["platform.test", OWN_ZONE]
+                    .into_iter()
+                    .chain(portals().hosts()),
+            )
+            .unwrap(),
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"])
-            .with_mail_host(Some("mx1.brands.test"));
+        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"]);
         let state = offline.clone().with_online_payment(WebhookSecrets {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),
@@ -513,16 +517,51 @@ impl World {
         resellermail_billing::work::Worker::new(self.auth.db().clone(), emails)
     }
 
-    pub fn worker(&self) -> Worker {
-        let resolver = Resolver::new(&DnsSettings {
+    fn resolver(&self) -> Resolver {
+        Resolver::new(&DnsSettings {
             endpoints: [0, 1].map(|n| format!("{}/dns/{n}", self.internet.url)),
             system_proxy: false,
             ..DnsSettings::default()
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    /// Whoever keeps the platform's own DNS entries, with a key for Cloudflare or
+    /// without.
+    pub fn names(&self, zone: Option<&str>, automatic: bool) -> Names {
+        let url = format!("{}/cloudflare", self.internet.url);
+        let cloudflare =
+            automatic.then(|| (Cloudflare::without_proxy(&url).unwrap(), OWN_TOKEN.into()));
+        let db = self.auth.db().clone();
+        Names::new(db, self.resolver(), zone.map(Into::into), cloudflare)
+    }
+
+    /// Lets it do everything, after every waiting time.
+    pub async fn work_on_names(&self, names: &Names) {
+        for _ in 0..2 {
+            self.sql(
+                "UPDATE infrastructure.mail_zone SET next_run_at = now(), compared_at = NULL;
+                 UPDATE infrastructure.mail_names SET publish_at = now()",
+            )
+            .await;
+            while names.publish_once().await.unwrap() {}
+            self.sql("UPDATE infrastructure.mail_names SET next_check_at = now()")
+                .await;
+            while names.look_once().await.unwrap() {}
+            while names.follow_once().await.unwrap() {}
+        }
+    }
+
+    pub fn worker(&self) -> Worker {
+        self.patient_worker(Duration::from_millis(50))
+    }
+
+    /// Waits so long for the DKIM keys and the name of a new domain.
+    pub fn patient_worker(&self, keys_at_most: Duration) -> Worker {
+        let resolver = self.resolver();
         let pace = Pace {
             keys_every: Duration::from_millis(5),
-            keys_at_most: Duration::from_millis(50),
+            keys_at_most,
         };
         let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
         Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)

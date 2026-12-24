@@ -2,14 +2,15 @@ use std::time::Duration;
 
 use resellermail_audit::Action;
 use resellermail_core::{Client, DomainId};
-use resellermail_dns::{CloudflareError, ExpectedRecord, Plan, RecordPurpose, RecordState};
-use resellermail_rbac::{Identity, Permission};
+use resellermail_dns::{CloudflareError, ExpectedRecord, Known, Plan, RecordPurpose, RecordState};
+use resellermail_rbac::{Identity, Permission, ScopedTx};
 use secrecy::SecretString;
 use serde_json::json;
 
 use crate::{
     DomainDetail, DomainError, DomainStatus, Domains, Entry,
     manage::{find, wake},
+    parse_purpose,
 };
 
 /// Below the time limit of a request, so that a failure is still recorded.
@@ -57,6 +58,30 @@ fn confirmed_names(domain: &DomainDetail) -> Vec<String> {
         .collect()
 }
 
+/// What we asked for before, as far as it may still be published. `find` has
+/// checked that the caller sees the domain.
+async fn former_values(
+    tx: &mut ScopedTx,
+    id: DomainId,
+) -> Result<Vec<ExpectedRecord>, DomainError> {
+    sqlx::query!(
+        r#"SELECT purpose, name, former_value AS "value!" FROM mail.domain_dns_records
+           WHERE domain_id = $1 AND former_value IS NOT NULL"#,
+        id.as_uuid()
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(|row| {
+        Ok(ExpectedRecord {
+            purpose: parse_purpose(&row.purpose)?,
+            name: row.name,
+            value: row.value,
+        })
+    })
+    .collect()
+}
+
 async fn within<T>(
     call: impl Future<Output = Result<T, CloudflareError>>,
 ) -> Result<T, CloudflareError> {
@@ -66,7 +91,7 @@ async fn within<T>(
 }
 
 /// For the audit trail. Never the message, which may quote the server.
-const fn kind(error: &CloudflareError) -> &'static str {
+pub(crate) const fn kind(error: &CloudflareError) -> &'static str {
     match error {
         CloudflareError::Unauthorized => "unauthorized",
         CloudflareError::Forbidden => "forbidden",
@@ -91,12 +116,16 @@ impl Domains {
     ) -> Result<Plan, DomainError> {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let domain = find(&mut tx, id).await?;
+        let former = former_values(&mut tx, id).await?;
         tx.commit().await?;
         let records = wanted(&domain)?;
-        let confirmed = confirmed_names(&domain);
+        let known = Known {
+            confirmed: &confirmed_names(&domain),
+            former: &former,
+        };
         let call = self
             .cloudflare
-            .preview(token, &domain.domain.name, &records, &confirmed);
+            .preview(token, &domain.domain.name, &records, known);
         Ok(within(call).await?)
     }
 
@@ -114,8 +143,12 @@ impl Domains {
     ) -> Result<Plan, DomainError> {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let domain = find(&mut tx, id).await?;
+        let former = former_values(&mut tx, id).await?;
         let records = wanted(&domain)?;
-        let confirmed = confirmed_names(&domain);
+        let known = Known {
+            confirmed: &confirmed_names(&domain),
+            former: &former,
+        };
         let entry = Entry {
             actor,
             domain: id,
@@ -131,7 +164,7 @@ impl Domains {
 
         let call = self
             .cloudflare
-            .apply(token, name, &records, &confirmed, fingerprint, replace);
+            .apply(token, name, &records, known, fingerprint, replace);
         let result = within(call).await;
         // Whatever happened, the caller gets the answer of Cloudflare.
         if let Err(error) = self.after_apply(&entry, name, &result).await {

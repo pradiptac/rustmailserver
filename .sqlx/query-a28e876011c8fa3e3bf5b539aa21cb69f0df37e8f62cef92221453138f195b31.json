@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM infrastructure.mail_nodes n\n                              WHERE n.status <> 'removed'\n                                AND right('.' || $1::text, length(n.hostname) + 1)\n                                    = '.' || lower(n.hostname)) AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a28e876011c8fa3e3bf5b539aa21cb69f0df37e8f62cef92221453138f195b31"
+}

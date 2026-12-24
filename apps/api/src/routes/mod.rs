@@ -13,6 +13,7 @@ mod customers;
 mod domains;
 mod forwarders;
 mod invoices;
+mod mail_names;
 mod mail_nodes;
 mod mailboxes;
 mod payments;
@@ -126,6 +127,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(audit::search))
         .routes(routes!(api_keys::list, api_keys::create))
         .routes(routes!(api_keys::revoke))
+        .routes(routes!(mail_names::list))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(mail_nodes::get))
         .routes(routes!(mail_nodes::queue))

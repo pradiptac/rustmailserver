@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_zone\n                     SET leased_until = NULL, last_error = $1, failures = least(failures + 1, 1000),\n                         next_run_at = now() + make_interval(secs => $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f007abd5afbef1d8d28a9e6f4f2072a5eeb26ac98c1565e225a6ea1e75ef5ec"
+}

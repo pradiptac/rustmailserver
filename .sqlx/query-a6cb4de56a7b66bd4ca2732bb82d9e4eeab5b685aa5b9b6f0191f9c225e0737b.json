@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_zone SET compared_at = now(), unknown_entries = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6cb4de56a7b66bd4ca2732bb82d9e4eeab5b685aa5b9b6f0191f9c225e0737b"
+}

@@ -226,6 +226,7 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/customers/{id}/move",
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
+        ("GET /api/v1/mail-names", Permission),
         ("GET /api/v1/mail-nodes", Permission),
         (
             "GET /api/v1/mail-nodes/{id}",
@@ -822,6 +823,7 @@ const FOR_API_KEYS: &[&str] = &[
     "PATCH /api/v1/resellers/{id}",
     "POST /api/v1/resellers/{id}/suspend",
     "POST /api/v1/resellers/{id}/restore",
+    "GET /api/v1/mail-names",
     "GET /api/v1/mail-nodes",
     "GET /api/v1/mail-nodes/{id}",
     "GET /api/v1/domains",

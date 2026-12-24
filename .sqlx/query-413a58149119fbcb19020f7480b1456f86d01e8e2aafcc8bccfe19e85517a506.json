@@ -1,0 +1,176 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.name, m.type, m.value, m.domain_id, d.name AS \"domain_name?\",\n                      d.mail_node_id AS \"mail_node_id?\", m.publish_error, m.state, m.found,\n                      m.changed_at, m.checked_at, m.failing_since\n               FROM infrastructure.mail_names m LEFT JOIN mail.domains d ON d.id = m.domain_id\n               WHERE $1 AND ($2::uuid IS NULL OR m.id < $2)\n                 AND (NOT $3 OR m.state IS DISTINCT FROM 'verified' OR m.publish_error IS NOT NULL\n                      OR m.value IS NULL)\n                 AND ($4::text IS NULL OR strpos(m.name, lower($4)) > 0\n                      OR strpos(d.name, lower($4)) > 0)\n               ORDER BY m.id DESC LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "domain_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "mail_node_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mail_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "publish_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "publish_error"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "found",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "found"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "failing_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_names",
+            "name": "failing_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "413a58149119fbcb19020f7480b1456f86d01e8e2aafcc8bccfe19e85517a506"
+}

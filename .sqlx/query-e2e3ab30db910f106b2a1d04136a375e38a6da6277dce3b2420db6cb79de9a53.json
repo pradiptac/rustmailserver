@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_names m\n             SET value = NULL, changed_at = now(), publish_at = now(), publish_error = NULL\n             WHERE m.value IS NOT NULL AND m.domain_id IS NOT NULL AND NOT EXISTS (\n                 SELECT 1 FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE d.id = m.domain_id\n                   AND (d.status <> 'deleted' OR (n.status <> 'removed'\n                        AND d.deleted_at > now() - make_interval(days => $1)))\n                   AND (CASE m.type WHEN 'A' THEN n.ipv4 ELSE n.ipv6 END IS NOT NULL\n                        OR coalesce(n.ipv4, n.ipv6) IS NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2e3ab30db910f106b2a1d04136a375e38a6da6277dce3b2420db6cb79de9a53"
+}
