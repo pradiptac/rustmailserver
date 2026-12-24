@@ -121,6 +121,15 @@ impl Resolver {
         combine(first, second)
     }
 
+    /// The IPv4 addresses of a name as each resolver sees them, for blocklists. A name that
+    /// does not exist has none.
+    pub async fn addresses(&self, name: &str) -> [Option<Vec<String>>; 2] {
+        let [first, second] = &self.endpoints;
+        let ask = |endpoint| self.ask(endpoint, name, ("A", 1));
+        let (first, second) = tokio::join!(ask(first), ask(second));
+        [first, second]
+    }
+
     /// All values of the type. None if the resolver gave no usable answer.
     async fn ask(&self, endpoint: &Url, name: &str, kind: (&str, u16)) -> Option<Vec<String>> {
         match self.lookup(endpoint, name, kind).await {

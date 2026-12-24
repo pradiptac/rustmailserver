@@ -7,6 +7,8 @@
 //! [`MailQueue`] covers the messages waiting for delivery. It is separate
 //! because it uses other, narrower keys.
 //!
+//! [`MailReports`] are complaints and DMARC figures that others sent us.
+//!
 //! [`Mover`] carries a domain from one server to another; [`StalwartMovers`]
 //! implements it with keys that are far more powerful than those of the other
 //! two. Only the moving process may have them.
@@ -21,6 +23,7 @@ mod error;
 mod mover;
 mod moving;
 mod queue;
+mod reports;
 mod stalwart;
 mod unconfirmed;
 
@@ -30,5 +33,6 @@ pub use error::MailError;
 pub use mover::*;
 pub use moving::{MoveNode, StalwartMovers};
 pub use queue::*;
+pub use reports::*;
 pub use stalwart::StalwartEngine;
 pub use unconfirmed::Unconfirmed;

@@ -15,7 +15,21 @@ const DUE: &str = "due";
 /// Most messages that a search looks at.
 const SEARCHED: u32 = 1000;
 /// Most objects that Stalwart returns at once.
-const BATCH: usize = 500;
+pub(crate) const BATCH: usize = 500;
+
+/// How the mail server writes a number in its API. Its events have the number itself.
+pub fn id_text(mut number: u64) -> String {
+    const DIGITS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz792013";
+    let mut text = Vec::new();
+    loop {
+        let digit = usize::try_from(number & 31).unwrap_or_default();
+        text.push(char::from(DIGITS[digit]));
+        number >>= 5;
+        if number == 0 {
+            return text.iter().rev().collect();
+        }
+    }
+}
 
 /// Identifier assigned by the mail server to a message waiting for delivery.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -29,6 +43,11 @@ impl QueuedMessageId {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
         valid.then(|| Self(id.to_owned()))
+    }
+
+    /// From the number in an event.
+    pub fn from_number(number: u64) -> Self {
+        Self(id_text(number))
     }
 
     pub fn as_str(&self) -> &str {
@@ -303,5 +322,24 @@ impl MailQueue for StalwartQueue {
 
     async fn cancel_message(&self, id: &QueuedMessageId) -> Result<(), MailError> {
         self.client.destroy("QueuedMessage", &id.0).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From the tests of the library that the mail server uses.
+    #[test]
+    fn numbers_are_written_as_by_the_server() {
+        for (number, text) in [
+            (0, "a"),
+            (4, "e"),
+            (20_080_258_862_541, "singleton"),
+            ((1000 << 32) | 5000, "d0aaaae2i"),
+            (u64::MAX, "p333333333333"),
+        ] {
+            assert_eq!(id_text(number), text);
+        }
     }
 }
