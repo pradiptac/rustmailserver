@@ -179,6 +179,8 @@ The domain, the mailboxes and the forwarding addresses are made with the normal 
 
 - **Masked addresses** belong to one server. At the target they become normal aliases, so mail to them still arrives. The owner no longer sees them in the list of masked addresses, and one with an end date does not end any more.
 - **Encryption at rest** is copied last, with the key. If the key cannot be read, `check_item` answers `encrypted_mailbox`.
+- **Folders more than 10 levels deep** cannot be created at the target. `check_item` answers `folders_too_deep`. Keep `x:Email.maxMailboxDepth` at its default of 10.
+- **A message with only unknown headers** can be stored over IMAP, but the target refuses it. The error names its ID; the owner has to delete it.
 - **Alarms by email and incoming invitations** are off at the target until `finish_item`.
 - **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
 - **Conversations** are formed by each server itself. A difference is only a warning in the log.

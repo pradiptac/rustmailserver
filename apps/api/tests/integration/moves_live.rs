@@ -155,6 +155,24 @@ impl Live {
         subjects(server, &self.anna(), &id).await
     }
 
+    /// The owner deletes everything.
+    async fn remove(&self) {
+        for kind in ["mailboxes", "forwarders"] {
+            let path = format!("/{kind}");
+            let all = self.send("GET", &path, Value::Null).await.expect(200);
+            let id = all.data()[0]["id"].as_str().unwrap();
+            self.delete(&format!("{path}/{id}?permanent=true")).await;
+        }
+        self.provision().await;
+        self.delete(&format!("/domains/{}", self.domain)).await;
+        self.provision().await;
+    }
+
+    async fn delete(&self, path: &str) {
+        let reply = self.send("DELETE", path, Value::Null).await;
+        assert!(reply.status.is_success(), "{path}: {}", reply.body);
+    }
+
     /// One turn of the worker, killed after `alive`.
     async fn turn(&self, worker: &Worker, alive: Option<Duration>) {
         self.w
@@ -254,8 +272,9 @@ async fn a_domain_moves_between_real_servers() {
         eprintln!("no mail servers: scripts/test-moves.sh starts them");
         return;
     }
-    // Once in peace, once killed again and again, once suspended on the way.
-    for (killed, suspended) in [(false, false), (true, false), (false, true)] {
+    // The last one is deleted by its owner after the move.
+    for case in ["in peace", "killed", "suspended", "deleted"] {
+        let (killed, suspended) = (case == "killed", case == "suspended");
         let mut live = live().await;
         for _ in 0..20 {
             live.letter("source");
@@ -336,8 +355,12 @@ async fn a_domain_moves_between_real_servers() {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        assert_eq!(found, expected, "each letter once");
+        assert_eq!(found, expected, "{case}: each letter once");
 
+        if case == "deleted" {
+            live.remove().await;
+            assert!(!deliver("target", &live.anna(), "deleted"));
+        }
         // The old copy goes, and nothing on the new server.
         live.w
             .sql(
@@ -360,28 +383,11 @@ async fn a_domain_moves_between_real_servers() {
         assert_eq!((live.status().await.as_str(), error), ("finished", None));
         assert!(!deliver("source", &live.anna(), "unknown there"));
         live.provision().await;
-        assert_eq!(
-            live.letters_at("target", AT_TARGET).await.unwrap(),
-            expected
-        );
+        let left = (case != "deleted").then_some(expected);
+        assert_eq!(live.letters_at("target", AT_TARGET).await, left);
 
-        // Nothing is left on the test servers.
-        for kind in ["mailboxes", "forwarders"] {
-            let all = live
-                .send("GET", &format!("/{kind}"), Value::Null)
-                .await
-                .expect(200);
-            let id = all.data()[0]["id"].as_str().unwrap().to_owned();
-            live.send(
-                "DELETE",
-                &format!("/{kind}/{id}?permanent=true"),
-                Value::Null,
-            )
-            .await;
+        if case != "deleted" {
+            live.remove().await;
         }
-        live.provision().await;
-        live.send("DELETE", &format!("/domains/{}", live.domain), Value::Null)
-            .await;
-        live.provision().await;
     }
 }

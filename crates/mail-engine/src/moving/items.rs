@@ -209,6 +209,9 @@ impl StalwartMover {
             client: self.client(&self.source, Purpose::Read).await?,
             account: source.id,
         };
+        if mail::are_too_deep(side.folders().await?)? {
+            return Ok(Some("folders_too_deep"));
+        }
         let encryption = Encryption::read(&side).await?;
         Ok(encryption.is_incomplete().then_some("encrypted_mailbox"))
     }
