@@ -30,9 +30,11 @@ pub struct UsageParams {
     /// The last day, today if absent. At most 400 days with the first one.
     to: Option<Date>,
     /// One entry for each day, which is the default, or each month.
+    #[param(inline)]
     by: Option<UsagePeriod>,
     /// Resellers with the sum of the customers directly under each, or customers. The
     /// default is resellers for the platform and customers for resellers.
+    #[param(inline)]
     of: Option<UsageOf>,
     /// Only this reseller, or the customers directly under it.
     reseller: Option<Uuid>,
@@ -45,7 +47,9 @@ pub struct UsageFileParams {
     from: Option<Date>,
     /// The last day, today if absent. At most 400 days with the first one.
     to: Option<Date>,
+    #[param(inline)]
     by: Option<UsagePeriod>,
+    #[param(inline)]
     of: Option<UsageOf>,
     /// Only this reseller, or the customers directly under it.
     reseller: Option<Uuid>,
@@ -58,6 +62,7 @@ pub struct CustomerUsageParams {
     from: Option<Date>,
     /// The last day, today if absent. At most 400 days with the first one.
     to: Option<Date>,
+    #[param(inline)]
     by: Option<UsagePeriod>,
 }
 

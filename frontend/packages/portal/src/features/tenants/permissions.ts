@@ -23,4 +23,5 @@ export const PERMISSIONS: Record<Permission, string> = {
   "wallets:manage": "Enter payments and set credit limits",
   "api-keys:manage": "Create and revoke API keys",
   "branding:manage": "Change name, colour, logo and address of the brand",
+  "support:access": "Look at one customer for an hour after giving a reason",
 };
