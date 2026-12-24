@@ -40,8 +40,9 @@ Changing the password, setting up MFA and ending all other sessions replace the 
 
 Both need a complete session; API keys are refused.
 
-- **`GET /summary`** returns `kind` and one block for each subject: `resellers`, `customers`, `domains`, `mailboxes`, `subscriptions`, `payments_this_month`, `wallet`, `mail_nodes`, and for customers `usage` and `subscription`. A block is `null` if it does not apply to the caller or the permission for its data is missing.
+- **`GET /summary`** returns `kind` and one block for each subject: `resellers`, `customers`, `domains`, `mailboxes`, `subscriptions`, `payments_this_month`, `wallet`, `mail_nodes`, `mail_moves`, `mail_names`, and for customers `usage` and `subscription`. A block is `null` if it does not apply to the caller or the permission for its data is missing.
 - **`domains.problems`** counts active domains with `dns_ok: false`. Suspended and pending ones have their own figures.
+- **`mail_moves` and `mail_names`** need `mail-nodes:read`. `mail_moves` has `planned`, `running` (`copying`, `closing`, `redirecting`) and `waiting_for_worker` (those with `waits_for_worker`). `mail_names.problems` counts what `GET /mail-names?problems=true` lists.
 - **`subscriptions.renewals_in_7_days`** is a number without an amount: prices, tax and ordered changes of each one would have to be worked out.
 - **Months** begin at midnight in India. `payments_this_month` has what was used for its purpose, before refunds.
 - **`GET /search?q=`** (2 to 200 characters) returns up to 5 `resellers`, `customers`, `domains` and `mailboxes`: first those that begin with the text, then the newest. A list is empty as well without the permission.
@@ -92,10 +93,10 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing) |
+| `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing), `being_prepared=true`, and `mail_node`, which needs `mail-nodes:read` (otherwise `403`, whether there is such a server or not) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
-| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. With `records`: what to publish, and what was found |
+| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
@@ -214,7 +215,7 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-moves` | Filters `status`, `node` (old or new server) and `domain` |
+| `GET /mail-moves` | Filters `status`, `node` (old or new server), `domain` and `search` (part of the name of the domain) |
 | `POST /mail-moves` | `domain`, `mail_node`, `close_at`, optional `short_notice`. `409` says what is missing |
 | `GET /mail-moves/{id}` | With `items` and the numbers of the comparison |
 | `PATCH /mail-moves/{id}` | New `close_at`, optional `short_notice`; only before the domain is closed |
@@ -222,10 +223,11 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 | `POST /mail-nodes/{id}/drain` | `mail_nodes`, `close_at`, `per_day`, optional `short_notice`. Plans at most 200 domains per request; repeat it while `more` is `true`. `left` names domains that cannot move and why |
 
 - **Status:** `planned`, `copying`, `closing`, `redirecting`, `opened`, `finished`, `cancelled`. Workflow: [09](09-provisioning-workflow.md#moving-a-domain-to-another-server).
+- **`step`:** only while `redirecting`: `redirect` until the new server takes the mail, then `compare`.
 - **`waits_for_worker`:** there is work for the move worker, but it does not run. Start it.
 - **`dns_by_hand`:** the platform has no key for its own DNS zone. A person must change the address of the permanent name right after the status is `opened`.
 - **`cancel_reason`:** `person`, `not_ready`, `took_too_long`, `domain_deleted`, or what cannot move, such as `encrypted_mailbox`.
-- **While a domain is closed,** every change of it, its mailboxes, aliases, app passwords and forwarding addresses, and moving its customer, answers `409` with the time to try again. Suspending is always possible.
+- **While a domain is closed,** every change of it, its mailboxes, aliases, app passwords and forwarding addresses, and moving its customer, answers `409` with the time to try again. Suspending and checking the DNS are always possible. The domain, its mailboxes and its forwarding addresses then have `moving: true`, for everyone who may read them.
 - **Audit:** `mail_move.planned`, `.changed`, `.cancelled`, `.closed`, `.opened`, `.finished`, for the platform only, because they name servers.
 - **Limit:** 300 plans and changes an hour per user, 300 cancellations an hour.
 

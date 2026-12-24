@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3\n               OR f.customer_id IN (\n                   SELECT c.id FROM customer.customers c\n                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                   WHERE h.ancestor_id = $2))",
+  "query": "SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3\n               OR f.customer_id IN (\n                   SELECT c.id FROM customer.customers c\n                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                   WHERE h.ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -77,6 +77,12 @@
       },
       {
         "ordinal": 7,
+        "name": "moving!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
@@ -87,7 +93,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -98,7 +104,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -120,10 +126,11 @@
       false,
       false,
       false,
+      null,
       false,
       true,
       null
     ]
   },
-  "hash": "071cda10cbbaa8d93909cbefa1bd844066798a6beaa4bdf3ed0ade905c76fc0e"
+  "hash": "d8558bf7170558907ad71f6342a169bc73e78e3b171ca34b2912a4cd830b9669"
 }

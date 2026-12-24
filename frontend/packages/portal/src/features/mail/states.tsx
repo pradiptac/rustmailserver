@@ -6,6 +6,7 @@ type Look = readonly [tone: Tone, text: string];
 function domainState(domain: Domain): Look {
   if (domain.status === "deleting") return ["neutral", "Being deleted"];
   if (domain.status === "suspended") return ["error", "Suspended"];
+  if (domain.moving) return ["info", "Being moved"];
   if (domain.name_taken) return ["error", "In use elsewhere"];
   if (domain.being_prepared) return ["info", "Being prepared"];
   if (domain.status === "pending") return ["info", "Prove ownership"];
@@ -26,6 +27,7 @@ function mailboxState(box: Mailbox): Look {
   if (box.status === "suspended") return ["error", "Suspended"];
   if (box.domain_suspended) return ["error", "Domain suspended"];
   if (box.access === "blocked" || box.access === "refused") return ["error", "Blocked"];
+  if (box.moving) return ["info", "Being moved"];
   if (box.status === "provisioning") return ["info", "Being created"];
   if (box.access === "no_sending") return ["warning", "Cannot send yet"];
   if (!box.allowed.sending) return ["neutral", "Receives only"];
@@ -35,6 +37,17 @@ function mailboxState(box: Mailbox): Look {
 export function MailboxBadge({ box }: { box: Mailbox }) {
   const [tone, text] = mailboxState(box);
   return <Badge tone={tone}>{text}</Badge>;
+}
+
+/** Why nothing can be changed for a while. What the API then refuses is switched off next to it. */
+export function MovingNote({ mailbox, suspend }: { mailbox?: boolean; suspend: boolean }) {
+  return (
+    <p className="alert alert-soft alert-info block">
+      {mailbox ? "The domain of this mailbox" : "This domain"} is being moved to another server, usually for less than an hour. Until then
+      nobody can sign in or send. No mail is lost, and afterwards everything is as before. Meanwhile{" "}
+      {mailbox ? "the mailbox" : "the domain and its mailboxes"} cannot be changed{suspend ? ", only suspended." : "."}
+    </p>
+  );
 }
 
 export const REASONS: Record<SuspensionReason, string> = {

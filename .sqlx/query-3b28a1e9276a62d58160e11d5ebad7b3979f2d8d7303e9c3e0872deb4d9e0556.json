@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,\n               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,\n               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,\n               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,\n               m.failures, m.last_error, m.next_run_at, m.comparison,\n               (m.next_run_at <= now()\n                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))\n                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w\n                                WHERE w.instance IS NOT NULL\n                                  AND w.seen_at > now() - make_interval(secs => $7)))\n                   AS \"waits_for_worker!\",\n               NOT (SELECT automatic FROM infrastructure.mail_zone) AS \"dns_by_hand!\"\n           FROM infrastructure.mail_moves m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)\n             AND ($3::text IS NULL OR m.status = $3)\n             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))\n             AND ($5::uuid IS NULL OR m.domain_id = $5)\n             AND ($6::uuid IS NULL OR m.id < $6)\n           ORDER BY m.id DESC LIMIT $8",
+  "query": "SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,\n               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,\n               m.status, m.redirected_at IS NOT NULL AS \"redirected!\", m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,\n               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,\n               m.failures, m.last_error, m.next_run_at, m.comparison,\n               (m.next_run_at <= now()\n                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))\n                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w\n                                WHERE w.instance IS NOT NULL\n                                  AND w.seen_at > now() - make_interval(secs => $7)))\n                   AS \"waits_for_worker!\",\n               NOT (SELECT automatic FROM infrastructure.mail_zone) AS \"dns_by_hand!\"\n           FROM infrastructure.mail_moves m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)\n             AND ($3::text IS NULL OR m.status = $3)\n             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))\n             AND ($5::uuid IS NULL OR m.domain_id = $5)\n             AND ($6::uuid IS NULL OR m.id < $6)\n             AND ($9::text IS NULL OR strpos(d.name, lower($9)) > 0)\n           ORDER BY m.id DESC LIMIT $8",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,12 @@
       },
       {
         "ordinal": 10,
+        "name": "redirected!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
         "name": "close_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -125,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "short_notice",
         "type_info": "Bool",
         "origin": {
@@ -136,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -147,7 +153,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "closed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +164,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "opened_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +175,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "clean_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -180,7 +186,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "ended_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -191,7 +197,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "cancel_reason",
         "type_info": "Text",
         "origin": {
@@ -202,7 +208,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "messages_found",
         "type_info": "Int8",
         "origin": {
@@ -213,7 +219,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "messages_copied",
         "type_info": "Int8",
         "origin": {
@@ -224,7 +230,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "failures",
         "type_info": "Int2",
         "origin": {
@@ -235,7 +241,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -246,7 +252,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -257,7 +263,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "comparison",
         "type_info": "Jsonb",
         "origin": {
@@ -268,13 +274,13 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "waits_for_worker!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "dns_by_hand!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -289,7 +295,8 @@
         "Uuid",
         "Uuid",
         "Float8",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
@@ -303,6 +310,7 @@
       false,
       false,
       false,
+      null,
       false,
       false,
       false,
@@ -321,5 +329,5 @@
       null
     ]
   },
-  "hash": "d8fa3d4ef74445e4541ae8ad10e1f48b252ca8549be3885cd61c83d04bc0bfb4"
+  "hash": "3b28a1e9276a62d58160e11d5ebad7b3979f2d8d7303e9c3e0872deb4d9e0556"
 }

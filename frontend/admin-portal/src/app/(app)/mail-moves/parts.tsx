@@ -19,10 +19,9 @@ export function StartWorker({ waiting }: { waiting: number }) {
         {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
       </p>
       <p>
-        It is normally off, because its keys open every mailbox. Run this command on the server of the platform, in the folder of the
-        platform. It ends by itself when no move needs it soon.
+        It is normally off, because its keys open every mailbox. It ends by itself when no move needs it soon.
       </p>
-      <CopyValue label="Command" value={COMMAND} />
+      <CopyValue label="Command on the development system, in the folder of the platform" value={COMMAND} />
     </div>
   );
 }

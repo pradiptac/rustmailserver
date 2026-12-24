@@ -12,7 +12,10 @@ mod view;
 mod work;
 
 pub use plan::{Drain, Drained, Left, NewMove};
-pub use view::{Compared, ItemKind, Move, MoveDetail, MoveFilter, MoveItemView, MoveStatus};
+pub use view::{
+    Compared, ItemKind, Move, MoveCounts, MoveDetail, MoveFilter, MoveItemView, MoveStatus,
+    MoveStep,
+};
 pub use work::{Pace, Worker};
 
 use std::sync::Arc;

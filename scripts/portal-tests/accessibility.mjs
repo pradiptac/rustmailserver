@@ -268,7 +268,7 @@ async function person(name, portal) {
     const { nodes, moves, domains } = world;
     for (const node of [nodes.testnew, nodes.testold, nodes.node01]) await visit(`/mail-nodes/${node}`);
     for (const move of Object.values(moves)) await visit(`/mail-moves/${move}`);
-    for (const domain of [domains.waiting, domains.movable]) await visit(`/domains/${domain}`);
+    for (const domain of [domains.waiting, domains.movable, domains.closed]) await visit(`/domains/${domain}`);
   }
   for (const link of [...details.values()].flat()) {
     await visit(link);

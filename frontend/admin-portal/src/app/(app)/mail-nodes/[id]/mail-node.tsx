@@ -5,13 +5,16 @@ import { Field, optional } from "@resellermail/portal/components/form";
 import { useNotice } from "@resellermail/portal/components/notice";
 import { useMe } from "@resellermail/portal/components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded } from "@resellermail/portal/components/ui";
+import { DataTable } from "@resellermail/portal/components/table";
 import { inGigabytes } from "@resellermail/portal/features/mail/parts";
+import { DomainBadge } from "@resellermail/portal/features/mail/states";
 import { api } from "@resellermail/portal/lib/api";
 import type { MailNode, MailNodeDrained, MailNodeStatus } from "@resellermail/portal/lib/api-types";
 import { bytes, number } from "@resellermail/portal/lib/format";
+import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { ApiFailure } from "@resellermail/portal/lib/session";
-import { useApi } from "@resellermail/portal/lib/use-api";
+import { useApi, useList } from "@resellermail/portal/lib/use-api";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -135,6 +138,8 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
         ]} />
       </Card>
 
+      {may(me, "domains:read") && <DomainsOn node={node} />}
+
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">Moves from and to this server</h2>
         <MovesTable list={moves} empty="No domain was moved from or to this server yet." />
@@ -188,6 +193,27 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
         </FormDialog>
       )}
     </>
+  );
+}
+
+/** Those that live there now, newest first. */
+function DomainsOn({ node }: { node: MailNode }) {
+  const list = useList("/api/v1/domains", { mail_node: node.id }, { refresh: () => 60_000 });
+  return (
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold">Domains on this server</h2>
+      <DataTable
+        list={list}
+        label="Domains on this server"
+        empty="There is no domain on this server."
+        columns={[
+          { header: "Domain", cell: (row) => <LinkTo to="domain" id={row.id}>{row.name}</LinkTo> },
+          { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
+          { header: "Status", cell: (row) => <DomainBadge domain={row} /> },
+          { header: "Mailboxes", right: true, cell: (row) => number(row.mailboxes) },
+        ]}
+      />
+    </section>
   );
 }
 

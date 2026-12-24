@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step,\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n           FROM mail.mailbox_details\n           WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (\n               SELECT c.id FROM customer.customers c\n               JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n               WHERE h.ancestor_id = $2))",
+  "query": "SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step,\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n               FROM mail.mailbox_details\n               WHERE ($1::text IS NULL OR state = $1)\n                 AND ($2::uuid IS NULL OR domain_id = $2)\n                 AND ($3::uuid IS NULL OR import_id = $3)\n                 AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR id < $5)\n               ORDER BY id DESC LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -269,6 +269,12 @@
       },
       {
         "ordinal": 24,
+        "name": "moving!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 25,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -276,10 +282,12 @@
     ],
     "parameters": {
       "Left": [
-        "Bool",
+        "Text",
         "Uuid",
         "Uuid",
-        "Uuid"
+        "Text",
+        "Uuid",
+        "Int8"
       ]
     },
     "nullable": [
@@ -307,8 +315,9 @@
       true,
       true,
       true,
+      null,
       null
     ]
   },
-  "hash": "5d00d9edc1a79ae8fb73e3523bb5cb69dc0e0a6ed1a9a01c4835e5bdd4784063"
+  "hash": "dc53b9a370e4b9e7ca99a1d589b46deaa438a981dc26812c4734f420bc766108"
 }

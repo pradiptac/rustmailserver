@@ -29,6 +29,11 @@ pub struct ListParams {
     search: Option<String>,
     /// Only active domains with a DNS record that is wrong.
     problems: Option<bool>,
+    /// Only domains that are proven and wait for a place.
+    being_prepared: Option<bool>,
+    /// The mail server they are on. Needs `mail-nodes:read`, which only the
+    /// platform has.
+    mail_node: Option<Uuid>,
 }
 
 /// Domains in your scope, newest first.
@@ -53,6 +58,8 @@ pub async fn list(
         reseller: params.reseller,
         search: params.search.filter(|text| !text.is_empty()),
         problems: params.problems.unwrap_or(false),
+        being_prepared: params.being_prepared.unwrap_or(false),
+        mail_node: params.mail_node,
     };
     let page = state.domains.list(&actor, &filter, page).await?;
     Ok(ListResponse {

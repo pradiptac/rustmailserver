@@ -145,7 +145,27 @@ async fn nothing_can_be_changed_while_a_domain_is_closed() {
     w.sql("UPDATE mail.domains SET suspension_reason = 'abuse'")
         .await;
     w.provision().await;
+    let paths = [
+        format!("/domains/{domain}"),
+        format!("/mailboxes/{anna}"),
+        "/domains".into(),
+        "/mailboxes".into(),
+        "/forwarders".into(),
+    ];
+    // For everyone, and without a word about servers.
+    let moving = async |expected: bool| {
+        for path in &paths {
+            for token in [&admin, &token] {
+                let reply = send(token, "GET", path, &Value::Null).await.expect(200);
+                let shown = reply.data();
+                let shown = shown.as_array().map_or(shown, |rows| &rows[0]);
+                assert_eq!(shown["moving"], expected, "{path}");
+            }
+        }
+    };
+    moving(false).await;
     w.sql("UPDATE mail.domains SET moving_since = now()").await;
+    moving(true).await;
     let state = "SELECT md5(string_agg(t, '|' ORDER BY t)) FROM (
         SELECT d::text FROM mail.domains d UNION ALL SELECT m::text FROM mail.mailboxes m
         UNION ALL SELECT f::text FROM mail.mail_forwarders f
@@ -1256,10 +1276,16 @@ async fn after_the_redirection_it_only_goes_forward() {
     let lab = Lab::new().await;
     lab.plan().await;
     let worker = lab.w.move_worker(&lab.servers, PATIENT);
-    lab.until(&worker, "redirecting").await;
     let fails = |method, error| {
         lab.servers.fails.lock().unwrap().insert(method, error);
     };
+    let step = async || {
+        let list = lab.send("GET", "/mail-moves", Value::Null).await;
+        list.expect(200).data()[0]["step"].clone()
+    };
+    assert_eq!(step().await, Value::Null);
+    lab.until(&worker, "redirecting").await;
+    assert_eq!(step().await, "redirect");
     for method in ["redirect", "settled", "copy", "compare", "finish_item"] {
         fails(method, MailError::Unavailable("down".into()));
         for expected in 1..=3_i16 {
@@ -1281,6 +1307,12 @@ async fn after_the_redirection_it_only_goes_forward() {
             .expect(200);
         assert_eq!(shown.data()[0]["last_error"], "unavailable");
         assert_eq!(shown.data()[0]["failures"], 3);
+        let expected = if method == "redirect" {
+            "redirect"
+        } else {
+            "compare"
+        };
+        assert_eq!(shown.data()[0]["step"], expected, "{method}");
         lab.servers.fails.lock().unwrap().clear();
         // One good step, so that the count begins again.
         if method == "finish_item" {
@@ -1304,7 +1336,19 @@ async fn after_the_redirection_it_only_goes_forward() {
         .sql("UPDATE infrastructure.mail_moves SET closed_at = now() - interval '9 hours'")
         .await;
     lab.until(&worker, "opened").await;
+    assert_eq!(step().await, Value::Null);
     lab.check().await;
+
+    let found = async |text: &str| {
+        let path = format!("/mail-moves?search={text}");
+        let list = lab.send("GET", &path, Value::Null).await.expect(200);
+        list.data().as_array().unwrap().len()
+    };
+    assert_eq!(found("XAMPLE.c").await, 1);
+    assert_eq!(found("").await, 1);
+    assert_eq!(found("other").await, 0);
+    // Signs that mean something to LIKE do not here.
+    assert_eq!(found("%25").await, 0);
 }
 
 /// A worker of the old server that began before the move and answers after it.

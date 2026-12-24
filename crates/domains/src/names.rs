@@ -584,6 +584,21 @@ pub struct MailNameFilter {
 }
 
 impl Domains {
+    /// How many entries `problems` finds in the list below.
+    pub async fn mail_name_problems(&self, actor: &Identity) -> Result<i64, DomainError> {
+        let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
+        let problems = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM infrastructure.mail_names m
+               WHERE $1 AND (m.state IS DISTINCT FROM 'verified' OR m.publish_error IS NOT NULL
+                             OR m.value IS NULL)"#,
+            tx.scope().filter().all
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(problems)
+    }
+
     /// Newest first.
     pub async fn mail_names(
         &self,

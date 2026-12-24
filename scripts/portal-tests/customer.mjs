@@ -373,15 +373,27 @@ step("staff without permissions see the dashboard and support");
     await go(`/domains/${world.domains.waiting}`);
     await page.getByText(/we are preparing the domain/).first().waitFor();
     assert.equal(await page.getByText("Step 1:").count(), 0, "the ownership is proven already");
-    const text = await page.locator("#content").innerText();
-    assert.doesNotMatch(text, /mail server|node01|testeast|no_server/i, "a customer reads about our servers");
-    await fits(page);
+    // Nothing about which servers there are.
+    const calm = async (words = /mail server|node01|testeast|no_server/i) => {
+      assert.doesNotMatch(await page.locator("#content").innerText(), words, "a customer reads about our servers");
+      await fits(page);
+    };
+    await calm();
     if (folder) await shoot(page, folder, "20-domain-being-prepared");
     await go(`/domains/${world.domains.closed}`);
-    await button("Delete").click();
-    await button("Delete domain", dialog).click();
-    await dialog.getByText(/This domain is being moved to another server until about/).waitFor();
-    await button("Cancel", dialog).click();
+    await page.getByText(/This domain is being moved to another server/).waitFor();
+    assert(await button("Delete").isDisabled());
+    await calm();
+    if (folder) await shoot(page, folder, "21-domain-being-moved");
+    await go("/mailboxes?search=priya@closed.servers");
+    await page.getByRole("link", { name: "priya@closed.servers.test" }).click();
+    await page.getByText(/The domain of this mailbox is being moved/).waitFor();
+    for (const name of ["Edit", "Set new password", "Delete"]) assert(await button(name).isDisabled(), name);
+    assert(await button("Suspend").isEnabled());
+    await calm(/node01|testeast/i);
+    await go("/forwarding?search=team@closed.servers");
+    await page.getByText("Its domain is being moved.").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Change|Delete) team@closed/ }).count(), 0);
   } finally {
     world.end();
   }

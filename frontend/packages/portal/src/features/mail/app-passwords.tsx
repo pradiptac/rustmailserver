@@ -51,7 +51,7 @@ export function AppPasswords({ box, changed }: { box: Mailbox; changed: (box: Ma
                   : data.checked_at && `As of ${dateTime(data.checked_at)}.`}
             </p>
             {data.items.length > 0 && !data.revoking && (
-              <button type="button" className="btn btn-outline btn-error btn-sm" onClick={() => setRevoking(true)}>
+              <button type="button" className="btn btn-outline btn-error btn-sm" disabled={box.moving} onClick={() => setRevoking(true)}>
                 Revoke all
               </button>
             )}

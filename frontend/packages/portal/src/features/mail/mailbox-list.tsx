@@ -62,7 +62,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
       search: filters.get(name),
       status: filters.choice(state, STATUS.map(([value]) => value)),
     },
-    { refresh: (rows) => (rows.some((row) => row.pending) ? 3000 : null) },
+    { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
   const filtered = Boolean(filters.get(name) || filters.get(state) || importOf || (chosenDomain && !domain));
 

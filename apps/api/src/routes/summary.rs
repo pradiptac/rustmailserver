@@ -1,5 +1,6 @@
 use axum::extract::State;
 use resellermail_api_common::{ApiError, ApiResponse};
+use resellermail_mail_moves::MoveCounts;
 use resellermail_nodes::{MailNode, NodeState, NodeStatus};
 use resellermail_rbac::Permission;
 use resellermail_tenants::{SearchHits, Summary};
@@ -46,12 +47,23 @@ impl From<Vec<MailNode>> for MailNodeCounts {
     }
 }
 
+/// Entries of the platform in its own DNS zone.
+#[derive(Serialize, ToSchema)]
+pub struct MailNameCounts {
+    /// Not right, or not checked yet.
+    problems: i64,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct Dashboard {
     #[serde(flatten)]
     summary: Summary,
     /// Only for the platform.
     mail_nodes: Option<MailNodeCounts>,
+    /// Only for the platform.
+    mail_moves: Option<MoveCounts>,
+    /// Only for the platform.
+    mail_names: Option<MailNameCounts>,
 }
 
 /// Figures of everything in your scope, for the first page of a portal.
@@ -65,16 +77,23 @@ pub async fn get(
 ) -> Result<ApiResponse<Dashboard>> {
     let who = actor.user_id.to_string();
     state.limits.check(limits::SUMMARY, &who).await?;
-    let mail_nodes = if actor.has(Permission::MailNodesRead) {
-        Some(state.nodes.list(&actor).await?.into())
+    let (mail_nodes, mail_moves, mail_names) = if actor.has(Permission::MailNodesRead) {
+        let problems = state.domains.mail_name_problems(&actor).await?;
+        (
+            Some(state.nodes.list(&actor).await?.into()),
+            Some(state.moves.counts(&actor).await?),
+            Some(MailNameCounts { problems }),
+        )
     } else {
-        None
+        (None, None, None)
     };
     let summary = state.tenants.summary(&actor).await?;
     Ok(ApiResponse {
         data: Dashboard {
             summary,
             mail_nodes,
+            mail_moves,
+            mail_names,
         },
     })
 }

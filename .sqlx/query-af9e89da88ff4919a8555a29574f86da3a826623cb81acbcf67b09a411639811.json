@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE m.status = 'planned') AS \"planned!\",\n                   count(*) FILTER (WHERE m.status IN ('copying', 'closing', 'redirecting'))\n                       AS \"running!\",\n                   count(*) FILTER (WHERE m.next_run_at <= now() AND NOT EXISTS (\n                       SELECT 1 FROM infrastructure.move_worker w\n                       WHERE w.instance IS NOT NULL\n                         AND w.seen_at > now() - make_interval(secs => $2)))\n                       AS \"waiting_for_worker!\"\n               FROM infrastructure.mail_moves m\n               WHERE $1 AND (m.ended_at IS NULL\n                             OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "planned!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "running!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "waiting_for_worker!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "af9e89da88ff4919a8555a29574f86da3a826623cb81acbcf67b09a411639811"
+}

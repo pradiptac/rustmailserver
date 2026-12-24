@@ -133,6 +133,21 @@ try {
   await page.locator("aside").getByRole("link", { name: "Status" }).click();
   await heading("System status");
   await page.getByText("All services are running").waitFor();
+  // Not while a mail server is down, in maintenance or not checked. The answer is made up.
+  for (const [state, title] of [["down", "1 mail server is down"], ["unknown", "1 mail server was not checked lately"], ["maintenance", "1 mail server is in maintenance"]]) {
+    await page.route("**/api/v1/summary", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.mail_nodes = { up: 1, down: 0, unknown: 0, maintenance: 0, new: 0, [state]: 1 };
+      await route.fulfill({ response, json: body });
+    });
+    await button("Check again").click();
+    await page.getByRole("status").getByText(title).waitFor();
+    assert.equal(await page.getByText("All services are running").count(), 0, state);
+    await page.unrouteAll();
+  }
+  await button("Check again").click();
+  await page.getByText("All services are running").waitFor();
   await shot("status");
   step("sign-in with password and setup of two-step sign-in, keyboard only");
 

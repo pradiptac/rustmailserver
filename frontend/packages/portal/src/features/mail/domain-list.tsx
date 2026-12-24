@@ -21,6 +21,7 @@ import { DomainBadge } from "./states";
 
 const STATUS = [
   ["pending", "Not set up yet"],
+  ["being_prepared", "Being prepared"],
   ["verified", "Being set up"],
   ["active", "In use"],
   ["suspended", "Suspended"],
@@ -33,16 +34,18 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
   const filters = useFilters();
   const [adding, setAdding] = useState(false);
   const [name, state] = section ? ["domain-search", "domain-status"] : ["search", "status"];
+  const status = filters.choice(state, STATUS.map(([value]) => value));
   const list = useList(
     "/api/v1/domains",
     {
       customer,
       reseller,
       search: filters.get(name),
-      status: filters.choice(state, STATUS.map(([value]) => value)),
+      status: status === "being_prepared" ? undefined : status,
+      being_prepared: status === "being_prepared" || undefined,
       problems: filters.get(state) === "problems" || undefined,
     },
-    { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : rows.some((row) => row.being_prepared) ? 15_000 : null) },
+    { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : rows.some((row) => row.being_prepared || row.moving) ? 15_000 : null) },
   );
   const add = manage && (
     <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>

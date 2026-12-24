@@ -292,6 +292,10 @@ step("the test customer is closed again");
     await page.getByText(/we are preparing the domain/).first().waitFor();
     assert.doesNotMatch(await page.locator("#content").innerText(), /mail server|node01|testeast|no_server/i);
     await fits(page);
+    await go(page, `/domains/${world.domains.closed}`);
+    await page.getByText(/This domain is being moved to another server/).waitFor();
+    assert(await button(page, "Delete").isDisabled() && await button(page, "Suspend").isEnabled());
+    assert.doesNotMatch(await page.locator("#content").innerText(), /node01|testeast/i);
   } finally {
     world.end();
   }

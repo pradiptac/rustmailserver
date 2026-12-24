@@ -256,6 +256,9 @@ pub struct Mailbox {
     pub two_step: Option<bool>,
     /// Mail for the whole domain is stopped.
     pub domain_suspended: bool,
+    /// The domain is closed for up to an hour while it is moved to another server.
+    /// Nobody can sign in, and all changes except suspending answer 409.
+    pub moving: bool,
     /// The mail server does not have the latest change yet.
     pub pending: bool,
     pub suspension_reason: Option<SuspensionReason>,

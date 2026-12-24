@@ -164,7 +164,9 @@ export function AddressField({ label, domains, fixed, error }: {
             <span className="flex min-w-40 flex-1 items-center gap-2">
               <span aria-hidden>@</span>
               <select name="at" aria-label="Domain" className="select min-w-0 flex-1">
-                {rows.map((row) => <option key={row.id}>{row.name}</option>)}
+                {rows.map((row) => (
+                  <option key={row.id} value={row.name} disabled={row.moving}>{row.name}{row.moving && " (being moved)"}</option>
+                ))}
               </select>
             </span>
           )}

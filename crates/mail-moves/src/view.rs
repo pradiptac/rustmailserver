@@ -58,6 +58,30 @@ impl MoveStatus {
     }
 }
 
+/// What a move does while it is `redirecting`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = MailMoveStep)]
+pub enum MoveStep {
+    /// The new server takes the mail for the domain, and the old one passes on
+    /// what still arrives there.
+    Redirect,
+    /// Everything on both servers is compared, and what differs copied again.
+    Compare,
+}
+
+/// How many moves there are, for the first page of the portal.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMoveCounts)]
+pub struct MoveCounts {
+    /// Nothing happened yet.
+    pub planned: i64,
+    /// Being copied, compared or redirected.
+    pub running: i64,
+    /// Moves with `waits_for_worker`, whatever their status is.
+    pub waiting_for_worker: i64,
+}
+
 /// A mail server in a move.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = MailMoveNode)]
@@ -77,6 +101,8 @@ pub struct Move {
     pub source: MoveNode,
     pub target: MoveNode,
     pub status: MoveStatus,
+    /// Only while the status is `redirecting`.
+    pub step: Option<MoveStep>,
     /// When the mailboxes are closed, as the customer was told.
     #[serde(with = "time::serde::rfc3339")]
     pub close_at: OffsetDateTime,
@@ -184,6 +210,8 @@ pub struct MoveFilter {
     /// Old or new server.
     pub node: Option<Uuid>,
     pub domain: Option<Uuid>,
+    /// Part of the name of the domain.
+    pub search: Option<String>,
 }
 
 struct Row {
@@ -197,6 +225,7 @@ struct Row {
     target_node_id: Uuid,
     target_name: String,
     status: String,
+    redirected: bool,
     close_at: OffsetDateTime,
     short_notice: bool,
     created_at: OffsetDateTime,
@@ -218,6 +247,12 @@ struct Row {
 impl TryFrom<Row> for Move {
     type Error = MoveError;
     fn try_from(row: Row) -> Result<Self, MoveError> {
+        let status = MoveStatus::parse(&row.status)?;
+        let step = if row.redirected {
+            MoveStep::Compare
+        } else {
+            MoveStep::Redirect
+        };
         Ok(Self {
             id: row.id,
             domain: row.domain_id,
@@ -232,7 +267,8 @@ impl TryFrom<Row> for Move {
                 id: row.target_node_id,
                 name: row.target_name,
             },
-            status: MoveStatus::parse(&row.status)?,
+            status,
+            step: (status == MoveStatus::Redirecting).then_some(step),
             close_at: row.close_at,
             short_notice: row.short_notice,
             created_at: row.created_at,
@@ -271,7 +307,7 @@ async fn select(
         Row,
         r#"SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,
                m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,
-               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,
+               m.status, m.redirected_at IS NOT NULL AS "redirected!", m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,
                m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,
                m.failures, m.last_error, m.next_run_at, m.comparison,
                (m.next_run_at <= now()
@@ -291,6 +327,7 @@ async fn select(
              AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))
              AND ($5::uuid IS NULL OR m.domain_id = $5)
              AND ($6::uuid IS NULL OR m.id < $6)
+             AND ($9::text IS NULL OR strpos(d.name, lower($9)) > 0)
            ORDER BY m.id DESC LIMIT $8"#,
         all,
         id,
@@ -300,6 +337,7 @@ async fn select(
         page.before,
         SILENCE_SECONDS,
         page.limit + 1,
+        filter.search.as_deref(),
     )
     .fetch_all(tx.conn())
     .await
@@ -369,6 +407,31 @@ impl Moves {
             .map(Move::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Page::from_rows(rows, limit, |found| found.id))
+    }
+
+    pub async fn counts(&self, actor: &Identity) -> Result<MoveCounts, MoveError> {
+        let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
+        // The last one as in the list above.
+        let counts = sqlx::query_as!(
+            MoveCounts,
+            r#"SELECT count(*) FILTER (WHERE m.status = 'planned') AS "planned!",
+                   count(*) FILTER (WHERE m.status IN ('copying', 'closing', 'redirecting'))
+                       AS "running!",
+                   count(*) FILTER (WHERE m.next_run_at <= now() AND NOT EXISTS (
+                       SELECT 1 FROM infrastructure.move_worker w
+                       WHERE w.instance IS NOT NULL
+                         AND w.seen_at > now() - make_interval(secs => $2)))
+                       AS "waiting_for_worker!"
+               FROM infrastructure.mail_moves m
+               WHERE $1 AND (m.ended_at IS NULL
+                             OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))"#,
+            tx.scope().filter().all,
+            SILENCE_SECONDS
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(counts)
     }
 
     pub async fn get(&self, actor: &Identity, id: Uuid) -> Result<MoveDetail, MoveError> {

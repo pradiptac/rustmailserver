@@ -61,10 +61,12 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 ## Admin portal
 
 - **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step sign-in.
-- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down or wait to be put into use.
-- **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use. Only a super admin has the buttons (`mail-nodes:manage`).
-- **Moves:** plan the move of one domain, or empty a server. The page of a move shows eight steps, the progress of the copy and the comparison. Times are those of the browser's time zone. While a move waits for the move worker, the page shows the command that starts it.
+- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown.
+- **Status page:** its headline only says that all is well if every mail server in use runs as well. A server that is down, not checked lately or in maintenance changes it, and so does a failure to read them. Until everything is read, the page shows that it is loading.
+- **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use, and the domains on it. Only a super admin has the buttons (`mail-nodes:manage`).
+- **Moves:** plan the move of one domain, or empty a server. The page of a move shows eight steps, the progress of the copy and the comparison. Times are those of the browser's time zone. While a move waits for the move worker, the page shows the command of the development system that starts it, and says that it is only that.
 - **DNS entries:** the names of the platform's own zone. If a person keeps the zone, entries to make or change come first, with their values to copy.
+- **A domain that is closed for its move** is "Being moved" in every portal, also its mailboxes and forwarding addresses. A sentence at the top says why, and the buttons for what the API would refuse are switched off. Suspending and checking the DNS stay. No server is named.
 - **A domain without a place** on a mail server is "being prepared" in every portal. Only the admin portal says why, and names servers at all.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
 - **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.

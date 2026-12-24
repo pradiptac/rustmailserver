@@ -126,6 +126,9 @@ pub struct Domain {
     /// Ownership is proven, and the platform still has to find a place for the
     /// domain. Its owner has nothing to do.
     pub being_prepared: bool,
+    /// Closed for up to an hour while it is moved to another server. Nobody can
+    /// sign in, and all changes except suspending answer 409.
+    pub moving: bool,
     pub suspension_reason: Option<SuspensionReason>,
     /// How many mailboxes it has, also deleted ones that still have their mail.
     pub mailboxes: i64,

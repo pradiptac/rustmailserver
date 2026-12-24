@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM infrastructure.mail_names m\n               WHERE $1 AND (m.state IS DISTINCT FROM 'verified' OR m.publish_error IS NOT NULL\n                             OR m.value IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "586cc622403203cefa98a0cf5c741d2feb927b3d559b3da966b97083aee3863f"
+}

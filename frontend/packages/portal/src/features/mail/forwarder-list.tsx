@@ -30,7 +30,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
   const list = useList(
     "/api/v1/forwarders",
     { customer, reseller, domain, search: filters.get(name) },
-    { refresh: (rows) => (rows.some((row) => row.pending || row.status === "deleting") ? 3000 : null) },
+    { refresh: (rows) => (rows.some((row) => row.moving) ? 15_000 : rows.some((row) => row.pending || row.status === "deleting") ? 3000 : null) },
   );
   const close = () => setOpen(null);
 
@@ -73,7 +73,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
                 header: "Actions",
                 actions: true,
                 cell: (row) =>
-                  row.status === "active" && (
+                  row.status === "active" && !row.moving && (
                     <span className="flex justify-end gap-1">
                       <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Change ${row.address}`} onClick={() => setOpen({ edit: row })}>
                         <Pencil className="size-4" aria-hidden />
@@ -134,6 +134,14 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
 
 function State({ forwarder }: { forwarder: Forwarder }) {
   if (forwarder.status === "deleting") return <Badge>Being deleted</Badge>;
+  if (forwarder.moving) {
+    return (
+      <span className="block space-y-1">
+        <Badge tone="info">Being moved</Badge>
+        <span className="block text-sm">Its domain is being moved. It can be changed again afterwards.</span>
+      </span>
+    );
+  }
   // The only fault that whoever set it up can correct.
   if (forwarder.last_error === "invalid_input") {
     return (

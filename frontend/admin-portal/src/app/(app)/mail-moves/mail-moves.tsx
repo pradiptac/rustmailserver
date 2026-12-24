@@ -1,7 +1,7 @@
 "use client";
 
 import { useMe } from "@resellermail/portal/components/shell";
-import { FilterBar, SelectFilter } from "@resellermail/portal/components/table";
+import { FilterBar, SearchFilter, SelectFilter } from "@resellermail/portal/components/table";
 import { PageHeader } from "@resellermail/portal/components/ui";
 import { may } from "@resellermail/portal/lib/roles";
 import { useApi } from "@resellermail/portal/lib/use-api";
@@ -22,8 +22,8 @@ export function MailMoves() {
   // From the address, which can contain anything.
   const id = (name: string) => [filters.get(name)].find((value) => value && ID.test(value));
   const domain = id("domain");
-  const list = useMoves({ status: filters.choice("status", STATUSES), node: id("node"), domain });
-  const filtered = filters.get("status") ?? filters.get("node") ?? domain;
+  const list = useMoves({ search: filters.get("search"), status: filters.choice("status", STATUSES), node: id("node"), domain });
+  const filtered = filters.get("search") ?? filters.get("status") ?? filters.get("node") ?? domain;
   return (
     <>
       <PageHeader title="Moves" hint="Domains that go from one mail server to another. Nothing changes for their owners, except an announced break of up to an hour.">
@@ -35,6 +35,7 @@ export function MailMoves() {
         )}
       </PageHeader>
       <FilterBar>
+        <SearchFilter filters={filters} label="Search domains" />
         <SelectFilter filters={filters} name="status" label="Status" options={STATUSES.map((status) => [status, MOVE_STATUS[status][1]])} />
         <SelectFilter filters={filters} name="node" label="Server" options={(nodes.data ?? []).map((node) => [node.id, node.name])} />
         {domain && (

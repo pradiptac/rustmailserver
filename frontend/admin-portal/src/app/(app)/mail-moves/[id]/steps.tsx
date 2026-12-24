@@ -21,7 +21,9 @@ function Progress({ move }: { move: Move }) {
 /** The way of a domain to its new server. */
 export function Steps({ move }: { move: Move }) {
   const { source, target } = move;
-  const [first, last] = AT[move.status];
+  // The API knows which of the two it is.
+  const exact = move.step && { redirect: 4, compare: 5 }[move.step];
+  const [first, last] = exact ? [exact, exact] : AT[move.status];
   const steps = [
     {
       title: `Prepare ${target.name}`,

@@ -66,6 +66,7 @@ struct Row {
     server_work: bool,
     last_error: Option<String>,
     domain_suspended: bool,
+    moving: bool,
     access: String,
     aliases: Vec<String>,
     allow_imap: bool,
@@ -95,6 +96,7 @@ impl Row {
             },
             two_step: self.two_step,
             domain_suspended: self.domain_suspended,
+            moving: self.moving,
             pending: self.server_work,
             suspension_reason: self
                 .suspension_reason
@@ -125,6 +127,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step,
+               (SELECT d.moving_since IS NOT NULL FROM mail.domains d
+                WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
            FROM mail.mailbox_details
@@ -162,6 +166,8 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step,
+               (SELECT d.moving_since IS NOT NULL FROM mail.domains d
+                WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
                FROM mail.mailbox_details
@@ -201,6 +207,8 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step,
+               (SELECT d.moving_since IS NOT NULL FROM mail.domains d
+                WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
                 WHERE c.id = customer_id) AS "customer_name!"
         FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (

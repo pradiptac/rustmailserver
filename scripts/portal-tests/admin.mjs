@@ -12,7 +12,7 @@ import path from "node:path";
 import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
-import { manyServers, setZone, ZONE } from "./servers.mjs";
+import { manyServers, setZone, sql, ZONE } from "./servers.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
@@ -372,6 +372,20 @@ async function several({ nodes, domains, moves }) {
   await page.getByRole("link", { name: /1 mail server is new/ }).waitFor();
   await go("/status");
   await seen(/1 new, not in use yet/);
+  // One server with mail is down, so the headline must not say that all is well.
+  await page.getByRole("status").getByText("1 mail server is down").waitFor();
+  assert.equal(await page.getByText("All services are running").count(), 0);
+  await seen("3 domains are being moved; 1 move waits for the move worker");
+  await seen("2 entries are not right or not checked yet");
+  await go("/");
+  for (const [name, target] of [
+    ["1 move waits for the move worker", "/mail-moves"], ["2 DNS entries of the platform are not right", "/mail-names"],
+    ["1 domain waits for a mail server with room", "/domains?status=being_prepared"],
+  ]) assert((await page.getByRole("link", { name }).getAttribute("href")).endsWith(target), name);
+  await page.getByRole("link", { name: "1 domain waits for a mail server with room" }).click();
+  await row("waiting.servers.test").waitFor();
+  assert.equal(await page.locator("tbody > tr").count(), 1);
+  step("dashboard and status name servers, moves and entries that need somebody");
 
   // --- mail servers ---
   await go("/mail-nodes");
@@ -424,6 +438,9 @@ async function several({ nodes, domains, moves }) {
   step("a new server is checked, described, put into use, maintained, emptied and removed");
 
   await go(`/mail-nodes/${nodes.testold}`);
+  const held = page.getByRole("region", { name: "Domains on this server" });
+  await held.getByRole("link", { name: "oldnames.servers.test" }).waitFor();
+  assert.equal(await held.locator("tbody > tr").count(), 3);
   await button("Remove").click();
   await dialog.getByRole("button", { name: "Remove server" }).click();
   await dialog.getByText("There are still domains on this server. Move them away first.").waitFor();
@@ -451,11 +468,25 @@ async function several({ nodes, domains, moves }) {
   step("a domain without a place is being prepared, and its server can be chosen");
 
   await go(`/domains/${domains.closed}`);
+  await seen("This domain is being moved to another server");
+  assert(await button("Delete").isDisabled() && await button("Set them at Cloudflare").isDisabled());
+  assert(await button("Suspend").isEnabled(), "suspending is always possible");
+  // Opened just before the domain was closed: the API refuses, and the dialog says why.
+  await go(`/domains/${domains.movable}`);
   await button("Delete").click();
+  sql(`UPDATE mail.domains SET moving_since = now() WHERE id = '${domains.movable}'`);
   await dialog.getByRole("button", { name: "Delete domain" }).click();
   await dialog.getByText(/This domain is being moved to another server until about \d\d:\d\d UTC/).waitFor();
+  sql(`UPDATE mail.domains SET moving_since = NULL WHERE id = '${domains.movable}'`);
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  step("a domain that is closed for its move says so when somebody changes it");
+  await go(`/mailboxes?domain=${domains.closed}`);
+  await row("priya@closed.servers.test").getByText("Being moved").waitFor();
+  await page.getByRole("link", { name: "priya@closed.servers.test" }).click();
+  await seen("The domain of this mailbox is being moved to another server");
+  for (const name of ["Edit", "Set new password", "Delete"]) assert(await button(name).isDisabled(), name);
+  assert(await button("Suspend").isEnabled());
+  assert.equal(await button("Add alias").count(), 0);
+  step("a domain that is closed for its move says so, offers only what works, and explains a refusal");
 
   // --- plan, change, cancel ---
   await go(`/domains/${domains.oldnames}`);
@@ -512,7 +543,7 @@ async function several({ nodes, domains, moves }) {
     ["planned", "Planned", ["A move waits for the move worker.", "--profile moves up move-worker", "Prepare testeast"], ["Change time", "Cancel move"]],
     ["copying", "Being copied", ["Copy the mail (now)", "2,900 of 4,210 messages are copied."], ["Change time", "Cancel move"]],
     ["closing", "Closed, last copy", ["The last step failed 2 times in a row.", "A mail server did not answer.", "Copy the rest (now)"], ["Cancel move"]],
-    ["redirecting", "Closed, being compared", ["From here on the move only goes forward", "Not equal yet"], []],
+    ["redirecting", "Closed, being compared", ["From here on the move only goes forward", "Not equal yet", "Compare (now)"], []],
     ["opened", "Open on the new server", ["Change the DNS entry of the domain now", "There now: 198.51.100.9", "Everything agrees"], []],
     ["finished", "Finished", ["Everything agrees"], []],
     ["cancelled", "Cancelled", ["The last copy took longer than an hour."], []],
@@ -535,7 +566,10 @@ async function several({ nodes, domains, moves }) {
   await row("copying.servers.test").waitFor();
   await go("/mail-moves?status=nonsense&node=nonsense");
   await row("copying.servers.test").waitFor();
-  step("moves are filtered by status, server and domain");
+  await page.getByRole("searchbox", { name: "Search domains" }).fill("closing.serv");
+  await row("copying.servers.test").waitFor({ state: "detached" });
+  await row("closing.servers.test").waitFor();
+  step("moves are filtered by status, server and domain, and searched");
 
   // --- empty a server ---
   await go(`/mail-nodes/${nodes.testold}`);

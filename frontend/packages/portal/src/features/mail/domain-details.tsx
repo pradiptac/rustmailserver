@@ -17,7 +17,7 @@ import { useApi } from "../../lib/use-api";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord } from "./dns-records";
 import { useIsCustomer } from "./parts";
-import { DomainBadge, REASONS } from "./states";
+import { DomainBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
 
 export type DomainDetail = Data<"/api/v1/domains/{id}">;
@@ -71,7 +71,7 @@ export function DomainDetails({ id, place }: { id: string; place?: Place }) {
   const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
   const domain = useApi("/api/v1/domains/{id}", { path: { id } }, (data) => {
     if (waitingFrom === state(data) || data.status === "verified" || data.status === "deleting") return 2000;
-    return !data.being_prepared && data.records.every((record) => record.state === "verified") ? null : 15_000;
+    return !data.being_prepared && !data.moving && data.records.every((record) => record.state === "verified") ? null : 15_000;
   });
   // A check can take long or fail; the page then goes on as usual.
   useEffect(() => {
@@ -133,13 +133,14 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
         )}
         {manage && !own && domain.suspension_reason && (
-          <button type="button" className="btn btn-sm" onClick={() => setOpen("restore")}>Restore</button>
+          <button type="button" className="btn btn-sm" disabled={domain.moving} onClick={() => setOpen("restore")}>Restore</button>
         )}
         {manage && domain.status !== "deleting" && (
-          <button type="button" className="btn btn-outline btn-error btn-sm" onClick={() => setOpen("delete")}>Delete</button>
+          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={domain.moving} onClick={() => setOpen("delete")}>Delete</button>
         )}
       </DetailHeader>
 
+      {domain.moving && domain.status !== "deleting" && <MovingNote suspend={manage && !own} />}
       <Situation domain={domain} />
       {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && <Steps domain={domain} />}
 
@@ -268,7 +269,7 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
           {checking ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
           Check again
         </button>
-        <button type="button" className="btn btn-sm" onClick={cloudflare}>
+        <button type="button" className="btn btn-sm" disabled={domain.moving} onClick={cloudflare}>
           <Cloud className="size-4" aria-hidden />
           Set them at Cloudflare
         </button>
@@ -321,7 +322,8 @@ function Situation({ domain }: { domain: DomainDetail }) {
       </p>
     );
   }
-  if (domain.status !== "active") return null;
+  // Being moved: the sentence about that says all there is to say.
+  if (domain.status !== "active" || domain.moving) return null;
   if (!domain.sending_since) {
     return (
       <p className="alert alert-soft alert-info block">

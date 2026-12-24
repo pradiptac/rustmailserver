@@ -7,8 +7,9 @@ import { useApi } from "@resellermail/portal/lib/use-api";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert } from "@resellermail/portal/components/form";
-import { PageHeader } from "@resellermail/portal/components/ui";
+import { Loading, PageHeader } from "@resellermail/portal/components/ui";
 import { call, errorText } from "@resellermail/portal/lib/session";
+import type { Dashboard } from "@resellermail/portal/lib/api-types";
 import type { ComponentStatus, PlatformHealth } from "@resellermail/portal/server/health";
 
 const SECONDS = 15;
@@ -19,7 +20,10 @@ const COMPONENTS: Record<string, { name: string; purpose: string }> = {
   redis: { name: "Redis", purpose: "Cache, job coordination and rate limits" },
 };
 
-function summary(health: PlatformHealth) {
+const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
+
+/** The worst that is known. `nodes` is null if they could not be read, and absent for who may not see them. */
+function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undefined) {
   if (!health.reachable) {
     return {
       tone: "alert-error",
@@ -30,13 +34,38 @@ function summary(health: PlatformHealth) {
   const down = Object.entries(health.components)
     .filter(([, status]) => status === "down")
     .map(([id]) => COMPONENTS[id]?.name ?? id);
-  return health.status === "up"
-    ? { tone: "alert-success", title: "All services are running", detail: null }
-    : {
-        tone: "alert-error",
-        title: `Not responding: ${down.join(", ")}`,
-        detail: "Some operations will fail until this is resolved.",
-      };
+  if (health.status !== "up") {
+    return {
+      tone: "alert-error",
+      title: `Not responding: ${down.join(", ")}`,
+      detail: "Some operations will fail until this is resolved.",
+    };
+  }
+  if (nodes === null) {
+    return { tone: "alert-warning", title: "The state of the mail servers is not known", detail: "All other services are running." };
+  }
+  if (nodes?.down) {
+    return {
+      tone: "alert-error",
+      title: some(nodes.down, "mail server is down", "mail servers are down"),
+      detail: "Their mailboxes cannot be reached. All other services are running.",
+    };
+  }
+  if (nodes?.unknown) {
+    return {
+      tone: "alert-warning",
+      title: some(nodes.unknown, "mail server was not checked lately", "mail servers were not checked lately"),
+      detail: "The monitoring may have stopped. All other services are running.",
+    };
+  }
+  if (nodes?.maintenance) {
+    return {
+      tone: "alert-info",
+      title: some(nodes.maintenance, "mail server is in maintenance", "mail servers are in maintenance"),
+      detail: "Mailboxes there may not be reachable, and nobody is warned. All other services are running.",
+    };
+  }
+  return { tone: "alert-success", title: "All services are running", detail: null };
 }
 
 function StatusBadge({ status }: { status: ComponentStatus }) {
@@ -47,35 +76,58 @@ function StatusBadge({ status }: { status: ComponentStatus }) {
   );
 }
 
-/** The servers that customers use, and how many of them the checks found. */
-function MailServers() {
-  const summary = useApi("/api/v1/summary", {}, () => 60_000);
-  const nodes = summary.data?.mail_nodes;
+/** What customers' mail depends on. Moves and DNS entries only appear when there is something to say. */
+function Mail({ figures: { mail_nodes: nodes, mail_moves: moves, mail_names: names } }: { figures: Dashboard }) {
   if (!nodes) return null;
   const { up, down, unknown, maintenance, new: fresh } = nodes;
-  const more = [
-    unknown > 0 && `${number(unknown)} not checked lately`,
-    maintenance > 0 && `${number(maintenance)} in maintenance`,
-    fresh > 0 && `${number(fresh)} new, not in use yet`,
-  ].filter(Boolean);
-  const [tone, text] = down > 0 ? ["badge-error", `${number(down)} down`] : unknown > 0 ? ["badge-warning", "Unknown"] : ["badge-success", "Running"];
+  const used = up + down + unknown;
+  const list = (parts: (string | false)[]) => parts.filter(Boolean).join("; ");
+  const rows = [
+    {
+      name: "Mail servers",
+      href: "/mail-nodes",
+      text: list([
+        `${number(up)} of ${number(used)} ${up === 1 ? "runs" : "run"}`,
+        unknown > 0 && `${number(unknown)} not checked lately`,
+        maintenance > 0 && `${number(maintenance)} in maintenance`,
+        fresh > 0 && `${number(fresh)} new, not in use yet`,
+      ]),
+      badge: down > 0 ? ["badge-error", `${number(down)} down`] : unknown > 0 ? ["badge-warning", "Unknown"] : used > 0 && ["badge-success", "Running"],
+    },
+    moves && moves.running + moves.waiting_for_worker > 0 && {
+      name: "Moves",
+      href: "/mail-moves",
+      text: list([
+        moves.running > 0 && some(moves.running, "domain is being moved", "domains are being moved"),
+        moves.waiting_for_worker > 0 && some(moves.waiting_for_worker, "move waits for the move worker", "moves wait for the move worker"),
+      ]),
+      badge: moves.waiting_for_worker > 0 ? ["badge-warning", "Waiting"] : ["badge-info", "Running"],
+    },
+    names && names.problems > 0 && {
+      name: "DNS entries",
+      href: "/mail-names",
+      text: some(names.problems, "entry is not right or not checked yet", "entries are not right or not checked yet"),
+      badge: ["badge-warning", "Look at them"],
+    },
+  ].filter((row) => !!row);
   return (
     <ul className="list rounded-box border border-base-300 bg-base-100">
-      <li className="list-row items-center">
-        <div className="list-col-grow">
-          <p className="font-medium"><Link href="/mail-nodes" className="link link-hover">Mail servers</Link></p>
-          <p className="text-sm text-base-content/75">
-            {number(up)} of {number(up + down + unknown)} {up === 1 ? "runs" : "run"}{more.length > 0 && `; ${more.join(", ")}`}
-          </p>
-        </div>
-        {up + down + unknown > 0 && <span className={`badge badge-soft ${tone}`}>{text}</span>}
-      </li>
+      {rows.map(({ name, href, text, badge }) => (
+        <li key={name} className="list-row items-center">
+          <div className="list-col-grow">
+            <p className="font-medium"><Link href={href} className="link link-hover">{name}</Link></p>
+            <p className="text-sm text-base-content/75">{text}</p>
+          </div>
+          {badge && <span className={`badge badge-soft ${badge[0]}`}>{badge[1]}</span>}
+        </li>
+      ))}
     </ul>
   );
 }
 
 export function Status() {
   const mail = may(useMe(), "mail-nodes:read");
+  const figures = useApi("/api/v1/summary", mail ? {} : null, () => 30_000);
   const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -102,17 +154,21 @@ export function Status() {
   const rows: [string, ComponentStatus][] = health?.reachable
     ? [["api", "up"], ...Object.entries(health.components)]
     : [];
-  const result = health && summary(health);
+  // Without the mail servers nobody can say that all is well.
+  const complete = !mail || figures.data || figures.error || health?.reachable === false;
+  const nodes = mail ? (figures.data?.mail_nodes ?? null) : undefined;
+  const result = health && complete ? headline(health, figures.error ? null : nodes) : null;
   return (
     <>
       <PageHeader title="System status">
-        <button type="button" className="btn btn-sm btn-outline" onClick={() => void load()}>
+        <button type="button" className="btn btn-sm btn-outline" onClick={() => { void load(); void figures.reload(); }}>
           Check again
         </button>
       </PageHeader>
       {error && (
         <ErrorAlert>{error}</ErrorAlert>
       )}
+      {!result && !error && <Loading />}
       <div role="status" className={result ? `alert alert-soft ${result.tone}` : ""}>
         {result && (
           <div>
@@ -134,7 +190,7 @@ export function Status() {
           ))}
         </ul>
       )}
-      {mail && <MailServers />}
+      {figures.data && <Mail figures={figures.data} />}
     </>
   );
 }

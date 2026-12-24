@@ -2529,6 +2529,8 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Dashboard: {
             data: components["schemas"]["Summary"] & {
+                mail_moves?: components["schemas"]["MailMoveCounts"] | null;
+                mail_names?: components["schemas"]["MailNameCounts"] | null;
                 mail_nodes?: components["schemas"]["MailNodeCounts"] | null;
             };
         };
@@ -2590,6 +2592,11 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /**
+                 * @description Its domain is closed for up to an hour while it is moved to another
+                 *     server. All changes answer 409.
+                 */
+                moving: boolean;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 status: components["schemas"]["ForwarderStatus"];
@@ -2656,6 +2663,11 @@ export interface components {
                  *     for the platform.
                  */
                 missing_since?: string | null;
+                /**
+                 * @description The domain is closed for up to an hour while it is moved to another server.
+                 *     Nobody can sign in, and all changes except suspending answer 409.
+                 */
+                moving: boolean;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 /**
@@ -3777,6 +3789,8 @@ export interface components {
             suspended: number;
         };
         Dashboard: components["schemas"]["Summary"] & {
+            mail_moves?: components["schemas"]["MailMoveCounts"] | null;
+            mail_names?: components["schemas"]["MailNameCounts"] | null;
             mail_nodes?: components["schemas"]["MailNodeCounts"] | null;
         };
         /** @enum {string} */
@@ -3919,6 +3933,11 @@ export interface components {
              * @description How many mailboxes it has, also deleted ones that still have their mail.
              */
             mailboxes: number;
+            /**
+             * @description Closed for up to an hour while it is moved to another server. Nobody can
+             *     sign in, and all changes except suspending answer 409.
+             */
+            moving: boolean;
             /** @description International names in punycode. */
             name: string;
             /**
@@ -4077,6 +4096,11 @@ export interface components {
              *     the platform.
              */
             last_error?: string | null;
+            /**
+             * @description Its domain is closed for up to an hour while it is moved to another
+             *     server. All changes answer 409.
+             */
+            moving: boolean;
             /** @description The mail server does not have the latest change yet. */
             pending: boolean;
             status: components["schemas"]["ForwarderStatus"];
@@ -4378,6 +4402,11 @@ export interface components {
                  * @description How many mailboxes it has, also deleted ones that still have their mail.
                  */
                 mailboxes: number;
+                /**
+                 * @description Closed for up to an hour while it is moved to another server. Nobody can
+                 *     sign in, and all changes except suspending answer 409.
+                 */
+                moving: boolean;
                 /** @description International names in punycode. */
                 name: string;
                 /**
@@ -4427,6 +4456,11 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                /**
+                 * @description Its domain is closed for up to an hour while it is moved to another
+                 *     server. All changes answer 409.
+                 */
+                moving: boolean;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 status: components["schemas"]["ForwarderStatus"];
@@ -4481,6 +4515,11 @@ export interface components {
                  *     for the platform.
                  */
                 missing_since?: string | null;
+                /**
+                 * @description The domain is closed for up to an hour while it is moved to another server.
+                 *     Nobody can sign in, and all changes except suspending answer 409.
+                 */
+                moving: boolean;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 /**
@@ -4568,6 +4607,7 @@ export interface components {
                 short_notice: boolean;
                 source: components["schemas"]["MailMoveNode"];
                 status: components["schemas"]["MailMoveStatus"];
+                step?: components["schemas"]["MailMoveStep"] | null;
                 target: components["schemas"]["MailMoveNode"];
                 /** @description There is work, but the move worker does not run. Somebody has to start it. */
                 waits_for_worker: boolean;
@@ -5020,6 +5060,11 @@ export interface components {
              *     for the platform.
              */
             missing_since?: string | null;
+            /**
+             * @description The domain is closed for up to an hour while it is moved to another server.
+             *     Nobody can sign in, and all changes except suspending answer 409.
+             */
+            moving: boolean;
             /** @description The mail server does not have the latest change yet. */
             pending: boolean;
             /**
@@ -5147,6 +5192,7 @@ export interface components {
             short_notice: boolean;
             source: components["schemas"]["MailMoveNode"];
             status: components["schemas"]["MailMoveStatus"];
+            step?: components["schemas"]["MailMoveStep"] | null;
             target: components["schemas"]["MailMoveNode"];
             /** @description There is work, but the move worker does not run. Somebody has to start it. */
             waits_for_worker: boolean;
@@ -5177,6 +5223,24 @@ export interface components {
              * @description Filters, signatures, calendars, contacts, files and the like.
              */
             others: number;
+        };
+        /** @description How many moves there are, for the first page of the portal. */
+        MailMoveCounts: {
+            /**
+             * Format: int64
+             * @description Nothing happened yet.
+             */
+            planned: number;
+            /**
+             * Format: int64
+             * @description Being copied, compared or redirected.
+             */
+            running: number;
+            /**
+             * Format: int64
+             * @description Moves with `waits_for_worker`, whatever their status is.
+             */
+            waiting_for_worker: number;
         };
         MailMoveDetail: components["schemas"]["MailMove"] & {
             comparison?: components["schemas"]["MailMoveComparison"] | null;
@@ -5220,6 +5284,11 @@ export interface components {
          * @enum {string}
          */
         MailMoveStatus: "planned" | "copying" | "closing" | "redirecting" | "opened" | "finished" | "cancelled";
+        /**
+         * @description What a move does while it is `redirecting`.
+         * @enum {string}
+         */
+        MailMoveStep: "redirect" | "compare";
         MailName: {
             /** Format: date-time */
             changed_at: string;
@@ -5252,6 +5321,14 @@ export interface components {
             type: components["schemas"]["MailNameType"];
             /** @description Absent: the entry is being removed. */
             value?: string | null;
+        };
+        /** @description Entries of the platform in its own DNS zone. */
+        MailNameCounts: {
+            /**
+             * Format: int64
+             * @description Not right, or not checked yet.
+             */
+            problems: number;
         };
         /** @description The entries in the DNS zone of the platform. */
         MailNames: {
@@ -6543,12 +6620,15 @@ export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
 export type MailMove = components['schemas']['MailMove'];
 export type MailMoveComparison = components['schemas']['MailMoveComparison'];
+export type MailMoveCounts = components['schemas']['MailMoveCounts'];
 export type MailMoveDetail = components['schemas']['MailMoveDetail'];
 export type MailMoveItem = components['schemas']['MailMoveItem'];
 export type MailMoveItemKind = components['schemas']['MailMoveItemKind'];
 export type MailMoveNode = components['schemas']['MailMoveNode'];
 export type MailMoveStatus = components['schemas']['MailMoveStatus'];
+export type MailMoveStep = components['schemas']['MailMoveStep'];
 export type MailName = components['schemas']['MailName'];
+export type MailNameCounts = components['schemas']['MailNameCounts'];
 export type MailNames = components['schemas']['MailNames'];
 export type MailNamesPage = components['schemas']['MailNamesPage'];
 export type MailNameType = components['schemas']['MailNameType'];
@@ -8202,9 +8282,16 @@ export interface operations {
     get_domains: {
         parameters: {
             query?: {
+                /** @description Only domains that are proven and wait for a place. */
+                being_prepared?: boolean;
                 cursor?: string;
                 customer?: string;
                 limit?: number;
+                /**
+                 * @description The mail server they are on. Needs `mail-nodes:read`, which only the
+                 *     platform has.
+                 */
+                mail_node?: string;
                 /** @description Only active domains with a DNS record that is wrong. */
                 problems?: boolean;
                 /** @description Its customers and those of all resellers below it. */
@@ -9100,6 +9187,8 @@ export interface operations {
                 limit?: number;
                 /** @description The old or the new mail server. */
                 node?: string;
+                /** @description Part of the name of the domain, in any case. */
+                search?: string;
                 status?: components["schemas"]["MailMoveStatus"];
             };
             header?: never;

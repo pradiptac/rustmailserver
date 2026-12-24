@@ -18,14 +18,14 @@ import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
 import { CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
 import { PasswordShown } from "./password-shown";
-import { MailboxBadge, REASONS } from "./states";
+import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
 
 type Open = "edit" | "password" | "suspend" | "restore" | "delete" | null;
 
 /** Everything about one mailbox. */
 export function MailboxDetails({ id }: { id: string }) {
-  const box = useApi("/api/v1/mailboxes/{id}", { path: { id } }, (data) => (data.pending ? 2000 : null));
+  const box = useApi("/api/v1/mailboxes/{id}", { path: { id } }, (data) => (data.moving ? 15_000 : data.pending ? 2000 : null));
   const links = useLinks();
   return (
     <DetailPage kind="Mailbox" back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined} from={box}>
@@ -42,8 +42,9 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
   const [password, setPassword] = useState<string | null>(null);
   const close = () => setOpen(null);
   const deleted = box.status === "deleting" || box.status === "purging";
+  const fixed = !manage || box.moving;
   const button = (what: Exclude<Open, null>, label: string, danger = false) => (
-    <button type="button" className={`btn btn-sm ${danger ? "btn-outline btn-error" : ""}`} onClick={() => setOpen(what)}>
+    <button type="button" className={`btn btn-sm ${danger ? "btn-outline btn-error" : ""}`} disabled={box.moving && what !== "suspend"} onClick={() => setOpen(what)}>
       {label}
     </button>
   );
@@ -65,8 +66,9 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
         )}
       </DetailHeader>
 
+      {box.moving && <MovingNote mailbox suspend={manage} />}
       <Situation box={box} />
-      {box.pending && (
+      {box.pending && !box.moving && (
         <p role="status" className="flex items-center gap-2 text-sm text-base-content/75">
           <span className="loading loading-spinner loading-xs" aria-hidden />
           The mail server is taking over the latest change. This usually takes a few seconds.
@@ -94,8 +96,8 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
 
       {!deleted && (
         <>
-          <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={!manage} />
-          <Aliases box={box} changed={changed} readOnly={!manage} />
+          <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
+          <Aliases box={box} changed={changed} readOnly={fixed} />
           {/* Read again once a new password or a revocation has reached the mail server. */}
           {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
           <Connection box={box} />

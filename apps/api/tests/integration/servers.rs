@@ -68,6 +68,18 @@ async fn wish(w: &World, token: &str, domain: &str, node: Value) -> Reply {
     w.call("PUT", &path).token(token).json(body).send().await
 }
 
+/// Names of the domains in a list, in alphabetical order.
+async fn names(w: &World, token: &str, filter: &str) -> Vec<String> {
+    let path = format!("/api/v1/domains?{filter}");
+    let reply = w.get(&path).token(token).send().await.expect(200);
+    let rows = reply.data().as_array().unwrap().iter();
+    let mut names: Vec<_> = rows
+        .map(|row| row["name"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 /// A claim whose proof is published.
 async fn proven(w: &World, token: &str, name: &str) -> String {
     let body = json!({"name": name});
@@ -286,6 +298,69 @@ async fn a_server_with_domains_keeps_an_address() {
     assert_eq!(node.data()["ipv4"], "203.0.113.8");
 }
 
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_overview_counts_moves_and_wrong_entries_for_the_platform() {
+    let (w, customer, token) = world().await;
+    let boss = platform(&w).await;
+    let support = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let support = w.sign_in(&support).await;
+    let first = w.check_node().await;
+    let second = server(&w, "node02").await;
+    let blocks = async |token: &str| {
+        let reply = w.get("/api/v1/summary").token(token).send().await;
+        let data = reply.expect(200).data().clone();
+        (data["mail_moves"].clone(), data["mail_names"].clone())
+    };
+    let none = json!({"planned": 0, "running": 0, "waiting_for_worker": 0});
+    assert_eq!(blocks(&boss).await, (none, json!({"problems": 0})));
+
+    for status in ["planned", "copying", "closing", "redirecting", "opened"] {
+        let domain = active_domain(&w, customer, first).await;
+        move_of(&w, domain, first, second, status).await;
+    }
+    // Only two of them have something to do now.
+    w.sql(
+        "UPDATE infrastructure.mail_moves SET next_run_at = now() + interval '1 hour'
+         WHERE status NOT IN ('planned', 'closing')",
+    )
+    .await;
+    w.sql(
+        "INSERT INTO infrastructure.mail_names (name, type, domain_id, value, state, publish_error)
+         SELECT v.name, 'A', d.id, v.value, v.state, v.error
+         FROM (SELECT id FROM mail.domains LIMIT 1) d, (VALUES
+             ('right', '192.0.2.1', 'verified', NULL), ('wrong', '192.0.2.1', 'incorrect', NULL),
+             ('new', '192.0.2.1', NULL, NULL), ('leaving', NULL, 'verified', NULL),
+             ('refused', '192.0.2.1', 'verified', 'refused')) v (name, value, state, error)",
+    )
+    .await;
+    let counted = json!({"planned": 1, "running": 3, "waiting_for_worker": 2});
+    for token in [&boss, &support] {
+        assert_eq!(
+            blocks(token).await,
+            (counted.clone(), json!({"problems": 4}))
+        );
+    }
+    // The figure leads to a list of exactly these entries, and of these moves.
+    let list = async |path: &str| {
+        let reply = w.get(path).token(&boss).send().await.expect(200);
+        reply.data().clone()
+    };
+    let entries = list("/api/v1/mail-names?problems=true").await;
+    assert_eq!(entries["entries"].as_array().unwrap().len(), 4);
+    let moves = list("/api/v1/mail-moves").await;
+    let waiting = moves.as_array().unwrap().iter();
+    assert_eq!(waiting.filter(|m| m["waits_for_worker"] == true).count(), 2);
+
+    w.sql(
+        "INSERT INTO infrastructure.move_worker (instance, seen_at, nodes)
+         VALUES (uuidv7(), now(), '{node01,node02}')",
+    )
+    .await;
+    assert_eq!(blocks(&boss).await.0["waiting_for_worker"], 0);
+    assert_eq!(blocks(&token).await, (Value::Null, Value::Null));
+}
+
 /// A move of a domain, as the move worker leaves it.
 async fn move_of(w: &World, domain: Uuid, from: Uuid, to: Uuid, status: &str) {
     sqlx::query(
@@ -462,6 +537,49 @@ async fn only_a_super_administrator_manages_servers() {
     }
 }
 
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_domains_of_a_server_are_listed_only_for_the_platform() {
+    let (w, customer, token) = world().await;
+    let boss = platform(&w).await;
+    let support = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let support = w.sign_in(&support).await;
+    let first = w.check_node().await;
+    let second = server(&w, "node02").await;
+    let there = active_domain(&w, customer, second).await;
+    let elsewhere = active_domain(&w, customer, first).await;
+    proven(&w, &token, "nowhere.example").await;
+    let ids = async |token: &str, filter: &str| {
+        let path = format!("/api/v1/domains?mail_node={second}{filter}");
+        let reply = w.get(&path).token(token).send().await.expect(200);
+        let rows = reply.data().as_array().unwrap().iter();
+        rows.map(id_of).collect::<Vec<_>>()
+    };
+    // Also through the other query, which reads the domains of one tenant.
+    for filter in ["", &format!("&customer={customer}"), "&status=active"] {
+        for token in [&boss, &support] {
+            assert_eq!(ids(token, filter).await, [there.to_string()], "{filter}");
+        }
+    }
+    assert!(ids(&boss, "&status=pending").await.is_empty());
+    let all = names(&w, &boss, "").await;
+    assert_eq!(all.len(), 3, "{elsewhere} is still in the whole list");
+
+    // The same answer for a server that exists and for one that does not.
+    let master = w.reseller(None).await;
+    let reseller = w.user(Home::Master(master), "MASTER_ADMIN").await;
+    let reseller = w.sign_in(&reseller).await;
+    for token in [&token, &reseller] {
+        let mut answers = Vec::new();
+        for node in [second, Uuid::new_v4()] {
+            let path = format!("/api/v1/domains?mail_node={node}");
+            let reply = w.get(&path).token(token).send().await.expect(403);
+            answers.push(reply.body["error"]["message"].clone());
+        }
+        assert_eq!(answers[0], answers[1]);
+    }
+}
+
 // Placement -------------------------------------------------------------------
 
 #[tokio::test]
@@ -572,6 +690,15 @@ async fn without_room_a_proven_domain_waits_and_is_visible() {
     assert_eq!(read(&w, &boss, &id).await["last_error"], "no_server");
     let summary = w.get("/api/v1/summary").token(&boss).send().await;
     assert_eq!(summary.expect(200).data()["domains"]["being_prepared"], 1);
+    // The figure leads to a list of exactly these domains, for everyone.
+    proven(&w, &token, "unproven.example").await;
+    for token in [&boss, &token] {
+        assert_eq!(
+            names(&w, token, "being_prepared=true").await,
+            ["example.com"]
+        );
+        assert_eq!(names(&w, token, "being_prepared=false").await.len(), 2);
+    }
 
     // It never waits longer than some minutes, and does not end as a claim.
     w.sql("UPDATE mail.domains SET created_at = now() - interval '40 days', failures = 50")

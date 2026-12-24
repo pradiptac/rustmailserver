@@ -35,6 +35,10 @@ pub struct DomainFilter {
     pub search: Option<String>,
     /// Only active domains with a record that is wrong, as the summary counts them.
     pub problems: bool,
+    /// Only proven claims that wait for a place.
+    pub being_prepared: bool,
+    /// Only for the platform.
+    pub mail_node: Option<Uuid>,
 }
 
 struct Row {
@@ -54,6 +58,7 @@ struct Row {
     last_error: Option<String>,
     sending_since: Option<OffsetDateTime>,
     unknown_mailboxes: i32,
+    moving: bool,
 }
 
 impl Row {
@@ -74,6 +79,7 @@ impl Row {
             status,
             name_taken: self.name_taken,
             being_prepared,
+            moving: self.moving,
             suspension_reason: self
                 .suspension_reason
                 .as_deref()
@@ -105,6 +111,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
                    WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                   d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  d.moving_since IS NOT NULL AS "moving!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -172,6 +179,7 @@ async fn select(
                        WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                       d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  d.moving_since IS NOT NULL AS "moving!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -179,6 +187,9 @@ async fn select(
                WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)
                  AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)
                  AND ($3::uuid IS NULL OR d.id < $3)
+                 AND ($6::uuid IS NULL OR d.mail_node_id = $6)
+                 AND (NOT $7 OR (d.state = 'pending' AND NOT d.name_taken
+                                 AND d.last_error IS NOT DISTINCT FROM 'no_server'))
                  AND (NOT $5 OR (d.state = 'active' AND EXISTS (
                      SELECT 1 FROM mail.domain_dns_records r
                      WHERE r.domain_id = d.id AND r.purpose <> 'ownership'
@@ -190,6 +201,8 @@ async fn select(
             page.before,
             page.limit + 1,
             filter.problems,
+            filter.mail_node,
+            filter.being_prepared,
         )
         .fetch_all(tx.conn())
         .await;
@@ -212,6 +225,9 @@ async fn select(
                   AND ($5::text IS NULL OR d.state = $5)
                   AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)
                   AND ($7::uuid IS NULL OR d.id < $7)
+                  AND ($11::uuid IS NULL OR d.mail_node_id = $11)
+                  AND (NOT $12 OR (d.state = 'pending' AND NOT d.name_taken
+                                   AND d.last_error IS NOT DISTINCT FROM 'no_server'))
                   AND (NOT $10 OR (d.state = 'active' AND EXISTS (
                       SELECT 1 FROM mail.domain_dns_records r
                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership'
@@ -228,6 +244,7 @@ async fn select(
                 WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
                d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
+                  d.moving_since IS NOT NULL AS "moving!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -243,6 +260,8 @@ async fn select(
         page.limit + 1,
         filter.reseller,
         filter.problems,
+        filter.mail_node,
+        filter.being_prepared,
     )
     .fetch_all(tx.conn())
     .await
@@ -302,6 +321,9 @@ impl Domains {
         filter: &DomainFilter,
         page: PageRequest,
     ) -> Result<Page<Domain>, DomainError> {
+        if filter.mail_node.is_some() {
+            actor.require(Permission::MailNodesRead)?;
+        }
         let mut tx = self.begin(actor, Permission::DomainsRead).await?;
         if let Some(customer) = filter.customer {
             resolve_customer(&mut tx, customer).await?;

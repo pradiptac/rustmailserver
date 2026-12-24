@@ -22,6 +22,8 @@ pub struct ListParams {
     /// The old or the new mail server.
     node: Option<Uuid>,
     domain: Option<Uuid>,
+    /// Part of the name of the domain, in any case.
+    search: Option<String>,
 }
 
 /// Moves of domains between mail servers, newest first.
@@ -35,12 +37,16 @@ pub async fn list(
     Params(params): Params<ListParams>,
 ) -> Result<ListResponse<Move>> {
     let who = actor.user_id.to_string();
-    state.limits.check(limits::LIST, &who).await?;
+    state
+        .limits
+        .check(limits::reading(params.search.as_deref()), &who)
+        .await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = MoveFilter {
         status: params.status,
         node: params.node,
         domain: params.domain,
+        search: params.search.filter(|text| !text.is_empty()),
     };
     let page = state.moves.list(&actor, &filter, page).await?;
     Ok(ListResponse {

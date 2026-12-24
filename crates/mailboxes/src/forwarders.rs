@@ -39,6 +39,9 @@ pub struct Forwarder {
     pub status: ForwarderStatus,
     /// The mail server does not have the latest change yet.
     pub pending: bool,
+    /// Its domain is closed for up to an hour while it is moved to another
+    /// server. All changes answer 409.
+    pub moving: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// Why the last step on the mail server failed; it is repeated. Only for
@@ -70,6 +73,7 @@ struct Row {
     destinations: Vec<String>,
     status: String,
     server_work: bool,
+    moving: bool,
     created_at: OffsetDateTime,
     last_error: Option<String>,
 }
@@ -89,6 +93,7 @@ impl Row {
                 _ => return Err(MailboxError::Data("forwarder status")),
             },
             pending: self.server_work,
+            moving: self.moving,
             created_at: self.created_at,
             last_error: self
                 .last_error
@@ -104,6 +109,7 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
         r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
                f.status AS "status!", f.server_work AS "server_work!",
+               d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
                (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
@@ -254,6 +260,7 @@ impl Mailboxes {
             SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
                f.status AS "status!", f.server_work AS "server_work!",
+               d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
                (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
             FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id

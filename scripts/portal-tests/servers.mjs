@@ -87,7 +87,12 @@ const move = (name, from, to, values, copied = 4210) => {
 };
 
 const WORLD = [
-  inUse("movable", "node01"), inUse("oldnames", "testold", false), inUse("leaving", "testold"), inUse("closed", "node01"), inUse("filling", "testfull"),
+  inUse("movable", "node01"), inUse("oldnames", "testold", false), inUse("leaving", "testold"), inUse("closed", "node01"),
+  `INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, on_server, applied_revision, next_run_at)
+   SELECT uuidv7(), customer_id, id, 'team', '{asha@example.com}', true, 1, now() + interval '1 year' FROM mail.domains WHERE id = ${domain("closed")};
+   INSERT INTO mail.addresses (domain_id, local_part, customer_id, forwarder_id)
+   SELECT domain_id, local_part, customer_id, id FROM mail.mail_forwarders WHERE domain_id = ${domain("closed")};`,
+  inUse("filling", "testfull"),
   `UPDATE mail.domains SET moving_since = now() WHERE id = ${domain("closed")};`,
   // Proven, but there was no room.
   `INSERT INTO mail.domains (id, customer_id, name, last_error, next_run_at)
@@ -104,7 +109,7 @@ const WORLD = [
   inUse("redirecting", "node01"),
   move("redirecting", "node01", "testeast", {
     close_at: "now() - interval '19 minutes'", closed_at: "now() - interval '18 minutes'",
-    comparison: `'${SAME.replace('"missing": 0', '"missing": 2')}'`,
+    redirected_at: "now() - interval '9 minutes'", comparison: `'${SAME.replace('"missing": 0', '"missing": 2')}'`,
   }),
   inUse("opened", "testeast"),
   move("opened", "node01", "testeast", {

@@ -2373,6 +2373,25 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "being_prepared",
+            "in": "query",
+            "description": "Only domains that are proven and wait for a place.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "mail_node",
+            "in": "query",
+            "description": "The mail server they are on. Needs `mail-nodes:read`, which only the\nplatform has.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3789,6 +3808,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name of the domain, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -11045,6 +11073,28 @@
               {
                 "type": "object",
                 "properties": {
+                  "mail_moves": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/MailMoveCounts",
+                        "description": "Only for the platform."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mail_names": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/MailNameCounts",
+                        "description": "Only for the platform."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "mail_nodes": {
                     "oneOf": [
                       {
@@ -11206,6 +11256,7 @@
               "destinations",
               "status",
               "pending",
+              "moving",
               "created_at"
             ],
             "properties": {
@@ -11243,6 +11294,10 @@
                   "null"
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "moving": {
+                "type": "boolean",
+                "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
               },
               "pending": {
                 "type": "boolean",
@@ -11587,6 +11642,7 @@
               "access",
               "allowed",
               "domain_suspended",
+              "moving",
               "pending",
               "quota_bytes",
               "created_at"
@@ -11665,6 +11721,10 @@
                 ],
                 "format": "date-time",
                 "description": "Since when the mail server no longer has it. It is not created anew. Only\nfor the platform."
+              },
+              "moving": {
+                "type": "boolean",
+                "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
               },
               "pending": {
                 "type": "boolean",
@@ -14603,6 +14663,28 @@
           {
             "type": "object",
             "properties": {
+              "mail_moves": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MailMoveCounts",
+                    "description": "Only for the platform."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mail_names": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MailNameCounts",
+                    "description": "Only for the platform."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "mail_nodes": {
                 "oneOf": [
                   {
@@ -14891,6 +14973,7 @@
           "status",
           "name_taken",
           "being_prepared",
+          "moving",
           "mailboxes",
           "created_at"
         ],
@@ -14948,6 +15031,10 @@
             "type": "integer",
             "format": "int64",
             "description": "How many mailboxes it has, also deleted ones that still have their mail."
+          },
+          "moving": {
+            "type": "boolean",
+            "description": "Closed for up to an hour while it is moved to another server. Nobody can\nsign in, and all changes except suspending answer 409."
           },
           "name": {
             "type": "string",
@@ -15317,6 +15404,7 @@
           "destinations",
           "status",
           "pending",
+          "moving",
           "created_at"
         ],
         "properties": {
@@ -15354,6 +15442,10 @@
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "moving": {
+            "type": "boolean",
+            "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
           },
           "pending": {
             "type": "boolean",
@@ -16088,6 +16180,7 @@
                 "status",
                 "name_taken",
                 "being_prepared",
+                "moving",
                 "mailboxes",
                 "created_at"
               ],
@@ -16145,6 +16238,10 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "How many mailboxes it has, also deleted ones that still have their mail."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "Closed for up to an hour while it is moved to another server. Nobody can\nsign in, and all changes except suspending answer 409."
                 },
                 "name": {
                   "type": "string",
@@ -16228,6 +16325,7 @@
                 "destinations",
                 "status",
                 "pending",
+                "moving",
                 "created_at"
               ],
               "properties": {
@@ -16265,6 +16363,10 @@
                     "null"
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
                 },
                 "pending": {
                   "type": "boolean",
@@ -16460,6 +16562,17 @@
                 "status": {
                   "$ref": "#/components/schemas/MailMoveStatus"
                 },
+                "step": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MailMoveStep",
+                      "description": "Only while the status is `redirecting`."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "target": {
                   "$ref": "#/components/schemas/MailMoveNode"
                 },
@@ -16631,6 +16744,7 @@
                 "access",
                 "allowed",
                 "domain_suspended",
+                "moving",
                 "pending",
                 "quota_bytes",
                 "created_at"
@@ -16709,6 +16823,10 @@
                   ],
                   "format": "date-time",
                   "description": "Since when the mail server no longer has it. It is not created anew. Only\nfor the platform."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
                 },
                 "pending": {
                   "type": "boolean",
@@ -17919,6 +18037,17 @@
           "status": {
             "$ref": "#/components/schemas/MailMoveStatus"
           },
+          "step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailMoveStep",
+                "description": "Only while the status is `redirecting`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "target": {
             "$ref": "#/components/schemas/MailMoveNode"
           },
@@ -17973,6 +18102,32 @@
             "format": "int64",
             "description": "Filters, signatures, calendars, contacts, files and the like.",
             "minimum": 0
+          }
+        }
+      },
+      "MailMoveCounts": {
+        "type": "object",
+        "description": "How many moves there are, for the first page of the portal.",
+        "required": [
+          "planned",
+          "running",
+          "waiting_for_worker"
+        ],
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nothing happened yet."
+          },
+          "running": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Being copied, compared or redirected."
+          },
+          "waiting_for_worker": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Moves with `waits_for_worker`, whatever their status is."
           }
         }
       },
@@ -18099,6 +18254,14 @@
           "cancelled"
         ]
       },
+      "MailMoveStep": {
+        "type": "string",
+        "description": "What a move does while it is `redirecting`.",
+        "enum": [
+          "redirect",
+          "compare"
+        ]
+      },
       "MailName": {
         "type": "object",
         "required": [
@@ -18190,6 +18353,20 @@
               "null"
             ],
             "description": "Absent: the entry is being removed."
+          }
+        }
+      },
+      "MailNameCounts": {
+        "type": "object",
+        "description": "Entries of the platform in its own DNS zone.",
+        "required": [
+          "problems"
+        ],
+        "properties": {
+          "problems": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Not right, or not checked yet."
           }
         }
       },
@@ -18644,6 +18821,7 @@
           "access",
           "allowed",
           "domain_suspended",
+          "moving",
           "pending",
           "quota_bytes",
           "created_at"
@@ -18722,6 +18900,10 @@
             ],
             "format": "date-time",
             "description": "Since when the mail server no longer has it. It is not created anew. Only\nfor the platform."
+          },
+          "moving": {
+            "type": "boolean",
+            "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
           },
           "pending": {
             "type": "boolean",
