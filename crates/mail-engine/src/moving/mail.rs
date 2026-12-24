@@ -428,7 +428,11 @@ async fn import(
     mark: &str,
     changes: &mut Changes,
 ) -> Result<u64, MailError> {
-    let mut waiting = batch.into_iter().enumerate();
+    let ids: Vec<&str> = batch
+        .iter()
+        .map(|(_, message)| message.id.as_str())
+        .collect();
+    let mut waiting = batch.iter().copied().enumerate();
     let mut copying = JoinSet::new();
     // The keys keep the order, because JSON objects are sorted by them here.
     let mut emails = Map::new();
@@ -477,14 +481,19 @@ async fn import(
     let arguments = json!({"accountId": target.account, "emails": emails});
     let done: SetResponse = target.client.call("Email/import", arguments).await?;
     changes.count += emails.len() as u64;
-    for refused in done.not_created.into_values() {
+    for (index, refused) in done.not_created {
         match refused.kind.as_str() {
             "overQuota" => return Err(refusal("Email", refused)),
             "blobNotFound" => {}
             // A folder that was deleted meanwhile.
             "invalidProperties" if refused.properties.iter().any(|p| p == "mailboxIds") => {}
-            // The others are still copied, and then this is reported.
-            _ => changes.refused = Some(refusal("Email", refused)),
+            // The others are still copied, and then this is reported. The ID
+            // helps to find the one that has to be deleted or changed by hand.
+            _ => {
+                let id = index.parse().ok().and_then(|index: usize| ids.get(index));
+                let what = format!("Email {}", id.unwrap_or(&""));
+                changes.refused = Some(refusal(&what, refused));
+            }
         }
     }
     Ok(done.created.len() as u64)

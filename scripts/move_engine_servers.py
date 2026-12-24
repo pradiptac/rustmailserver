@@ -136,6 +136,8 @@ def setup(name, address):
             "description": "ResellerMail moving process",
             "roles": {"@type": "Admin"},
             "credentials": {"0": {"@type": "Password", "secret": secrets.token_urlsafe(48)}},
+            # The default of 5 is not enough for several moves at a time.
+            "quotas": {"maxApiKeys": 50},
         },
     )["id"]
     key = {

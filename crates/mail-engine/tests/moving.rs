@@ -139,6 +139,20 @@ impl Node {
 
     /// Stores messages, all in one request.
     async fn store(self, account: &str, mails: &[Mail]) -> Vec<String> {
+        let mut blobs = vec![String::new(); mails.len()];
+        let mut uploading = tokio::task::JoinSet::new();
+        for (index, mail) in mails.iter().enumerate() {
+            let (account, content) = (account.to_owned(), mail.content.clone());
+            uploading.spawn(async move { (index, self.upload(&account, content).await) });
+            if uploading.len() == 8 {
+                let (index, blob) = uploading.join_next().await.unwrap().unwrap();
+                blobs[index] = blob;
+            }
+        }
+        while let Some(done) = uploading.join_next().await {
+            let (index, blob) = done.unwrap();
+            blobs[index] = blob;
+        }
         let mut emails = serde_json::Map::new();
         for (index, mail) in mails.iter().enumerate() {
             let folders: Value = mail
@@ -156,7 +170,7 @@ impl Node {
             emails.insert(
                 format!("{index:05}"),
                 json!({
-                    "blobId": self.upload(account, mail.content.clone()).await,
+                    "blobId": blobs[index],
                     "mailboxIds": folders,
                     "keywords": keywords,
                     "receivedAt": mail.received_at,
@@ -295,6 +309,11 @@ impl Node {
 
     /// Whether the password opens the mailbox over IMAP.
     fn signs_in(self, user: &str, password: &str) -> bool {
+        self.imap(user, password, &[])
+    }
+
+    /// Signs in and gives these commands. Whether all were accepted.
+    fn imap(self, user: &str, password: &str, commands: &[String]) -> bool {
         let port: u16 = self.env("IMAPS").parse().unwrap();
         let tls = native_tls::TlsConnector::builder()
             .danger_accept_invalid_certs(true)
@@ -308,15 +327,18 @@ impl Node {
         let mut stream = BufReader::new(tls.connect("localhost", stream).unwrap());
         let mut line = String::new();
         stream.read_line(&mut line).unwrap();
-        let command = format!("a LOGIN \"{user}\" \"{password}\"\r\n");
-        stream.get_mut().write_all(command.as_bytes()).unwrap();
-        loop {
-            let mut line = String::new();
-            stream.read_line(&mut line).unwrap();
-            if line.starts_with("a ") {
-                return line.starts_with("a OK");
+        let sign_in = format!("LOGIN \"{user}\" \"{password}\"");
+        [sign_in].iter().chain(commands).all(|command| {
+            let command = format!("a {command}\r\n");
+            stream.get_mut().write_all(command.as_bytes()).unwrap();
+            loop {
+                let mut line = String::new();
+                stream.read_line(&mut line).unwrap();
+                if line.starts_with("a ") {
+                    return line.starts_with("a OK");
+                }
             }
-        }
+        })
     }
 }
 
@@ -785,6 +807,37 @@ async fn a_full_mailbox_is_an_error_that_can_be_repeated() {
     world.remove().await;
 }
 
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_message_that_the_target_refuses_is_named() {
+    let mut world = World::new(&["odd"]).await;
+    let a = world.s(0).to_owned();
+    let append = |text: &str| format!("APPEND INBOX {{{}+}}\r\n{text}", text.len());
+    let odd = [
+        append("X-Odd: only an unknown header\r\n\r\nText"),
+        append("Subject: last\r\n\r\nText"),
+    ];
+    assert!(Source.imap(&world.items[0].address, PASSWORD, &odd));
+    let emails = Source.emails(&a).await;
+    assert_eq!(emails.len(), 2);
+    let mover = world.prepare().await;
+    let item = world.items[0].clone();
+    let refused = mover.copy(&item, &Progress::default()).await;
+    let Err(MailError::InvalidInput { message, .. }) = refused else {
+        panic!("{refused:?}")
+    };
+    println!("{message}");
+    assert!(
+        emails
+            .iter()
+            .any(|e| message.contains(e["id"].as_str().unwrap()))
+    );
+    // All others are there.
+    assert_eq!(has(Target, world.t(0), "last").await, 1);
+    mover.end().await.unwrap();
+    world.remove().await;
+}
+
 // The comparison --------------------------------------------------------------
 
 /// After a case has damaged the target: the comparison finds it, and copying once
@@ -852,7 +905,7 @@ async fn every_difference_of_mail_is_found() {
             .clone()
     };
     // Another content, time or size under the mark of a message.
-    for what in ["content", "time"] {
+    for what in ["size", "letter", "time"] {
         let old = Target.emails(&t).await.remove(0);
         let mark = marks(&old);
         let account = json!({"accountId": t, "destroy": [old["id"]]});
@@ -865,14 +918,20 @@ async fn every_difference_of_mail_is_found() {
             .unwrap()
             .clone();
         let mut new = mail("changed", &folder);
-        if what == "time" {
-            let original = Source
-                .emails(&a)
-                .await
-                .into_iter()
-                .find(|e| e["subject"] == old["subject"])
-                .unwrap();
+        let original = Source.emails(&a).await;
+        let original = original
+            .iter()
+            .find(|e| e["subject"] == old["subject"])
+            .unwrap();
+        if what != "size" {
             new.content = download(Source, &a, original["blobId"].as_str().unwrap()).await;
+        }
+        if what == "letter" {
+            // As long and as old as the original.
+            let last = new.content.len() - 3;
+            new.content[last] ^= 1;
+        }
+        if what == "time" {
             new.received_at = "2001-01-01T01:01:01Z".into();
         }
         let id = Target.store(&t, &[new]).await.remove(0);
@@ -1056,7 +1115,7 @@ async fn every_difference_of_everything_else_is_found() {
     damage(
         &t,
         "x:CalendarSettings",
-        json!({"update": {"singleton": {"workingHours": {}}}}),
+        json!({"update": {"singleton": {"workingHours": {"enable": true, "timeZone": "Asia/Tokyo"}}}}),
     )
     .await;
     is_found_and_repaired(&*mover, &item, "working hours").await;

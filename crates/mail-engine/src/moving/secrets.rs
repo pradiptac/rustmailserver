@@ -16,6 +16,7 @@ use crate::{MailError, client::JmapClient};
 pub(super) const MASK: &str = "****";
 
 const ATTEMPTS: u32 = 5;
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 1000 });
 
 impl Node {
     /// Runs `read` while the server reveals secrets, and proves afterwards that
@@ -64,7 +65,7 @@ impl Node {
             if attempt == ATTEMPTS {
                 return Err(error);
             }
-            tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
+            tokio::time::sleep(PAUSE * (1 << attempt)).await;
             attempt += 1;
         }
     }
@@ -112,4 +113,156 @@ pub(super) async fn act(client: &JmapClient, action: &str) -> Result<(), MailErr
         .create("Action", json!({"@type": action}))
         .await
         .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers::method};
+
+    use super::*;
+    use crate::{MoveNode, StalwartMovers};
+
+    const HASH: &str = "$argon2id$very-secret";
+
+    /// The part of a mail server that matters here.
+    #[derive(Clone, Default)]
+    struct Server(Arc<State>);
+
+    #[derive(Default)]
+    struct State {
+        reveals: AtomicBool,
+        /// Shows hashes whatever the setting says.
+        broken: AtomicBool,
+        /// Refuses this many requests to mask again.
+        failures: AtomicUsize,
+        keys: Mutex<Vec<Value>>,
+    }
+
+    impl Respond for Server {
+        fn respond(&self, request: &Request) -> ResponseTemplate {
+            let body: Value = request.body_json().unwrap();
+            let call = &body["methodCalls"][0];
+            let (name, arguments) = (call[0].as_str().unwrap(), &call[1]);
+            let state = &self.0;
+            let result = match name {
+                "x:ApiKey/get" => {
+                    json!({"accountId": "own", "list": *state.keys.lock().unwrap(), "notFound": []})
+                }
+                "x:ApiKey/set" => {
+                    let mut keys = state.keys.lock().unwrap();
+                    if let Some(gone) = arguments["destroy"].as_array() {
+                        keys.retain(|key| !gone.contains(&key["id"]));
+                        json!({"destroyed": gone})
+                    } else {
+                        let mut key = arguments["create"]["new"].clone();
+                        let id = format!("k{}", keys.len());
+                        key["id"] = json!(id);
+                        keys.push(key);
+                        json!({"created": {"new": {"id": id, "secret": "API_new-secret"}}})
+                    }
+                }
+                "x:SystemSettings/set" => {
+                    let on = arguments["update"]["singleton"]["includeSecrets"] == true;
+                    let failures = &state.failures;
+                    if !on && failures.load(Ordering::SeqCst) > 0 {
+                        failures.fetch_sub(1, Ordering::SeqCst);
+                        return ResponseTemplate::new(503);
+                    }
+                    state.reveals.store(on, Ordering::SeqCst);
+                    json!({"updated": {"singleton": null}})
+                }
+                "x:Action/set" => json!({"created": {"new": {"id": "x"}}}),
+                "x:Account/get" => {
+                    let shown =
+                        state.reveals.load(Ordering::SeqCst) || state.broken.load(Ordering::SeqCst);
+                    let secret = if shown { HASH } else { MASK };
+                    json!({"list": [{"id": "own", "credentials":
+                        {"0": {"@type": "Password", "secret": secret}}}], "notFound": []})
+                }
+                other => panic!("{other}"),
+            };
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"methodResponses": [[name, result, "0"]]}))
+        }
+    }
+
+    impl Server {
+        async fn start() -> (Self, MockServer, Arc<Node>) {
+            let state = Self::default();
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(state.clone())
+                .mount(&server)
+                .await;
+            let movers = StalwartMovers::new(vec![MoveNode {
+                name: "a".into(),
+                base_url: server.uri(),
+                move_key: "API_permanent".into(),
+                provisioning_key: "API_provisioning".into(),
+                ca_certificate: None,
+            }]);
+            let node = movers.unwrap().node("a").unwrap();
+            (state, server, node)
+        }
+
+        fn is_clean(&self) -> bool {
+            !self.0.reveals.load(Ordering::SeqCst) && self.0.keys.lock().unwrap().is_empty()
+        }
+    }
+
+    #[tokio::test]
+    async fn secrets_are_masked_again_whatever_happens() {
+        let (state, _server, node) = Server::start().await;
+        let seen = state.clone();
+        let read = move |_| async move { Ok(seen.0.reveals.load(Ordering::SeqCst)) };
+        assert_eq!(node.reveal("t", read).await, Ok(true));
+        assert!(state.is_clean());
+
+        let error: Result<(), _> = node.reveal("t", |_| async { Err(MailError::Busy) }).await;
+        assert_eq!(error, Err(MailError::Busy));
+        assert!(state.is_clean());
+
+        let error: Result<(), _> = node.reveal("t", |_| async { panic!("{HASH}") }).await;
+        assert!(!format!("{error:?}").contains(HASH));
+        assert!(error.is_err() && state.is_clean());
+
+        // The server does not answer for a while.
+        state.0.failures.store(3, Ordering::SeqCst);
+        assert_eq!(node.reveal("t", |_| async { Ok(7) }).await, Ok(7));
+        assert!(state.is_clean());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_goes_on_showing_hashes_is_an_error() {
+        let (state, _server, node) = Server::start().await;
+        state.0.broken.store(true, Ordering::SeqCst);
+        let refused = node.reveal("t", |_| async { Ok(()) }).await;
+        assert!(
+            matches!(refused, Err(MailError::Protocol(_))),
+            "{refused:?}"
+        );
+        assert!(node.tidy().await.is_err());
+        state.0.broken.store(false, Ordering::SeqCst);
+        node.tidy().await.unwrap();
+        assert!(state.is_clean());
+    }
+
+    #[tokio::test]
+    async fn foreign_keys_stay_and_restrictions_are_passed_on() {
+        let (state, _server, node) = Server::start().await;
+        let permanent = json!({"id": "p", "description": "ours", "allowedIps": {"10.0.0.1": true}});
+        state.0.keys.lock().unwrap().push(permanent.clone());
+        node.create_key("t", Purpose::Read).await.unwrap();
+        let made = state.0.keys.lock().unwrap()[1].clone();
+        assert_eq!(made["allowedIps"], permanent["allowedIps"]);
+        assert!(made["expiresAt"].is_string());
+        assert_eq!(made["permissions"]["@type"], "Replace");
+        node.tidy().await.unwrap();
+        assert_eq!(*state.0.keys.lock().unwrap(), [permanent]);
+    }
 }
