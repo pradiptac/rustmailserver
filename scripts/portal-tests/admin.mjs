@@ -126,6 +126,8 @@ async function support() {
   await openCustomer(on, "Northwind Traders", reason);
   assert.match(await banner.innerText(), new RegExp(`Northwind Traders[\\s\\S]*(60|59) minutes left[\\s\\S]*${reason}`));
   await look();
+  assert.equal(await on.getByText("Direct customer").count(), 0, "its reseller is hidden, and it has one");
+  assert.equal(await on.getByRole("columnheader", { name: "Price" }).count(), 0, "a column without a single price");
   const inside = await menuEntries(on);
   for (const [name] of inside) {
     await pick(on, name);

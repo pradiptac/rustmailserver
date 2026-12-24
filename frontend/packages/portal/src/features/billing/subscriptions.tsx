@@ -47,7 +47,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
     { refresh: (rows) => (rows.some((row) => row.status === "pending") ? 15_000 : null) },
   );
   const running = customer && list.rows.some((row) => row.status !== "ended" && row.status !== "blocked");
-  const columns: Column<Subscription>[] = [
+  const columns: (Column<Subscription> | false)[] = [
     ...(customer
       ? []
       : [{ header: "Customer", cell: (row: Subscription) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> }]),
@@ -61,7 +61,8 @@ export function Subscriptions({ customer, reseller, section, closed }: {
       ),
     },
     { header: "Next", cell: outlook },
-    {
+    // Prices between a customer and its reseller are not for support staff.
+    !(me.opened && list.rows.every((row) => !row.price)) && {
       header: me.opened ? "Price" : me.tenant.kind === "platform" ? "You get" : "You pay",
       right: true,
       cell: (row) =>

@@ -65,7 +65,8 @@ export function CustomerDetails({ id }: { id: string }) {
               <Card>
                 <Facts items={[
                   ["Status", <TenantState key="status" of={data} />],
-                  me.tenant.kind !== "reseller" && [
+                  // The API does not tell support staff of an opened customer who its reseller is.
+                  me.tenant.kind !== "reseller" && (!!data.reseller_name || !me.opened) && [
                     "Reseller",
                     data.reseller_name ? <LinkTo key="reseller" to="reseller" id={data.reseller}>{data.reseller_name}</LinkTo> : "Direct customer",
                   ],
