@@ -1,0 +1,166 @@
+// Several mail servers and moves in every state, for the tests of the portals.
+// The development system has one real mail server, so the others are only rows in
+// its database. The provisioning worker rests meanwhile: it would ask the mail
+// server for domains that are not there.
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+
+const root = path.join(import.meta.dirname, "../..");
+const compose = (args, input) =>
+  execFileSync("docker", ["compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml", ...args], {
+    cwd: root, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
+  }).trim();
+export const sql = (text) =>
+  compose(["exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "resellermail_platform", "-qtA", "-v", "ON_ERROR_STOP=1"], text);
+
+/** Only what is made here has these names. */
+const DOMAINS = "%.servers.test";
+export const ZONE = "mailzone.test";
+const nodes = "SELECT id FROM infrastructure.mail_nodes WHERE name LIKE 'test%'";
+const domains = `SELECT id FROM mail.domains WHERE name LIKE '${DOMAINS}'`;
+const moves = `SELECT id FROM infrastructure.mail_moves WHERE domain_id IN (${domains})`;
+
+const CLEAR = `
+  DELETE FROM infrastructure.mail_move_items WHERE move_id IN (${moves});
+  DELETE FROM infrastructure.mail_moves WHERE id IN (${moves});
+  DELETE FROM infrastructure.mail_names WHERE domain_id IN (${domains}) OR name = '_spf.${ZONE}';
+  DELETE FROM mail.addresses WHERE domain_id IN (${domains});
+  DELETE FROM mail.mailboxes WHERE domain_id IN (${domains});
+  DELETE FROM mail.mail_forwarders WHERE domain_id IN (${domains});
+  DELETE FROM mail.domain_dns_records WHERE domain_id IN (${domains});
+  DELETE FROM mail.domains WHERE id IN (${domains});
+  DELETE FROM monitoring.mail_node_checks WHERE mail_node_id IN (${nodes});
+  DELETE FROM infrastructure.mail_nodes WHERE id IN (${nodes});
+  DELETE FROM infrastructure.move_worker WHERE nodes && ARRAY['testeast'];
+  UPDATE infrastructure.mail_zone SET zone = NULL, automatic = false, last_error = NULL, next_run_at = now();`;
+
+const NODES = `
+  INSERT INTO infrastructure.mail_nodes (id, name, hostname, status, region, ipv4, max_domains, max_mailboxes, storage_bytes) VALUES
+    (uuidv7(), 'testnew', 'mx-new.platform.test', 'new', NULL, NULL, NULL, NULL, NULL),
+    (uuidv7(), 'testeast', 'mx-east.platform.test', 'active', 'Kolkata', '198.51.100.21', 200, 2000, 500 * 1024::bigint ^ 3),
+    (uuidv7(), 'testfull', 'mx-full.platform.test', 'active', 'Mumbai', '198.51.100.22', 1, 100, 100 * 1024::bigint ^ 3),
+    (uuidv7(), 'testold', 'mx-old.platform.test', 'draining', 'Mumbai', '198.51.100.23', 50, NULL, NULL);`;
+
+/** The checks of the last half minute, as the monitoring worker would write them. */
+const CHECKS = `
+  INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length, error)
+  SELECT n.id, now(), n.name <> 'testfull', CASE WHEN n.name <> 'testfull' THEN 14 END,
+         CASE n.name WHEN 'testfull' THEN NULL WHEN 'testold' THEN 3 ELSE 0 END, CASE WHEN n.name = 'testfull' THEN 'unavailable' END
+  FROM infrastructure.mail_nodes n WHERE n.id IN (${nodes}) ON CONFLICT DO NOTHING;`;
+
+const node = (name) => `(SELECT id FROM infrastructure.mail_nodes WHERE name = '${name}')`;
+const domain = (name) => `(SELECT id FROM mail.domains WHERE name = '${name}.servers.test')`;
+
+/** A domain that is in use, with two mailboxes; `named`: it uses the permanent names. */
+const inUse = (name, on, named = true) => `
+  INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, sending_since, next_run_at)
+  SELECT uuidv7(), c.id, '${name}.servers.test', 'active', now(), ${node(on)}, 'test-${name}', true, now(), now() + interval '1 year'
+  FROM customer.customers c WHERE c.name = 'Northwind Traders';
+  INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value, state, checked_at)
+  SELECT d.id, d.customer_id, r.purpose, d.name, r.value, 'verified', now() FROM mail.domains d, LATERAL (VALUES
+    ('mx', ${named ? `'10 ' || d.mail_code || '.${ZONE}'` : "'10 mail.localhost'"}), ('spf', 'v=spf1 include:_spf.${ZONE} ~all')) r (purpose, value)
+  WHERE d.name = '${name}.servers.test';
+  WITH box AS (
+    INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id, revision, applied_revision, used_bytes, next_run_at)
+    SELECT uuidv7(), d.customer_id, d.id, b.name, 5368709120, 'active', b.name, 1, 1, 734003200, now() + interval '1 year'
+    FROM mail.domains d, (VALUES ('accounts'), ('priya')) b (name) WHERE d.name = '${name}.servers.test' RETURNING *)
+  INSERT INTO mail.addresses (domain_id, local_part, customer_id, mailbox_id) SELECT domain_id, local_part, customer_id, id FROM box;
+  INSERT INTO infrastructure.mail_names (name, type, domain_id, value, works_since, state, checked_at)
+  SELECT d.mail_code || '.${ZONE}', 'A', d.id, coalesce(host(n.ipv4), '198.51.100.9'), now(), 'verified', now()
+  FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id WHERE d.name = '${name}.servers.test';`;
+
+const SAME = '{"messages": 4210, "folders": 18, "others": 37, "missing": 0, "different": 0, "extra": 0}';
+/** A move of a domain of its own, which is called like its state. */
+const move = (name, from, to, values, copied = 4210) => {
+  const all = {
+    status: `'${name}'`, close_at: "now() + interval '2 days'", source_engine_id: `'test-${name}'`, next_run_at: "now() + interval '1 hour'",
+    messages_found: 4210, messages_copied: copied, ...values,
+  };
+  return `
+  INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id, ${Object.keys(all).join(", ")})
+  SELECT uuidv7(), d.id, d.customer_id, ${node(from)}, ${node(to)}, ${Object.values(all).join(", ")} FROM mail.domains d WHERE d.id = ${domain(name)};
+  INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id, target_engine_id, messages_found, messages_copied, copied_at)
+  SELECT m.id, 'mailbox', b.id, b.engine_id, b.engine_id, 2105, CASE b.local_part WHEN 'accounts' THEN 2105 ELSE ${copied} - 2105 END,
+         CASE WHEN b.local_part = 'accounts' OR ${copied} = 4210 THEN now() - interval '4 minutes' END
+  FROM infrastructure.mail_moves m JOIN mail.mailboxes b ON b.domain_id = m.domain_id
+  WHERE m.domain_id = ${domain(name)} AND m.status <> 'planned';`;
+};
+
+const WORLD = [
+  inUse("movable", "node01"), inUse("oldnames", "testold", false), inUse("leaving", "testold"), inUse("closed", "node01"),
+  `UPDATE mail.domains SET moving_since = now() WHERE id = ${domain("closed")};`,
+  // Proven, but there was no room.
+  `INSERT INTO mail.domains (id, customer_id, name, last_error, next_run_at)
+   SELECT uuidv7(), id, 'waiting.servers.test', 'no_server', now() + interval '1 year' FROM customer.customers WHERE name = 'Northwind Traders';
+   INSERT INTO mail.domain_dns_records (domain_id, customer_id, purpose, name, value, state, checked_at)
+   SELECT id, customer_id, 'ownership', '_mail-verify.' || name, 'proof', 'verified', now() FROM mail.domains WHERE id = ${domain("waiting")};`,
+  inUse("planned", "node01"), move("planned", "node01", "testeast", { next_run_at: "now() - interval '1 minute'" }, 0),
+  inUse("copying", "testold"), move("copying", "testold", "testeast", {}, 2900),
+  inUse("closing", "node01"),
+  move("closing", "node01", "testeast", {
+    close_at: "now() - interval '9 minutes'", closed_at: "now() - interval '8 minutes'", failures: 2, last_error: "'unavailable'",
+    next_run_at: "now() + interval '10 minutes'",
+  }, 4000),
+  inUse("redirecting", "node01"),
+  move("redirecting", "node01", "testeast", {
+    close_at: "now() - interval '19 minutes'", closed_at: "now() - interval '18 minutes'",
+    comparison: `'${SAME.replace('"missing": 0', '"missing": 2')}'`,
+  }),
+  inUse("opened", "testeast"),
+  move("opened", "node01", "testeast", {
+    close_at: "now() - interval '49 minutes'", closed_at: "now() - interval '48 minutes'", opened_at: "now() - interval '20 minutes'",
+    clean_at: "now() + interval '7 days'", comparison: `'${SAME}'`,
+  }),
+  `UPDATE infrastructure.mail_names SET state = 'incorrect', found = '{198.51.100.9}' WHERE domain_id = ${domain("opened")};
+   UPDATE infrastructure.mail_move_items SET compared_at = now(), finished_at = now() WHERE move_id IN (
+     SELECT id FROM infrastructure.mail_moves WHERE domain_id = ${domain("opened")});`,
+  inUse("finished", "testeast"),
+  move("finished", "node01", "testeast", {
+    close_at: "now() - interval '9 days'", closed_at: "now() - interval '9 days'", opened_at: "now() - interval '9 days'",
+    clean_at: "now() - interval '2 days'", ended_at: "now() - interval '2 days'", comparison: `'${SAME}'`,
+  }),
+  inUse("cancelled", "node01"),
+  move("cancelled", "node01", "testeast", {
+    close_at: "now() - interval '2 days'", closed_at: "now() - interval '2 days'", ended_at: "now() - interval '47 hours'", cancel_reason: "'took_too_long'",
+  }),
+  // It knows all servers, but does not run.
+  `INSERT INTO infrastructure.move_worker (instance, seen_at, nodes) VALUES (NULL, now(), '{node01,testeast,testfull,testold}')
+   ON CONFLICT (single) DO UPDATE SET instance = NULL, nodes = excluded.nodes;`,
+  `INSERT INTO infrastructure.mail_names (name, type, value, state) VALUES ('_spf.${ZONE}', 'TXT', 'v=spf1 ip4:198.51.100.9 ip4:198.51.100.21 -all', 'missing');`,
+];
+export const setZone = (zone, more = "") =>
+  sql(`UPDATE infrastructure.mail_zone SET zone = ${zone ? `'${zone}'` : "NULL"}, last_run_at = now()${more};`);
+
+/**
+ * Makes all of it. Call `end` at the end, also after a failure. What an earlier
+ * run left behind goes first.
+ */
+export function manyServers() {
+  compose(["stop", "provisioning-worker"]);
+  let checks;
+  const end = () => {
+    clearInterval(checks);
+    try {
+      sql(`BEGIN; ${CLEAR} COMMIT;`);
+    } finally {
+      compose(["start", "provisioning-worker"]);
+    }
+  };
+  try {
+    sql(`BEGIN; ${CLEAR} ${NODES} ${CHECKS} ${WORLD.join("\n")} COMMIT;`);
+    setZone(ZONE);
+  } catch (error) {
+    end();
+    throw error;
+  }
+  checks = setInterval(() => sql(CHECKS), 40_000);
+  checks.unref();
+  const rows = (query) => Object.fromEntries(sql(query).split("\n").map((row) => row.split("|")));
+  return {
+    end,
+    nodes: rows("SELECT name, id FROM infrastructure.mail_nodes WHERE status <> 'removed'"),
+    /** By the first part of the name. */
+    domains: rows(`SELECT split_part(name, '.', 1), id FROM mail.domains WHERE id IN (${domains})`),
+    moves: rows(`SELECT split_part(d.name, '.', 1), m.id FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id WHERE m.id IN (${moves})`),
+  };
+}

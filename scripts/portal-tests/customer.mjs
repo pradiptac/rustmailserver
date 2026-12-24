@@ -3,6 +3,7 @@
 // SHARED: address of the portal without a brand, BRANDED: with one.
 import { get } from "node:http";
 import { API, accounts, assert, fits, latestEmail, open, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
+import { manyServers } from "./servers.mjs";
 
 const SHARED = process.env.SHARED ?? "http://localhost:3002";
 const BRANDED = process.env.BRANDED ?? "http://bluewave.localhost:3002";
@@ -362,6 +363,30 @@ assert.deepEqual(await walkMenu(clerk.page, BRANDED), ["Dashboard", "Support"]);
 assert.equal(await clerk.page.getByRole("searchbox").count(), 0, "nothing to search for");
 await clerk.close();
 step("staff without permissions see the dashboard and support");
+
+// --- a domain without a place on a mail server, and one that is just being moved ---
+{
+  const world = manyServers();
+  try {
+    await go("/domains?search=waiting.servers");
+    await page.locator("tbody > tr", { hasText: "waiting.servers.test" }).getByText("Being prepared").waitFor();
+    await go(`/domains/${world.domains.waiting}`);
+    await page.getByText(/we are preparing the domain/).first().waitFor();
+    assert.equal(await page.getByText("Step 1:").count(), 0, "the ownership is proven already");
+    const text = await page.locator("#content").innerText();
+    assert.doesNotMatch(text, /mail server|node01|testeast|no_server/i, "a customer reads about our servers");
+    await fits(page);
+    if (folder) await shoot(page, folder, "20-domain-being-prepared");
+    await go(`/domains/${world.domains.closed}`);
+    await button("Delete").click();
+    await button("Delete domain", dialog).click();
+    await dialog.getByText(/This domain is being moved to another server until about/).waitFor();
+    await button("Cancel", dialog).click();
+  } finally {
+    world.end();
+  }
+}
+step("a domain that waits for a place is being prepared, and one that is being moved cannot be changed");
 await close();
 
 // --- a customer of the platform ---

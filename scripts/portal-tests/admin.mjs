@@ -2,7 +2,9 @@
 // with the demo accounts:
 //   node scripts/portal-tests/admin.mjs [folder for screenshots]
 // ONLY=tenants,keys runs a part of it.
-// Creates its own reseller and customer and closes them at the end.
+// Creates its own reseller and customer and closes them at the end. For the part
+// `servers` it writes further mail servers into the database (servers.mjs), and
+// removes them again.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +12,7 @@ import path from "node:path";
 import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
+import { manyServers, setZone, ZONE } from "./servers.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
@@ -41,6 +44,8 @@ const confirm = async (opener, submit, fill = async () => undefined) => {
   await dialog.waitFor({ state: "detached" });
 };
 const fact = (name) => page.locator("dl > div", { has: page.locator("dt", { hasText: new RegExp(`^${name}$`) }) }).first().locator("dd");
+/** Buttons that a support agent may have: they change nothing. */
+const allowed = /^(Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
 /** For what the portal of the reseller does, not this one. */
 const call = async (method, route, data) => {
   const { data: session } = await (await context.request.post(`${PORTAL}/api/v1/auth/refresh`, { headers: { Origin: PORTAL } })).json();
@@ -60,8 +65,8 @@ async function menus() {
   const all = await walkMenu(page, PORTAL);
   assert.deepEqual(all, [
     "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Plans",
-    "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail nodes",
-    "Mail queue", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact",
+    "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail servers",
+    "Moves", "DNS entries", "Mail queue", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact",
   ]);
   step("every entry of the menu opens for an administrator, also on a phone");
 
@@ -69,7 +74,6 @@ async function menus() {
   const less = await walkMenu(support.page, PORTAL);
   assert.deepEqual(all.filter((name) => !less.includes(name)), ["Mail queue", "API keys", "Brand of the platform", "Support contact"]);
   // Nothing that changes something: only what a support agent may do is there.
-  const allowed = /^(Look again|Check again|Search|Details|Show more|Status|Download|PDF|Copy|Try again)/;
   const pages = (await menuEntries(support.page)).map(([, address]) => address);
   const [reseller] = await call("GET", "/resellers?search=BlueWave");
   const [customer] = await call("GET", "/customers?search=Northwind");
@@ -345,6 +349,259 @@ async function queue() {
   step("waiting messages: one is delivered after a retry, one is removed");
 }
 
+/** Several mail servers, moves between them, and the DNS entries of the platform. */
+async function servers() {
+  await go("/mail-names");
+  await page.getByRole("heading", { name: "No DNS zone yet" }).waitFor();
+  await page.getByText("RM__MAIL_NAMES__ZONE", { exact: true }).waitFor();
+  step("without a zone, the page says what it is for and which setting it needs");
+
+  const world = manyServers();
+  try {
+    await several(world);
+  } finally {
+    world.end();
+  }
+}
+
+async function several({ nodes, domains, moves }) {
+  const row = (name) => page.locator("tbody > tr", { hasText: name });
+  const seen = (text) => page.locator("#content").getByText(text).first().waitFor();
+
+  await go("/");
+  await page.getByRole("link", { name: /1 mail server is new/ }).waitFor();
+  await go("/status");
+  await seen(/1 new, not in use yet/);
+
+  // --- mail servers ---
+  await go("/mail-nodes");
+  await fits(page);
+  await seen("testnew is new and not in use yet.");
+  assert.match(await row("mx-new.").innerText(), /New/);
+  assert.match(await row("mx-east.").innerText(), /In use\s+Has room for new domains[\s\S]*Running[\s\S]*of 200/);
+  assert.match(await row("mx-full.").innerText(), /It did not answer/);
+  assert.match(await row("mx-old.").innerText(), /Being emptied[\s\S]*Running/);
+  await row("mx-new.").getByRole("link", { name: "testnew" }).click();
+  await page.getByRole("heading", { name: "testnew", level: 1 }).waitFor();
+  await page.getByRole("heading", { name: "Before you put it into use" }).waitFor();
+  const checked = page.locator("section", { has: page.getByRole("heading", { name: "Before you put it into use" }) });
+  assert.equal(await checked.getByRole("img", { name: "Open" }).count(), 2, "address and limits are still open");
+  await confirm("Edit", "Save changes", async () => {
+    await dialog.getByLabel("Region").fill("Chennai");
+    await dialog.getByLabel("Public IPv4 address").fill("198.51.100");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByText("Enter an address like 198.51.100.7.").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("name")), "ipv4");
+    await dialog.getByLabel("Public IPv4 address").fill("198.51.100.24");
+    await dialog.getByLabel("Most domains").fill("100");
+    await dialog.getByLabel("Storage capacity").fill("250.5");
+  });
+  await notice("Your changes were saved.");
+  assert.equal(await fact("Region").innerText(), "Chennai");
+  assert.equal(await checked.getByRole("img", { name: "Open" }).count(), 0);
+  const stored = await call("GET", `/mail-nodes/${nodes.testnew}`);
+  assert.deepEqual([stored.ipv4, stored.max_domains, stored.max_mailboxes ?? null, stored.storage_bytes], ["198.51.100.24", 100, null, 250.5 * 1024 ** 3]);
+  // Emptied fields take the limit away.
+  await confirm("Edit", "Save changes", () => dialog.getByLabel("Most domains").fill(""));
+  assert.equal(await fact("Most domains").innerText(), "No limit");
+  await confirm("Put into use", "Put into use");
+  await notice("testnew is in use.");
+  assert.equal((await call("GET", `/mail-nodes/${nodes.testnew}`)).status, "active");
+  assert.equal(await button("Remove").count(), 0);
+  await confirm("Start maintenance", "Start maintenance");
+  await confirm("Empty server", "Empty server");
+  await seen("This server is empty.");
+  await confirm("Stop emptying", "Stop emptying");
+  await notice("testnew is in maintenance.");
+  await confirm("Empty server", "Empty server");
+  await confirm("Remove", "Remove server");
+  await page.waitForURL("**/mail-nodes");
+  await notice("testnew was removed.");
+  assert.equal(await row("mx-new.").count(), 0);
+  await page.goto(`${PORTAL}/mail-nodes/${nodes.testnew}`);
+  await seen("There is nothing at this address.");
+  step("a new server is checked, described, put into use, maintained, emptied and removed");
+
+  await go(`/mail-nodes/${nodes.testold}`);
+  await button("Remove").click();
+  await dialog.getByRole("button", { name: "Remove server" }).click();
+  await dialog.getByText("There are still domains on this server. Move them away first.").waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  step("a server with domains is not removed, and the dialog says why");
+
+  await go(`/mail-queue?node=${nodes.testold}`);
+  await page.getByRole("heading", { name: "The queue of testold cannot be shown" }).waitFor();
+  await seen("RM__MAIL_NODES__TESTOLD__API_KEY");
+  await page.getByLabel("Mail server").selectOption("node01");
+  await page.getByRole("searchbox", { name: "Sender or recipient" }).waitFor();
+  step("the mail queue has a choice of the server, and says when a server has no key");
+
+  // --- the domain and its server ---
+  await go(`/domains/${domains.waiting}`);
+  await seen("Being prepared");
+  await seen("we are preparing the domain");
+  await seen("It waits because no mail server that is in use and answers has room.");
+  assert.equal(await page.getByText("Step 1:").count(), 0);
+  await confirm("Choose a server", "Save choice", () => dialog.getByLabel("Mail server").selectOption({ label: "testeast" }));
+  await seen("It goes to testeast if that has room");
+  assert.equal((await call("GET", `/domains/${domains.waiting}`)).wanted_mail_node, nodes.testeast);
+  await go("/domains?search=waiting.servers");
+  await row("waiting.servers.test").getByText("Being prepared").waitFor();
+  step("a domain without a place is being prepared, and its server can be chosen");
+
+  await go(`/domains/${domains.closed}`);
+  await button("Delete").click();
+  await dialog.getByRole("button", { name: "Delete domain" }).click();
+  await dialog.getByText(/This domain is being moved to another server until about \d\d:\d\d UTC/).waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  step("a domain that is closed for its move says so when somebody changes it");
+
+  // --- plan, change, cancel ---
+  await go(`/domains/${domains.oldnames}`);
+  await button("Plan a move").click();
+  await dialog.getByText("Not possible now: node01").waitFor();
+  await dialog.getByLabel("New mail server").selectOption({ label: "testeast, Kolkata" });
+  await dialog.getByRole("button", { name: "Plan move" }).click();
+  await dialog.locator(".alert-error").getByText("The customer has not published the permanent mail names yet.").waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await go("/mail-moves");
+  await fits(page);
+  await button("Plan a move").click();
+  await dialog.getByRole("combobox", { name: "Domain" }).fill("movable.servers");
+  await dialog.getByRole("option", { name: /movable\.servers\.test/ }).waitFor();
+  await page.keyboard.press("Enter");
+  await dialog.getByText("It is on node01 now.").waitFor();
+  await dialog.getByLabel("New mail server").selectOption({ label: "testeast, Kolkata" });
+  const time = dialog.getByLabel("The domain is closed at");
+  const given = await time.inputValue();
+  assert.match(given, /T22:00$/);
+  // Less than a day needs the word of the customer.
+  const local = (hours) => page.evaluate((plus) => {
+    const day = new Date(Date.now() + plus * 3600_000);
+    return new Date(day.getTime() - day.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  }, hours);
+  await time.fill(await local(5));
+  assert.equal(await time.evaluate((field) => field.validity.rangeUnderflow), true);
+  await dialog.getByLabel("The customer agreed to less than 24 hours of notice").check();
+  assert.equal(await time.evaluate((field) => field.validity.valid), true);
+  await dialog.getByLabel("The customer agreed to less than 24 hours of notice").uncheck();
+  await time.fill(given);
+  await dialog.getByRole("button", { name: "Plan move" }).click();
+  await page.waitForURL(/\/mail-moves\/[0-9a-f-]{36}$/);
+  await notice("The move of movable.servers.test is planned.");
+  await page.getByRole("heading", { name: "movable.servers.test", level: 1 }).waitFor();
+  const planned = new URL(page.url()).pathname.split("/").pop();
+  const closeAt = async () => (await call("GET", `/mail-moves/${planned}`)).close_at;
+  const same = async (typed) => assert.equal(new Date(await closeAt()).getTime(), await page.evaluate((text) => new Date(text).getTime(), typed));
+  await same(given);
+  const later = await local(100);
+  await confirm("Change time", "Change time", () => dialog.getByLabel("The domain is closed at").fill(later));
+  await notice("The time was changed.");
+  await same(later);
+  await button("Cancel move").click();
+  await dialog.getByRole("button", { name: "Keep the move" }).click();
+  assert.equal((await call("GET", `/mail-moves/${planned}`)).status, "planned");
+  await confirm("Cancel move", "Cancel move");
+  await seen("Somebody cancelled it.");
+  assert.equal(await button("Cancel move").count(), 0);
+  step("a move is planned with a time of the own time zone, changed and cancelled; a refusal is explained");
+
+  // --- every state of a move ---
+  for (const [name, status, texts, buttons] of [
+    ["planned", "Planned", ["A move waits for the move worker.", "--profile moves up move-worker", "Prepare testeast"], ["Change time", "Cancel move"]],
+    ["copying", "Being copied", ["Copy the mail (now)", "2,900 of 4,210 messages are copied."], ["Change time", "Cancel move"]],
+    ["closing", "Closed, last copy", ["The last step failed 2 times in a row.", "A mail server did not answer.", "Copy the rest (now)"], ["Cancel move"]],
+    ["redirecting", "Closed, being compared", ["From here on the move only goes forward", "Not equal yet"], []],
+    ["opened", "Open on the new server", ["Change the DNS entry of the domain now", "There now: 198.51.100.9", "Everything agrees"], []],
+    ["finished", "Finished", ["Everything agrees"], []],
+    ["cancelled", "Cancelled", ["The last copy took longer than an hour."], []],
+  ]) {
+    await go(`/mail-moves/${moves[name]}`);
+    await page.getByRole("heading", { name: `${name}.servers.test`, level: 1 }).waitFor();
+    await seen(status);
+    for (const text of texts) await seen(text);
+    const there = (await page.locator("#content button:visible").allInnerTexts()).map((text) => text.trim()).filter((text) => text && !allowed.test(text));
+    assert.deepEqual(there, buttons, `buttons of a move that is ${name}`);
+    await fits(page);
+  }
+  step("every state of a move is explained, with what can be done in it");
+
+  await go(`/mail-moves?status=copying&node=${nodes.testold}`);
+  assert.equal(await page.locator("tbody > tr").count(), 1);
+  await go(`/mail-moves?domain=${domains.finished}`);
+  assert.equal(await page.locator("tbody > tr").count(), 1);
+  await button("Show all domains").click();
+  await row("copying.servers.test").waitFor();
+  await go("/mail-moves?status=nonsense&node=nonsense");
+  await row("copying.servers.test").waitFor();
+  step("moves are filtered by status, server and domain");
+
+  // --- empty a server ---
+  await go(`/mail-nodes/${nodes.testold}`);
+  await confirm("Plan the moves", "Plan moves", async () => {
+    await dialog.getByLabel("testeast").uncheck();
+    await dialog.getByRole("button", { name: "Plan moves" }).click();
+    await dialog.getByText("Choose at least one server.").waitFor();
+    await dialog.getByLabel("testeast").check();
+    await dialog.getByLabel("Domains on one day").fill("1");
+    await dialog.getByText("this takes 3 days").waitFor();
+  });
+  await seen("1 move was planned. 1 domain cannot move for now.");
+  await page.getByRole("region", { name: "Domains that cannot move" }).getByText("The customer has not published the permanent mail names yet.").waitFor();
+  await page.getByRole("region", { name: "Moves" }).getByRole("link", { name: "leaving.servers.test" }).waitFor();
+  await fits(page);
+  if (folder) await shoot(page, folder, "46-mail-server-emptied");
+  step("a server is emptied: what can move is planned, and what cannot says why");
+
+  // --- DNS entries ---
+  await go("/mail-names");
+  await fits(page);
+  await page.getByRole("heading", { name: ZONE }).waitFor();
+  await seen("Made by hand");
+  const todo = page.getByRole("region", { name: "Entries to do" });
+  await todo.getByText("Change this entry to the value shown here.").waitFor();
+  await todo.getByText("Make this entry.").waitFor();
+  assert.equal(await todo.locator("tbody > tr").count(), 2);
+  assert(await todo.getByRole("button", { name: /^Copy value of/ }).count() > 0);
+  if (folder) await shoot(page, folder, "47-dns-entries-by-hand");
+  await page.getByRole("searchbox", { name: "Search names and domains" }).fill("copying.serv");
+  await todo.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelectorAll("tbody > tr").length === 1);
+  setZone(ZONE, ", automatic = true, last_success_at = now(), last_error = 'forbidden'");
+  await go("/mail-names");
+  await seen("Written by the platform");
+  await seen("The key may not change this zone.");
+  assert.equal(await page.getByRole("button", { name: /^Copy/ }).count(), 0);
+  setZone(ZONE);
+  step("DNS entries: by hand with values to copy and what to do first, or automatic with the last error");
+
+  // --- people who only read ---
+  const support = await test.as("support");
+  const wrong = [];
+  support.page.on("response", (response) => {
+    if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) wrong.push(`${response.status()} ${response.url()}`);
+  });
+  for (const address of [
+    "/mail-nodes", `/mail-nodes/${nodes.testold}`, "/mail-moves", `/mail-moves/${moves.planned}`, `/mail-moves/${moves.opened}`, "/mail-names",
+    `/domains/${domains.waiting}`, `/domains/${domains.movable}`,
+  ]) {
+    await support.page.goto(PORTAL + address);
+    await settled(support.page);
+    const names = await support.page.locator("#content button:visible").allInnerTexts();
+    wrong.push(...names.map((name) => name.trim()).filter((name) => name && !allowed.test(name)).map((name) => `${address}: “${name}”`));
+  }
+  assert.deepEqual(wrong, [], "a support agent sees what it may not do");
+  await support.close();
+  step("a support agent sees servers, moves and entries, without a button that changes them");
+
+  for (const [name, address] of folder ? [
+    ["40-dashboard", "/"], ["41-mail-servers", "/mail-nodes"], ["42-mail-server", `/mail-nodes/${nodes.testeast}`], ["43-moves", "/mail-moves"],
+    ...Object.entries(moves).filter(([state]) => state !== "leaving" && state !== "movable").map(([state, id]) => [`44-move-${state}`, `/mail-moves/${id}`]),
+    ["45-domain-being-prepared", `/domains/${domains.waiting}`], ["45-domain", `/domains/${domains.copying}`],
+    ["48-queue-without-key", `/mail-queue?node=${nodes.testold}`], ["49-status", "/status"],
+  ] : []) await shots(name, address);
+}
+
 async function rest() {
   await go("/");
   await page.locator("footer").getByRole("link", { name: /list of changes/ }).click();
@@ -377,7 +634,7 @@ async function pictures() {
   }
 }
 
-const parts = { menus, tenants, refusals, keys, queue, rest, pictures };
+const parts = { menus, tenants, refusals, keys, queue, servers, rest, pictures };
 const wanted = process.env.ONLY?.split(",") ?? Object.keys(parts);
 try {
   for (const name of wanted) await parts[name]();

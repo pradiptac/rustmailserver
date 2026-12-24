@@ -5,6 +5,7 @@
 //
 // SHOTS=<folder> also takes pictures of all pages. What it creates is closed at the end.
 import { assert, fits, open, settled, shoot, step, unique, walkMenu } from "./common.mjs";
+import { manyServers } from "./servers.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3001";
 const { SHOTS } = process.env;
@@ -283,6 +284,19 @@ await button(page, "Close").click();
 await dialog(page).locator("button[type=submit]").click();
 await gone(page);
 step("the test customer is closed again");
+
+{
+  const world = manyServers();
+  try {
+    await go(page, `/domains/${world.domains.waiting}`);
+    await page.getByText(/we are preparing the domain/).first().waitFor();
+    assert.doesNotMatch(await page.locator("#content").innerText(), /mail server|node01|testeast|no_server/i);
+    await fits(page);
+  } finally {
+    world.end();
+  }
+  step("a domain without a place is being prepared, and nothing is said about servers");
+}
 
 if (SHOTS) {
   const pages = [

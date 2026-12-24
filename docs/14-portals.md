@@ -61,11 +61,15 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 ## Admin portal
 
 - **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step sign-in.
-- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail nodes that are down.
+- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down or wait to be put into use.
+- **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use. Only a super admin has the buttons (`mail-nodes:manage`).
+- **Moves:** plan the move of one domain, or empty a server. The page of a move shows eight steps, the progress of the copy and the comparison. Times are those of the browser's time zone. While a move waits for the move worker, the page shows the command that starts it.
+- **DNS entries:** the names of the platform's own zone. If a person keeps the zone, entries to make or change come first, with their values to copy.
+- **A domain without a place** on a mail server is "being prepared" in every portal. Only the admin portal says why, and names servers at all.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
 - **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
 - **Shared parts:** `features/tenants` (resellers, customers, staff) and `features/security` (audit log, API keys) are used by all portals. They link to other pages through `lib/links.tsx`, because each portal has its own addresses.
-- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions.
+- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions. The part `servers` writes further mail servers and moves into the development database (`servers.mjs`), with the provisioning worker stopped meanwhile, and removes them at the end. If a run was killed, the next one tidies up.
 
 ## Reseller portal
 

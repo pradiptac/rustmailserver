@@ -4,13 +4,15 @@
 // Opens every entry of the menu of every kind of person, pages of details with
 // their tabs, and the dialogs, in light and dark, wide and on a phone. Checks
 // besides what axe cannot see: focus, errors of forms, notices and titles.
-// Changes nothing: dialogs are closed again, and answers to forms are made up.
+// Mail servers and moves for the platform are made for the time of the run
+// (servers.mjs). Otherwise changes nothing: dialogs are closed again, and answers to forms are made up.
 //   ONLY=admin,clerk  only these people; `guest` stands for the pages before the sign-in
 //   AT_ONCE=2         how many people at the same time, 4 without it
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { assert, menuEntries, open, settled, step } from "./common.mjs";
+import { manyServers } from "./servers.mjs";
 
 // The scripts have no packages of their own; those of the portals are installed anyway.
 const packages = createRequire(path.join(import.meta.dirname, "../../frontend/package.json"));
@@ -40,6 +42,8 @@ const OPENERS = new RegExp(`^(${[
   "Set new password", "Destroy now", "Set them at Cloudflare", "Revoke( all)?", "Set (a )?price", "Retire", "Offer again",
   "Replace", "Enter a payment", "Correction", "Credit limit", "Take back", "Top up", "Details", "Cancel subscription",
   "Take the cancellation back", "Remove logo", "Turn off", "Set up", "Pay back", "Credit note", "Retry", "Cancel",
+  "Put into use", "Start maintenance", "Empty server", "Stop emptying", "Plan (a move|the moves)", "Remove", "Choose a server",
+  "Change time", "Cancel move",
 ].join("|")})$`);
 
 /** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */
@@ -260,6 +264,12 @@ async function person(name, portal) {
     }
     if (["/customers", "/mailboxes"].includes(address)) await follow(page, name);
   }
+  if (name === "admin" && world) {
+    const { nodes, moves, domains } = world;
+    for (const node of [nodes.testnew, nodes.testold, nodes.node01]) await visit(`/mail-nodes/${node}`);
+    for (const move of Object.values(moves)) await visit(`/mail-moves/${move}`);
+    for (const domain of [domains.waiting, domains.movable]) await visit(`/domains/${domain}`);
+  }
   for (const link of [...details.values()].flat()) {
     await visit(link);
     const tabs = await page.locator("#content nav.tabs a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
@@ -305,6 +315,8 @@ async function guest() {
 const wanted = process.env.ONLY?.split(",") ?? ["guest", ...Object.keys(PEOPLE)];
 for (const name of wanted) assert(name === "guest" || name in PEOPLE, `nobody is called ${name}`);
 const failed = [];
+// Pages about mail servers and moves would be nearly empty without this.
+const world = wanted.some((name) => ["admin", "support"].includes(name)) ? manyServers() : null;
 const waiting = [...wanted];
 await Promise.all(
   Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
@@ -318,6 +330,8 @@ await Promise.all(
     }
   }),
 );
+
+world?.end();
 
 const report = [...found.values()].sort((a, b) => b.places.length - a.places.length);
 if (folder) {
