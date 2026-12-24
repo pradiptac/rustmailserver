@@ -44,7 +44,7 @@ export function MovingNote({ mailbox, suspend }: { mailbox?: boolean; suspend: b
   return (
     <p className="alert alert-soft alert-info block">
       {mailbox ? "The domain of this mailbox" : "This domain"} is being moved to another server, usually for less than an hour. Until then
-      nobody can sign in or send. No mail is lost, and afterwards everything is as before. Meanwhile{" "}
+      nobody can sign in or send. No mail is lost. Meanwhile{" "}
       {mailbox ? "the mailbox" : "the domain and its mailboxes"} cannot be changed{suspend ? ", only suspended." : "."}
     </p>
   );

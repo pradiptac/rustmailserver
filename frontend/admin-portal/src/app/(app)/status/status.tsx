@@ -48,7 +48,7 @@ function headline(health: PlatformHealth, nodes: Dashboard["mail_nodes"] | undef
     return {
       tone: "alert-error",
       title: some(nodes.down, "mail server is down", "mail servers are down"),
-      detail: "Their mailboxes cannot be reached. All other services are running.",
+      detail: "Mailboxes there cannot be reached. All other services are running.",
     };
   }
   if (nodes?.unknown) {
