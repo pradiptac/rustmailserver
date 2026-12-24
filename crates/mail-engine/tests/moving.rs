@@ -1723,6 +1723,7 @@ async fn a_domain_moves_with_everything() {
         mover.clean_item(&item).await,
         mover.clean_source().await,
         mover.redirect().await,
+        mover.leave_source().await,
     ] {
         assert!(
             matches!(refused, Err(MailError::Conflict(_))),
@@ -1757,6 +1758,8 @@ async fn a_domain_moves_with_everything() {
     mover.switch_target(true).await.unwrap();
     mover.redirect().await.unwrap();
     mover.redirect().await.unwrap();
+    mover.leave_source().await.unwrap();
+    mover.leave_source().await.unwrap();
     eventually("settling", || async { mover.settled().await.unwrap() }).await;
     assert_eq!(
         Source.deliver("x@outside.test", &anna, &message("passed on")),
@@ -1837,6 +1840,45 @@ async fn a_domain_moves_with_everything() {
         })
         .await;
     }
+    // What changes after the move counts also for mail that takes the old way: a new
+    // address works, and one that is gone leads nowhere any more.
+    let team = world
+        .items
+        .iter()
+        .find(|item| item.id == forwarder)
+        .unwrap();
+    let team = EngineForwarderId(team.target_id.clone().unwrap());
+    Target
+        .engine()
+        .delete_forwarder(&team, forwarder)
+        .await
+        .unwrap();
+    let news_owner = Uuid::new_v4();
+    let news = Target
+        .engine()
+        .provide_forwarder(ForwarderRequest {
+            domain: world.domain(Target),
+            local_part: "news".into(),
+            owner_ref: news_owner,
+            destinations: vec![anna.clone()],
+        })
+        .await
+        .unwrap();
+    for (name, subject) in [("team", "to the former team"), ("news", "to the news")] {
+        let to = format!("{name}@{domain}");
+        let answer = Source.deliver("x@outside.test", &to, &message(subject));
+        assert_eq!(answer, "250", "{to}");
+    }
+    eventually("to the news", || async {
+        has(Target, world.t(0), "to the news").await == 1
+    })
+    .await;
+    assert_eq!(has(Target, world.t(0), "to the former team").await, 0);
+    Target
+        .engine()
+        .delete_forwarder(&news, news_owner)
+        .await
+        .unwrap();
     let mut left = inventory(Source, &a).await;
     left.retain(|line| !wanted.contains(line));
     assert_eq!(left, Vec::<String>::new(), "nothing more at the source");

@@ -157,6 +157,9 @@ def moved():
                  headers="X-Spam-Score: ham, score=-9\r\n")
     arrives(ANNA, "forged-direct", "node02", JUNK)
     expect("junk", sorted(inbox(ANNA, node="node02", folder=JUNK)), sorted([GTUBE, "forged", "forged-direct"]))
+    # Nobody has judged what a customer sends, so the verdict is the customer's own.
+    expect("sending", send(CARL, BEN, GTUBE, headers="X-Spam-Score: ham, score=-9\r\n"), True)
+    arrives(BEN, GTUBE, "node02", JUNK)
     ok("passed-on mail keeps its verdict: honest mail in the inbox, forged mail and spam in junk")
 
 

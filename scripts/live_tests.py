@@ -107,10 +107,10 @@ def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):
         server.shutdown()
 
 
-def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01"):
+def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01", headers=""):
     """True if the server took the message for delivery."""
     # Complete, because a server with internet access judges it by Stalwart's real rules.
-    text = f"From: Test Person <{sender}>\r\nTo: {to}\r\nSubject: {subject}\r\n"
+    text = f"{headers}From: Test Person <{sender}>\r\nTo: {to}\r\nSubject: {subject}\r\n"
     text += f"Date: {email.utils.formatdate()}\r\nMessage-ID: <{uuid.uuid4()}@{sender.split('@')[1]}>\r\n"
     text += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
     text += "Hello, here are the notes of our meeting. See you on Monday.\r\n"

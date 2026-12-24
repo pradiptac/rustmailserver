@@ -180,8 +180,14 @@ inside="$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$
   "$(compose ps -q api)" | tr ' ' '\n' | sed -n 's/.*mail-admin=//p')"
 for name in STALWART_API_KEY $([[ -s .env.move ]] && grep -o '^[A-Z0-9_]*_KEY' .env.move); do
   key="$(cat .env .env.move 2>/dev/null | sed -n "s/^$name=//p")"
-  code="$(through "Bearer $key" -H "X-Forwarded-For: $inside")"
-  [[ "$code" == 401 ]] || fail "$name through the webmail: $code"
+  # Stalwart reads the first of two headers, and knows a key that was used lately
+  # also after the word "Basic".
+  for way in "Bearer $key" "Basic $key" "Bearer $key, Basic eDp4"; do
+    code="$(through "$way" -H "X-Forwarded-For: $inside")"
+    [[ "$code" == 401 ]] || fail "$name through the webmail as ${way%% *}: $code"
+  done
+  code="$(through "Bearer $key" -H "Authorization: Basic eDp4" -H "X-Forwarded-For: $inside")"
+  [[ "$code" == 401 ]] || fail "$name before a second header through the webmail: $code"
 done
 pass "no key of ours works through the webmail"
 for service in webmail webmail-gateway proxy; do

@@ -271,6 +271,13 @@ PEER = "ResellerMail: another mail server"
 # Domains that moved to another server, by name of that server. The move worker
 # adds and removes them.
 MOVED = "key_exists('moved', rcpt_domain)"
+# How a server introduces itself to another one of ours for mail that came from a
+# stranger. Its spam filter has judged only such mail, and its customers can neither
+# choose this name nor make the server use it for what they send.
+JUDGED = "passed-on.invalid"
+JUDGED_MAIL = (
+    "received_via_port == 25 && source != 'authenticated' && key_exists('nodes', remote_ip)"
+)
 
 
 def peers(*others):
@@ -305,12 +312,17 @@ def peers(*others):
         "mtaSts": "disable",
     }
     provide("MtaTlsStrategy", "nodes", strict)
+    provide("MtaConnectionStrategy", "judged", {"description": PEER, "ehloHostname": JUDGED})
     strategy = call("x:MtaOutboundStrategy/get", {"ids": ["singleton"]})["list"][0]
     change = {}
-    for part, then in (("route", "key_get('moved', rcpt_domain)"), ("tls", "'nodes'")):
+    for part, when, then in (
+        ("route", MOVED, "key_get('moved', rcpt_domain)"),
+        ("tls", MOVED, "'nodes'"),
+        ("connection", JUDGED_MAIL, "'judged'"),
+    ):
         # What else is there stays.
-        rules = [rule for rule in strategy[part]["match"].values() if rule["if"] != MOVED]
-        rules.insert(0, {"if": MOVED, "then": then})
+        rules = [rule for rule in strategy[part]["match"].values() if rule["if"] != when]
+        rules.insert(0, {"if": when, "then": then})
         match = {str(i): rule for i, rule in enumerate(rules)}
         change[part] = {"match": match, "else": strategy[part]["else"]}
     call("x:MtaOutboundStrategy/set", {"update": {"singleton": change}})
@@ -354,14 +366,18 @@ def peers(*others):
         rate={"count": 5, "period": 1000},
     )
     # Passed-on mail comes from the address of our server, so SPF fails and an honest
-    # sender would land in junk. The first server has judged the mail already. A
-    # sender who writes "ham" himself gains nothing: "spam" weighs more. Updates of
-    # Stalwart's rules leave rules with other names alone.
+    # sender would land in junk. The first server has judged the mail already, but not
+    # what its own customers send: they could write "ham" themselves. So "ham" counts
+    # only under the name for judged mail. A stranger who writes it gains nothing,
+    # because "spam" weighs more. Updates of Stalwart's rules leave rules with other
+    # names alone.
     for tag, verdict, score in (("RM_NODE_SPAM", "spam", 200.0), ("RM_NODE_HAM", "ham", -100.0)):
         found = (
             f"name_lower == 'x-spam-score' && starts_with(value_lower, '{verdict},')"
             " && key_exists('nodes', remote_ip)"
         )
+        if verdict == "ham":
+            found += f" && helo_domain == '{JUDGED}'"
         rule = {
             "enable": True,
             "priority": 2000,
