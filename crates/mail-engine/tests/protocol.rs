@@ -47,6 +47,14 @@ fn domain(owner_ref: uuid::Uuid) -> CreateDomainRequest {
     }
 }
 
+/// The domain of [`found`].
+fn domain_of(owner_ref: uuid::Uuid) -> DomainRef {
+    DomainRef {
+        id: EngineDomainId("c".into()),
+        owner_ref,
+    }
+}
+
 fn found(owner: uuid::Uuid) -> ResponseTemplate {
     reply(
         "x:Domain/get",
@@ -151,29 +159,133 @@ fn account(address: &str) -> ResponseTemplate {
 #[tokio::test]
 async fn deleting_a_missing_account_succeeds() {
     let gone = json!({"notDestroyed": {"b": {"type": "notFound"}}});
-    let bob = AccountRef {
-        id: "b".into(),
-        address: "bob@example.test".into(),
-    };
-    let missing = reply("x:Account/get", json!({"list": [], "notFound": ["b"]}));
+    let owner = uuid::Uuid::new_v4();
+    let nobody = || reply("x:Account/query", json!({"ids": []}));
     for script in [
-        vec![("x:Account/get", missing)],
+        vec![
+            ("x:Account/get", missing("x:Account/get")),
+            ("x:Domain/get", found(owner)),
+            ("x:Account/query", nobody()),
+        ],
         vec![
             ("x:Account/get", account("bob@example.test")),
             ("x:Account/set", reply("x:Account/set", gone)),
         ],
         // The ID belongs to someone else by now: no deletion is sent.
-        vec![("x:Account/get", account("carol@example.test"))],
+        vec![
+            ("x:Account/get", account("carol@example.test")),
+            ("x:Domain/get", found(owner)),
+            ("x:Account/query", nobody()),
+        ],
     ] {
         let server = server(script).await;
-        engine(&server).delete_account(&bob).await.unwrap();
+        let result = engine(&server)
+            .delete_account(&domain_of(owner), &bob())
+            .await;
+        assert_eq!(result, Ok(()));
+    }
+}
+
+fn missing(method: &str) -> ResponseTemplate {
+    reply(method, json!({"list": [], "notFound": ["b"]}))
+}
+
+fn bob() -> AccountRef {
+    AccountRef {
+        id: "b".into(),
+        address: "bob@example.test".into(),
+    }
+}
+
+/// Another ID than the server has, or another server: the mailbox is still there.
+#[tokio::test]
+async fn deleting_with_a_wrong_number_is_an_error() {
+    let owner = uuid::Uuid::new_v4();
+    let elsewhere = uuid::Uuid::new_v4();
+    let ids = || reply("x:Account/query", json!({"ids": ["z"]}));
+    for (script, expected) in [
+        (
+            vec![
+                ("x:Account/get", account("carol@example.test")),
+                ("x:Domain/get", found(owner)),
+                ("x:Account/query", ids()),
+                ("x:Account/get", account("bob@example.test")),
+            ],
+            "conflict",
+        ),
+        (
+            vec![
+                ("x:Account/get", missing("x:Account/get")),
+                ("x:Domain/get", found(elsewhere)),
+            ],
+            "conflict",
+        ),
+        (
+            vec![
+                ("x:Account/get", missing("x:Account/get")),
+                ("x:Domain/get", missing("x:Domain/get")),
+            ],
+            "missing",
+        ),
+    ] {
+        let server = server(script).await;
+        let result = engine(&server)
+            .delete_account(&domain_of(owner), &bob())
+            .await;
+        match expected {
+            "missing" => assert_eq!(result, Err(MailError::NotFound)),
+            _ => assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}"),
+        }
+    }
+}
+
+/// The server has no further answers: any change would fail the test.
+#[tokio::test]
+async fn nothing_happens_in_the_domain_of_someone_else() {
+    let owner = uuid::Uuid::new_v4();
+    let wrong = || domain_of(owner);
+    for call in 0..5 {
+        let server = server(vec![("x:Domain/get", found(uuid::Uuid::new_v4()))]).await;
+        let engine = engine(&server);
+        let result = match call {
+            0 => engine.set_domain_enabled(&wrong(), false).await,
+            1 => engine.list_accounts(&wrong()).await.map(drop),
+            2 => engine
+                .find_new_account(&wrong(), "bob", owner)
+                .await
+                .map(drop),
+            3 => engine
+                .create_account(CreateAccountRequest {
+                    domain: wrong(),
+                    local_part: "bob".into(),
+                    owner_ref: owner,
+                    password: "x".into(),
+                    quota_bytes: 1,
+                })
+                .await
+                .map(drop),
+            _ => engine
+                .provide_forwarder(ForwarderRequest {
+                    domain: wrong(),
+                    ..forwarder(owner)
+                })
+                .await
+                .map(drop),
+        };
+        assert!(
+            matches!(result, Err(MailError::Conflict(_))),
+            "{call}: {result:?}"
+        );
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 }
 
 #[tokio::test]
 async fn accounts_are_listed_across_pages() {
     let page = |ids: &[&str]| reply("x:Account/query", json!({"ids": ids}));
+    let owner = uuid::Uuid::new_v4();
     let server = server(vec![
+        ("x:Domain/get", found(owner)),
         ("x:Account/query", page(&["a", "b"])),
         ("x:Account/query", page(&["c"])),
         ("x:Account/query", page(&[])),
@@ -187,11 +299,11 @@ async fn accounts_are_listed_across_pages() {
         ),
     ])
     .await;
-    let domain = EngineDomainId("d".into());
-    let found = engine(&server).list_accounts(&domain).await.unwrap();
+    let found = engine(&server).list_accounts(&domain_of(owner)).await;
+    let found = found.unwrap();
     assert_eq!(found, ["a@x.test", "b@x.test", "c@x.test"]);
     let requests = server.received_requests().await.unwrap();
-    let positions: Vec<Value> = requests[..3]
+    let positions: Vec<Value> = requests[1..4]
         .iter()
         .map(|r| r.body_json::<Value>().unwrap()["methodCalls"][0][1]["position"].clone())
         .collect();
@@ -258,12 +370,15 @@ async fn deleting_a_domain_removes_its_dkim_keys() {
 #[tokio::test]
 async fn a_domain_is_switched_and_names_its_owner() {
     let owner = uuid::Uuid::new_v4();
-    let id = EngineDomainId("c".into());
+    let id = domain_of(owner);
     let done = || reply("x:Domain/set", json!({"updated": {"c": null}}));
     let gone = json!({"notUpdated": {"c": {"type": "notFound"}}});
     let server = server(vec![
+        ("x:Domain/get", found(owner)),
         ("x:Domain/set", done()),
+        ("x:Domain/get", found(owner)),
         ("x:Domain/set", done()),
+        ("x:Domain/get", found(owner)),
         ("x:Domain/set", reply("x:Domain/set", gone)),
         (
             "x:Domain/query",
@@ -282,12 +397,13 @@ async fn a_domain_is_switched_and_names_its_owner() {
     let found = engine.find_domain("example.test").await.unwrap().unwrap();
     assert_eq!(found.owner_ref, Some(owner));
 
-    let sent: Vec<Value> = server.received_requests().await.unwrap()[..2]
+    let sent: Vec<Value> = server.received_requests().await.unwrap()[..4]
         .iter()
         .map(|request| {
             let body: Value = request.body_json().unwrap();
             body["methodCalls"][0][1]["update"].clone()
         })
+        .filter(|update| !update.is_null())
         .collect();
     assert_eq!(
         sent,
@@ -300,7 +416,7 @@ async fn a_domain_is_switched_and_names_its_owner() {
 
 fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
     ForwarderRequest {
-        domain_id: EngineDomainId("c".into()),
+        domain: domain_of(uuid::Uuid::nil()),
         local_part: "Sales".into(),
         owner_ref,
         destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
@@ -329,6 +445,7 @@ async fn repeated_forwarder_is_recognised_and_a_foreign_one_refused() {
     let owner = uuid::Uuid::new_v4();
     for (actual, adopted) in [(owner, true), (uuid::Uuid::new_v4(), false)] {
         let server = server(vec![
+            ("x:Domain/get", found(uuid::Uuid::nil())),
             ("x:MailingList/set", taken_by("MailingList")),
             ("x:MailingList/get", list_of(actual)),
         ])
@@ -354,7 +471,11 @@ async fn a_foreign_forwarder_is_never_deleted() {
 
 #[tokio::test]
 async fn address_of_a_mailbox_cannot_become_a_forwarder() {
-    let server = server(vec![("x:MailingList/set", taken_by("Account"))]).await;
+    let server = server(vec![
+        ("x:Domain/get", found(uuid::Uuid::nil())),
+        ("x:MailingList/set", taken_by("Account")),
+    ])
+    .await;
     let result = engine(&server)
         .provide_forwarder(forwarder(uuid::Uuid::new_v4()))
         .await;

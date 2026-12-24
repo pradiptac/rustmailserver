@@ -68,6 +68,16 @@ fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
     current
 }
 
+/// For a field of a change: absent leaves it as it is, `null` empties it. Needs
+/// `#[serde(default)]` as well.
+pub fn present<'de, D, T>(from: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(from).map(Some)
+}
+
 /// A valid session in any stage. Only for finishing a sign-in.
 pub struct AnySession(pub Identity);
 

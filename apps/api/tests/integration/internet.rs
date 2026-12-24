@@ -268,11 +268,15 @@ impl FakeEngine {
         }
     }
 
-    fn address(&self, domain: &EngineDomainId, local_part: &str) -> Result<String, MailError> {
+    /// Refuses the domain of somebody else, as the real one does.
+    fn address(&self, domain: &DomainRef, local_part: &str) -> Result<String, MailError> {
         let domains = self.domains.lock().unwrap();
-        let domain = domains.values().find(|found| found.id == *domain);
-        let name = &domain.ok_or(MailError::NotFound)?.name;
-        Ok(format!("{local_part}@{name}"))
+        let found = domains.values().find(|found| found.id == domain.id);
+        let found = found.ok_or(MailError::NotFound)?;
+        if found.owner_ref != Some(domain.owner_ref) {
+            return Err(MailError::Conflict("belongs to another owner".into()));
+        }
+        Ok(format!("{local_part}@{}", found.name))
     }
 
     fn with_account<T>(
@@ -378,16 +382,13 @@ impl MailEngine for FakeEngine {
         records.extend(keys.into_iter().take(count));
         Ok(records)
     }
-    async fn set_domain_enabled(
-        &self,
-        id: &EngineDomainId,
-        enabled: bool,
-    ) -> Result<(), MailError> {
+    async fn set_domain_enabled(&self, domain: &DomainRef, enabled: bool) -> Result<(), MailError> {
+        self.address(domain, "")?;
         self.called(format!("enabled {enabled}"))?;
         {
             let mut domains = self.domains.lock().unwrap();
-            let domain = domains.values_mut().find(|domain| domain.id == *id);
-            domain.ok_or(MailError::NotFound)?.enabled = enabled;
+            let found = domains.values_mut().find(|found| found.id == domain.id);
+            found.ok_or(MailError::NotFound)?.enabled = enabled;
         }
         self.answer().await;
         Ok(())
@@ -408,7 +409,7 @@ impl MailEngine for FakeEngine {
         &self,
         request: CreateAccountRequest,
     ) -> Result<Provisioned<AccountRef>, MailError> {
-        let address = self.address(&request.domain_id, &request.local_part)?;
+        let address = self.address(&request.domain, &request.local_part)?;
         self.called(format!("create {address}"))?;
         let result = {
             let mut accounts = self.accounts.lock().unwrap();
@@ -443,11 +444,11 @@ impl MailEngine for FakeEngine {
     }
     async fn find_new_account(
         &self,
-        domain_id: &EngineDomainId,
+        domain: &DomainRef,
         local_part: &str,
         owner_ref: Uuid,
     ) -> Result<Option<AccountRef>, MailError> {
-        let address = self.address(domain_id, local_part)?;
+        let address = self.address(domain, local_part)?;
         self.called(format!("find {address}"))?;
         let accounts = self.accounts.lock().unwrap();
         let found = accounts.get(&address);
@@ -499,8 +500,18 @@ impl MailEngine for FakeEngine {
         self.answer().await;
         result
     }
-    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError> {
+    async fn delete_account(
+        &self,
+        domain: &DomainRef,
+        account: &AccountRef,
+    ) -> Result<(), MailError> {
         self.called(format!("delete {}", account.address))?;
+        if self.with_account(account, |_| ()).is_err() {
+            self.address(domain, "")?;
+            if self.account(&account.address).is_some() {
+                return Err(MailError::Conflict("has another ID".into()));
+            }
+        }
         self.accounts
             .lock()
             .unwrap()
@@ -508,8 +519,8 @@ impl MailEngine for FakeEngine {
         self.answer().await;
         Ok(())
     }
-    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError> {
-        let end = self.address(domain_id, "")?;
+    async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError> {
+        let end = self.address(domain, "")?;
         self.called(format!("list {end}"))?;
         let accounts = self.accounts.lock().unwrap();
         Ok(accounts
@@ -522,7 +533,7 @@ impl MailEngine for FakeEngine {
         &self,
         request: ForwarderRequest,
     ) -> Result<EngineForwarderId, MailError> {
-        let address = self.address(&request.domain_id, &request.local_part)?;
+        let address = self.address(&request.domain, &request.local_part)?;
         self.called(format!("provide {address}"))?;
         let refused = |to: &String| to.ends_with(".refused");
         if request.destinations.iter().any(refused) {

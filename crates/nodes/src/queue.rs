@@ -130,7 +130,8 @@ impl Nodes {
             .await?;
         let scope = tx.scope().filter();
         let name = sqlx::query_scalar!(
-            "SELECT name FROM infrastructure.mail_nodes WHERE $1 AND id = $2",
+            "SELECT name FROM infrastructure.mail_nodes WHERE $1 AND id = $2
+                 AND status <> 'removed'",
             scope.all,
             request.node.as_uuid(),
         )

@@ -12,7 +12,7 @@ use super::resellers::Suspend;
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Body, Caller, ClientInfo, Id, Params, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, SignedIn, page_request},
     limits,
 };
 
@@ -184,6 +184,45 @@ pub async fn restore(
 ) -> Result<ApiResponse<DomainDetail>> {
     let id = DomainId::from_uuid(id);
     let data = state.domains.restore(&actor, id, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChooseMailNode {
+    /// A mail server, or `null` to leave the choice to the platform. Must be
+    /// present.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required)]
+    mail_node: Option<Uuid>,
+}
+
+/// Choose the mail server of a domain that is on none yet.
+///
+/// Once it is on one (`mail_node`), this is refused with 409. If the chosen server
+/// is not active, does not answer or has no room when the ownership is proven, the
+/// platform takes another one.
+#[utoipa::path(put, path = "/api/v1/domains/{id}/mail-node", tag = "domains",
+    params(("id" = Uuid, Path)), request_body = ChooseMailNode, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<DomainDetail>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
+pub async fn choose_mail_node(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<ChooseMailNode>,
+) -> Result<ApiResponse<DomainDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAIL_NODE, &who).await?;
+    let id = DomainId::from_uuid(id);
+    let node = body.mail_node;
+    let data = state
+        .domains
+        .choose_mail_node(&actor, id, node, &client)
+        .await?;
     Ok(ApiResponse { data })
 }
 

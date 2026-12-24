@@ -437,6 +437,7 @@ impl World {
             "confirm",
             "branding",
             "subdomain",
+            "mail-node",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -503,8 +504,16 @@ impl World {
     }
 
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+        self.mailbox_worker_on(NODE, &self.engine)
+    }
+
+    pub fn mailbox_worker_on(
+        &self,
+        node: &str,
+        engine: &Arc<FakeEngine>,
+    ) -> resellermail_mailboxes::Worker {
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
     }
 
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
@@ -514,6 +523,10 @@ impl World {
     }
 
     pub fn worker(&self) -> Worker {
+        self.worker_on(NODE, &self.engine)
+    }
+
+    pub fn worker_on(&self, node: &str, engine: &Arc<FakeEngine>) -> Worker {
         let resolver = Resolver::new(&DnsSettings {
             endpoints: [0, 1].map(|n| format!("{}/dns/{n}", self.internet.url)),
             system_proxy: false,
@@ -524,8 +537,8 @@ impl World {
             keys_every: Duration::from_millis(5),
             keys_at_most: Duration::from_millis(50),
         };
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        Worker::new(self.auth.db().clone(), engine, resolver, node, pace)
     }
 
     /// Lets the provisioning worker do everything that is due now.

@@ -21,6 +21,7 @@ mod payments;
 mod plans;
 mod razorpay;
 mod renewals;
+mod servers;
 mod sign_in;
 mod staff;
 mod subscriptions;

@@ -5,11 +5,15 @@
 //! checks, so a worker that stopped cannot leave a node looking healthy.
 
 mod health;
+mod manage;
+mod placement;
 mod queue;
 
 use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 pub use health::{CHECK_INTERVAL, Failure, LastCheck, MailNode, Node, NodeState, check, clean_up};
+pub use manage::{NodeChange, NodeStatus};
+pub use placement::choose_node;
 pub use queue::{DeliveryStatus, Queue, QueueFilter, QueuedMessage, QueuedRecipient};
 
 use resellermail_mail_engine::{MailError, MailQueue};
@@ -45,6 +49,7 @@ pub struct Nodes {
     db: Db,
     queues: Arc<Queues>,
     timeout: Duration,
+    only_public: bool,
 }
 
 impl Nodes {
@@ -54,7 +59,15 @@ impl Nodes {
             db,
             queues: Arc::new(queues),
             timeout,
+            only_public: false,
         }
+    }
+
+    /// Refuses addresses of private networks for mail servers.
+    #[must_use]
+    pub const fn with_public_addresses_only(mut self) -> Self {
+        self.only_public = true;
+        self
     }
 
     async fn begin(&self, actor: &Identity, needs: Permission) -> Result<ScopedTx, NodeError> {

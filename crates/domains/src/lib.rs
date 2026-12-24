@@ -117,6 +117,9 @@ pub struct Domain {
     /// Ownership is proven, but the name is already in use by another customer
     /// of the platform. Its operator has to decide.
     pub name_taken: bool,
+    /// Ownership is proven, and the platform still has to find a place for the
+    /// domain. Its owner has nothing to do.
+    pub being_prepared: bool,
     pub suspension_reason: Option<SuspensionReason>,
     /// How many mailboxes it has, also deleted ones that still have their mail.
     pub mailboxes: i64,
@@ -135,6 +138,9 @@ pub struct Domain {
     pub expires_at: Option<OffsetDateTime>,
     /// Only for the platform.
     pub mail_node: Option<Uuid>,
+    /// The mail server that an administrator chose before there was one. Only
+    /// for the platform.
+    pub wanted_mail_node: Option<Uuid>,
     /// Why the last step on the mail server failed; it is repeated. Only for
     /// the platform.
     pub last_error: Option<String>,
@@ -175,6 +181,9 @@ pub struct Record {
 fn parse_purpose(text: &str) -> Result<RecordPurpose, DomainError> {
     RecordPurpose::parse(text).ok_or(DomainError::Data("record purpose"))
 }
+
+/// `last_error` of a proven domain for which no mail server had room.
+const NO_SERVER: &str = "no_server";
 
 /// What signed-in users can see and do.
 #[derive(Clone)]

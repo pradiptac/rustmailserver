@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains d SET unknown_mailboxes = $2, mailboxes_compared_at = now()\n             FROM infrastructure.mail_nodes n\n             WHERE d.id = $1 AND n.id = d.mail_node_id AND n.name = $3 AND d.engine_id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8115f1d46a416f013815aa6864596cd1daf8f883b7a25aa8214ac3b6f46dbb3a"
+}
