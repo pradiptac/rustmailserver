@@ -142,7 +142,6 @@ def outages(wallet):
     in_folder("mkfifo domains.new && echo 'changed.invalid node01' >> domains")
     # Its name goes first: the worker would rename the pipe into the list itself.
     undo.append(lambda: in_folder("[ ! -p domains.new ] || { mv domains.new pipe; timeout 9 cat pipe >/dev/null; rm pipe; }"))
-    hung = time.time()
     def book(amount):
         sql(f"UPDATE reseller.reseller_wallets SET balance_minor = balance_minor + {amount} WHERE reseller_id = '{wallet}'")
     book(1)
@@ -169,8 +168,7 @@ def outages(wallet):
     expect("messages about the mail server", told(emails(), False).count("MailServerDown"), 1)
     ok("the outage of its database hides the one of the mail server")
 
-    until("the job is late", lambda: "JobLate" in firing(), 600 - (time.time() - hung))
-    arrived("JobLate", False)
+    arrived("JobLate", False, seconds=600)
     undo.pop()()
     over("JobLate")
 
