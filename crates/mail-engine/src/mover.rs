@@ -109,8 +109,8 @@ impl Comparison {
 ///
 /// The order: `prepare_domain`; then in rounds, for all items, `check_item` and
 /// `prepare_item`, and after that `copy`, `copy_rest`. At the end `silence`,
-/// a last round with `compare`, `switch_target`, `redirect`, `settled`, once more
-/// a round with `compare`, and `finish_item`.
+/// a last round with `compare`, `switch_target`, `redirect`, `leave_source`,
+/// `settled`, once more a round with `compare`, and `finish_item`.
 #[async_trait::async_trait]
 pub trait Mover: Send + Sync {
     /// Creates the domain at the target, switched off, with the signing keys of
@@ -155,6 +155,11 @@ pub trait Mover: Send + Sync {
     /// From here on the source passes on everything that arrives for the domain,
     /// also what waits in its queue. The target is switched on before.
     async fn redirect(&self) -> Result<(), MailError>;
+    /// After `redirect`: switches the domain off at the source, which then asks its
+    /// own list of addresses no more. Otherwise it would refuse addresses that are
+    /// new at the target, and forward mail to destinations that were taken away.
+    /// Does nothing if the domain is gone.
+    async fn leave_source(&self) -> Result<(), MailError>;
     /// Whether the source has finished with everything that it accepted before
     /// the redirection, so that nothing new gets into its mailboxes.
     async fn settled(&self) -> Result<bool, MailError>;

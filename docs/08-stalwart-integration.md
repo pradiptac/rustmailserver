@@ -126,9 +126,9 @@ Each has its own database, queue, certificates and bans; Stalwart Community has 
 | `x:MtaTlsStrategy` `nodes` for this mail | TLS with a valid certificate, or the mail waits. Stalwart's own strategy accepts any certificate, or none, on the second try |
 | `x:AllowedIp` for their addresses | Mail to unknown addresses, passed on, would ban the other server after 100 |
 | Lookup list `nodes`, "Sender IP throttle", `x:MtaStageRcpt.maxFailures` and `waitOnFail` | Otherwise 5 connections a second, 5 seconds for each unknown recipient, and the end of the connection after 5 of them. Honest mail in the same connection would wait |
-| Rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
+| `x:MtaConnectionStrategy` `judged`, rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
 
-**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A forged header gains nothing: "spam" weighs more than "ham". An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
+**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A stranger's forged header gains nothing: "spam" weighs more than "ham". The first server does not judge what its own customers send, so they could write "ham" themselves. For mail that came from a stranger it therefore introduces itself as `passed-on.invalid` (`x:MtaConnectionStrategy` `judged`), and only then "ham" counts. An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
 
 An update of Stalwart's spam rules adds and changes rules by name and deletes none (`apply_upstream` in `spam_classifier.rs`), so ours stay. If they are ever missing, repeat `scripts/add-node.sh`.
 
@@ -181,7 +181,7 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 ### Access of the moving process
 
-It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
+It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if all permanent keys of the account have the same one. Otherwise the move stops with an error. And `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
 
 | Key | Can |
 |---|---|

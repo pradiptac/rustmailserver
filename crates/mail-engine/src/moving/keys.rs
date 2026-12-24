@@ -220,16 +220,23 @@ impl Node {
         purpose: Purpose,
     ) -> Result<ShortKey, MailError> {
         let keys = self.keys().await?;
-        // A restriction of the permanent key is not inherited. Which one it is
-        // can only be said if there is no other.
-        let mut permanent = keys
+        // A restriction of the permanent key is not inherited. With several keys the
+        // server does not say which one is ours: a key without the restriction must
+        // never be made, so they have to agree.
+        let mut restrictions = keys
             .list
             .iter()
-            .filter(|key| !key.description.starts_with(DESCRIPTION));
-        let allowed_ips = match (permanent.next(), permanent.next()) {
-            (Some(only), None) if only.allowed_ips.is_object() => only.allowed_ips.clone(),
-            _ => json!({}),
-        };
+            .filter(|key| !key.description.starts_with(DESCRIPTION))
+            .map(|key| match &key.allowed_ips {
+                Value::Null => json!({}),
+                some => some.clone(),
+            });
+        let allowed_ips = restrictions.next().unwrap_or_else(|| json!({}));
+        if restrictions.any(|other| other != allowed_ips) {
+            return Err(MailError::Conflict(
+                "the account for moves has permanent keys with different addresses".into(),
+            ));
+        }
         let description = format!("{DESCRIPTION}{tag} {}", Uuid::new_v4().simple());
         let expires_at = OffsetDateTime::now_utc() + LIFETIME;
         let until = expires_at

@@ -171,6 +171,9 @@ impl Mover for StalwartMover {
     async fn redirect(&self) -> Result<(), MailError> {
         self.redirect_().await
     }
+    async fn leave_source(&self) -> Result<(), MailError> {
+        self.leave_source_().await
+    }
     async fn settled(&self) -> Result<bool, MailError> {
         self.settled_().await
     }

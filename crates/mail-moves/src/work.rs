@@ -607,6 +607,7 @@ impl Worker {
             // mailboxes are closed; the old server refuses its mail.
             within(mover.switch_target(true)).await?;
             within(mover.redirect()).await?;
+            within(mover.leave_source()).await?;
             let mut tx = self.begin(claimed).await?;
             sqlx::query!(
                 "UPDATE infrastructure.mail_moves SET redirected_at = now() WHERE id = $1",
@@ -684,8 +685,9 @@ impl Worker {
     async fn clean(&self, claimed: &Claimed, mover: &dyn Mover) -> Result<Next, StepError> {
         let items = self.items(claimed).await?;
         if !claimed.may_clean {
-            // Once more: a block that reached the old server at the last moment may
-            // have allowed alarms there again.
+            // Once more: until the domain opened, the provisioning worker of the old
+            // server could switch it on there, or allow alarms again.
+            within(mover.leave_source()).await?;
             for item in items.iter().filter(|item| item.is_mailbox()) {
                 or_gone(within(mover.silence(&item.of, true)).await)?;
             }

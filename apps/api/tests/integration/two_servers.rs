@@ -543,6 +543,24 @@ impl Mover for FakeMover {
         Ok(())
     }
 
+    async fn leave_source(&self) -> Result<(), MailError> {
+        self.servers.enter("leave_source", &self.job.domain).await?;
+        if !self
+            .servers
+            .redirected
+            .lock()
+            .unwrap()
+            .contains(&self.job.domain)
+        {
+            return Err(conflict());
+        }
+        let mut domains = self.source().domains.lock().unwrap();
+        if let Some(domain) = domains.get_mut(&self.job.domain) {
+            domain.enabled = false;
+        }
+        Ok(())
+    }
+
     async fn settled(&self) -> Result<bool, MailError> {
         self.servers.enter("settled", "").await?;
         let waiting = std::mem::take(&mut *self.servers.queue.lock().unwrap());
