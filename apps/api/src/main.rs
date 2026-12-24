@@ -126,6 +126,9 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     );
     let limits = Limits::new(redis.clone())?;
     let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts());
+    if let Some(most) = settings.support.grants_per_day {
+        state = state.with_support_grants_per_day(most);
+    }
     if !settings.move_nodes.is_empty() {
         bail!("move_nodes is only for the move worker; this process faces the internet");
     }

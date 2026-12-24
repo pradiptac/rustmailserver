@@ -23,6 +23,7 @@ mod prices;
 mod resellers;
 mod subscriptions;
 mod summary;
+mod support;
 mod tax_settings;
 mod users;
 mod wallets;
@@ -157,4 +158,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(invoices::pdf))
         .routes(routes!(invoices::charges))
         .routes(routes!(credit_notes::issue))
+        .routes(routes!(support::customers))
+        .routes(routes!(support::resellers))
+        .routes(routes!(support::list, support::open))
+        .routes(routes!(support::end))
 }

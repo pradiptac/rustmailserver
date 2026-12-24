@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     internet::{TOKEN, ZONE},
-    world::{Home, PASSWORD, Reply, Tree, User, World},
+    world::{Home, PASSWORD, Reply, Tree, User, World, random_ip},
 };
 
 /// What an ID names.
@@ -33,6 +33,7 @@ enum Kind {
     Plan,
     Price,
     Subscription,
+    SupportGrant,
 }
 
 enum Access {
@@ -56,7 +57,8 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
         ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode, Mailbox,
-        Payment, PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
+        Payment, PaymentRequest, Plan, Price, Reseller, Subscription, SupportGrant, Tenant, TopUp,
+        User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -516,7 +518,15 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ),
         (
             "POST /api/v1/subscriptions/{id}/resume",
-            On(Subscription, "billing:manage", none),
+            On(Subscription, "billing:manage", none.clone()),
+        ),
+        ("GET /api/v1/support/customers", Permission),
+        ("GET /api/v1/support/resellers", Permission),
+        ("GET /api/v1/support-grants", Permission),
+        ("POST /api/v1/support-grants", Permission),
+        (
+            "DELETE /api/v1/support-grants/{id}",
+            On(SupportGrant, "support:access", none),
         ),
     ])
 }
@@ -724,6 +734,14 @@ fn mentions() -> Vec<(&'static str, Access)> {
             "POST /api/v1/prices",
             On(Reseller, "plans:manage", price(json!({"reseller": "{id}"}))),
         ),
+        (
+            "POST /api/v1/support-grants",
+            On(
+                Customer,
+                "support:access",
+                json!({"customer_id": "{id}", "reason": "A question about mail"}),
+            ),
+        ),
     ]
 }
 
@@ -782,6 +800,10 @@ fn any_body(route: &str) -> Value {
         body["mail_nodes"] = json!([Uuid::nil()]);
         body["per_day"] = json!(1);
         body["close_at"] = json!("2030-01-01T00:00:00Z");
+    }
+    if route.ends_with("/support-grants") {
+        body["customer_id"] = json!(Uuid::nil());
+        body["reason"] = json!("A question about mail");
     }
     if route.ends_with("/adjustments") {
         body["kind"] = json!("payment");
@@ -973,6 +995,125 @@ async fn an_api_key_reaches_only_the_routes_meant_for_it() {
     }
 }
 
+/// What support staff reach without a customer: their own account, the mail servers and
+/// names. A route that is in neither list is closed for them.
+const FOR_SUPPORT: &[&str] = &[
+    "POST /api/v1/auth/mfa/verify",
+    "POST /api/v1/auth/logout",
+    "GET /api/v1/me",
+    "PATCH /api/v1/me",
+    "POST /api/v1/me/email",
+    "POST /api/v1/me/password",
+    "POST /api/v1/me/mfa/setup",
+    "POST /api/v1/me/mfa/confirm",
+    "POST /api/v1/me/mfa/disable",
+    "POST /api/v1/me/mfa/recovery-codes",
+    "GET /api/v1/me/sessions",
+    "DELETE /api/v1/me/sessions",
+    "DELETE /api/v1/me/sessions/{id}",
+    "GET /api/v1/me/login-history",
+    "GET /api/v1/me/brand",
+    "GET /api/v1/me/support",
+    "GET /api/v1/summary",
+    "GET /api/v1/mail-nodes",
+    "GET /api/v1/mail-nodes/{id}",
+    "GET /api/v1/support/customers",
+    "GET /api/v1/support/resellers",
+    "GET /api/v1/support-grants",
+    "POST /api/v1/support-grants",
+    "DELETE /api/v1/support-grants/{id}",
+];
+
+/// What they reach inside a customer that they opened with a reason.
+const FOR_OPENED: &[&str] = &[
+    "GET /api/v1/summary",
+    "GET /api/v1/search",
+    "GET /api/v1/customers/{id}",
+    "GET /api/v1/users",
+    "GET /api/v1/users/{id}",
+    "GET /api/v1/users/{id}/permissions",
+    "GET /api/v1/audit-logs",
+    "GET /api/v1/domains",
+    "GET /api/v1/domains/{id}",
+    "GET /api/v1/mailboxes",
+    "GET /api/v1/mailboxes/{id}",
+    "GET /api/v1/mailboxes/{id}/connection",
+    "GET /api/v1/mailboxes/imports/{id}",
+    "GET /api/v1/aliases",
+    "GET /api/v1/forwarders",
+    "GET /api/v1/forwarders/{id}",
+    "GET /api/v1/subscriptions",
+    "GET /api/v1/subscriptions/{id}",
+    "GET /api/v1/plans",
+    "GET /api/v1/plans/{id}",
+    "GET /api/v1/payments",
+    "GET /api/v1/payments/{id}",
+    "GET /api/v1/payment-requests",
+    "GET /api/v1/payment-requests/{id}",
+    "GET /api/v1/invoices",
+    "GET /api/v1/invoices/{id}",
+    "GET /api/v1/invoices/{id}/pdf",
+    "GET /api/v1/billing-profiles/{id}",
+];
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn support_staff_reach_only_the_routes_meant_for_them() {
+    let mut w = World::new().await;
+    let tree = w.tree().await;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    for route in FOR_SUPPORT.iter().chain(FOR_OPENED) {
+        assert!(routes().contains_key(route), "{route} does not exist");
+    }
+    for route in FOR_OPENED {
+        assert!(route.starts_with("GET"), "{route} changes something");
+    }
+    let admin = w.sign_in(&admin).await;
+    let admin = w.opened(&admin, tree.customer).await;
+    let (mut token, mut opened) = (String::new(), String::new());
+    for (route, access) in routes() {
+        if matches!(access, Public) {
+            continue;
+        }
+        // Signing out and the like end the session.
+        if token.is_empty() || !route.starts_with("GET") {
+            let agent = w.user(Home::Platform, "SUPPORT_AGENT").await;
+            // Sign-ins are limited by address.
+            w.ip = random_ip();
+            token = w.sign_in(&agent).await;
+            opened = w.opened(&token, tree.customer).await;
+        }
+        let body = any_body(route);
+        let id = Uuid::now_v7();
+        for (state, token, meant) in [
+            ("with a customer", &opened, FOR_OPENED.contains(&route)),
+            // Whoever names a customer looks as support does.
+            ("as administrator", &admin, FOR_OPENED.contains(&route)),
+            // Last, because it may end the session.
+            ("without a customer", &token, FOR_SUPPORT.contains(&route)),
+        ] {
+            let before = state_of(&w).await;
+            let reply = send(&w, route, id, Some(token), &body).await;
+            let message = reply.body["error"]["message"].as_str().unwrap_or_default();
+            let closed = reply.status == 403
+                && [
+                    "Support staff cannot do this.",
+                    "Open the customer first and give a reason.",
+                    "This does not work with support access. It only shows data of the customer.",
+                ]
+                .contains(&message);
+            assert_eq!(!closed, meant, "{route} {state}: {}", reply.body);
+            if !meant {
+                assert_eq!(
+                    state_of(&w).await,
+                    before,
+                    "{route} {state} changed something"
+                );
+            }
+        }
+    }
+}
+
 /// Everything that a refused request must not change: all tenants, users and
 /// permissions, and the number of emails and audit entries.
 async fn state_of(w: &World) -> Vec<String> {
@@ -1011,6 +1152,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'subdomain ' || t::text FROM reseller.subdomains t
          UNION ALL SELECT 'block ' || t::text FROM reseller.brand_blocks t
          UNION ALL SELECT 'support ' || t::text FROM reseller.support_contacts t
+         UNION ALL SELECT 'grant ' || t::text FROM identity.support_grants t
+         UNION ALL SELECT 'usage ' || t::text FROM tenant.usage_daily t
          UNION ALL SELECT 'emails ' || count(*) FROM identity.outgoing_emails
          UNION ALL SELECT 'audit ' || count(*) FROM audit.audit_logs
          ORDER BY 1",
@@ -1053,6 +1196,38 @@ struct Scene {
     plans: [Uuid; 2],
     prices_of: BTreeMap<Option<Uuid>, Vec<Uuid>>,
     subscription_of: BTreeMap<Uuid, Uuid>,
+    /// Works inside the customer of the first tree. The role is only a name for the
+    /// tests here, in the database it is the same as that of `support`.
+    opened: User,
+    /// Support access of `super_admin` and of `support`.
+    grant_of: BTreeMap<Uuid, Uuid>,
+}
+
+/// Support access from a session that is over since.
+async fn grant_row(w: &World, user: Uuid, customer: Uuid) -> Uuid {
+    let (id, session) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO identity.user_sessions (id, user_id, stage, ip, user_agent, expires_at)
+         VALUES ($1, $2, 'active', '10.0.0.1', 'x', now())",
+    )
+    .bind(session)
+    .bind(user)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO identity.support_grants
+             (id, user_id, session_id, customer_id, reason, expires_at)
+         VALUES ($1, $2, $3, $4, 'A question about mail', now() + interval '1 hour')",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(session)
+    .bind(customer)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    id
 }
 
 /// An API key that nobody knows the secret of.
@@ -1344,10 +1519,21 @@ async fn scene(w: &World) -> Scene {
     for tenant in resellers.chain(domain_of.keys().copied()) {
         document_of.insert(tenant, document_for(w, tenant).await);
     }
+    let super_admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let support = w.user(Home::Platform, "SUPPORT_AGENT").await;
+    let mut grant_of = BTreeMap::new();
+    for user in [super_admin.id, support.id] {
+        grant_of.insert(user, grant_row(w, user, a.customer).await);
+    }
     let mut scene = Scene {
         document_of,
-        super_admin: w.user(Home::Platform, "SUPER_ADMIN").await,
-        support: w.user(Home::Platform, "SUPPORT_AGENT").await,
+        super_admin,
+        support,
+        opened: User {
+            role: OPENED,
+            ..w.user(Home::Platform, "SUPPORT_AGENT").await
+        },
+        grant_of,
         mail_node,
         mail_move,
         customer_of,
@@ -1373,6 +1559,9 @@ async fn scene(w: &World) -> Scene {
     scene
 }
 
+/// Support staff inside a customer.
+const OPENED: &str = "SUPPORT_AGENT with a customer";
+
 /// Someone who sends requests, and exactly what the plan lets them see.
 struct Caller<'a> {
     user: &'a User,
@@ -1396,6 +1585,7 @@ struct Caller<'a> {
     plans: BTreeSet<Uuid>,
     prices: BTreeSet<Uuid>,
     subscriptions: BTreeSet<Uuid>,
+    grants: BTreeSet<Uuid>,
     home: Uuid,
     own: Uuid,
 }
@@ -1404,9 +1594,27 @@ impl Caller<'_> {
     /// `holds` is shared with staff who were given permissions, but some are
     /// for administrators only.
     fn may(&self, needs: &str) -> bool {
-        let admin =
-            !["SUPPORT_AGENT", "RESELLER_STAFF", "CUSTOMER_STAFF"].contains(&self.user.role);
+        let admin = !["SUPPORT_AGENT", OPENED, "RESELLER_STAFF", "CUSTOMER_STAFF"]
+            .contains(&self.user.role);
         self.holds.contains(&needs) || (admin && needs == "api-keys:manage")
+    }
+
+    /// Whether the route is open for this kind of caller at all.
+    fn reaches(&self, route: &str) -> bool {
+        let route = route.split('?').next().unwrap();
+        match self.user.role {
+            "SUPPORT_AGENT" => FOR_SUPPORT.contains(&route),
+            OPENED => FOR_OPENED.contains(&route),
+            _ => true,
+        }
+    }
+
+    async fn sign_in(&self, w: &World) -> String {
+        let token = w.sign_in(self.user).await;
+        if self.user.role == OPENED {
+            return w.opened(&token, self.own).await;
+        }
+        token
     }
 
     fn sees(&self, kind: Kind) -> &BTreeSet<Uuid> {
@@ -1429,6 +1637,7 @@ impl Caller<'_> {
             Kind::Plan => &self.plans,
             Kind::Price => &self.prices,
             Kind::Subscription => &self.subscriptions,
+            Kind::SupportGrant => &self.grants,
         }
     }
 
@@ -1474,6 +1683,7 @@ const SUPER: &[&str] = &[
     "plans:manage",
     CATALOGUE,
     SELLER,
+    "support:access",
 ];
 const MASTER: &[&str] = &[
     "branding:manage",
@@ -1550,17 +1760,15 @@ const FULL_STAFF: &[&str] = &[
     "billing:manage",
     SELLER,
 ];
-const SUPPORT: &[&str] = &[
+/// Which of them do not depend on a customer.
+const SUPPORT: &[&str] = &["mail-nodes:read", "support:access"];
+const SUPPORT_OPENED: &[&str] = &[
     "users:read",
-    "users:support",
     "audit:read",
-    "resellers:read",
     "customers:read",
-    "mail-nodes:read",
     "domains:read",
     "mailboxes:read",
     "billing:read",
-    SELLER,
 ];
 const STAFF: &[&str] = &[
     "users:read",
@@ -1589,6 +1797,7 @@ impl Scene {
         users.extend([
             &self.super_admin,
             &self.support,
+            &self.opened,
             &self.direct,
             &self.master_staff,
             &self.full_staff,
@@ -1620,8 +1829,10 @@ impl Scene {
                 tree.customer_staff.id,
                 tree.master_customer_admin.id,
             ];
+            let opened = user.role == OPENED && tree.master == self.a.master;
             let below = [tree.master, tree.reseller, tree.sibling];
-            if buyers.contains(&user.id) || resellers.iter().any(|id| below.contains(id)) {
+            if opened || buyers.contains(&user.id) || resellers.iter().any(|id| below.contains(id))
+            {
                 plans.insert(plan);
             }
         }
@@ -1630,10 +1841,11 @@ impl Scene {
 
     fn callers(&self) -> Vec<Caller<'_>> {
         let (a, b) = (&self.a, &self.b);
-        let caller =
-            |user, holds, users: &[&User], resellers: &[Uuid], customers: &[Uuid]| Caller {
+        let caller = |user, holds, users: &[&User], resellers: &[Uuid], customers: &[Uuid]| {
+            Caller {
                 orders: BTreeSet::new(),
                 payments: BTreeSet::new(),
+                grants: BTreeSet::new(),
                 user,
                 holds,
                 users: users.iter().map(|user| user.id).collect(),
@@ -1667,7 +1879,7 @@ impl Scene {
                     .iter()
                     .chain(customers.iter().filter(|_| {
                         user.role.starts_with("CUSTOMER")
-                            || ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&user.role)
+                            || ["SUPER_ADMIN", "SUPPORT_AGENT", OPENED].contains(&user.role)
                     }))
                     .map(|id| self.document_of[id])
                     .collect(),
@@ -1688,7 +1900,8 @@ impl Scene {
                     .collect(),
                 home: resellers.first().copied().unwrap_or_default(),
                 own: customers.first().copied().unwrap_or_default(),
-            };
+            }
+        };
         let tree = |t: &Tree| {
             (
                 [t.master, t.reseller, t.sibling],
@@ -1735,6 +1948,13 @@ impl Scene {
                 &all_users,
                 &all_resellers,
                 &all_customers,
+            ),
+            caller(
+                &self.opened,
+                SUPPORT_OPENED,
+                &[&a.customer_admin, &a.customer_staff],
+                &[],
+                &own,
             ),
             caller(
                 &a.master_admin,
@@ -1798,6 +2018,15 @@ impl Scene {
             ),
         ];
         for caller in &mut callers {
+            caller.grants = match caller.user.role {
+                "SUPER_ADMIN" => self.grant_of.values().copied().collect(),
+                _ => self
+                    .grant_of
+                    .get(&caller.user.id)
+                    .copied()
+                    .into_iter()
+                    .collect(),
+            };
             let mut buyers = caller.resellers.clone();
             // Between a customer and the platform. No reseller sees it.
             if ["SUPER_ADMIN", "SUPPORT_AGENT"].contains(&caller.user.role) || buyers.is_empty() {
@@ -1861,14 +2090,15 @@ async fn foreign_ids_do_not_exist() {
     let plans = scene.plans.to_vec();
     let prices = scene.prices_of.values().flatten().copied().collect();
     let subscriptions = scene.subscription_of.values().copied().collect();
+    let grants = scene.grant_of.values().copied().collect();
 
     let (mut hidden, mut refused) = (0, 0);
     for caller in scene.callers() {
         let role = caller.user.role;
-        let token = w.sign_in(caller.user).await;
+        let token = caller.sign_in(&w).await;
         let before = state_of(&w).await;
         for (route, kind, needs, body) in naming_requests() {
-            let allowed = caller.may(needs);
+            let allowed = caller.may(needs) && caller.reaches(route);
             w.reset_limits(caller.user.id).await;
             let route = caller.fill(route);
             let body = match body {
@@ -1904,6 +2134,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Plan => &plans,
                 Kind::Price => &prices,
                 Kind::Subscription => &subscriptions,
+                Kind::SupportGrant => &grants,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1970,7 +2201,7 @@ async fn lists_contain_exactly_the_scope() {
     let scene = scene(&w).await;
     for caller in scene.callers() {
         let role = caller.user.role;
-        let token = w.sign_in(caller.user).await;
+        let token = caller.sign_in(&w).await;
         for (path, needs, kind, above) in [
             ("/api/v1/users", "users:read", Kind::User, None),
             (
@@ -2010,13 +2241,31 @@ async fn lists_contain_exactly_the_scope() {
             ("/api/v1/plans", "billing:read", Kind::Plan, None),
             ("/api/v1/prices", SELLER, Kind::Price, None),
             (
+                "/api/v1/support/resellers",
+                "support:access",
+                Kind::Reseller,
+                Some("reseller"),
+            ),
+            (
+                "/api/v1/support/customers",
+                "support:access",
+                Kind::Customer,
+                Some("reseller"),
+            ),
+            (
+                "/api/v1/support-grants",
+                "support:access",
+                Kind::SupportGrant,
+                None,
+            ),
+            (
                 "/api/v1/subscriptions",
                 "billing:read",
                 Kind::Subscription,
                 None,
             ),
         ] {
-            if !caller.may(needs) {
+            if !caller.may(needs) || !caller.reaches(&format!("GET {path}")) {
                 w.get(path)
                     .token(&token)
                     .send()
@@ -2057,7 +2306,7 @@ async fn the_same_requests_work_inside_the_scope() {
     let mut failures = Vec::new();
     for caller in callers {
         let master = caller.user.id == a.master_admin.id;
-        let token = w.sign_in(caller.user).await;
+        let token = caller.sign_in(&w).await;
         for (route, kind, needs, body) in naming_requests() {
             let to_master = body["tenant"]["kind"] == "master";
             if !caller.may(needs) || (to_master && !master) {
@@ -2121,6 +2370,7 @@ async fn the_same_requests_work_inside_the_scope() {
                     .unwrap();
                     id
                 }
+                Kind::SupportGrant => unreachable!("only for the platform"),
                 Kind::Subscription => {
                     let customer = w.customer(Some(a.reseller)).await;
                     subscription_in(&w, customer, scene.plans[0]).await
@@ -2300,7 +2550,7 @@ async fn a_reseller_in_a_filter_includes_those_below_it() {
         .filter_map(|user| scene.customer_of.get(&user.id).copied())
         .collect();
     assert_eq!(in_master.len(), 3);
-    for user in [&a.master_admin, &scene.super_admin, &scene.support] {
+    for user in [&a.master_admin, &scene.super_admin] {
         let token = w.sign_in(user).await;
         for (reseller, customers) in [
             (a.master, in_master.clone()),
@@ -2382,11 +2632,12 @@ async fn no_answer_names_anybody_outside_the_scope() {
     ] {
         w.sql(sql).await;
     }
+    let a = &scene.a;
     let mut wallets_seen = 0;
     for caller in scene.callers() {
         let role = caller.user.role;
         let platform = caller.may("mail-nodes:read");
-        let token = w.sign_in(caller.user).await;
+        let token = caller.sign_in(&w).await;
         w.reset_limits(caller.user.id).await;
         let known: BTreeSet<String> = [&caller.users, &caller.resellers, &caller.customers]
             .into_iter()
@@ -2394,12 +2645,15 @@ async fn no_answer_names_anybody_outside_the_scope() {
             .chain([&caller.user.id])
             .map(Uuid::to_string)
             .collect();
+        let of_customer = (role == OPENED).then_some(a.customer);
         let seller: Option<Uuid> = sqlx::query_scalar(
             "SELECT coalesce(r.parent_id, c.reseller_id) FROM identity.users u
              LEFT JOIN reseller.resellers r ON r.id = u.reseller_id
-             LEFT JOIN customer.customers c ON c.id = u.customer_id WHERE u.id = $1",
+             LEFT JOIN customer.customers c ON c.id = coalesce($2, u.customer_id)
+             WHERE u.id = $1",
         )
         .bind(caller.user.id)
+        .bind(of_customer)
         .fetch_one(&w.root)
         .await
         .unwrap();
@@ -2419,15 +2673,19 @@ async fn no_answer_names_anybody_outside_the_scope() {
             ("prices", SELLER),
             ("wallets", "billing:read"),
             ("audit-logs", "audit:read"),
+            ("support/customers", "support:access"),
+            ("support/resellers", "support:access"),
+            ("support-grants", "support:access"),
             ("summary", ""),
             ("search?q=name", ""),
             ("search?q=anna", ""),
             ("me", ""),
         ] {
-            if !needs.is_empty() && !caller.may(needs) {
+            let path = format!("/api/v1/{path}");
+            if (!needs.is_empty() && !caller.may(needs)) || !caller.reaches(&format!("GET {path}"))
+            {
                 continue;
             }
-            let path = format!("/api/v1/{path}");
             let reply = w.get(&path).token(&token).send().await.expect(200);
             let mut names = Vec::new();
             names_in("", reply.data(), &mut names);
@@ -2491,7 +2749,12 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
         if caller.user.id == a.customer_staff.id {
             continue; // blocked above
         }
-        let token = &tokens[&caller.user.id];
+        let mut token = &tokens[&caller.user.id];
+        let opened;
+        if caller.user.role == OPENED {
+            opened = w.opened(token, caller.own).await;
+            token = &opened;
+        }
         if !caller.holds.contains(&"audit:read") {
             w.get("/api/v1/audit-logs")
                 .token(token)
@@ -2510,6 +2773,8 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
         let entries = reply.data().as_array().unwrap().clone();
         let seen: BTreeSet<Uuid> = entries
             .iter()
+            // Besides that of the support access.
+            .filter(|entry| !entry["action"].as_str().unwrap().starts_with("support."))
             .map(|entry| entry["resource_id"].as_str().unwrap().parse().unwrap())
             .collect();
         assert_eq!(&seen, visible, "{}", caller.user.role);
@@ -2539,6 +2804,9 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
             assert_eq!(reply.data(), &json!([]));
         }
 
+        if caller.user.role == OPENED {
+            continue; // no route of a customer
+        }
         let sessions = w
             .get("/api/v1/me/sessions")
             .token(token)

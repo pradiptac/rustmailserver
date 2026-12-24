@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use resellermail_core::{ApiKeyId, SessionId, UserId};
 use sqlx::{PgConnection, types::ipnetwork::IpNetwork};
 
-use crate::{Db, Permission, RbacError, Role, Scope, Tenant};
+use crate::{Db, ForSupport, Permission, RbacError, Role, Scope, Tenant};
 
 /// How far the sign-in of a session has come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,17 @@ pub const fn mfa_required(role: Role, personal_permissions: bool) -> bool {
     role.mfa_required() || personal_permissions
 }
 
+/// How much of their tenant a user reaches in this request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// All of it, as far as the permissions go.
+    Full,
+    /// Names of resellers and customers. Support staff always start with this.
+    Names,
+    /// One customer, opened with a reason, without changing anything.
+    Opened,
+}
+
 /// The user behind a valid session or API key, as the database knows them right
 /// now.
 #[derive(Clone, Debug)]
@@ -68,6 +79,7 @@ pub struct Identity {
     /// Absent for the platform.
     pub direct: Option<bool>,
     pub mfa_enabled: bool,
+    pub access: Access,
 }
 
 impl Identity {
@@ -208,7 +220,14 @@ impl Identity {
             tenant_name: row.tenant_name,
             direct: row.direct,
             mfa_enabled: row.mfa_enabled,
+            access: Access::Full,
         };
+        if identity.role == Role::SupportAgent {
+            identity.access = Access::Names;
+            identity
+                .permissions
+                .retain(|p| p.for_support() == ForSupport::Always);
+        }
         if stage == Stage::Active && identity.mfa_required() && !identity.mfa_enabled {
             identity.stage = Stage::MfaSetup;
         }
@@ -225,7 +244,11 @@ impl Identity {
     }
 
     pub const fn scope(&self) -> Scope {
-        Scope::of(self.tenant, self.credential.api_key())
+        match (self.access, self.tenant) {
+            (Access::Opened, Tenant::Customer(id)) => Scope::opened(id),
+            (Access::Full, tenant) => Scope::of(tenant, self.credential.api_key()),
+            (Access::Names | Access::Opened, _) => Scope::names(self.user_id),
+        }
     }
 
     pub fn has(&self, permission: Permission) -> bool {

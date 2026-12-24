@@ -101,6 +101,8 @@ pub const BRAND: Limit = Limit {
     fail_open: true,
     ..limit("brand", 600, 60)
 };
+/// Opening customers for support, per user, also for those without a daily limit.
+pub const SUPPORT: Limit = limit("support", 60, 3600);
 /// Changes of brands and support contacts, per user.
 pub const BRANDING: Limit = limit("branding", 60, 3600);
 /// Asking whether an address is free, per user. Keeps people from listing all.

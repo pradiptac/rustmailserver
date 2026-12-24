@@ -30,6 +30,7 @@ mod servers;
 mod sign_in;
 mod staff;
 mod subscriptions;
+mod support;
 mod tenants;
 mod two_servers;
 mod users;

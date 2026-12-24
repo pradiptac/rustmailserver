@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM identity.support_grants\n                   WHERE user_id = $1\n                     AND created_at >= date_trunc('day', now(), 'Asia/Kolkata')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2b403c4699c39cdc23ddcdd9f7e0db80c7de081903bce813b32366a2a5d74555"
+}

@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.name, r.status, r.parent_id AS reseller,\n                      p.name AS \"reseller_name?\"\n               FROM reseller.resellers r LEFT JOIN reseller.resellers p ON p.id = r.parent_id\n               WHERE $1 AND ($2::text IS NULL OR r.status = $2)\n                 AND ($3::uuid IS NULL OR r.parent_id = $3)\n                 AND ($4::text IS NULL OR strpos(lower(r.name), lower($4)) > 0)\n                 AND ($5::uuid IS NULL OR r.id < $5)\n               ORDER BY r.id DESC LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reseller",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reseller_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reseller.resellers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Text",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "21439d8b3731cabaeb52330a5cc7d239774b74f6db7dbd5710582f9915796b9e"
+}

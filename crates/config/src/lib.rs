@@ -61,6 +61,15 @@ pub struct Settings {
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
+    /// The API.
+    #[serde(default)]
+    pub support: SupportSettings,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SupportSettings {
+    /// For how many customers a support agent may give a reason on one day. 20 if absent.
+    pub grants_per_day: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

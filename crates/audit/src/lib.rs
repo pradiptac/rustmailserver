@@ -111,6 +111,10 @@ actions! {
     CreditNoteIssued = "credit_note.issued", "admin";
     ApiKeyCreated = "api_key.created", "security";
     ApiKeyRevoked = "api_key.revoked", "security";
+    // The database writes the second one as well, when a session or a customer ends.
+    SupportOpened = "support.opened", "security";
+    SupportEnded = "support.ended", "security";
+    UsageExported = "usage.exported", "admin";
     // The resource is the reseller, or the nil ID for the platform.
     BrandChanged = "brand.changed", "admin";
     BrandLogoChanged = "brand.logo_changed", "admin";
@@ -220,7 +224,7 @@ pub struct Entry {
     /// Absent, like `ip` and `request_id`, when the actor is outside the
     /// reader's scope.
     pub actor_email: Option<String>,
-    /// Like `actor_email`.
+    /// Like `actor_email`. "Support" for support access of somebody outside.
     pub actor_name: Option<String>,
     pub resource_type: String,
     pub resource_id: Uuid,
@@ -327,7 +331,10 @@ pub async fn search(
         )
         SELECT a.id AS "id!", a.created_at AS "created_at!", a.category AS "category!",
                a.action AS "action!", a.actor_user_id AS "actor_user_id?",
-               u.email AS "actor_email?", u.display_name AS "actor_name?", a.resource_type AS "resource_type!",
+               u.email AS "actor_email?",
+               CASE WHEN u.id IS NULL AND a.action LIKE 'support.%' THEN 'Support'
+                    ELSE u.display_name END AS "actor_name?",
+               a.resource_type AS "resource_type!",
                a.resource_id AS "resource_id!", a.reseller_id AS "reseller_id?",
                a.customer_id AS "customer_id?",
                CASE WHEN a.actor_user_id IS NULL OR u.id IS NOT NULL THEN host(a.ip) END AS "ip?",

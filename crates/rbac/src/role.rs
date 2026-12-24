@@ -54,7 +54,18 @@ text_enum!(Permission {
     WalletsManage = "wallets:manage",
     ApiKeysManage = "api-keys:manage",
     BrandingManage = "branding:manage",
+    SupportAccess = "support:access",
 });
+
+/// Where someone who only looks may use a permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForSupport {
+    /// Always. For what concerns no tenant.
+    Always,
+    /// Only inside the customer that was opened with a reason.
+    Opened,
+    Never,
+}
 
 text_enum!(TenantKind {
     Platform = "platform",
@@ -89,7 +100,36 @@ impl Permission {
             | Self::WalletsManage
             | Self::ApiKeysManage
             // Also names the address in emails to customers.
-            | Self::BrandingManage => false,
+            | Self::BrandingManage
+            | Self::SupportAccess => false,
+        }
+    }
+
+    /// Never anything that changes or shows a secret. A new permission has to be
+    /// decided here.
+    pub const fn for_support(self) -> ForSupport {
+        match self {
+            Self::MailNodesRead | Self::SupportAccess => ForSupport::Always,
+            Self::UsersRead
+            | Self::AuditRead
+            | Self::CustomersRead
+            | Self::DomainsRead
+            | Self::MailboxesRead
+            | Self::BillingRead => ForSupport::Opened,
+            Self::ResellersRead
+            | Self::ResellersManage
+            | Self::UsersManage
+            | Self::UsersSupport
+            | Self::CustomersManage
+            | Self::DomainsManage
+            | Self::MailboxesManage
+            | Self::MailNodesManage
+            | Self::MailQueueManage
+            | Self::BillingManage
+            | Self::PlansManage
+            | Self::WalletsManage
+            | Self::ApiKeysManage
+            | Self::BrandingManage => ForSupport::Never,
         }
     }
 

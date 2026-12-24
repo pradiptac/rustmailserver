@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, c.reseller_id IS NULL AS \"direct!\",\n                      ARRAY(SELECT p.permission FROM identity.role_permissions p\n                            WHERE p.role = $4) AS \"permissions!\"\n               FROM identity.support_grants g\n               JOIN customer.customers c ON c.id = g.customer_id AND c.status <> 'closed'\n               JOIN identity.user_sessions s ON s.id = g.session_id AND s.revoked_at IS NULL\n               WHERE g.id = $1 AND g.user_id = $2 AND g.session_id = $3\n                 AND g.ended_at IS NULL AND g.expires_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "direct!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "permissions!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "494bd5b4985b7d32e23a1e179f162dea023db7ee43de4782b76a63e4272e05ba"
+}
