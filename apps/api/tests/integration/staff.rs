@@ -738,12 +738,13 @@ async fn a_change_of_permissions_is_audited_once() {
     let reply = get(&w, &admin, &path).await.expect(200);
     let entries = reply.data().as_array().unwrap();
     let details: Vec<&Value> = entries.iter().rev().map(|entry| &entry["detail"]).collect();
+    let email = &tree.reseller_staff.email;
     assert_eq!(
         details,
         [
-            &json!({"from": [], "to": ["audit:read", "users:manage"]}),
-            &json!({"from": ["audit:read", "users:manage"], "to": ["users:manage"]}),
-            &json!({"from": ["users:manage"], "to": []}),
+            &json!({"email": email, "from": [], "to": ["audit:read", "users:manage"]}),
+            &json!({"email": email, "from": ["audit:read", "users:manage"], "to": ["users:manage"]}),
+            &json!({"email": email, "from": ["users:manage"], "to": []}),
         ]
     );
     for entry in entries {

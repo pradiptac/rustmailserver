@@ -144,26 +144,94 @@ actions! {
 pub struct Event<'a> {
     pub action: Action,
     pub actor: Option<UserId>,
-    /// For example `("user", id)`.
+    /// For example `("user", id)`. A new kind needs a name in [`record`]; a test looks.
     pub resource: (&'static str, Uuid),
     /// Tenant the resource belongs to; decides who can read the entry.
     pub tenant: Tenant,
     /// `None` for server commands and workers.
     pub client: Option<&'a Client>,
-    /// An object. Never put secrets here.
+    /// An object. Never put secrets here. [`record`] adds the name of the resource if
+    /// there is no `name`, `address`, `email` or `domain`.
     pub detail: serde_json::Value,
 }
 
 /// Adds `api_key_id` to `detail` if the transaction belongs to a request with an
 /// API key.
 pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sqlx::Error> {
+    // The name is looked up only if the caller gave none, in the scope of the caller.
+    // A subscription is called what the customer's own seller calls the plan: the
+    // customer reads the entry as well.
     sqlx::query!(
-        "INSERT INTO audit.audit_logs (id, category, action, actor_user_id, resource_type,
+        r#"INSERT INTO audit.audit_logs (id, category, action, actor_user_id, resource_type,
              resource_id, reseller_id, customer_id, ip, request_id, detail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, given.detail
              || CASE WHEN current_setting('app.api_key', true) <> ''
                      THEN jsonb_build_object('api_key_id', current_setting('app.api_key', true))
-                     ELSE '{}' END)",
+                     ELSE '{}' END
+             || CASE WHEN coalesce(given.detail ->> 'name', given.detail ->> 'address',
+                         given.detail ->> 'email', given.detail ->> 'domain') IS NOT NULL
+                     THEN '{}'
+                     ELSE jsonb_strip_nulls(CASE $5
+             WHEN 'user' THEN jsonb_build_object('email',
+                 (SELECT email FROM identity.users WHERE id = $6))
+             WHEN 'api_key' THEN jsonb_build_object('name',
+                 (SELECT name FROM identity.api_keys WHERE id = $6))
+             WHEN 'reseller' THEN jsonb_build_object('name',
+                 (SELECT name FROM reseller.resellers WHERE id = $6))
+             WHEN 'wallet' THEN jsonb_build_object('name',
+                 (SELECT name FROM reseller.resellers WHERE id = $6))
+             WHEN 'customer' THEN jsonb_build_object('name',
+                 (SELECT name FROM customer.customers WHERE id = $6))
+             WHEN 'brand' THEN jsonb_build_object('name', CASE
+                 WHEN $6 = '00000000-0000-0000-0000-000000000000' THEN 'Platform'
+                 ELSE (SELECT name FROM reseller.resellers WHERE id = $6) END)
+             WHEN 'support_contact' THEN jsonb_build_object('name', CASE
+                 WHEN $6 = '00000000-0000-0000-0000-000000000000' THEN 'Platform'
+                 ELSE (SELECT name FROM reseller.resellers WHERE id = $6) END)
+             WHEN 'usage' THEN jsonb_build_object('name', CASE
+                 WHEN $6 = '00000000-0000-0000-0000-000000000000' THEN 'Platform'
+                 ELSE (SELECT name FROM reseller.resellers WHERE id = $6) END)
+             WHEN 'domain' THEN jsonb_build_object('domain',
+                 (SELECT name FROM mail.domains WHERE id = $6))
+             WHEN 'mailbox' THEN jsonb_build_object('address',
+                 (SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+                  JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $6))
+             WHEN 'forwarder' THEN jsonb_build_object('address',
+                 (SELECT f.local_part || '@' || d.name FROM mail.mail_forwarders f
+                  JOIN mail.domains d ON d.id = f.domain_id WHERE f.id = $6))
+             WHEN 'mailbox_import' THEN jsonb_build_object('name',
+                 (SELECT c.name FROM mail.mailbox_imports i
+                  JOIN customer.customers c ON c.id = i.customer_id WHERE i.id = $6))
+             WHEN 'mail_node' THEN jsonb_build_object('name',
+                 (SELECT name FROM infrastructure.mail_nodes WHERE id = $6))
+             WHEN 'mail_move' THEN jsonb_build_object('domain',
+                 (SELECT d.name FROM infrastructure.mail_moves m
+                  JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $6))
+             WHEN 'plan' THEN jsonb_build_object('name',
+                 (SELECT name FROM billing.plans WHERE id = $6))
+             WHEN 'price' THEN jsonb_build_object('name',
+                 (SELECT coalesce(s.plan_name, p.name) FROM billing.prices s
+                  JOIN billing.plans p ON p.id = s.plan_id WHERE s.id = $6))
+             WHEN 'subscription' THEN jsonb_build_object('name',
+                 (SELECT coalesce((
+                      SELECT s.plan_name FROM billing.prices s
+                      WHERE s.plan_id = b.plan_id
+                        AND s.seller_id IS NOT DISTINCT FROM c.reseller_id
+                        AND s.buyer_reseller_id IS NULL
+                        AND (s.buyer_customer_id IS NULL OR s.buyer_customer_id = c.id)
+                      ORDER BY s.ended_at IS NULL DESC, s.buyer_customer_id IS NOT NULL DESC,
+                               s.id DESC
+                      LIMIT 1), p.name)
+                  FROM billing.subscriptions b
+                  JOIN billing.plans p ON p.id = b.plan_id
+                  JOIN customer.customers c ON c.id = b.customer_id WHERE b.id = $6))
+             WHEN 'payment' THEN jsonb_build_object('name',
+                 (SELECT coalesce(r.description, y.provider_payment_id) FROM billing.payments y
+                  LEFT JOIN billing.payment_requests r ON r.id = y.request_id WHERE y.id = $6))
+             WHEN 'tax_settings' THEN jsonb_build_object('name',
+                 (SELECT legal_name FROM billing.tax_settings WHERE id = $6))
+             ELSE '{}' END) END
+         FROM (SELECT $11::jsonb AS detail) given"#,
         Uuid::now_v7(),
         event.action.category(),
         event.action.as_str(),

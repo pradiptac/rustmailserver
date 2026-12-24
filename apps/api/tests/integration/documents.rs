@@ -902,7 +902,8 @@ async fn a_direct_customer_has_no_wallet_to_credit() {
     .await
     .unwrap();
     let keys: Vec<_> = detail.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["invoice", "number"]);
+    assert_eq!(keys, ["invoice", "name", "number"]);
+    assert_eq!(detail["name"], "C");
 }
 
 #[tokio::test]

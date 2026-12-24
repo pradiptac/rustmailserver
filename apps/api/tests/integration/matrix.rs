@@ -2870,3 +2870,262 @@ async fn audit_log_and_own_data_stay_inside_the_tenant() {
         .await
         .expect(204);
 }
+
+/// Every kind of resource that the code writes entries about, read from the sources.
+fn kinds_in_the_sources() -> BTreeSet<String> {
+    let mut kinds = BTreeSet::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut folders = vec![root.join("crates"), root.join("apps")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if path.is_dir() && !["tests", "target"].contains(&name) {
+                folders.push(path);
+            } else if name.ends_with(".rs") {
+                // Pairs like ("user", id.as_uuid()), wherever they stand.
+                for start in std::fs::read_to_string(&path).unwrap().split("(\"").skip(1) {
+                    let Some((kind, rest)) = start.split_once("\", ") else {
+                        continue;
+                    };
+                    let name = kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+                    let id: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || "_.() ".contains(*c))
+                        .collect();
+                    let id = id.trim_end_matches(')').trim_end_matches('(');
+                    let ends = [
+                        "id",
+                        "uuid",
+                        "unwrap_or_default",
+                        "reseller",
+                        "customer",
+                        "payment",
+                        "subscription",
+                        "user",
+                        "domain",
+                        "mailbox",
+                    ];
+                    if name && ends.iter().any(|end| id.ends_with(end)) {
+                        kinds.insert(kind.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    kinds
+}
+
+/// The portals show it. A new kind of resource needs a line in `resellermail_audit`.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
+    use resellermail_audit::{Action, Event, record};
+    use resellermail_core::{CustomerId, ResellerId};
+    use resellermail_rbac::{Db, Tenant};
+
+    let w = World::new().await;
+    let scene = scene(&w).await;
+    let a = &scene.a;
+    for sql in [
+        "UPDATE billing.prices SET plan_name = 'Sold as this' WHERE seller_id IS NOT NULL",
+        "UPDATE billing.plans SET name = 'Plan ' || id",
+        "UPDATE billing.payments SET request_id = NULL, outcome = 'unmatched'
+         WHERE buyer_customer_id IS NULL",
+        "INSERT INTO billing.tax_settings (id, valid_from, legal_name, address, state_code, sac,
+             rate_bp, created_by)
+         SELECT uuidv7(), '2020-01-01', 'Legal', 'x', '27', '998315', 0, id
+         FROM identity.users LIMIT 1",
+    ] {
+        w.sql(sql).await;
+    }
+    let one = async |sql: &'static str, id: Uuid| -> Uuid {
+        sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    let text = async |sql: &'static str, id: Uuid| -> String {
+        sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+    let tax = one(
+        "SELECT id FROM billing.tax_settings WHERE legal_name = 'Legal' AND $1::uuid IS NOT NULL",
+        a.master,
+    )
+    .await;
+    let sold = one(
+        "SELECT id FROM billing.prices WHERE seller_id = $1 LIMIT 1",
+        a.reseller,
+    )
+    .await;
+    let mail = &scene.mail_of[&a.customer];
+    let domain = scene.domain_of[&a.customer];
+    let domain_name = text("SELECT name FROM mail.domains WHERE id = $1", domain).await;
+    let paid = scene.payment_of[&a.reseller];
+    let provider = text(
+        "SELECT provider_payment_id FROM billing.payments WHERE id = $1",
+        paid,
+    )
+    .await;
+    let order = scene.payment_of[&a.customer];
+    let order_text = text(
+        "SELECT r.description FROM billing.payments p
+         JOIN billing.payment_requests r ON r.id = p.request_id WHERE p.id = $1",
+        order,
+    )
+    .await;
+    let platform = Tenant::Platform;
+    let reseller = Tenant::Reseller(ResellerId::from_uuid(a.reseller));
+    let customer = Tenant::Customer(CustomerId::from_uuid(a.customer));
+    let reseller_name = text(
+        "SELECT name FROM reseller.resellers WHERE id = $1",
+        a.reseller,
+    )
+    .await;
+    let nil = Uuid::nil();
+    let cases = [
+        (
+            "user",
+            a.customer_admin.id,
+            customer,
+            "email",
+            a.customer_admin.email.as_str(),
+        ),
+        (
+            "api_key",
+            scene.key_of[&a.customer_admin.id],
+            customer,
+            "name",
+            "K",
+        ),
+        ("reseller", a.reseller, reseller, "name", &reseller_name),
+        ("wallet", a.reseller, reseller, "name", &reseller_name),
+        ("brand", a.reseller, reseller, "name", &reseller_name),
+        (
+            "support_contact",
+            a.reseller,
+            reseller,
+            "name",
+            &reseller_name,
+        ),
+        ("usage", a.reseller, reseller, "name", &reseller_name),
+        ("brand", nil, platform, "name", "Platform"),
+        ("support_contact", nil, platform, "name", "Platform"),
+        ("usage", nil, platform, "name", "Platform"),
+        ("customer", a.customer, customer, "name", "C"),
+        ("domain", domain, customer, "domain", &domain_name),
+        (
+            "mailbox",
+            mail.mailbox,
+            customer,
+            "address",
+            &format!("anna@{domain_name}"),
+        ),
+        (
+            "forwarder",
+            mail.forwarder,
+            customer,
+            "address",
+            &format!("team@{domain_name}"),
+        ),
+        ("mailbox_import", mail.import, customer, "name", "C"),
+        (
+            "mail_node",
+            scene.mail_node,
+            platform,
+            "name",
+            crate::world::NODE,
+        ),
+        (
+            "mail_move",
+            scene.mail_move,
+            platform,
+            "domain",
+            &domain_name,
+        ),
+        (
+            "plan",
+            scene.plans[0],
+            platform,
+            "name",
+            &format!("Plan {}", scene.plans[0]),
+        ),
+        ("price", sold, reseller, "name", "Sold as this"),
+        (
+            "subscription",
+            scene.subscription_of[&a.customer],
+            customer,
+            "name",
+            "Sold as this",
+        ),
+        ("payment", order, customer, "name", &order_text),
+        ("payment", paid, reseller, "name", &provider),
+        ("tax_settings", tax, platform, "name", "Legal"),
+    ];
+    let named: BTreeSet<String> = cases.iter().map(|case| case.0.to_owned()).collect();
+    assert_eq!(kinds_in_the_sources(), named);
+
+    let db: &Db = w.auth.db();
+    for (kind, id, tenant, key, name) in cases {
+        let write = async |tx: &mut sqlx::PgConnection, detail: Value| {
+            let event = Event {
+                action: Action::DomainAdded,
+                actor: None,
+                resource: (kind, id),
+                tenant,
+                client: None,
+                detail,
+            };
+            record(tx, event).await.unwrap();
+            let last = "SELECT detail FROM audit.audit_logs ORDER BY id DESC LIMIT 1";
+            let detail: Value = sqlx::query_scalar(last).fetch_one(tx).await.unwrap();
+            detail
+        };
+        // As a job of the platform, and as a request of the tenant itself.
+        let scope = match tenant {
+            Tenant::Customer(id) => format!("customer:{id}"),
+            _ => format!("reseller:{}", a.reseller),
+        };
+        for scope in ["system".to_owned(), "platform".to_owned(), scope] {
+            if tenant == platform && scope.starts_with("reseller") {
+                continue;
+            }
+            let mut tx = crate::database::scoped(&w, &scope).await;
+            let detail = write(&mut tx, json!({"reason": "x"})).await;
+            assert_eq!(detail, json!({"reason": "x", key: name}), "{kind} {scope}");
+        }
+        let mut tx = db.begin_system().await.unwrap();
+        for given in [
+            json!({"name": "given"}),
+            json!({"address": "given"}),
+            json!({"email": "given"}),
+            json!({"domain": "given"}),
+        ] {
+            assert_eq!(write(tx.conn(), given.clone()).await, given, "{kind}");
+        }
+        assert_eq!(
+            write(tx.conn(), json!({key: null})).await,
+            json!({key: name}),
+            "{kind}"
+        );
+    }
+    // Nobody learns a name from outside: an entry about it gets none.
+    let mut tx = crate::database::scoped(&w, &format!("customer:{}", a.customer)).await;
+    let event = Event {
+        action: Action::DomainAdded,
+        actor: None,
+        resource: ("customer", scene.b.customer),
+        tenant: customer,
+        client: None,
+        detail: json!({}),
+    };
+    record(&mut tx, event).await.unwrap();
+    let last = "SELECT detail FROM audit.audit_logs ORDER BY id DESC LIMIT 1";
+    let detail: Value = sqlx::query_scalar(last).fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(detail, json!({}));
+}
