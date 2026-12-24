@@ -16,7 +16,7 @@ const CATEGORIES: readonly AuditCategory[] = ["security", "admin"];
 const NAMES: Record<AuditCategory, string> = { security: "Safety of accounts", admin: "Changes" };
 
 /** What an entry is about: a word for it, and the page it has, if any. */
-const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription"]> = {
+const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription" | "mailNode" | "mailMove"]> = {
   user: ["Person", "user"],
   reseller: ["Reseller", "reseller"],
   customer: ["Customer", "customer"],
@@ -27,14 +27,15 @@ const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "cust
   plan: ["Plan", "plan"],
   subscription: ["Subscription", "subscription"],
   api_key: ["API key"],
-  mail_node: ["Mail server"],
+  mail_node: ["Mail server", "mailNode"],
+  mail_move: ["Move of a domain", "mailMove"],
 };
 const NOBODY = /^[0-]+$/;
 
 function About({ entry }: { entry: AuditEntry }) {
   const [word, page] = SUBJECTS[entry.resource_type] ?? [words(entry.resource_type)];
   const detail = entry.detail as Record<string, unknown>;
-  const name = [detail.name, detail.address, detail.email].find((value) => typeof value === "string");
+  const name = [detail.name, detail.address, detail.email, detail.domain].find((value) => typeof value === "string");
   const own = entry.resource_id === entry.actor_user_id ? entry.actor_name : null;
   const text = name ?? own ?? word;
   if (!page || NOBODY.test(entry.resource_id)) return <>{text}</>;

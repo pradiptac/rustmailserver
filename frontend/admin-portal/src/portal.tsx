@@ -4,9 +4,9 @@ import { Shell } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
 import {
-  Activity, AtSign, Building2, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  Activity, ArrowRightLeft, AtSign, Building2, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
   ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
-  Shield, Store, Tag, UserCog, Users, Wallet, CreditCard, LifeBuoy,
+  Shield, Signpost, Store, Tag, UserCog, Users, Wallet, CreditCard, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -19,6 +19,8 @@ const LINKS = {
   subscription: (id: string) => `/subscriptions/${id}`,
   invoice: (id: string) => `/invoices/${id}`,
   wallet: (id: string) => `/wallets/${id}`,
+  mailNode: (id: string) => `/mail-nodes/${id}`,
+  mailMove: (id: string) => `/mail-moves/${id}`,
   order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
   resellers: "/resellers",
   customers: "/customers",
@@ -82,7 +84,9 @@ const PORTAL: Portal = {
       label: "Infrastructure",
       icon: Server,
       items: [
-        { label: "Mail nodes", href: "/mail-nodes", icon: HardDrive, needs: ["mail-nodes:read"] },
+        { label: "Mail servers", href: "/mail-nodes", icon: HardDrive, needs: ["mail-nodes:read"] },
+        { label: "Moves", href: "/mail-moves", icon: ArrowRightLeft, needs: ["mail-nodes:read"] },
+        { label: "DNS entries", href: "/mail-names", icon: Signpost, needs: ["mail-nodes:read"] },
         { label: "Mail queue", href: "/mail-queue", icon: ListOrdered, needs: ["mail-nodes:read", "mail-queue:manage"] },
         { label: "Status", href: "/status", icon: Activity },
       ],

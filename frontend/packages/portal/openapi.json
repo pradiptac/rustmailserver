@@ -3738,6 +3738,365 @@
         ]
       }
     },
+    "/api/v1/mail-moves": {
+      "get": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "Moves of domains between mail servers, newest first.",
+        "operationId": "get_mail_moves",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailMoveStatus"
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "description": "The old or the new mail server.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailMove"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "Plan the move of a domain to another mail server.",
+        "description": "The administrators of the customer receive an email with the time. The move\nworker has to run then. 409 says what is missing: the domain must be active,\nthe new server in use and with room, and the DNS of the customer must show the\npermanent mail names.",
+        "operationId": "post_mail_moves",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMailMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailMoveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mail-moves/{id}": {
+      "get": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "One move with its progress and the result of the comparison.",
+        "operationId": "get_mail_moves_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailMoveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "Another time for a move that has not closed the domain yet.",
+        "description": "The administrators of the customer receive another email.",
+        "operationId": "patch_mail_moves_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMailMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailMoveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mail-moves/{id}/cancel": {
+      "post": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "Cancel a move.",
+        "description": "Possible while its status is `planned`, `copying` or `closing`. The mailboxes\nopen again at once on the old server.",
+        "operationId": "post_mail_moves_id_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailMoveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/mail-names": {
       "get": {
         "tags": [
@@ -4115,6 +4474,89 @@
             }
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mail-nodes/{id}/drain": {
+      "post": {
+        "tags": [
+          "mail moves"
+        ],
+        "summary": "Plan the move of all domains of a mail server that is draining.",
+        "description": "Plans up to 200 domains; `more` says whether to repeat the request. Domains\nthat have a move already are left out. `left` lists those that cannot move, and\nwhy.",
+        "operationId": "post_mail_nodes_id_drain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrainMailNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailNodeDrained"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -10887,6 +11329,48 @@
           }
         }
       },
+      "ApiResponse_MailMoveDetail": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailMove"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "comparison": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/MailMoveComparison",
+                        "description": "Of all mailboxes together, once the domain is closed."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailMoveItem"
+                    },
+                    "description": "Mailboxes and forwarding addresses, by address."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
       "ApiResponse_MailNode": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -11008,6 +11492,41 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "Sum of what its mailboxes used when they were last looked at."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailNodeDrained": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "planned",
+              "left",
+              "more"
+            ],
+            "properties": {
+              "left": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailNodeDrainLeft"
+                },
+                "description": "Domains that cannot move for now."
+              },
+              "more": {
+                "type": "boolean",
+                "description": "There are more domains: send the request again."
+              },
+              "planned": {
+                "type": "integer",
+                "description": "How many domains this request planned.",
+                "minimum": 0
               }
             }
           }
@@ -13283,6 +13802,22 @@
           }
         }
       },
+      "ChangeMailMove": {
+        "type": "object",
+        "required": [
+          "close_at"
+        ],
+        "properties": {
+          "close_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "short_notice": {
+            "type": "boolean",
+            "description": "The customer agreed to less than 24 hours of notice."
+          }
+        }
+      },
       "ChangeMailNode": {
         "type": "object",
         "description": "Absent fields stay as they are, `null` empties one.",
@@ -14634,6 +15169,39 @@
           "deleting"
         ]
       },
+      "DrainMailNode": {
+        "type": "object",
+        "required": [
+          "mail_nodes",
+          "close_at",
+          "per_day"
+        ],
+        "properties": {
+          "close_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the first domains move. The others follow a day later each."
+          },
+          "mail_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Mail servers that take the domains, wherever there is room."
+          },
+          "per_day": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many domains move on one day.",
+            "minimum": 0
+          },
+          "short_notice": {
+            "type": "boolean",
+            "description": "The customers agreed to less than 24 hours of notice."
+          }
+        }
+      },
       "Effect": {
         "type": "string",
         "description": "When something that was ordered begins.",
@@ -15749,6 +16317,155 @@
                 },
                 "user_agent": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_MailMove": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "domain",
+                "domain_name",
+                "customer",
+                "customer_name",
+                "source",
+                "target",
+                "status",
+                "close_at",
+                "short_notice",
+                "created_at",
+                "messages_found",
+                "messages_copied",
+                "failures",
+                "next_run_at",
+                "waits_for_worker",
+                "dns_by_hand"
+              ],
+              "properties": {
+                "cancel_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move, such as `encrypted_mailbox`."
+                },
+                "clean_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When the copy on the old server is deleted. On a cancelled move: the copy\non the new server has not been deleted yet."
+                },
+                "close_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When the mailboxes are closed, as the customer was told."
+                },
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "dns_by_hand": {
+                  "type": "boolean",
+                  "description": "The platform does not write its own DNS entries: right after the domain has\nopened, a person has to change the address of its permanent name."
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "domain_name": {
+                  "type": "string"
+                },
+                "ended_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "failures": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Failures in a row, and the kind of the latest one."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "messages_copied": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "messages_found": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Messages found on the old server, and how many of them are copied."
+                },
+                "next_run_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When the move worker works on it next."
+                },
+                "opened_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "short_notice": {
+                  "type": "boolean",
+                  "description": "The customer agreed to less than a day of notice."
+                },
+                "source": {
+                  "$ref": "#/components/schemas/MailMoveNode"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/MailMoveStatus"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/MailMoveNode"
+                },
+                "waits_for_worker": {
+                  "type": "boolean",
+                  "description": "There is work, but the move worker does not run. Somebody has to start it."
                 }
               }
             }
@@ -17078,6 +17795,310 @@
           }
         }
       },
+      "MailMove": {
+        "type": "object",
+        "required": [
+          "id",
+          "domain",
+          "domain_name",
+          "customer",
+          "customer_name",
+          "source",
+          "target",
+          "status",
+          "close_at",
+          "short_notice",
+          "created_at",
+          "messages_found",
+          "messages_copied",
+          "failures",
+          "next_run_at",
+          "waits_for_worker",
+          "dns_by_hand"
+        ],
+        "properties": {
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move, such as `encrypted_mailbox`."
+          },
+          "clean_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the copy on the old server is deleted. On a cancelled move: the copy\non the new server has not been deleted yet."
+          },
+          "close_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the mailboxes are closed, as the customer was told."
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "dns_by_hand": {
+            "type": "boolean",
+            "description": "The platform does not write its own DNS entries: right after the domain has\nopened, a person has to change the address of its permanent name."
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "domain_name": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "failures": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Failures in a row, and the kind of the latest one."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messages_copied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages_found": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages found on the old server, and how many of them are copied."
+          },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the move worker works on it next."
+          },
+          "opened_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "short_notice": {
+            "type": "boolean",
+            "description": "The customer agreed to less than a day of notice."
+          },
+          "source": {
+            "$ref": "#/components/schemas/MailMoveNode"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MailMoveStatus"
+          },
+          "target": {
+            "$ref": "#/components/schemas/MailMoveNode"
+          },
+          "waits_for_worker": {
+            "type": "boolean",
+            "description": "There is work, but the move worker does not run. Somebody has to start it."
+          }
+        }
+      },
+      "MailMoveComparison": {
+        "type": "object",
+        "description": "The two servers compared, in numbers. They agree if the last three are 0.",
+        "required": [
+          "messages",
+          "folders",
+          "others",
+          "missing",
+          "different",
+          "extra"
+        ],
+        "properties": {
+          "different": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On both, but not the same.",
+            "minimum": 0
+          },
+          "extra": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Only on the new server.",
+            "minimum": 0
+          },
+          "folders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Only on the old server.",
+            "minimum": 0
+          },
+          "others": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Filters, signatures, calendars, contacts, files and the like.",
+            "minimum": 0
+          }
+        }
+      },
+      "MailMoveDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailMove"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "comparison": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MailMoveComparison",
+                    "description": "Of all mailboxes together, once the domain is closed."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailMoveItem"
+                },
+                "description": "Mailboxes and forwarding addresses, by address."
+              }
+            }
+          }
+        ]
+      },
+      "MailMoveItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "address",
+          "messages_found",
+          "messages_copied",
+          "compared"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "compared": {
+            "type": "boolean",
+            "description": "The comparison after the redirection agreed; nothing is copied any more."
+          },
+          "comparison": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailMoveComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "End of the last complete copy."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MailMoveItemKind"
+          },
+          "messages_copied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages_found": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MailMoveItemKind": {
+        "type": "string",
+        "enum": [
+          "mailbox",
+          "forwarder"
+        ]
+      },
+      "MailMoveNode": {
+        "type": "object",
+        "description": "A mail server in a move.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "MailMoveStatus": {
+        "type": "string",
+        "description": "- `planned`: nothing happened yet\n- `copying`: copied again and again while people work, until `close_at`\n- `closing`: nobody can sign in; the last copy is made and compared\n- `redirecting`: the old server passes on what arrives; no way back from here\n- `opened`: people work on the new server; the old copy is kept, closed\n- `finished`: the old copy is deleted\n- `cancelled`: everything is as before",
+        "enum": [
+          "planned",
+          "copying",
+          "closing",
+          "redirecting",
+          "opened",
+          "finished",
+          "cancelled"
+        ]
+      },
       "MailName": {
         "type": "object",
         "required": [
@@ -17471,6 +18492,52 @@
           },
           "up": {
             "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "MailNodeDrainLeft": {
+        "type": "object",
+        "required": [
+          "domain",
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "MailNodeDrained": {
+        "type": "object",
+        "required": [
+          "planned",
+          "left",
+          "more"
+        ],
+        "properties": {
+          "left": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailNodeDrainLeft"
+            },
+            "description": "Domains that cannot move for now."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "There are more domains: send the request again."
+          },
+          "planned": {
+            "type": "integer",
+            "description": "How many domains this request planned.",
             "minimum": 0
           }
         }
@@ -17949,6 +19016,34 @@
           }
         ],
         "description": "For somebody who is signed in."
+      },
+      "NewMailMove": {
+        "type": "object",
+        "required": [
+          "domain",
+          "mail_node",
+          "close_at"
+        ],
+        "properties": {
+          "close_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339. From then on nobody can use the mailboxes for up to an hour. At\nleast 24 hours from now."
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mail_node": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where it goes."
+          },
+          "short_notice": {
+            "type": "boolean",
+            "description": "The customer agreed to less than 24 hours of notice."
+          }
+        }
       },
       "NewMailboxPassword": {
         "type": "object",

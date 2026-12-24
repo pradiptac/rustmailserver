@@ -86,7 +86,7 @@ export function useApi<P extends PathOf<"get">>(
 const PAGE = 50;
 const MOST = 200;
 
-type ListState<R> = { key: string; rows: R[]; next: string | null; error?: unknown };
+type ListState<R> = { key: string; rows: R[]; next: string | null; whole?: unknown; error?: unknown };
 
 /**
  * A list at its place in the history of the browser, so that "back" finds the
@@ -129,18 +129,21 @@ export function useList<P extends PathOf<"get">>(
       try {
         const rows: Row<P>[] = [];
         let next = cursor;
+        let whole: unknown;
         do {
           const [where, asked] = key.split("?");
           const query = new URLSearchParams(asked);
           if (next) query.set("cursor", next);
           if (known > Number(query.get("limit") ?? PAGE)) query.set("limit", String(Math.min(known - rows.length, MOST)));
           const answer = await answerOf("GET", query.size > 0 ? `${where}?${query}` : key, undefined, { signal: control.signal });
-          rows.push(...((answer.data ?? []) as Row<P>[]));
+          whole = answer.data;
+          rows.push(...((Array.isArray(whole) ? whole : ((whole as { entries?: unknown[] } | undefined)?.entries ?? [])) as Row<P>[]));
           next = answer.page?.next_cursor ?? null;
         } while (next && known > rows.length);
         setState((old) => ({
           key,
           next,
+          whole,
           rows: cursor && old?.key === key ? [...old.rows, ...rows] : rows,
         }));
       } catch (error) {
@@ -166,6 +169,8 @@ export function useList<P extends PathOf<"get">>(
   useTimer(current && options.refresh ? options.refresh(rows) : null, Boolean(options.refresh), () => void reload());
   return {
     rows,
+    /** The answer around the rows, for lists that say more than these. */
+    whole: current?.whole as Data<P> | undefined,
     error: current?.error ?? null,
     loading: key !== null && !current,
     more: current?.next

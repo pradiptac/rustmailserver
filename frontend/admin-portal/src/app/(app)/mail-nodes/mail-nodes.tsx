@@ -2,77 +2,73 @@
 
 import { useMe } from "@resellermail/portal/components/shell";
 import { DataTable } from "@resellermail/portal/components/table";
-import { PageHeader, StatusBadge, type Tone } from "@resellermail/portal/components/ui";
-import type { MailNodeFailure, MailNodeState } from "@resellermail/portal/lib/api-types";
-import { ago, dateTime, number } from "@resellermail/portal/lib/format";
+import { PageHeader } from "@resellermail/portal/components/ui";
+import type { MailNode } from "@resellermail/portal/lib/api-types";
+import { number } from "@resellermail/portal/lib/format";
+import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { useList } from "@resellermail/portal/lib/use-api";
 import Link from "next/link";
+import { against, Health, storage, Use } from "./parts";
 
-const STATE: Record<MailNodeState, readonly [Tone, string]> = {
-  up: ["success", "Running"],
-  down: ["error", "Down"],
-  unknown: ["warning", "Not checked lately"],
-};
-
-const FAILURES: Partial<Record<MailNodeFailure, string>> = {
-  unauthorized: "It did not accept our key.",
-  forbidden: "Our key may not do this there.",
-  busy: "It is overloaded.",
-  unavailable: "It did not answer.",
-};
+function Waiting({ node: { id, queue_available, last_check: check } }: { node: MailNode }) {
+  const allowed = may(useMe(), "mail-queue:manage");
+  if (check?.queue_length == null) return "–";
+  const count = number(check.queue_length);
+  if (!allowed || !queue_available) return count;
+  return <Link href={`/mail-queue?node=${id}`} className="link">{count}<span className="sr-only"> waiting messages, show them</span></Link>;
+}
 
 export function MailNodes() {
-  const queue = may(useMe(), "mail-queue:manage");
+  const manage = may(useMe(), "mail-nodes:manage");
   const list = useList("/api/v1/mail-nodes", undefined, { refresh: () => 20_000 });
+  const fresh = list.rows.filter((node) => node.status === "new");
   return (
     <>
-      <PageHeader title="Mail nodes" hint="The servers that keep the mailboxes. Each is checked once a minute, and is down after three failed checks in a row." />
+      <PageHeader
+        title="Mail servers"
+        hint="The servers that keep the mailboxes. Each is checked twice a minute, and is down after three failed checks in a row."
+      />
+      {fresh.length > 0 && (
+        <div role="status" className="alert alert-soft alert-info block">
+          <p className="font-medium">
+            {fresh.length === 1 ? `${fresh[0]?.name} is new and not in use yet.` : `${number(fresh.length)} mail servers are new and not in use yet.`}
+          </p>
+          <p>
+            {manage ? (
+              <>
+                Look at what is still to be checked, then put {fresh.length === 1 ? "it" : "them"} into use:{" "}
+                {fresh.map((node, index) => (
+                  <span key={node.id}>{index > 0 && ", "}<Link href={`/mail-nodes/${node.id}`} className="link">{node.name}</Link></span>
+                ))}
+              </>
+            ) : (
+              "An administrator has to check and put them into use. Until then they take no domains."
+            )}
+          </p>
+        </div>
+      )}
       <DataTable
         list={list}
-        label="Mail nodes"
-        empty="There is no mail node yet. It is entered when the platform is installed."
+        label="Mail servers"
+        empty="There is no mail server yet. Servers are entered in the settings of the platform, and appear here by themselves within a minute."
         columns={[
           {
-            header: "Node",
+            header: "Server",
             cell: (row) => (
               <>
-                {row.name}
+                <LinkTo to="mailNode" id={row.id}>{row.name}</LinkTo>
                 <span className="block font-normal break-all text-base-content/75">{row.hostname}</span>
+                {row.region && <span className="block font-normal text-base-content/75">{row.region}</span>}
               </>
             ),
           },
-          {
-            header: "State",
-            cell: (row) => (
-              <>
-                <StatusBadge value={row.state} map={STATE} />
-                {row.down_since && <span className="block text-sm">since {dateTime(row.down_since)}</span>}
-              </>
-            ),
-          },
-          {
-            header: "Last check",
-            cell: ({ last_check: check }) =>
-              check ? (
-                <>
-                  {ago(check.checked_at)}
-                  {!check.reachable && <span className="block text-sm">{(check.error && FAILURES[check.error]) ?? "It gave an unexpected answer."}</span>}
-                </>
-              ) : (
-                "Never"
-              ),
-          },
-          { header: "Answers in", right: true, cell: ({ last_check: check }) => (check?.response_ms == null ? "–" : `${number(check.response_ms)} ms`) },
-          {
-            header: "Waiting messages",
-            right: true,
-            cell: ({ id, last_check: check }) => {
-              if (check?.queue_length == null) return "–";
-              const count = number(check.queue_length);
-              return queue ? <Link href={`/mail-queue?node=${id}`} className="link">{count}<span className="sr-only"> waiting messages, show them</span></Link> : count;
-            },
-          },
+          { header: "Use", cell: (row) => <Use node={row} /> },
+          { header: "Health", cell: (row) => <Health node={row} /> },
+          { header: "Domains", right: true, cell: (row) => against(row.domains, row.max_domains) },
+          { header: "Mailboxes", right: true, cell: (row) => against(row.mailboxes, row.max_mailboxes) },
+          { header: "Storage", right: true, cell: (row) => storage(row) },
+          { header: "Waiting messages", right: true, cell: (row) => <Waiting node={row} /> },
         ]}
       />
     </>

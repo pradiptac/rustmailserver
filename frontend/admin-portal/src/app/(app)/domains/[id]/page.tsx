@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { DomainDetails } from "@resellermail/portal/features/mail/domain-details";
+import { PlatformDomain } from "./domain";
 
 export const metadata: Metadata = { title: "Domain" };
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  return <DomainDetails id={(await params).id} />;
+  return <PlatformDomain id={(await params).id} />;
 }

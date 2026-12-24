@@ -3,7 +3,7 @@
 import { FormDialog } from "@resellermail/portal/components/dialog";
 import { useNotice } from "@resellermail/portal/components/notice";
 import { DataTable, FilterBar, SearchFilter } from "@resellermail/portal/components/table";
-import { Loaded, PageHeader, StatusBadge, type Tone } from "@resellermail/portal/components/ui";
+import { Card, Loaded, PageHeader, StatusBadge, type Tone } from "@resellermail/portal/components/ui";
 import { api } from "@resellermail/portal/lib/api";
 import type { DeliveryStatus, MailNode, QueuedMessage } from "@resellermail/portal/lib/api-types";
 import { bytes, dateTime, number } from "@resellermail/portal/lib/format";
@@ -126,7 +126,7 @@ function NodeSelect({ nodes, node }: { nodes: MailNode[]; node: string }) {
   const { set } = useFilters();
   return (
     <div>
-      <label htmlFor={id} className="mr-2 text-sm">Mail node</label>
+      <label htmlFor={id} className="mr-2 text-sm">Mail server</label>
       <select id={id} className="select select-sm w-auto" value={node} onChange={(event) => set("node", event.target.value)}>
         {nodes.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
@@ -134,16 +134,32 @@ function NodeSelect({ nodes, node }: { nodes: MailNode[]; node: string }) {
   );
 }
 
+function NoKey({ node }: { node: MailNode }) {
+  return (
+    <Card title={`The queue of ${node.name} cannot be shown`}>
+      <div className="max-w-prose space-y-3">
+        <p>The platform has no key for the queue of this server. Mail there is delivered as usual.</p>
+        {node.last_check?.queue_length != null && <p>The last check counted {number(node.last_check.queue_length)} waiting messages.</p>}
+        <p>
+          Enter the key in the settings of the API as <code className="font-mono text-sm break-all">RM__MAIL_NODES__{node.name.toUpperCase()}__API_KEY</code>,
+          then restart the API.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 export function MailQueue() {
   const nodes = useApi("/api/v1/mail-nodes");
   const wanted = useFilters().get("node");
-  const node = nodes.data?.find((entry) => entry.id === wanted) ?? nodes.data?.[0];
+  const all = nodes.data;
+  const node = all?.find((entry) => entry.id === wanted) ?? all?.find((entry) => entry.queue_available) ?? all?.[0];
   return (
     <>
       <PageHeader title="Mail queue" hint="Messages that wait for delivery to other servers. Every look at them is written to the audit log.">
-        {node && nodes.data && nodes.data.length > 1 && <NodeSelect nodes={nodes.data} node={node.id} />}
+        {node && all && all.length > 1 && <NodeSelect nodes={all} node={node.id} />}
       </PageHeader>
-      <Loaded from={nodes}>{() => (node ? <Queue key={node.id} node={node.id} /> : <p>There is no mail node yet.</p>)}</Loaded>
+      <Loaded from={nodes}>{() => !node ? <p>There is no mail server yet.</p> : node.queue_available ? <Queue key={node.id} node={node.id} /> : <NoKey node={node} />}</Loaded>
     </>
   );
 }

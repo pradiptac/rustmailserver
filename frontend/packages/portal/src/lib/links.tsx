@@ -14,6 +14,7 @@ type Details =
   | "invoice"
   | "payment"
   | "mailNode"
+  | "mailMove"
   /** The ID is that of the reseller. */
   | "wallet";
 type Lists = "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";

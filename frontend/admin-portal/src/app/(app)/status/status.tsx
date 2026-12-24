@@ -1,5 +1,10 @@
 "use client";
 
+import { useMe } from "@resellermail/portal/components/shell";
+import { number } from "@resellermail/portal/lib/format";
+import { may } from "@resellermail/portal/lib/roles";
+import { useApi } from "@resellermail/portal/lib/use-api";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { PageHeader } from "@resellermail/portal/components/ui";
@@ -42,7 +47,35 @@ function StatusBadge({ status }: { status: ComponentStatus }) {
   );
 }
 
+/** The servers that customers use, and how many of them the checks found. */
+function MailServers() {
+  const summary = useApi("/api/v1/summary", {}, () => 60_000);
+  const nodes = summary.data?.mail_nodes;
+  if (!nodes) return null;
+  const { up, down, unknown, maintenance, new: fresh } = nodes;
+  const more = [
+    unknown > 0 && `${number(unknown)} not checked lately`,
+    maintenance > 0 && `${number(maintenance)} in maintenance`,
+    fresh > 0 && `${number(fresh)} new, not in use yet`,
+  ].filter(Boolean);
+  const [tone, text] = down > 0 ? ["badge-error", `${number(down)} down`] : unknown > 0 ? ["badge-warning", "Unknown"] : ["badge-success", "Running"];
+  return (
+    <ul className="list rounded-box border border-base-300 bg-base-100">
+      <li className="list-row items-center">
+        <div className="list-col-grow">
+          <p className="font-medium"><Link href="/mail-nodes" className="link link-hover">Mail servers</Link></p>
+          <p className="text-sm text-base-content/75">
+            {number(up)} of {number(up + down + unknown)} in use {up === 1 ? "runs" : "run"}{more.length > 0 && `; ${more.join(", ")}`}
+          </p>
+        </div>
+        {up + down + unknown > 0 && <span className={`badge badge-soft ${tone}`}>{text}</span>}
+      </li>
+    </ul>
+  );
+}
+
 export function Status() {
+  const mail = may(useMe(), "mail-nodes:read");
   const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,6 +134,7 @@ export function Status() {
           ))}
         </ul>
       )}
+      {mail && <MailServers />}
     </>
   );
 }

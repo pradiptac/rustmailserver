@@ -786,6 +786,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Moves of domains between mail servers, newest first. */
+        get: operations["get_mail_moves"];
+        put?: never;
+        /**
+         * Plan the move of a domain to another mail server.
+         * @description The administrators of the customer receive an email with the time. The move
+         *     worker has to run then. 409 says what is missing: the domain must be active,
+         *     the new server in use and with room, and the DNS of the customer must show the
+         *     permanent mail names.
+         */
+        post: operations["post_mail_moves"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-moves/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One move with its progress and the result of the comparison. */
+        get: operations["get_mail_moves_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Another time for a move that has not closed the domain yet.
+         * @description The administrators of the customer receive another email.
+         */
+        patch: operations["patch_mail_moves_id"];
+        trace?: never;
+    };
+    "/api/v1/mail-moves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a move.
+         * @description Possible while its status is `planned`, `copying` or `closing`. The mailboxes
+         *     open again at once on the old server.
+         */
+        post: operations["post_mail_moves_id_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail-names": {
         parameters: {
             query?: never;
@@ -846,6 +912,28 @@ export interface paths {
         head?: never;
         /** Describe a mail server, set its limits, or change what it is used for. */
         patch: operations["patch_mail_nodes_id"];
+        trace?: never;
+    };
+    "/api/v1/mail-nodes/{id}/drain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan the move of all domains of a mail server that is draining.
+         * @description Plans up to 200 domains; `more` says whether to repeat the request. Domains
+         *     that have a move already are left out. `left` lists those that cannot move, and
+         *     why.
+         */
+        post: operations["post_mail_nodes_id_drain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/mail-nodes/{id}/queue": {
@@ -2592,6 +2680,14 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailMoveDetail: {
+            data: components["schemas"]["MailMove"] & {
+                comparison?: components["schemas"]["MailMoveComparison"] | null;
+                /** @description Mailboxes and forwarding addresses, by address. */
+                items: components["schemas"]["MailMoveItem"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailNode: {
             data: {
                 /** Format: int64 */
@@ -2641,6 +2737,17 @@ export interface components {
                  * @description Sum of what its mailboxes used when they were last looked at.
                  */
                 used_bytes: number;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailNodeDrained: {
+            data: {
+                /** @description Domains that cannot move for now. */
+                left: components["schemas"]["MailNodeDrainLeft"][];
+                /** @description There are more domains: send the request again. */
+                more: boolean;
+                /** @description How many domains this request planned. */
+                planned: number;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -3403,6 +3510,12 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending?: boolean | null;
         };
+        ChangeMailMove: {
+            /** Format: date-time */
+            close_at: string;
+            /** @description The customer agreed to less than 24 hours of notice. */
+            short_notice?: boolean;
+        };
         /** @description Absent fields stay as they are, `null` empties one. */
         ChangeMailNode: {
             /** @description In production only a public address. */
@@ -3894,6 +4007,22 @@ export interface components {
         };
         /** @enum {string} */
         DomainStatus: "pending" | "verified" | "active" | "suspended" | "deleting";
+        DrainMailNode: {
+            /**
+             * Format: date-time
+             * @description When the first domains move. The others follow a day later each.
+             */
+            close_at: string;
+            /** @description Mail servers that take the domains, wherever there is room. */
+            mail_nodes: string[];
+            /**
+             * Format: int32
+             * @description How many domains move on one day.
+             */
+            per_day: number;
+            /** @description The customers agreed to less than 24 hours of notice. */
+            short_notice?: boolean;
+        };
         /**
          * @description When something that was ordered begins.
          * @enum {string}
@@ -4373,6 +4502,75 @@ export interface components {
                  * @description At the last check. Absent before the first.
                  */
                 used_bytes?: number | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_MailMove: {
+            data: {
+                /**
+                 * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
+                 *     (closed for more than an hour), `domain_deleted`, or why something in the
+                 *     domain cannot move, such as `encrypted_mailbox`.
+                 */
+                cancel_reason?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the copy on the old server is deleted. On a cancelled move: the copy
+                 *     on the new server has not been deleted yet.
+                 */
+                clean_at?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the mailboxes are closed, as the customer was told.
+                 */
+                close_at: string;
+                /** Format: date-time */
+                closed_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /**
+                 * @description The platform does not write its own DNS entries: right after the domain has
+                 *     opened, a person has to change the address of its permanent name.
+                 */
+                dns_by_hand: boolean;
+                /** Format: uuid */
+                domain: string;
+                domain_name: string;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /**
+                 * Format: int32
+                 * @description Failures in a row, and the kind of the latest one.
+                 */
+                failures: number;
+                /** Format: uuid */
+                id: string;
+                last_error?: string | null;
+                /** Format: int64 */
+                messages_copied: number;
+                /**
+                 * Format: int64
+                 * @description Messages found on the old server, and how many of them are copied.
+                 */
+                messages_found: number;
+                /**
+                 * Format: date-time
+                 * @description When the move worker works on it next.
+                 */
+                next_run_at: string;
+                /** Format: date-time */
+                opened_at?: string | null;
+                /** @description The customer agreed to less than a day of notice. */
+                short_notice: boolean;
+                source: components["schemas"]["MailMoveNode"];
+                status: components["schemas"]["MailMoveStatus"];
+                target: components["schemas"]["MailMoveNode"];
+                /** @description There is work, but the move worker does not run. Somebody has to start it. */
+                waits_for_worker: boolean;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -4888,6 +5086,140 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending: boolean;
         };
+        MailMove: {
+            /**
+             * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
+             *     (closed for more than an hour), `domain_deleted`, or why something in the
+             *     domain cannot move, such as `encrypted_mailbox`.
+             */
+            cancel_reason?: string | null;
+            /**
+             * Format: date-time
+             * @description When the copy on the old server is deleted. On a cancelled move: the copy
+             *     on the new server has not been deleted yet.
+             */
+            clean_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When the mailboxes are closed, as the customer was told.
+             */
+            close_at: string;
+            /** Format: date-time */
+            closed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /**
+             * @description The platform does not write its own DNS entries: right after the domain has
+             *     opened, a person has to change the address of its permanent name.
+             */
+            dns_by_hand: boolean;
+            /** Format: uuid */
+            domain: string;
+            domain_name: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /**
+             * Format: int32
+             * @description Failures in a row, and the kind of the latest one.
+             */
+            failures: number;
+            /** Format: uuid */
+            id: string;
+            last_error?: string | null;
+            /** Format: int64 */
+            messages_copied: number;
+            /**
+             * Format: int64
+             * @description Messages found on the old server, and how many of them are copied.
+             */
+            messages_found: number;
+            /**
+             * Format: date-time
+             * @description When the move worker works on it next.
+             */
+            next_run_at: string;
+            /** Format: date-time */
+            opened_at?: string | null;
+            /** @description The customer agreed to less than a day of notice. */
+            short_notice: boolean;
+            source: components["schemas"]["MailMoveNode"];
+            status: components["schemas"]["MailMoveStatus"];
+            target: components["schemas"]["MailMoveNode"];
+            /** @description There is work, but the move worker does not run. Somebody has to start it. */
+            waits_for_worker: boolean;
+        };
+        /** @description The two servers compared, in numbers. They agree if the last three are 0. */
+        MailMoveComparison: {
+            /**
+             * Format: int64
+             * @description On both, but not the same.
+             */
+            different: number;
+            /**
+             * Format: int64
+             * @description Only on the new server.
+             */
+            extra: number;
+            /** Format: int64 */
+            folders: number;
+            /** Format: int64 */
+            messages: number;
+            /**
+             * Format: int64
+             * @description Only on the old server.
+             */
+            missing: number;
+            /**
+             * Format: int64
+             * @description Filters, signatures, calendars, contacts, files and the like.
+             */
+            others: number;
+        };
+        MailMoveDetail: components["schemas"]["MailMove"] & {
+            comparison?: components["schemas"]["MailMoveComparison"] | null;
+            /** @description Mailboxes and forwarding addresses, by address. */
+            items: components["schemas"]["MailMoveItem"][];
+        };
+        MailMoveItem: {
+            address: string;
+            /** @description The comparison after the redirection agreed; nothing is copied any more. */
+            compared: boolean;
+            comparison?: components["schemas"]["MailMoveComparison"] | null;
+            /**
+             * Format: date-time
+             * @description End of the last complete copy.
+             */
+            copied_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MailMoveItemKind"];
+            /** Format: int64 */
+            messages_copied: number;
+            /** Format: int64 */
+            messages_found: number;
+        };
+        /** @enum {string} */
+        MailMoveItemKind: "mailbox" | "forwarder";
+        /** @description A mail server in a move. */
+        MailMoveNode: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /**
+         * @description - `planned`: nothing happened yet
+         *     - `copying`: copied again and again while people work, until `close_at`
+         *     - `closing`: nobody can sign in; the last copy is made and compared
+         *     - `redirecting`: the old server passes on what arrives; no way back from here
+         *     - `opened`: people work on the new server; the old copy is kept, closed
+         *     - `finished`: the old copy is deleted
+         *     - `cancelled`: everything is as before
+         * @enum {string}
+         */
+        MailMoveStatus: "planned" | "copying" | "closing" | "redirecting" | "opened" | "finished" | "cancelled";
         MailName: {
             /** Format: date-time */
             changed_at: string;
@@ -5064,6 +5396,20 @@ export interface components {
             unknown: number;
             up: number;
         };
+        MailNodeDrained: {
+            /** @description Domains that cannot move for now. */
+            left: components["schemas"]["MailNodeDrainLeft"][];
+            /** @description There are more domains: send the request again. */
+            more: boolean;
+            /** @description How many domains this request planned. */
+            planned: number;
+        };
+        MailNodeDrainLeft: {
+            /** Format: uuid */
+            domain: string;
+            name: string;
+            reason: string;
+        };
         /**
          * @description Why a check or a request failed.
          * @enum {string}
@@ -5155,6 +5501,23 @@ export interface components {
              *     lost the phone. Without it, signing in still needs the code.
              */
             remove_two_step?: boolean;
+        };
+        NewMailMove: {
+            /**
+             * Format: date-time
+             * @description RFC 3339. From then on nobody can use the mailboxes for up to an hour. At
+             *     least 24 hours from now.
+             */
+            close_at: string;
+            /** Format: uuid */
+            domain: string;
+            /**
+             * Format: uuid
+             * @description Where it goes.
+             */
+            mail_node: string;
+            /** @description The customer agreed to less than 24 hours of notice. */
+            short_notice?: boolean;
         };
         NewPassword: {
             /** Format: password */
@@ -6037,7 +6400,9 @@ export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
+export type ApiResponseMailMoveDetail = components['schemas']['ApiResponse_MailMoveDetail'];
 export type ApiResponseMailNode = components['schemas']['ApiResponse_MailNode'];
+export type ApiResponseMailNodeDrained = components['schemas']['ApiResponse_MailNodeDrained'];
 export type ApiResponseMailQueue = components['schemas']['ApiResponse_MailQueue'];
 export type ApiResponseMe = components['schemas']['ApiResponse_Me'];
 export type ApiResponseMfaConfirmed = components['schemas']['ApiResponse_MfaConfirmed'];
@@ -6088,6 +6453,7 @@ export type ChangeEmail = components['schemas']['ChangeEmail'];
 export type ChangeForwarder = components['schemas']['ChangeForwarder'];
 export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
+export type ChangeMailMove = components['schemas']['ChangeMailMove'];
 export type ChangeMailNode = components['schemas']['ChangeMailNode'];
 export type ChangePassword = components['schemas']['ChangePassword'];
 export type ChangePlan = components['schemas']['ChangePlan'];
@@ -6126,6 +6492,7 @@ export type DomainDetail = components['schemas']['DomainDetail'];
 export type DomainHit = components['schemas']['DomainHit'];
 export type DomainRecord = components['schemas']['DomainRecord'];
 export type DomainStatus = components['schemas']['DomainStatus'];
+export type DrainMailNode = components['schemas']['DrainMailNode'];
 export type Effect = components['schemas']['Effect'];
 export type Ended = components['schemas']['Ended'];
 export type EndedOwn = components['schemas']['EndedOwn'];
@@ -6153,6 +6520,7 @@ export type ListResponseDomain = components['schemas']['ListResponse_Domain'];
 export type ListResponseForwarder = components['schemas']['ListResponse_Forwarder'];
 export type ListResponseLoginRecord = components['schemas']['ListResponse_LoginRecord'];
 export type ListResponseMailbox = components['schemas']['ListResponse_Mailbox'];
+export type ListResponseMailMove = components['schemas']['ListResponse_MailMove'];
 export type ListResponseMailNode = components['schemas']['ListResponse_MailNode'];
 export type ListResponsePayment = components['schemas']['ListResponse_Payment'];
 export type ListResponsePaymentRequest = components['schemas']['ListResponse_PaymentRequest'];
@@ -6173,6 +6541,13 @@ export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
+export type MailMove = components['schemas']['MailMove'];
+export type MailMoveComparison = components['schemas']['MailMoveComparison'];
+export type MailMoveDetail = components['schemas']['MailMoveDetail'];
+export type MailMoveItem = components['schemas']['MailMoveItem'];
+export type MailMoveItemKind = components['schemas']['MailMoveItemKind'];
+export type MailMoveNode = components['schemas']['MailMoveNode'];
+export type MailMoveStatus = components['schemas']['MailMoveStatus'];
 export type MailName = components['schemas']['MailName'];
 export type MailNames = components['schemas']['MailNames'];
 export type MailNamesPage = components['schemas']['MailNamesPage'];
@@ -6180,6 +6555,8 @@ export type MailNameType = components['schemas']['MailNameType'];
 export type MailNode = components['schemas']['MailNode'];
 export type MailNodeCheck = components['schemas']['MailNodeCheck'];
 export type MailNodeCounts = components['schemas']['MailNodeCounts'];
+export type MailNodeDrained = components['schemas']['MailNodeDrained'];
+export type MailNodeDrainLeft = components['schemas']['MailNodeDrainLeft'];
 export type MailNodeFailure = components['schemas']['MailNodeFailure'];
 export type MailNodeState = components['schemas']['MailNodeState'];
 export type MailNodeStatus = components['schemas']['MailNodeStatus'];
@@ -6192,6 +6569,7 @@ export type MfaSetup = components['schemas']['MfaSetup'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
 export type MyBrand = components['schemas']['MyBrand'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
+export type NewMailMove = components['schemas']['NewMailMove'];
 export type NewPassword = components['schemas']['NewPassword'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
@@ -8714,6 +9092,242 @@ export interface operations {
             };
         };
     };
+    get_mail_moves: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                domain?: string;
+                limit?: number;
+                /** @description The old or the new mail server. */
+                node?: string;
+                status?: components["schemas"]["MailMoveStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_MailMove"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mail_moves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMailMove"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailMoveDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mail_moves_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailMoveDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_mail_moves_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMailMove"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailMoveDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mail_moves_id_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailMoveDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mail_names: {
         parameters: {
             query?: {
@@ -8983,6 +9597,63 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_mail_nodes_id_drain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrainMailNode"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailNodeDrained"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

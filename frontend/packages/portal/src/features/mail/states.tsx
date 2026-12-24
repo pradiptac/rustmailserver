@@ -7,6 +7,7 @@ function domainState(domain: Domain): Look {
   if (domain.status === "deleting") return ["neutral", "Being deleted"];
   if (domain.status === "suspended") return ["error", "Suspended"];
   if (domain.name_taken) return ["error", "In use elsewhere"];
+  if (domain.being_prepared) return ["info", "Being prepared"];
   if (domain.status === "pending") return ["info", "Prove ownership"];
   if (domain.status === "verified") return ["info", "Being set up"];
   if (!domain.sending_since) return ["warning", "Set up DNS"];

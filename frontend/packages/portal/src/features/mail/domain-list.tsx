@@ -20,7 +20,7 @@ import { useIsCustomer, type Within } from "./parts";
 import { DomainBadge } from "./states";
 
 const STATUS = [
-  ["pending", "Ownership not proven"],
+  ["pending", "Not set up yet"],
   ["verified", "Being set up"],
   ["active", "In use"],
   ["suspended", "Suspended"],
@@ -42,7 +42,7 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
       status: filters.choice(state, STATUS.map(([value]) => value)),
       problems: filters.get(state) === "problems" || undefined,
     },
-    { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : null) },
+    { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : rows.some((row) => row.being_prepared) ? 15_000 : null) },
   );
   const add = manage && (
     <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>

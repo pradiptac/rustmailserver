@@ -1,0 +1,104 @@
+"use client";
+
+import { Checkbox, Field, text } from "@resellermail/portal/components/form";
+import { CopyValue } from "@resellermail/portal/features/mail/parts";
+import type { MailMove, MailNode } from "@resellermail/portal/lib/api-types";
+import { number } from "@resellermail/portal/lib/format";
+import { useApi } from "@resellermail/portal/lib/use-api";
+import { useState } from "react";
+import { hasAddress, statusText } from "../mail-nodes/parts";
+
+const HOUR = 3600_000;
+const COMMAND = "docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves up move-worker";
+
+/** The process with the keys to all mailboxes is off until a person starts it. */
+export function StartWorker({ waiting }: { waiting: number }) {
+  return (
+    <div role="status" className="alert alert-soft alert-warning block space-y-3">
+      <p className="font-medium">
+        {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
+      </p>
+      <p>
+        It is normally off, because its keys open every mailbox. Run this command on the server of the platform, in the folder of the
+        platform. It ends by itself when no move needs it soon.
+      </p>
+      <CopyValue label="Command" value={COMMAND} />
+    </div>
+  );
+}
+
+export const waitingFor = (moves: MailMove[]) => moves.filter((move) => move.waits_for_worker).length;
+
+/** Of a moment as the field for date and time wants it, in the time zone of the browser. */
+const typed = (time: number) => new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+/** In two days at ten in the evening, when few people work. */
+function suggested(now: number) {
+  const day = new Date(now + 48 * HOUR);
+  day.setHours(22, 0, 0, 0);
+  return typed(day.getTime());
+}
+
+const inUtc = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+
+/** When the domain is closed. Read it with `chosenTime`. */
+export function TimeFields({ label, before }: { label: string; before?: MailMove }) {
+  const [now] = useState(() => Date.now());
+  const [value, setValue] = useState(() => (before ? typed(new Date(before.close_at).getTime()) : suggested(now)));
+  const [short, setShort] = useState(before?.short_notice ?? false);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const time = new Date(value);
+  return (
+    <>
+      <Field
+        label={label}
+        name="close_at"
+        type="datetime-local"
+        required
+        value={value}
+        min={typed(now + (short ? 0 : 24 * HOUR) + 60_000)}
+        onChange={(event) => setValue(event.target.value)}
+        hint={`In your time zone (${zone}).${Number.isNaN(time.getTime()) ? "" : ` The email to the customer says ${inUtc.format(time)} UTC.`}`}
+      />
+      <Checkbox
+        name="short_notice"
+        label="The customer agreed to less than 24 hours of notice"
+        hint="Otherwise customers are told at least 24 hours before."
+        checked={short}
+        onChange={(event) => setShort(event.target.checked)}
+      />
+    </>
+  );
+}
+
+export const chosenTime = (data: FormData) => ({
+  close_at: new Date(text(data, "close_at")).toISOString(),
+  short_notice: data.has("short_notice"),
+});
+
+/** Why a server cannot take a domain, or null if it can. */
+function refusal(node: MailNode) {
+  if (node.status !== "active") return `it is not in use (${statusText(node.status).toLowerCase()})`;
+  if (!node.has_room) return "it is full";
+  return hasAddress(node) ? null : "it has no public address yet";
+}
+
+/** Servers that could take domains of `source`, and why the others cannot. */
+export function useTargets(source: string | null | undefined) {
+  const nodes = useApi("/api/v1/mail-nodes");
+  const others = (nodes.data ?? []).filter((node) => node.id !== source);
+  return {
+    nodes,
+    source: nodes.data?.find((node) => node.id === source),
+    possible: others.filter((node) => refusal(node) === null),
+    impossible: others.flatMap((node) => {
+      const why = refusal(node);
+      return why ? [`${node.name}: ${why}`] : [];
+    }),
+  };
+}
+
+export function Impossible({ reasons }: { reasons: string[] }) {
+  if (reasons.length === 0) return null;
+  return <p className="text-sm text-base-content/75">Not possible now: {reasons.join("; ")}.</p>;
+}

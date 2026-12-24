@@ -103,6 +103,17 @@ const ACTIONS = {
     "brand.unblocked": "Switched a brand on",
     "support_contact.changed": "Changed the support contact",
   },
+  "Mail servers": {
+    "mail_node.changed": "Changed a mail server",
+    "mail_node.removed": "Removed a mail server",
+    "domain.mail_node_chosen": "Chose the mail server of a domain",
+    "mail_move.planned": "Planned a move",
+    "mail_move.changed": "Changed the time of a move",
+    "mail_move.cancelled": "Move cancelled",
+    "mail_move.closed": "Domain closed for its move",
+    "mail_move.opened": "Domain open on its new server",
+    "mail_move.finished": "Old copy of a moved domain deleted",
+  },
   "Mail queue": {
     "mail_queue.viewed": "Looked at waiting messages",
     "mail_queue.retry_requested": "Asked to deliver a message now",
@@ -119,10 +130,10 @@ type Group = keyof typeof ACTIONS;
  */
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
-    groups: ["Brand", "Mail queue"],
+    groups: ["Brand", "Mail servers", "Mail queue"],
     actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched"],
   },
-  reseller: { groups: ["Mail queue"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
+  reseller: { groups: ["Mail servers", "Mail queue"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
 };
 
 /** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */

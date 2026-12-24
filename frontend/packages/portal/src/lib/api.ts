@@ -23,8 +23,9 @@ export type Result<P extends keyof paths, M extends Method = "get"> = Json<
 /** What is in `data` of the successful answer. */
 export type Data<P extends keyof paths, M extends Method = "get"> =
   Result<P, M> extends { data: infer D } ? D : undefined;
-/** One row of a list. */
-export type Row<P extends keyof paths> = Data<P> extends (infer R)[] ? R : never;
+/** One row of a list. Some lists say more than their rows, which are then in `entries`. */
+export type Row<P extends keyof paths> =
+  Data<P> extends (infer R)[] ? R : Data<P> extends { entries: (infer R)[] } ? R : never;
 
 type Parameters<O> = O extends { parameters: infer A } ? A : never;
 export type Query<P extends keyof paths, M extends Method = "get"> = NonNullable<

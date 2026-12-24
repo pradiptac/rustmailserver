@@ -14,8 +14,9 @@ const some = (count: number, one: string, many: string) => `${number(count)} ${c
 /** What somebody has to look at, the worst first. */
 function tasks({ mail_nodes, domains, subscriptions }: Figures) {
   return [
-    { count: mail_nodes?.down ?? 0, bad: true, href: "/mail-nodes", one: "mail node is down", many: "mail nodes are down", hint: "Its mailboxes cannot be reached." },
-    { count: mail_nodes?.unknown ?? 0, bad: false, href: "/mail-nodes", one: "mail node was not checked lately", many: "mail nodes were not checked lately", hint: "The monitoring may have stopped." },
+    { count: mail_nodes?.down ?? 0, bad: true, href: "/mail-nodes", one: "mail server is down", many: "mail servers are down", hint: "Its mailboxes cannot be reached." },
+    { count: mail_nodes?.unknown ?? 0, bad: false, href: "/mail-nodes", one: "mail server was not checked lately", many: "mail servers were not checked lately", hint: "The monitoring may have stopped." },
+    { count: mail_nodes?.new ?? 0, bad: false, href: "/mail-nodes", one: "mail server is new", many: "mail servers are new", hint: "Check it and put it into use. Until then it takes no domains." },
     { count: subscriptions?.blocked ?? 0, bad: true, href: "/subscriptions?status=blocked", one: "subscription is blocked", many: "subscriptions are blocked", hint: "Unpaid for too long: nobody can read or send mail." },
     { count: subscriptions?.grace ?? 0, bad: false, href: "/subscriptions?status=grace", one: "subscription is unpaid", many: "subscriptions are unpaid", hint: "Mail still works for some days." },
     { count: domains?.problems ?? 0, bad: false, href: "/domains?status=problems", one: "domain has DNS problems", many: "domains have DNS problems", hint: "Mail may not arrive, or arrive as spam." },
@@ -69,7 +70,7 @@ export function Dashboard() {
                 {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
                 {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
                 {payments && <Stat label="Online payments this month" icon={CreditCard} href="/payments" value={money(payments.amount_minor)} detail={some(payments.count, "payment", "payments")} />}
-                {nodes && <Stat label="Mail nodes" icon={HardDrive} href="/mail-nodes" value={`${number(nodes.up)} of ${number(nodes.up + nodes.down + nodes.unknown)}`} detail="running" />}
+                {nodes && <Stat label="Mail servers" icon={HardDrive} href="/mail-nodes" value={`${number(nodes.up)} of ${number(nodes.up + nodes.down + nodes.unknown)}`} detail={`running${nodes.maintenance > 0 ? `, ${number(nodes.maintenance)} in maintenance` : ""}`} />}
               </div>
             </>
           );

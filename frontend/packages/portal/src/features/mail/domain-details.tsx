@@ -3,7 +3,7 @@
 import { Cloud, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
@@ -20,7 +20,9 @@ import { useIsCustomer } from "./parts";
 import { DomainBadge, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
 
-type DomainDetail = Data<"/api/v1/domains/{id}">;
+export type DomainDetail = Data<"/api/v1/domains/{id}">;
+/** What only the portal of the platform shows: the mail server of the domain. */
+type Place = (domain: DomainDetail, changed: (domain: DomainDetail) => void) => ReactNode;
 
 /** The records that count now: first the proof, afterwards those for mail. */
 const inQuestion = ({ status, records }: DomainDetail) =>
@@ -62,14 +64,14 @@ const finished = (domain: DomainDetail) =>
         : null;
 
 /** Everything about one domain, first what its owner has to do next. */
-export function DomainDetails({ id }: { id: string }) {
+export function DomainDetails({ id, place }: { id: string; place?: Place }) {
   const links = useLinks();
   const notify = useNotice();
   // State before "Check again". Another one is the answer.
   const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
   const domain = useApi("/api/v1/domains/{id}", { path: { id } }, (data) => {
     if (waitingFrom === state(data) || data.status === "verified" || data.status === "deleting") return 2000;
-    return data.records.every((record) => record.state === "verified") ? null : 15_000;
+    return !data.being_prepared && data.records.every((record) => record.state === "verified") ? null : 15_000;
   });
   // A check can take long or fail; the page then goes on as usual.
   useEffect(() => {
@@ -90,6 +92,7 @@ export function DomainDetails({ id }: { id: string }) {
       {(data) => (
         <Details
           domain={data}
+          place={place}
           checking={waitingFrom === state(data)}
           changed={domain.set}
           checkStarted={() => {
@@ -104,8 +107,9 @@ export function DomainDetails({ id }: { id: string }) {
 
 type Open = "cloudflare" | "suspend" | "restore" | "delete" | null;
 
-function Details({ domain, checking, changed, checkStarted }: {
+function Details({ domain, place, checking, changed, checkStarted }: {
   domain: DomainDetail;
+  place?: Place;
   checking: boolean;
   changed: (domain: DomainDetail) => void;
   checkStarted: () => void;
@@ -139,7 +143,7 @@ function Details({ domain, checking, changed, checkStarted }: {
       <Situation domain={domain} />
       {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && <Steps domain={domain} />}
 
-      {pending && !domain.name_taken && (
+      {pending && !domain.name_taken && !domain.being_prepared && (
         <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"}>
           <div className="space-y-5">
             <HowTo />
@@ -172,6 +176,8 @@ function Details({ domain, checking, changed, checkStarted }: {
         </Card>
       )}
 
+      {place?.(domain, changed)}
+
       <Card title="About this domain">
         <Facts
           items={[
@@ -180,7 +186,7 @@ function Details({ domain, checking, changed, checkStarted }: {
             ["Added", date(domain.created_at)],
             Boolean(domain.verified_at) && ["Ownership proven", date(domain.verified_at ?? "")],
             ["Sending", domain.sending_since ? `Possible since ${date(domain.sending_since)}` : "Not possible yet"],
-            Boolean(domain.last_error) && ["Last error on the mail server", `${words(domain.last_error ?? "")}. It is tried again.`],
+            Boolean(domain.last_error) && !domain.being_prepared && ["Last error on the mail server", `${words(domain.last_error ?? "")}. It is tried again.`],
             Boolean(domain.unknown_mailboxes) && ["Mailboxes that only the mail server knows", number(domain.unknown_mailboxes ?? 0)],
           ]}
         />
@@ -300,6 +306,14 @@ function Situation({ domain }: { domain: DomainDetail }) {
       </p>
     );
   }
+  if (domain.being_prepared) {
+    return (
+      <p className="alert alert-soft alert-info block">
+        The ownership is proven, and we are preparing the domain. {own ? "You have" : "The customer has"} nothing to do: this page goes on by
+        itself as soon as the domain is ready. Leave the record of the proof in place.
+      </p>
+    );
+  }
   if (domain.status === "verified") {
     return (
       <p className="alert alert-soft alert-info block">
@@ -336,7 +350,7 @@ function Situation({ domain }: { domain: DomainDetail }) {
 }
 
 function Steps({ domain }: { domain: DomainDetail }) {
-  const at = domain.status === "pending" ? 1 : 2;
+  const at = domain.status === "pending" && !domain.being_prepared ? 1 : 2;
   const steps = ["Prove ownership", "Set DNS records", "Send and receive"];
   return (
     <ol className="steps w-full" aria-label="Setup of the domain">
