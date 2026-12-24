@@ -2,7 +2,7 @@
 """scripts/restore-mailbox.sh with real backups and real mail. scripts/test-restore-mailbox.sh
 starts the environment and runs this inside it."""
 
-import datetime, signal, threading
+import datetime, signal, socket, threading
 import live_tests as live
 from live_tests import *
 
@@ -174,13 +174,6 @@ def left(subject):
     return mailpit("GET", f"/search?query={urllib.parse.quote(chr(34) + subject + chr(34))}&limit=1")["messages_count"]
 
 
-def manage(url, login, method, arguments):
-    body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], "methodCalls": [[method, arguments, "0"]]}
-    headers = {"authorization": f"Basic {base64.b64encode(login.encode()).decode()}", "content-type": "application/json"}
-    with NO_PROXY.open(urllib.request.Request(f"{url}/jmap/", json.dumps(body).encode(), headers), timeout=30) as reply:
-        return json.load(reply)["methodResponses"][0][1]
-
-
 def queue_of_the_server():
     # Looking is limited to a number of times.
     time.sleep(3)
@@ -211,6 +204,8 @@ def look_at_the_copy(running):
     name = f"{COPY}-mail-1"
     until("the copy", lambda: docker("inspect", "-f", "{{.State.Health.Status}}", name) == "healthy"
           or running.poll() is not None, 300)
+    # The script waits, so that the copy stays.
+    os.killpg(running.pid, signal.SIGSTOP)
     one = json.loads(docker("inspect", name) or "[{}]")[0]
     networks = one["NetworkSettings"]["Networks"]
     expect("networks of the copy", sorted(networks), [f"{COPY}_copy", f"{COPY}_database"])
@@ -220,27 +215,40 @@ def look_at_the_copy(running):
     writable = [m["Destination"] for m in one["Mounts"] if m["RW"]]
     expect("volumes that the copy writes", writable, [])
     settings = dict(pair.split("=", 1) for pair in one["Config"]["Env"] if "=" in pair)
-    ip = networks[f"{COPY}_copy"]["IPAddress"]
     login = settings["STALWART_RECOVERY_ADMIN"]
-    waiting = manage(f"http://{ip}:8080", login, "x:QueuedMessage/get", {"ids": None})["list"]
+    ask = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+           "methodCalls": [["x:QueuedMessage/get", {"ids": None}, "0"]]}
+    inside = lambda *args, name=name: subprocess.run(
+        ["docker", "exec", name, "curl", "-s", "-m", "3", *args], capture_output=True, text=True)
+    answer = inside("-u", login, "-H", "content-type: application/json", "-d", json.dumps(ask), "http://127.0.0.1:8080/jmap/")
+    waiting = json.loads(answer.stdout)["methodResponses"][0][1]["list"]
     waiting = [m for m in waiting if A in json.dumps(m)]
     expect("old mail in the queue of the copy", len(waiting), 1)
-    inside = lambda script: subprocess.run(["docker", "exec", name, "sh", "-c", script],
-                                           capture_output=True, text=True)
-    here = lambda service: next(iter(json.loads(docker("inspect", f"{PROJECT}-{service}-1"))[0]
-                                     ["NetworkSettings"]["Networks"].values()))["IPAddress"]
-    # curl says 7 or 28 if nothing answers, 6 if there is no such name.
-    for goal in (f"http://{here('mailpit')}:1025", f"http://{here('stalwart')}:8080", f"http://{here('postgres')}:5432",
-                 f"http://{here('monitoring-worker')}:9100", "http://1.1.1.1", "https://github.com",
-                 "http://mailpit:1025", "http://stalwart:8080"):
-        code = inside(f"curl -s -o /dev/null -m 2 {goal}").returncode
-        expect(f"{goal} from the copy", code in (6, 7, 28), True)
-    outside = f"{PROJECT}-stalwart-1"
-    code = subprocess.run(["docker", "exec", outside, "curl", "-s", "-m", "2", f"http://{here('mailpit')}:1025"],
-                          capture_output=True).returncode
-    expect("the same from the real server", code not in (6, 7, 28), True)
-    expect("the copy itself", inside("curl -s -m 5 http://127.0.0.1:8080/healthz/live").returncode, 0)
-    listening = inside("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null").stdout.splitlines()
+    addresses = lambda service: [network["IPAddress"] for network in json.loads(
+        docker("inspect", f"{PROJECT}-{service}-1"))[0]["NetworkSettings"]["Networks"].values()]
+    goals = [f"{ip}:{number}" for service, number in (
+        ("mailpit", 1025), ("stalwart", 8080), ("stalwart", 25), ("postgres", 5432),
+        ("monitoring-worker", 9100), ("api", 8000)) for ip in addresses(service)]
+    # A port of this machine, as the real mail server has them, on each of its addresses.
+    listener = socket.create_server(("0.0.0.0", 0))
+    number = listener.getsockname()[1]
+    subnet = re.search(r"^DEV_SUBNET=(.*)$", open(".env").read(), re.M)[1]
+    machine = [f"{ip}:{number}" for ip in subprocess.check_output(["hostname", "-I"], text=True).split() if "." in ip]
+    machine += [f"{subnet}.6.{last}:{number}" for last in (1, 129)]
+    def connected(name, goals):
+        """Those that anything answers at."""
+        each = [word for goal in goals for word in ("-o", "/dev/null", f"http://{goal}")]
+        lines = inside("-Z", "-w", "%{url} %{time_connect}\\n", *each, name=name).stdout.splitlines()
+        expect("answers of curl", len(lines), len(goals))
+        return [line.split()[0] for line in lines if float(line.split()[1]) > 0]
+    expect("what the copy reaches", connected(name, [
+        *goals, *machine, "1.1.1.1", "github.com", "mailpit:1025", "stalwart:8080"]), [])
+    # The real server reaches the same, so the question is right.
+    expect("what the real server reaches", len(connected(f"{PROJECT}-stalwart-1", [
+        f"{subnet}.2.25:1025", "mailpit:1025", f"{subnet}.2.1:{number}"])), 3)
+    listener.close()
+    expect("the copy itself", inside("http://127.0.0.1:8080/healthz/live").returncode, 0)
+    listening = docker("exec", name, "sh", "-c", "cat /proc/net/tcp*").splitlines()
     ports = {int(line.split()[1].split(":")[1], 16) for line in listening if line.split()[3:4] == ["0A"]}
     # Docker's own resolver has a random one on 127.0.0.11.
     expect("mail ports of the copy", ports & {25, 465, 587, 143, 993, 110, 995, 4190, 443}, set())
@@ -248,7 +256,7 @@ def look_at_the_copy(running):
     expect("networks of its database", list(database["NetworkSettings"]["Networks"]), [f"{COPY}_database"])
     show = ["exec", f"{COPY}-database-1", "psql", "-U", "postgres", "-tAc", "SHOW archive_mode"]
     expect("archiving of the copy", docker(*show), "off")
-    return waiting
+    os.killpg(running.pid, signal.SIGCONT)
 
 
 def in_background(address, *more):

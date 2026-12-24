@@ -5,6 +5,8 @@
 # certificates or publish DNS entries. So it runs in the recovery mode of Stalwart, which
 # only answers requests, and it has no way out: its networks are internal, nothing
 # resolves names for it, it is on none of the networks of the platform, and it has no port.
+# "isolated" (Docker 28) also takes this machine off the network: its ports belong to the
+# mail server that people use.
 # The project has a name of its own, so removing it touches nothing else.
 x-once: &once
   restart: "no"
@@ -98,9 +100,11 @@ networks:
   # Fixed, because the key of the worker is for this network only.
   copy:
     internal: true
+    driver_opts: &alone { com.docker.network.bridge.gateway_mode_ipv4: isolated }
     ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.6.0/25" }] }
   database:
     internal: true
+    driver_opts: *alone
     ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.6.128/25" }] }
   storage: { external: true, name: "${COPY_OF:?}_backup-storage" }
   platform: { external: true, name: "${COPY_OF}_data" }

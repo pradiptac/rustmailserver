@@ -117,11 +117,10 @@ tail -1 "$folder/out"
 echo "==> Starting the copy, cut off from everything"
 wait_for copy up -d --wait mail || { copy logs --tail 5 mail database >&2; fail "The copy does not start."; }
 id="$(copy ps -q mail)"
-network="$COPY_OF-mailbox-copy_copy"
-read -r ip subnet < <(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$id" | tr '\n' ' '
-  docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$network")
-STALWART_NODE="$COPY_NODE" STALWART_URL="http://$ip:8080" STALWART_RECOVERY_PASSWORD="$copy_admin" \
-  python3 "$root/scripts/stalwart_bootstrap.py" create-move-keys "$subnet" > "$folder/in" 9<&- ||
+subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$COPY_OF-mailbox-copy_copy")"
+STALWART_NODE="$COPY_NODE" STALWART_CONTAINER="$id" STALWART_URL=http://127.0.0.1:8080 \
+  STALWART_RECOVERY_PASSWORD="$copy_admin" \
+  python3 scripts/stalwart_bootstrap.py create-move-keys "$subnet" > "$folder/in" 9<&- ||
   fail "The copy gives no keys. Nothing was changed."
 echo "==> Comparing and adding"
 started="$(date +%s)"
