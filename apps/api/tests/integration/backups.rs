@@ -143,13 +143,7 @@ async fn a_backup_container_can_report_and_nothing_else() {
     .fetch_all(&w.root)
     .await
     .unwrap();
-    assert_eq!(
-        powerful,
-        [
-            "infrastructure.recovery_needed()",
-            "infrastructure.report_backup(text,jsonb,jsonb)"
-        ]
-    );
+    assert_eq!(powerful, ["infrastructure.report_backup(text,jsonb,jsonb)"]);
 }
 
 #[tokio::test]

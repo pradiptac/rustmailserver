@@ -43,7 +43,9 @@ def on(server, text, database="postgres"):
 
 def in_storage(server):
     """Everything until now, also the last minute."""
-    last = on(server, "SELECT pg_walfile_name(pg_switch_wal())")
+    # Without a change there is nothing to hand over.
+    on(server, "SELECT pg_logical_emit_message(true, 'test', '')")
+    last = on(server, "SELECT pg_walfile_name(pg_switch_wal() - 1)")
     until(f"log of {server} in the storage",
           lambda: on(server, "SELECT last_archived_wal FROM pg_stat_archiver") >= last, 90)
 
@@ -285,7 +287,7 @@ def gap():
     world["numbers"] = numbers()
 
 
-def moment(servers):
+def moment():
     """A time that lies between two changes on every server."""
     time.sleep(3)
     now = sql("SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")
@@ -354,7 +356,7 @@ def no_number_twice(old):
 def platform_part():
     before()
     back_up(["platform"])
-    then, old = moment(["platform"]), numbers()
+    then, old = moment(), numbers()
     gap()
     anna = Program(f"anna@{A}")
     expect("mail of anna", anna.look(), ["before", "in the gap"])
@@ -396,7 +398,7 @@ def platform_part():
 def node_part():
     before()
     back_up(["node01"])
-    then = moment(["node01"])
+    then = moment()
     anna, ben = Program(f"anna@{A}"), Program(f"ben@{B}", "node02")
     gap()
     anna.look()
@@ -441,7 +443,7 @@ def both_part():
     before()
     everything = ["platform", "node01", "node02"]
     back_up(everything)
-    then, old = moment(everything), numbers()
+    then, old = moment(), numbers()
     gap()
     anna, ben = Program(f"anna@{A}"), Program(f"ben@{B}", "node02")
     anna.look(), ben.look()
@@ -592,8 +594,10 @@ def faults_part():
     compose("kill", "backup-storage")
     time.sleep(20)
     expect("a restore without storage goes on", second.process.poll(), None)
-    log = compose("logs", "--no-log-prefix", "mail-postgres")
-    print(f"              {log.count('restore_command')} times stopped by the missing storage", flush=True)
+    # Not taken for the end of the log, which would lose the rest without a word.
+    stopped = compose("logs", "--no-log-prefix", "mail-postgres").count("FATAL:  could not restore file")
+    expect("starts that the missing storage has stopped", stopped > 0, True)
+    print(f"              {stopped} starts stopped by the missing storage", flush=True)
     compose("start", "backup-storage")
     second.ends(True)
     back("platform")
@@ -609,7 +613,7 @@ def faults_part():
     refused("POST", f"/wallets/{world['reseller']}/adjustments",
             {"kind": "payment", "direction": "credit", "amount_minor": 1_00, "reference": "early"})
     time.sleep(45)
-    due = sql(f"SELECT status || ' ' || (purge_at < now())::text FROM mail.mailboxes WHERE id = '{world['gone']}'")
+    due = sql(f"SELECT state || ' ' || (purge_at < now())::text FROM mail.mailboxes WHERE id = '{world['gone']}'")
     expect("the mailbox whose time is over", due, "deleting true")
     ok("workers started too early do nothing, the API refuses changes, administrators can sign in")
 
@@ -647,14 +651,20 @@ def faults_part():
     arrives(f"anna@{A}", "now")
     for _ in range(3):
         in_storage("node01")
+    behind = moment()
+    in_storage("node01")
     piece = log_piece("node01")
     compose("exec", "-T", "backup-storage", "rm", piece)
     check = ["exec", "-T", "backup-node01", "backup.sh", "log_check"]
     expect("a check of the log", subprocess.run([*COMPOSE, *check], capture_output=True).returncode != 0, True)
     until("report of the gap", lambda: last_job("node01", "log_check") == "failed gap", 90)
-    says(script("scripts/restore.sh", "node01", "--newest", "--yes", good=False), ["missing"], ["Nothing was changed"])
-    compose(*full)
-    ok("a gap in the log: reported, a restore across it is refused, and a full backup ends it")
+    said = script("scripts/restore.sh", "node01", "--to", behind, "--yes", good=False)
+    says(said, ["missing"], ["Nothing was changed"])
+    alone = """SELECT count(*) FROM infrastructure.backup_jobs WHERE server = 'node01' AND kind = 'full'
+               AND result = 'ok' AND started_at > (SELECT max(finished_at) FROM infrastructure.backup_jobs
+                                                   WHERE server = 'node01' AND error = 'gap')"""
+    until("a full backup that nobody asked for", lambda: sql(alone) != "0", 120)
+    ok("a gap in the log: reported, a restore across it is refused, and a new full backup ends it")
 
     new_machine()
 
