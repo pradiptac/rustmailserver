@@ -1,12 +1,14 @@
 "use client";
 
-import { Shell } from "@resellermail/portal/components/shell";
+import { Shell, useMe } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
+import { isSupport, type Viewer } from "@resellermail/portal/lib/support";
 import {
-  Activity, ArrowRightLeft, AtSign, BellRing, Building2, ChartLine, DatabaseBackup, Forward, Globe, HandCoins, HardDrive, Inbox, IndianRupee, KeyRound, LayoutDashboard,
+  Activity, ArrowRightLeft, AtSign, BellRing, Building2, ChartColumn, ChartLine, DatabaseBackup, Forward, Globe, HandCoins, HardDrive, Inbox,
+  IndianRupee, KeyRound, LayoutDashboard,
   ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
-  Shield, Signpost, Store, Tag, UserCog, Users, Wallet, CreditCard, LifeBuoy,
+  Shield, ShieldAlert, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { RecoveryNotice } from "./app/(app)/backups/recovery";
@@ -23,6 +25,8 @@ const LINKS = {
   mailNode: (id: string) => `/mail-nodes/${id}`,
   mailMove: (id: string) => `/mail-moves/${id}`,
   order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
+  abuseCase: (id: string) => `/abuse/${id}`,
+  abuseCases: "/abuse",
   resellers: "/resellers",
   customers: "/customers",
   users: "/staff",
@@ -36,10 +40,18 @@ const LINKS = {
   importMailboxes: "/mailboxes/import",
 } satisfies PortalLinks;
 
+/** Support staff have no lists of tenants, and no page of a reseller. */
+const SUPPORT_LINKS: PortalLinks = {
+  ...LINKS, resellers: undefined, reseller: undefined, customers: undefined, wallets: undefined, wallet: undefined, mailMove: undefined, order: undefined,
+};
+/** What the API closes for support staff, also inside a customer that they opened. */
+const notSupport = (me: Viewer) => !isSupport(me);
+
 const PORTAL: Portal = {
   badge: "Admin",
   tenants: ["platform"],
   changes: "/changes",
+  support: "/support",
   search: {
     resellers: LINKS.reseller,
     customers: LINKS.customer,
@@ -53,7 +65,12 @@ const PORTAL: Portal = {
       icon: Building2,
       items: [
         { label: "Resellers", href: "/resellers", icon: Store, needs: ["resellers:read"] },
-        { label: "Customers", href: "/customers", icon: Users, needs: ["customers:read"] },
+        { label: "Customers", href: "/customers", icon: Users, needs: ["customers:read"], when: notSupport },
+        {
+          label: "Open customer", href: "/customers", icon: SquareUser, when: (me) => me.opened !== undefined,
+          at: (_, me) => LINKS.customer(me.opened?.customer ?? ""),
+        },
+        { label: "Usage", href: "/usage", icon: ChartColumn, needs: ["customers:read"], when: notSupport },
         { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
       ],
     },
@@ -72,13 +89,13 @@ const PORTAL: Portal = {
       icon: IndianRupee,
       items: [
         { label: "Plans", href: "/plans", icon: Package, needs: ["billing:read"] },
-        { label: "Prices", href: "/prices", icon: Tag, needs: ["billing:read"] },
+        { label: "Prices", href: "/prices", icon: Tag, needs: ["billing:read"], when: notSupport },
         { label: "Subscriptions", href: "/subscriptions", icon: Repeat, needs: ["billing:read"] },
-        { label: "Wallets", href: "/wallets", icon: Wallet, needs: ["billing:read"] },
+        { label: "Wallets", href: "/wallets", icon: Wallet, needs: ["billing:read"], when: notSupport },
         { label: "Payments", href: "/payments", icon: CreditCard, needs: ["billing:read"] },
         { label: "Payment requests", href: "/payment-requests", icon: HandCoins, needs: ["billing:read"] },
         { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"] },
-        { label: "Tax settings", href: "/tax-settings", icon: Percent, needs: ["billing:read"] },
+        { label: "Tax settings", href: "/tax-settings", icon: Percent, needs: ["billing:read"], when: notSupport },
       ],
     },
     {
@@ -86,8 +103,8 @@ const PORTAL: Portal = {
       icon: Server,
       items: [
         { label: "Mail servers", href: "/mail-nodes", icon: HardDrive, needs: ["mail-nodes:read"] },
-        { label: "Moves", href: "/mail-moves", icon: ArrowRightLeft, needs: ["mail-nodes:read"] },
-        { label: "DNS entries", href: "/mail-names", icon: Signpost, needs: ["mail-nodes:read"] },
+        { label: "Moves", href: "/mail-moves", icon: ArrowRightLeft, needs: ["mail-nodes:read"], when: notSupport },
+        { label: "DNS entries", href: "/mail-names", icon: Signpost, needs: ["mail-nodes:read"], when: notSupport },
         { label: "Mail queue", href: "/mail-queue", icon: ListOrdered, needs: ["mail-nodes:read", "mail-queue:manage"] },
         { label: "Monitoring", href: "/monitoring", icon: ChartLine, needs: ["monitoring:read"] },
         { label: "Alarms", href: "/alarms", icon: BellRing, needs: ["monitoring:read"] },
@@ -99,6 +116,8 @@ const PORTAL: Portal = {
       label: "Security",
       icon: Shield,
       items: [
+        { label: "Abuse", href: "/abuse", icon: ShieldAlert, needs: ["abuse:read"] },
+        { label: "Support access", href: "/support", icon: Headset, needs: ["support:access"] },
         { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
         { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
       ],
@@ -118,10 +137,14 @@ const PORTAL: Portal = {
   ],
 };
 
+function Links({ children }: { children: ReactNode }) {
+  return <LinksProvider links={isSupport(useMe()) ? SUPPORT_LINKS : LINKS}>{children}</LinksProvider>;
+}
+
 export function PortalShell({ children }: { children: ReactNode }) {
   return (
-    <LinksProvider links={LINKS}>
-      <Shell portal={PORTAL} above={<RecoveryNotice />}>{children}</Shell>
-    </LinksProvider>
+    <Shell portal={PORTAL} above={<RecoveryNotice />}>
+      <Links>{children}</Links>
+    </Shell>
   );
 }

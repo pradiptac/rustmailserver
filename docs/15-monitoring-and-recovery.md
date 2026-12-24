@@ -50,7 +50,6 @@ breaks the running development system on purpose and waits for the messages in a
 
 Grafana has dashboards for servers, databases, queues, delivery, sign-ins and jobs. It is internal: never publish it. The admin portal shows the most important figures itself and does not need Grafana.
 
-
 ## Backup
 
 `scripts/dev-up.sh --backup` switches it on. Without it there is no backup, and nothing that is lost comes back.
@@ -264,3 +263,22 @@ scripts/test-recovery.sh platform node   # only these parts
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both` and `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
 **Practise once a year** with a real backup on another machine, by somebody who has not done it before, with only this page.
+
+## One mailbox
+
+If somebody deleted mail by accident, it can come back without touching anything else:
+
+```bash
+scripts/restore-mailbox.sh anna@example.com --to "2026-12-24 14:05:00" --reason "Deleted by mistake, ticket 123" --by admin@example.com
+```
+
+The time is UTC and must be before the mistake. `--newest` takes the last moment in the backup. The customer can read the reason in the audit log.
+
+- **It only adds.** What the mailbox had at that moment and has nowhere any more comes into the folder "Restored", with the old folders below it. The temporary key for it can neither change nor delete mail.
+- **If it fails, start it again.** It adds nothing twice.
+- **How it works:** the mail server of that moment runs a second time beside the real one, on data of its own. It has no way out, so it cannot send old mail again. It is removed at the end. If the machine stops in between, this copy with everybody's mail stays until the next start of the command: so start it again, even if you no longer need the mail.
+- **It needs** Docker 28 or newer, the keys of the move worker (`.env.move`), and disk space for the backup of the whole mail server plus a fifth plus 2 GB. The time depends on the size of the server, not of the mailbox.
+- **It refuses** aliases, blocked mailboxes, mailboxes that encrypt their mail, mail of an earlier owner of the address, and a mailbox without enough room. While a move is planned or running, it waits for the end of the move.
+- **Not brought back:** contacts, calendars and files.
+
+`scripts/test-restore-mailbox.sh` tests it with real mail on a system of its own.

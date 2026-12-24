@@ -26,6 +26,7 @@ scripts/test-alerts.sh       # every alarm rule, without starting anything
 python3 scripts/test-monitoring.py # breaks the running system, waits for the alarms
 python3 scripts/test-abuse.py # a stolen mailbox is blocked, a busy one is not
 scripts/test-recovery.sh     # destroys and brings back databases, in a system of its own
+scripts/test-restore-mailbox.sh # brings lost mail back into one mailbox
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cd frontend && pnpm lint && pnpm typecheck && pnpm build
 ```

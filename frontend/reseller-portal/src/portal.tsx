@@ -4,8 +4,8 @@ import { Shell } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
 import {
-  AtSign, BriefcaseBusiness, Building, FileText, Forward, Globe, Headset, Inbox, KeyRound, LayoutDashboard, LifeBuoy,
-  Mail, Package, Palette, ReceiptIndianRupee, Repeat, ScrollText, Settings, ShoppingCart, Store, Tag, UserCog, Users,
+  AtSign, BriefcaseBusiness, Building, ChartColumn, FileText, Forward, Globe, Headset, Inbox, KeyRound, LayoutDashboard, LifeBuoy,
+  Mail, Package, Palette, ReceiptIndianRupee, Repeat, ScrollText, Settings, ShieldAlert, ShoppingCart, Store, Tag, UserCog, Users,
   Wallet, WalletCards,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -22,6 +22,9 @@ const LINKS = {
   order: (customer?: string) => `/subscriptions/new${customer ? `?customer=${customer}` : ""}`,
   ownWallet: "/wallet",
   ownAddress: "/company",
+  support: "/support",
+  abuseCase: (id: string) => `/abuse/${id}`,
+  abuseCases: "/abuse",
   resellers: "/resellers",
   customers: "/customers",
   users: "/staff",
@@ -52,6 +55,7 @@ const PORTAL: Portal = {
         { label: "Customers", href: "/customers", icon: Building, needs: ["customers:read"] },
         // Only a master has resellers below it.
         { label: "Resellers", href: "/resellers", icon: Store, needs: ["resellers:read"], when: (me) => me.tenant.kind === "master" },
+        { label: "Usage", href: "/usage", icon: ChartColumn, needs: ["customers:read"] },
         { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
       ],
     },
@@ -63,6 +67,7 @@ const PORTAL: Portal = {
         { label: "Mailboxes", href: "/mailboxes", icon: Inbox, needs: ["mailboxes:read"] },
         { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
         { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
+        { label: "Abuse", href: "/abuse", icon: ShieldAlert, needs: ["abuse:read"] },
       ],
     },
     {

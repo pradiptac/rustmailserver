@@ -2,7 +2,7 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
-## 0.9.0 (not released)
+## 0.9.0
 
 Monitoring, backup, abuse.
 
@@ -19,7 +19,7 @@ Monitoring, backup, abuse.
 - Entries in the audit log name what they are about.
 - Every process offers metrics on a port of its own.
 - Each mail server has its own PostgreSQL server.
-- Repaired: a mailbox that may not send could still send mail as invitations to events and polls. For mailboxes with sending switched off before the upgrade, this takes effect with their next change.
+- Repaired: a mailbox that may not send could still send mail as invitations to events and polls. Older mailboxes with sending switched off get this within a day after the upgrade.
 
 **Changed promise:** a mailbox is destroyed 30 days after its deletion, and is gone from the backups at most 21 days later.
 

@@ -13,10 +13,10 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `crypto` | 1 | Encryption at rest, single-use tokens, hashing |
 | `rbac` | 1 | Roles, permissions, `Identity`, `Scope`, transactions with a scope |
 | `audit` | 1 | Append-only trail, search |
-| `notifications` | 1/9 | Email queue in PostgreSQL, SMTP delivery; more channels in Phase 9 |
+| `notifications` | 1 | Email queue in PostgreSQL, SMTP delivery. Alarms do not use it |
 | `auth` | 1 | Sign-in, sessions, second factor, links from emails |
 | `users` | 1 | User management, permissions of single staff members, server commands for administrators |
-| `tenants` | 2 | Resellers and customers: list, create, edit, suspend, restore, close, move. One crate, because both share status, scope and locking rules |
+| `tenants` | 2 | Resellers and customers: list, create, edit, suspend, restore, close, move; support access and usage history (Phase 9). One crate, because both share status, scope and locking rules |
 | `nodes` | 3, 8 | Mail nodes: registration, checks, state, limits, choosing one for a domain, mail queue with audit entries |
 | `dns` | 4 | Looks records up at two resolvers, compares them by meaning, sets them at Cloudflare. Knows no tenants |
 | `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
@@ -26,11 +26,14 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `brands` | 7 | Names, addresses, colours and logos of the portals, support contacts |
 | `mail-moves` | 8 | Moves of domains between mail servers: planning for the platform, the steps of the move worker, emails to customers |
-| `usage`, `monitoring`, `abuse` | 9 | Operations |
+| `metrics` | 9 | The figures of a process, and the port that offers them |
+| `monitoring` | 9 | History of the alarms, figures from Prometheus for the admin portal, findings |
+| `abuse` | 9 | Counts the events of the mail servers, blocks sending, cases, complaints, DMARC reports, blocklists |
+| `recovery` | 9 | State of the backups; compares and repairs after a restore; brings lost mail back. Used by commands and by the API for reading |
 
 ## Dependency direction
 
-`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. `billing` uses `tenants`; `tenants` reports closing and moving to it through the trait `tenants::Billing`. `payments` uses `billing`, never the other way round. `brands` uses `tenants` and `auth`. Which brand an email shows is found by `notifications::Envelope` through a database function, because `auth` and `billing` cannot depend on `brands`. `mailboxes` and `domains` read the limits of a plan through the database function `billing.limits`. `mail-moves` writes to the tables of domains and mailboxes itself, because opening on the new server is one transaction; `tenants` answers whether a domain is closed. The loops of `monitoring-worker`, `provisioning-worker`, `billing-worker` and `move-worker` are libraries, so that the integration tests can use them.
+`apps` → domain crates → `database`, `mail-engine`, `core`. Domain crates do not depend on `axum`, and `mail-engine` depends on no other workspace crate. `users` uses `tenants` to find the tenant named in a request, never the other way round. `mailboxes` uses `domains` for the form of names and `auth` for the password rules and hashes. `dns` depends only on `crypto`. `billing` uses `tenants`; `tenants` reports closing and moving to it through the trait `tenants::Billing`. `payments` uses `billing`, never the other way round. `brands` uses `tenants` and `auth`. Which brand an email shows is found by `notifications::Envelope` through a database function, because `auth` and `billing` cannot depend on `brands`. `mailboxes` and `domains` read the limits of a plan through the database function `billing.limits`. `recovery` uses `mailboxes` and `abuse`; only programs use it. It writes to the tables of domains, moves and billing itself, because it repairs what those crates cannot produce. `mail-moves` writes to the tables of domains and mailboxes itself, because opening on the new server is one transaction; `tenants` answers whether a domain is closed. The loops of `monitoring-worker`, `provisioning-worker`, `billing-worker` and `move-worker` are libraries, so that the integration tests can use them.
 
 ## Rules
 

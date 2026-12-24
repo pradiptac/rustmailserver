@@ -14,6 +14,8 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
+import { BlockSending } from "../abuse/block";
+import { SendingBlocked, Sent } from "../abuse/sending";
 import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
 import { CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
@@ -21,7 +23,7 @@ import { PasswordShown } from "./password-shown";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
 
-type Open = "edit" | "password" | "suspend" | "restore" | "delete" | null;
+type Open = "edit" | "password" | "suspend" | "restore" | "block" | "delete" | null;
 
 /** Everything about one mailbox. */
 export function MailboxDetails({ id }: { id: string }) {
@@ -29,14 +31,15 @@ export function MailboxDetails({ id }: { id: string }) {
   const links = useLinks();
   return (
     <DetailPage kind="Mailbox" back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined} from={box}>
-      {(data) => <Details box={data} changed={box.set} />}
+      {(data) => <Details box={data} changed={box.set} reload={box.reload} />}
     </DetailPage>
   );
 }
 
-function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => void }) {
+function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbox) => void; reload: () => Promise<void> }) {
   const own = useIsCustomer();
-  const manage = may(useMe(), "mailboxes:manage");
+  const me = useMe();
+  const manage = may(me, "mailboxes:manage");
   const links = useLinks();
   const [open, setOpen] = useState<Open>(null);
   const [password, setPassword] = useState<string | null>(null);
@@ -56,6 +59,9 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
         hint={<span className="flex flex-wrap items-center gap-2">{box.display_name}<MailboxBadge box={box} /></span>}
         back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
       >
+        {may(me, "abuse:manage") && !deleted && !box.sending_block && (
+          <button type="button" className="btn btn-sm" onClick={() => setOpen("block")}>Block sending</button>
+        )}
         {manage && box.status !== "purging" && (
           <>
             {!deleted && button("edit", "Edit")}
@@ -67,6 +73,7 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
       </DetailHeader>
 
       {box.moving && <MovingNote mailbox suspend={manage} />}
+      {!deleted && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
       <Situation box={box} />
       {box.pending && !box.moving && (
         <p role="status" className="flex items-center gap-2 text-sm text-base-content/75">
@@ -100,6 +107,7 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
           <Aliases box={box} changed={changed} readOnly={fixed} />
           {/* Read again once a new password or a revocation has reached the mail server. */}
           {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+          <Sent box={box} />
           <Connection box={box} />
           <OwnerSets />
         </>
@@ -109,6 +117,7 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
       {open === "password" && <NewPassword box={box} changed={changed} close={close} show={setPassword} />}
       {open === "suspend" && <Suspend box={box} changed={changed} close={close} />}
       {open === "restore" && <Restore box={box} deleted={deleted} changed={changed} close={close} />}
+      {open === "block" && <BlockSending box={box} close={close} done={reload} />}
       {open === "delete" && <Delete box={box} deleted={deleted} changed={changed} close={close} />}
       {password && <PasswordShown address={box.address} password={password} close={() => setPassword(null)} />}
     </>
@@ -160,7 +169,7 @@ function Situation({ box }: { box: Mailbox }) {
       </>,
     );
   }
-  if (box.access === "no_sending" && box.allowed.sending) {
+  if (box.access === "no_sending" && box.allowed.sending && !box.sending_block) {
     return note(
       "alert-warning",
       <>

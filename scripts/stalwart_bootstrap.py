@@ -38,7 +38,8 @@ new-imap-numbers only after the database of this server was restored, and before
 All can be repeated. The server applies them when it restarts, and all but init
 already when it reloads its settings (x:Action ReloadSettings). Reads
 STALWART_URL, STALWART_RECOVERY_PASSWORD, and STALWART_NODE, the name of the
-server (node01). For init also STALWART_HOSTNAME, STALWART_PLATFORM_DOMAIN,
+server (node01). With STALWART_CONTAINER it asks from inside that container, for a
+server that this machine cannot reach. For init also STALWART_HOSTNAME, STALWART_PLATFORM_DOMAIN,
 STALWART_DB_HOST and STALWART_DB_PORT.
 """
 
@@ -47,6 +48,7 @@ import ipaddress
 import json
 import os
 import secrets
+import subprocess
 import sys
 import time
 import urllib.request
@@ -115,29 +117,44 @@ BANS = {
 def call(method, arguments):
     """One JMAP method call as the recovery administrator."""
     user = f"recovery:{os.environ['STALWART_RECOVERY_PASSWORD']}".encode()
-    request = urllib.request.Request(
-        os.environ["STALWART_URL"].rstrip("/") + "/jmap/",
-        json.dumps(
-            {
-                "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
-                "methodCalls": [[method, arguments, "0"]],
-            }
-        ).encode(),
+    url = os.environ["STALWART_URL"].rstrip("/") + "/jmap/"
+    body = json.dumps(
         {
-            "Content-Type": "application/json",
-            "Authorization": "Basic " + base64.b64encode(user).decode(),
-        },
+            "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [[method, arguments, "0"]],
+        }
     )
-    # The node is always local or on a private network: never use a proxy.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(request, timeout=90) as response:
-        name, result, _ = json.load(response)["methodResponses"][0]
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Basic " + base64.b64encode(user).decode(),
+    }
+    if container := os.environ.get("STALWART_CONTAINER"):
+        answer = ask_inside(container, url, headers, body)
+    else:
+        request = urllib.request.Request(url, body.encode(), headers)
+        # The node is always local or on a private network: never use a proxy.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=90) as response:
+            answer = response.read()
+    name, result, _ = json.loads(answer)["methodResponses"][0]
     failures = [
         result[k] for k in ("notCreated", "notUpdated", "notDestroyed") if result.get(k)
     ]
     if name == "error" or failures:
         sys.exit(f"{method} failed: {json.dumps(failures or result)}")
     return result
+
+
+def ask_inside(container, url, headers, body):
+    # Through the input, because everybody on the machine can read arguments. A JSON string
+    # is also one for curl.
+    lines = [f"header = {json.dumps(f'{name}: {value}')}" for name, value in headers.items()]
+    lines += [f"data = {json.dumps(body)}", f"url = {json.dumps(url)}"]
+    command = ["docker", "exec", "-i", container, "curl", "-fsS", "-m", "90", "-K", "-"]
+    done = subprocess.run(command, input="\n".join(lines).encode(), stdout=subprocess.PIPE)
+    if done.returncode:
+        sys.exit(f"no answer from {container}")
+    return done.stdout
 
 
 def init():

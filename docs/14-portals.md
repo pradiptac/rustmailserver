@@ -22,7 +22,8 @@ Portals contain no rules. They show what the API allows and explain what it refu
 7. **Secrets** such as new passwords and API keys are shown once, in a `SecretDialog`, and are kept nowhere.
 8. **Colours** come from the daisyUI theme only, because a brand replaces them. Status is never shown by colour alone.
 9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again" if that can help), done (`useNotice`).
-10. **One word for one thing:** "Two-step sign-in", "Current password", "Your provider" for whoever is above a tenant. Fields that may stay empty end with "(optional)".
+10. **Values over time** use `Chart`, below a heading. `null` stays a gap, and `lines={null}` means that the values could not be read, which is not zero. Each chart can be used with the keyboard and has its values as a table. Lines differ by colour and by dashes.
+11. **One word for one thing:** "Two-step sign-in", "Current password", "Your provider" for whoever is above a tenant. Fields that may stay empty end with "(optional)".
 
 ## Keyboard and screen readers
 
@@ -60,18 +61,21 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 
 ## Admin portal
 
-- **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step sign-in.
-- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down, show password hashes or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown.
+- **Two kinds of people**: administrators, and support agents. Agents see names of customers and resellers, mail servers and alarms. They open one customer with a reason for an hour, and read there what the customer sees. A bar at the top shows whom they have opened, how long it lasts, and a button to end it. They change nothing. See [07](07-authorization.md#support-access).
+- **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail servers that are down, show password hashes or wait to be put into use, moves that wait for the move worker, entries in our own DNS zone that are not right, domains that wait for a server with room. What is zero is not shown. The dashboard and the status page never say that all is well while an urgent alarm is open or the alarms cannot be read.
 - **Status page:** its headline only says that all is well if every mail server in use runs as well. A server that is down, not checked lately or in maintenance changes it, and so does a failure to read them. Until everything is read, the page shows that it is loading.
 - **Mail servers:** the list and a page for each, with use, health, load and what to check before a new one is put into use, and the domains on it. A server that shows password hashes after a move that was cut off is critical, and both say what it means and which command ends it. Only a super admin has the buttons (`mail-nodes:manage`).
 - **Moves:** plan the move of one domain, or empty a server. The page of a move shows eight steps, the progress of the copy and the comparison. Times are those of the browser's time zone. While a move waits for the move worker, the page shows how to start it: twice for each move, or with `--wait` so that it stays. The commands are those of the development system, and the page says so. Whatever stops a move (`cancel_reason`, `problem` of a mailbox, `last_error`) has a sentence in `mail-moves/states.ts` that says what to do.
 - **DNS entries:** the names of the platform's own zone. If a person keeps the zone, entries to make or change come first, with their values to copy.
 - **A domain that is closed for its move** is "Being moved" in every portal, also its mailboxes and forwarding addresses. A sentence at the top says why, and the buttons for what the API would refuse are switched off. Suspending and checking the DNS stay. No server is named.
 - **A domain without a place** on a mail server is "being prepared" in every portal. Only the admin portal says why, and names servers at all.
+- **Monitoring:** what is out of order comes first, then mail, servers and portals over 24 hours, 7 or 30 days. Without Prometheus the page says how to switch it on.
+- **Alarms:** urgent before important, each with what to do first. A new alarm rule needs a name in `alarms/names.ts`; the test compares them.
+- **Backups:** problems first. The limits in `backups/states.ts` are those of the alarm rules. There is no button to restore, only the commands. While a restore is not finished, every page of the admin portal says so.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
 - **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
 - **Shared parts:** `features/tenants` (resellers, customers, staff) and `features/security` (audit log, API keys) are used by all portals. They link to other pages through `lib/links.tsx`, because each portal has its own addresses.
-- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions. The part `servers` writes further mail servers and moves into the development database (`servers.mjs`), with the provisioning worker stopped meanwhile, and removes them at the end. If a run was killed, the next one tidies up.
+- **Test:** `node scripts/portal-tests/admin.mjs` against the running development system with the demo accounts. It opens every menu entry as administrator and as support agent and walks through the main actions. The parts `servers` and `watching` write further mail servers and moves into the development database (`servers.mjs`), with the provisioning worker stopped meanwhile, and remove them at the end. If a run was killed, the next one tidies up.
 
 ## Reseller portal
 

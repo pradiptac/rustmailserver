@@ -15,9 +15,10 @@ type Details =
   | "payment"
   | "mailNode"
   | "mailMove"
+  | "abuseCase"
   /** The ID is that of the reseller. */
   | "wallet";
-type Lists = "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";
+type Lists = "abuseCases" | "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";
 
 /** Addresses of the pages of a portal. What it has no page for is left out. */
 export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
@@ -27,6 +28,8 @@ export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
     /** One's own wallet, and the page with one's own billing address. */
     ownWallet?: string;
     ownAddress?: string;
+    /** How to reach whoever is above. */
+    support?: string;
   };
 
 const Links = createContext<PortalLinks>({});

@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.customer_id, m.engine_id, v.address AS \"address!\", v.state AS \"state!\",\n                  v.access IN ('full', 'no_sending') AND NOT v.server_work\n                      AND v.missing_since IS NULL AND d.state = 'active' AS \"works!\",\n                  d.id AS domain_id, d.engine_id AS domain_engine_id, n.name AS \"node?\",\n                  d.moving_since IS NOT NULL OR EXISTS (\n                      SELECT 1 FROM infrastructure.mail_moves v WHERE v.domain_id = d.id\n                          AND v.status IN ('planned', 'copying', 'closing', 'redirecting')) AS \"moves!\"\n           FROM mail.mailbox_details v\n           JOIN mail.mailboxes m ON m.id = v.id\n           JOIN mail.domains d ON d.id = m.domain_id\n           LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE v.address = $1 OR $1 = ANY (v.aliases)\n           ORDER BY v.address = $1 DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "works!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "domain_engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "node?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "moves!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "d29de4abade574302d7acef033effa9ea8b676c6d7dc7a568dd610a9e04b87ec"
+}
