@@ -102,6 +102,9 @@ pub struct MailSettings {
     /// Public name of the mail server, which its certificate must have. If it is
     /// absent, administrators see the host of `base_url`.
     pub hostname: Option<String>,
+    /// Where the monitoring worker looks at that certificate, if not at port 993 of
+    /// `hostname`, such as `stalwart:993`.
+    pub certificate_address: Option<String>,
 }
 
 impl MailSettings {
