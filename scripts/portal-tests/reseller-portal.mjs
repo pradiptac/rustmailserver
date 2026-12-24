@@ -4,15 +4,17 @@
 //   node scripts/portal-tests/reseller-portal.mjs
 //
 // SHOTS=<folder> also takes pictures of all pages. What it creates is closed at the end.
+import { readFileSync } from "node:fs";
 import { assert, fits, open, settled, shoot, step, unique, walkMenu } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
+import { caller, decide, signs } from "./signs.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3001";
 const { SHOTS } = process.env;
 const browser = await open(PORTAL);
 
-const EVERYBODY = ["Dashboard", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Support"];
-const SELLER = ["Plans", "My prices", "Subscriptions", "Wallet", "Statement", "Brand", "Company", "Support contact", "API keys", "Audit log"];
+const EVERYBODY = ["Dashboard", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Support", "Usage"];
+const SELLER = ["Plans", "My prices", "Subscriptions", "Wallet", "Statement", "Brand", "Company", "Support contact", "API keys", "Audit log", "Abuse"];
 const MENUS = {
   master: [...EVERYBODY, ...SELLER, "Resellers", "Invoices"],
   reseller: [...EVERYBODY, ...SELLER],
@@ -64,6 +66,50 @@ const balance = async (on, address) => {
   await go(staff, "/customers");
   assert.equal(await button(staff, "New customer").count(), 0);
   step("staff: no money, no buttons for what they may not do");
+}
+
+// Abuse and usage: the platform keeps a decision, and gives it back.
+{
+  const world = await signs(caller(people.master.context, PORTAL));
+  const { address } = world.mailbox;
+  try {
+    await go(page, "/abuse");
+    assert.equal(await page.getByText("Blocklists").count(), 0, "blocklists are for the platform");
+    await page.getByRole("link", { name: address }).click();
+    await page.getByText("53 recipients were refused within six hours").first().waitFor();
+    assert.equal(await button(page, "Only the platform decides").count(), 0);
+    await button(page, "Block sending").click();
+    await dialog(page).getByLabel("Reason").fill("Spam to bought addresses");
+    assert.equal(await dialog(page).getByRole("checkbox").count(), 0);
+    await button(dialog(page), "Block sending").click();
+    await gone(page);
+    await page.getByText("Before it may, it needs a new password").waitFor();
+    await fits(page);
+    if (SHOTS) await shoot(page, SHOTS, "80-reseller-case");
+    const at = new URL(page.url()).pathname;
+    decide(world.case, true);
+    await go(page, at);
+    await page.getByText("The platform has kept the decision for itself").waitFor();
+    decide(world.case, false);
+    await go(page, `/mailboxes/${world.mailbox.id}`);
+    await page.getByRole("group", { name: "Sending is blocked" }).getByRole("link", { name: "open the case" }).click();
+    await page.waitForURL(`**${at}`);
+    assert.equal(await button(page, "Allow sending").count(), 0, "without a new password");
+    step("abuse: the case of a customer, blocking, and what the reseller may not decide");
+
+    await go(page, "/usage");
+    const row = page.getByRole("row", { name: /Northwind Traders/ });
+    assert.match(await row.innerText(), /1 day was not counted/);
+    await row.getByRole("button", { name: /^Show history/ }).click();
+    await page.getByRole("heading", { name: "Mailboxes", level: 3 }).waitFor();
+    await fits(page);
+    if (SHOTS) await shoot(page, SHOTS, "81-reseller-usage");
+    const [file] = await Promise.all([page.waitForEvent("download"), button(page, "Download as CSV").click()]);
+    assert.match(readFileSync(await file.path(), "utf8"), /Northwind Traders/);
+    step("usage: the customers with their past, and as a file");
+  } finally {
+    await world.end();
+  }
 }
 
 const id = unique();

@@ -7,12 +7,14 @@
 // Mail servers and moves for the platform are made for the time of the run
 // (servers.mjs). Otherwise changes nothing: dialogs are closed again, and answers to forms are made up.
 //   ONLY=admin,clerk  only these people; `guest` stands for the pages before the sign-in
+//   SERVERS=no        without the servers and moves, which let a worker of the system rest
 //   AT_ONCE=2         how many people at the same time, 4 without it
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { assert, menuEntries, open, settled, step } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
+import { caller, signs } from "./signs.mjs";
 
 // The scripts have no packages of their own; those of the portals are installed anyway.
 const packages = createRequire(path.join(import.meta.dirname, "../../frontend/package.json"));
@@ -43,7 +45,7 @@ const OPENERS = new RegExp(`^(${[
   "Replace", "Enter a payment", "Correction", "Credit limit", "Take back", "Top up", "Details", "Cancel subscription",
   "Take the cancellation back", "Remove logo", "Turn off", "Set up", "Pay back", "Credit note", "Retry", "Cancel",
   "Put into use", "Start maintenance", "Empty server", "Stop emptying", "Plan (a move|the moves)", "Remove", "Choose a server",
-  "Change time", "Cancel move",
+  "Change time", "Cancel move", "Block sending", "Allow sending", "Close case", "Only the platform decides", "Open customer", "End now",
 ].join("|")})$`);
 
 /** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */
@@ -217,7 +219,7 @@ async function notice(page, name) {
 
 async function person(name, portal) {
   const browser = await open(portal);
-  const { page, close } = await browser.as(name);
+  const { page, context, close } = await browser.as(name);
   await still(page);
   const seen = new Set();
   const visit = async (address) => {
@@ -275,11 +277,47 @@ async function person(name, portal) {
     const tabs = await page.locator("#content nav.tabs a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
     for (const tab of tabs) await visit(tab);
   }
+  if (name === "admin") {
+    const world = await signs(caller(context, portal));
+    try {
+      for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
+        await visit(address);
+      }
+      await page.getByRole("button", { name: "Show history of Northwind Traders" }).click();
+      await check(page, "admin /usage with charts");
+    } finally {
+      await world.end();
+    }
+  }
+  if (name === "support") await oneCustomer(page);
   // Refused if the person may not see domains, and otherwise a domain that does not exist.
   await visit(`/domains/${NOBODY}`);
   await close();
   await browser.finish();
   step(`${name}: ${entries.length + ACCOUNT.length} pages and ${[...details.values()].flat().length} pages of details looked at`);
+}
+
+/** The customer that support opens. Loading a page would close it, so everything is a click. */
+async function oneCustomer(page) {
+  await go(page, `${ADMIN}/support`);
+  await settled(page);
+  await page.getByRole("button", { name: "Open Northwind Traders" }).click();
+  const box = page.locator("dialog.modal[open]");
+  await box.getByLabel("Why do you open it?").fill("Test of the accessibility");
+  await check(page, "support “Open customer”", "dialog.modal[open]");
+  await box.getByRole("button", { name: "Open customer" }).click();
+  const banner = page.getByRole("region", { name: "Support access" });
+  await banner.waitFor();
+  try {
+    for (const [name, address] of await menuEntries(page)) {
+      await page.evaluate((to) => document.querySelector(`aside a[href="${to}"]`).click(), address);
+      await page.waitForURL((url) => url.pathname === address.split("?")[0]);
+      await settled(page);
+      await check(page, `support with a customer: ${name}`);
+    }
+  } finally {
+    await banner.getByRole("button", { name: "End now" }).click();
+  }
 }
 
 async function guest() {
@@ -316,7 +354,7 @@ const wanted = process.env.ONLY?.split(",") ?? ["guest", ...Object.keys(PEOPLE)]
 for (const name of wanted) assert(name === "guest" || name in PEOPLE, `nobody is called ${name}`);
 const failed = [];
 // Pages about mail servers and moves would be nearly empty without this.
-const world = wanted.some((name) => ["admin", "support"].includes(name)) ? manyServers() : null;
+const world = wanted.some((name) => ["admin", "support"].includes(name)) && process.env.SERVERS !== "no" ? manyServers() : null;
 const waiting = [...wanted];
 await Promise.all(
   Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {

@@ -62,7 +62,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
     },
     { header: "Next", cell: outlook },
     {
-      header: me.tenant.kind === "platform" ? "You get" : "You pay",
+      header: me.opened ? "Price" : me.tenant.kind === "platform" ? "You get" : "You pay",
       right: true,
       cell: (row) =>
         row.price && (
@@ -78,7 +78,7 @@ export function Subscriptions({ customer, reseller, section, closed }: {
     <Screen
       section={section}
       title="Subscriptions"
-      hint="What your customers have, and when it is renewed. Prices are without tax."
+      hint={`What ${me.opened ? "the customer has" : "your customers have"}, and when it is renewed. Prices are without tax.`}
       actions={
         links.order && !closed && may(me, "billing:manage") && !running && !list.loading && (
           <Link href={links.order(customer)} className={`btn btn-sm ${section ? "" : "btn-primary"}`}>
@@ -304,7 +304,7 @@ export function SubscriptionDetails({ id }: { id: string }) {
                 more={[
                   ["Customer", <LinkTo key="customer" to="customer" id={subscription.customer}>{subscription.customer_name}</LinkTo>],
                   ["Ordered", dateTime(subscription.created_at)],
-                  subscription.price && [platform ? "The platform gets" : "You pay", withExtra(subscription, subscription.price)],
+                  subscription.price && [me.opened ? "The customer pays" : platform ? "The platform gets" : "You pay", withExtra(subscription, subscription.price)],
                   subscription.sale_price && [platform ? "The customer’s price at its reseller" : "Your customer pays you", withExtra(subscription, subscription.sale_price)],
                   subscription.payment && ["To be paid online", `${money(subscription.payment.amount_minor)} until ${dateTime(subscription.payment.expires_at)}`],
                 ]}
