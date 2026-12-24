@@ -1043,7 +1043,7 @@ async fn mail_that_goes_on_arriving_keeps_no_mailbox_closed() {
     world.check(&*mover).await;
     let wanted = inventory(Source, &a).await;
     mover.switch_target(true).await.unwrap();
-    mover.redirect().await.unwrap();
+    mover.redirect(false).await.unwrap();
 
     let t = world.t(0).to_owned();
     let inbox = Target.folder(&t, "inbox").await;
@@ -1119,7 +1119,7 @@ async fn a_folder_that_a_filter_makes_later_is_no_difference() {
     world.copy(&*mover).await;
     world.check(&*mover).await;
     mover.switch_target(true).await.unwrap();
-    mover.redirect().await.unwrap();
+    mover.redirect(false).await.unwrap();
     Source.deliver("x@outside.test", &item.address, &message("news"));
     eventually("passing on", || async {
         has(Target, world.t(0), "news").await == 1
