@@ -764,6 +764,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries that the platform needs in its own DNS zone, newest first.
+         * @description With a key for Cloudflare the platform writes them itself. Without one, a
+         *     person has to make exactly these; the platform checks them regularly. `state`
+         *     is the result of the latest check.
+         */
+        get: operations["get_mail_names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail-nodes": {
         parameters: {
             query?: never;
@@ -2344,8 +2366,8 @@ export interface components {
         ApiResponse_Connection: {
             data: {
                 /**
-                 * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
-                 *     the platform has not published the name of its mail server.
+                 * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+                 *     the permanent name of the domain if there is one, else its mail server.
                  */
                 servers: components["schemas"]["MailServer"][];
                 /** @description The user name for all of them. */
@@ -3400,8 +3422,8 @@ export interface components {
         };
         Connection: {
             /**
-             * @description Whether each of them is allowed says `allowed` of the mailbox. Empty if
-             *     the platform has not published the name of its mail server.
+             * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+             *     the permanent name of the domain if there is one, else its mail server.
              */
             servers: components["schemas"]["MailServer"][];
             /** @description The user name for all of them. */
@@ -4716,6 +4738,102 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending: boolean;
         };
+        MailName: {
+            /** Format: date-time */
+            changed_at: string;
+            /** Format: date-time */
+            checked_at?: string | null;
+            /**
+             * Format: uuid
+             * @description Absent for the list of all mail servers.
+             */
+            domain?: string | null;
+            domain_name?: string | null;
+            /**
+             * @description `in_the_way`: another entry at this name has to go first. `refused`: by
+             *     Cloudflare.
+             */
+            error?: string | null;
+            /**
+             * Format: date-time
+             * @description Since when DNS cannot be asked; `state` is older than that.
+             */
+            failing_since?: string | null;
+            /** @description What is there instead. */
+            found: string[];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            mail_node?: string | null;
+            name: string;
+            state?: components["schemas"]["RecordState"] | null;
+            type: components["schemas"]["MailNameType"];
+            /** @description Absent: the entry is being removed. */
+            value?: string | null;
+        };
+        /** @description The entries in the DNS zone of the platform. */
+        MailNames: {
+            /**
+             * @description The platform writes the entries at Cloudflare. If not, a person has to make
+             *     exactly those in the list, and change them when a domain moves.
+             */
+            automatic: boolean;
+            /**
+             * Format: date-time
+             * @description When the whole zone was last compared.
+             */
+            compared_at?: string | null;
+            entries: components["schemas"]["MailName"][];
+            /**
+             * @description Why the last request to Cloudflare failed. It is repeated, and mail is not
+             *     affected.
+             */
+            last_error?: string | null;
+            /**
+             * Format: date-time
+             * @description When the worker last worked out what must exist. It does so every few
+             *     seconds.
+             */
+            last_run_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When Cloudflare last did what we asked for.
+             */
+            last_success_at?: string | null;
+            /**
+             * @description Mail servers in use without a public address. Their domains get no
+             *     permanent name.
+             */
+            nodes_without_address: string[];
+            /**
+             * Format: int64
+             * @description How many of them are not right, or not looked up yet.
+             */
+            problems: number;
+            /**
+             * Format: int64
+             * @description How many entries there are.
+             */
+            total: number;
+            /**
+             * Format: int32
+             * @description Entries with our comment at Cloudflare that the platform does not know. It
+             *     leaves them alone.
+             */
+            unknown_entries: number;
+            /**
+             * @description Below it every domain has a permanent name. Absent: customers publish the
+             *     name of the mail server, and domains cannot move.
+             */
+            zone?: string | null;
+        };
+        /** @description The state is the same on every page. */
+        MailNamesPage: {
+            data: components["schemas"]["MailNames"];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @enum {string} */
+        MailNameType: "A" | "AAAA" | "TXT";
         MailNode: {
             /**
              * Format: date-time
@@ -5855,6 +5973,10 @@ export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
+export type MailName = components['schemas']['MailName'];
+export type MailNames = components['schemas']['MailNames'];
+export type MailNamesPage = components['schemas']['MailNamesPage'];
+export type MailNameType = components['schemas']['MailNameType'];
 export type MailNode = components['schemas']['MailNode'];
 export type MailNodeCheck = components['schemas']['MailNodeCheck'];
 export type MailNodeCounts = components['schemas']['MailNodeCounts'];
@@ -8293,6 +8415,64 @@ export interface operations {
             };
             /** @description Not written yet */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mail_names: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description Only entries that are not right, or not looked up yet. */
+                problems?: boolean;
+                /** @description Part of the name or of that of the domain, in any case. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailNamesPage"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
