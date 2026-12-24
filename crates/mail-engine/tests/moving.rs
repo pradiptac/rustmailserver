@@ -278,8 +278,8 @@ impl Node {
         accounts.to_string().contains("$argon2")
     }
 
-    async fn reveal(self) {
-        let on = json!({"update": {"singleton": {"includeSecrets": true}}});
+    async fn reveal(self, on: bool) {
+        let on = json!({"update": {"singleton": {"includeSecrets": on}}});
         self.admin("x:SystemSettings/set", on).await;
         self.act("ReloadSettings").await;
     }
@@ -1664,6 +1664,12 @@ async fn a_domain_moves_with_everything() {
     })
     .await;
 
+    // And he has a second factor.
+    let factor = "otpauth://totp/Mail:ben?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Mail";
+    let patch = json!({"update": {&b: {"credentials/0/otpUrl": factor}}});
+    let done = Source.admin("x:Account/set", patch).await;
+    assert!(done.get("notUpdated").is_none(), "{done}");
+
     let mover = world.prepare().await;
     world.copy(&*mover).await;
     world.check(&*mover).await;
@@ -1802,10 +1808,17 @@ async fn a_domain_moves_with_everything() {
             .await
             .unwrap();
         assert!(!state.changed, "masked addresses are no change");
+        assert_eq!(state.two_step, index == 1);
     }
     assert!(Target.signs_in(&anna, new_password));
     assert!(!Target.signs_in(&anna, PASSWORD));
-    assert!(Target.signs_in(&ben, PASSWORD));
+    assert!(!Target.signs_in(&ben, PASSWORD), "the code is missing");
+    Target.reveal(true).await;
+    let found = Target
+        .admin("x:Account/get", json!({"ids": [world.t(1)]}))
+        .await;
+    assert!(found.to_string().contains(factor));
+    Target.reveal(false).await;
     for (to, subject) in [
         (masked.as_str(), "to the masked address"),
         (&format!("sales@{domain}"), "to the alias"),
@@ -2025,8 +2038,8 @@ async fn whatever_a_killed_process_leaves_is_taken_back() {
 
     // The process is gone, and the server restarts with the wrong setting.
     let left = world.open().await;
-    Source.reveal().await;
-    Target.reveal().await;
+    Source.reveal(true).await;
+    Target.reveal(true).await;
     Source.docker("restart");
     Source.ready().await;
     assert!(Source.reveals().await && Target.reveals().await);
