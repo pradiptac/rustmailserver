@@ -351,9 +351,17 @@ async function queue() {
 
 /** Several mail servers, moves between them, and the DNS entries of the platform. */
 async function servers() {
+  // With two mail servers, the development system has a zone. Then its answer is changed here.
+  await page.route(/\/api\/v1\/mail-names(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.data, { zone: null, total: 0, problems: 0, entries: [] });
+    await route.fulfill({ response, json: body });
+  });
   await go("/mail-names");
   await page.getByRole("heading", { name: "No DNS zone yet" }).waitFor();
   await page.getByText("RM__MAIL_NAMES__ZONE", { exact: true }).waitFor();
+  await page.unrouteAll();
   step("without a zone, the page says what it is for and which setting it needs");
 
   const world = manyServers();

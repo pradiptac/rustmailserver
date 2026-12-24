@@ -1,7 +1,8 @@
 // Several mail servers and moves in every state, for the tests of the portals.
-// The development system has one real mail server, so the others are only rows in
-// its database. The provisioning worker rests meanwhile: it would ask the mail
-// server for domains that are not there.
+// They are only rows in the database of the development system. What it knows about
+// its real servers, one or two, is set aside in tables of its own and comes back.
+// The provisioning worker rests meanwhile: it would ask the mail server for domains
+// that are not there.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
@@ -33,6 +34,21 @@ const CLEAR = `
   DELETE FROM infrastructure.mail_nodes WHERE id IN (${nodes});
   DELETE FROM infrastructure.move_worker WHERE nodes && ARRAY['testeast'];
   UPDATE infrastructure.mail_zone SET zone = NULL, automatic = false, last_error = NULL, next_run_at = now();`;
+
+const REAL = ["mail_names", "move_worker"];
+const KEEP = REAL.map((table) => `
+  CREATE TABLE portal_tests.${table} AS TABLE infrastructure.${table};
+  DELETE FROM infrastructure.${table};`).join("") + `
+  CREATE TABLE portal_tests.mail_nodes AS SELECT id, ipv4 FROM infrastructure.mail_nodes;
+  UPDATE infrastructure.mail_nodes SET ipv4 = NULL;`;
+/** Also after a run that was killed: then its schema is still there. */
+const RESTORE = `DO $$ BEGIN
+  IF to_regnamespace('portal_tests') IS NOT NULL THEN
+    ${REAL.map((table) => `DELETE FROM infrastructure.${table};
+    INSERT INTO infrastructure.${table} SELECT * FROM portal_tests.${table};`).join(" ")}
+    UPDATE infrastructure.mail_nodes n SET ipv4 = k.ipv4 FROM portal_tests.mail_nodes k WHERE k.id = n.id;
+    DROP SCHEMA portal_tests CASCADE;
+  END IF; END $$;`;
 
 const NODES = `
   INSERT INTO infrastructure.mail_nodes (id, name, hostname, status, region, ipv4, max_domains, max_mailboxes, storage_bytes) VALUES
@@ -154,13 +170,13 @@ export function manyServers() {
   const end = () => {
     clearInterval(checks);
     try {
-      sql(`BEGIN; ${CLEAR} COMMIT;`);
+      sql(`BEGIN; ${CLEAR} ${RESTORE} COMMIT;`);
     } finally {
       compose(["start", "provisioning-worker"]);
     }
   };
   try {
-    sql(`BEGIN; ${CLEAR} ${NODES} ${CHECKS} ${WORLD.join("\n")} COMMIT;`);
+    sql(`BEGIN; ${CLEAR} ${RESTORE} CREATE SCHEMA portal_tests; ${KEEP} ${NODES} ${CHECKS} ${WORLD.join("\n")} COMMIT;`);
     setZone(ZONE);
   } catch (error) {
     end();
