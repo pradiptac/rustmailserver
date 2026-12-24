@@ -161,6 +161,7 @@ services:
         mail.platform.test=${DEV_SUBNET:-10.213}.2.11
         node02.platform.test=${DEV_SUBNET:-10.213}.2.12
         mailpit=${DEV_SUBNET:-10.213}.2.25
+      OUTSIDE: ${DEV_SUBNET:-10.213}.2.128/25
     volumes:
       - ../dns/records.sh:/records.sh:ro
       - mail-dns:/zone

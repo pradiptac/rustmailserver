@@ -318,7 +318,17 @@ def peers(*others):
         "match": {"0": {"if": MOVED, "then": "true"}},
         "else": "!is_empty(authenticated_as)",
     }
-    call("x:MtaStageRcpt/set", {"update": {"singleton": {"allowRelaying": accept}}})
+    # One connection carries several messages. If it ended after a few unknown
+    # recipients, honest mail in it would wait for the next try. (Zero is not a valid
+    # time here; Stalwart would wait 30 seconds.)
+    stage = call("x:MtaStageRcpt/get", {"ids": ["singleton"]})["list"][0]
+    ours = "key_exists('nodes', remote_ip)"
+    patient = {
+        name: {"match": {"0": {"if": ours, "then": value}}, "else": stage[name]["else"]}
+        for name, value in (("maxFailures", "10000"), ("waitOnFail", "1ms"))
+    }
+    change = {"allowRelaying": accept, **patient}
+    call("x:MtaStageRcpt/set", {"update": {"singleton": change}})
 
     addresses = [
         str(ipaddress.ip_address(address))

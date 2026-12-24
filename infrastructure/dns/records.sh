@@ -37,6 +37,12 @@ fixed() { # FIXED_NAMES: name=address, separated by spaces
     echo "${pair%%=*}. IN A ${pair#*=}"
     echo "${pair%%=*}. IN TXT \"v=spf1 a -all\""
   done
+  # Two senders of scripts/test-nodes.py from outside. Only the first may send from
+  # the addresses that Compose does not use.
+  echo "outside.test. IN TXT \"v=spf1 ip4:$OUTSIDE -all\""
+  echo "bank.test. IN TXT \"v=spf1 ip4:192.0.2.1 -all\""
+  echo '_dmarc.outside.test. IN TXT "v=DMARC1; p=reject"'
+  echo '_dmarc.bank.test. IN TXT "v=DMARC1; p=reject"'
 }
 
 previous=none serial="$(date +%s)"
