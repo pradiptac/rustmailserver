@@ -10,3 +10,5 @@ next-env.d.ts
 /.claude/worktrees/
 __pycache__/
 .demo-accounts.json
+.mail-nodes
+/.certificates/
