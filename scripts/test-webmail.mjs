@@ -1,6 +1,7 @@
 // The webmail in a real browser against the running development environment, and
 // what its address lets through. Needs Playwright:
 //   node scripts/test-webmail.mjs [folder for screenshots]
+//   ONLY=people,borders,bans,brands,twoSteps runs some parts.
 // Creates its own customer and administrator, and removes and blocks them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -144,7 +145,7 @@ async function subjects(user) {
 
 const browser = await chromium.launch({ args: ["--no-proxy-server"] });
 const hosts = new Set();
-async function open(address, origin = WEBMAIL) {
+async function open(address, origin = WEBMAIL, code) {
   const context = await browser.newContext({
     viewport: { width: 1400, height: 1000 },
     locale: "en-US",
@@ -155,6 +156,10 @@ async function open(address, origin = WEBMAIL) {
   await page.goto(`${origin}/en/login?login_hint=${address}`);
   await page.locator("input[type=password]").fill(PASSWORD);
   await page.keyboard.press("Enter");
+  if (code) {
+    await page.locator("input[autocomplete=one-time-code]").first().fill(code());
+    await page.keyboard.press("Enter");
+  }
   await page.waitForURL(/mail\/folder/);
   const hint = page.getByText("Got it");
   await hint.click({ timeout: 4000 }).catch(() => {});
@@ -221,6 +226,25 @@ async function people() {
   assert.equal(refused.error, "forbidden", JSON.stringify(refused));
   assert((await subjects(ANNA)).includes("Back to Anna"));
   step("sending switched off covers the webmail, IMAP switched off does not");
+}
+
+/** Mail users switch on two-step sign-in themselves. The webmail then works with tokens. */
+async function twoSteps() {
+  const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+  const accountId = await accountOf(BEN);
+  const otpUrl = `otpauth://totp/Mail:${BEN}?secret=${secret}&issuer=Mail&algorithm=SHA1&digits=6&period=30`;
+  const change = (otpAuth) =>
+    jmap(BEN, "x:AccountPassword/set", { accountId, update: { singleton: { currentSecret: PASSWORD, otpAuth } } });
+  const on = await change({ otpUrl, otpCode: totp(secret) });
+  assert(on.updated, JSON.stringify(on));
+  assert.equal((await raw("/jmap/session", { user: BEN })).status, 402);
+  const page = await open(BEN, WEBMAIL, () => totp(secret));
+  await page.reload();
+  await page.locator('button:has-text("Compose")').first().waitFor();
+  assert.match(page.url(), /mail\/folder/);
+  await shot(page, "two-steps");
+  await page.context().close();
+  step("two-step sign-in: with a code, and still signed in after a reload");
 }
 
 async function borders() {
@@ -368,10 +392,11 @@ try {
   ({ id: customer } = await call("POST", "/customers", { name: `Webmail ${RUN}` }, 201));
   sql(`UPDATE customer.customers SET billing_exempt = true WHERE id = '${customer}'`);
   for (const address of [ANNA, BEN, EVE]) ids[address] = await makeMailbox(address);
-  await people();
-  await borders();
-  await bans();
-  await brands();
+  // Two-step sign-in comes last: Ben's password alone opens nothing afterwards.
+  const parts = { people, borders, bans, brands, twoSteps };
+  for (const [name, part] of Object.entries(parts)) {
+    if (process.env.ONLY?.split(",").includes(name) ?? true) await part();
+  }
 } finally {
   await browser.close();
   for (const id of Object.values(ids)) {
