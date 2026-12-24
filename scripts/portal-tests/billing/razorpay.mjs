@@ -2,6 +2,8 @@
 // the documentation in crates/payments/samples, changed only where the request
 // decides, as the one of the integration tests (apps/api/tests/integration/razorpay.rs).
 // It also has what that one lacks: a page to pay on.
+//   node razorpay.mjs HOST PORT API     alone, for scripts/test-recovery.py. The platform
+//   hears of a payment only after POST /notify/LINK.
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -11,6 +13,7 @@ export const KEY_ID = "rzp_test_simulated";
 export const KEY_SECRET = "only-for-tests-0123456789";
 export const WEBHOOK_SECRET = "only-for-tests-webhook-secret";
 
+const alone = process.argv[1] === import.meta.filename;
 const SAMPLES = path.join(import.meta.dirname, "../../../crates/payments/samples");
 const sample = (name) => JSON.parse(readFileSync(path.join(SAMPLES, `${name}.json`), "utf8"));
 const newId = (kind) => `${kind}_${randomBytes(7).toString("hex")}`;
@@ -23,7 +26,7 @@ const page = (title, body) =>
   `<!doctype html><html lang="en"><title>${title}</title><h1>${title}</h1>${body}</html>`;
 
 /** `api` is the platform that hears of payments. */
-export async function startRazorpay({ port, api }) {
+export async function startRazorpay({ port, api, host = "127.0.0.1" }) {
   const links = [];
   const payments = new Map();
   const refunds = [];
@@ -71,7 +74,7 @@ export async function startRazorpay({ port, api }) {
   const showLink = (form, link, paid) => ({
     ...form,
     id: link.id,
-    short_url: `http://127.0.0.1:${port}/pay/${link.id}`,
+    short_url: `http://${host}:${port}/pay/${link.id}`,
     amount: link.amount,
     amount_paid: link.status === "paid" ? link.amount : 0,
     accept_partial: false,
@@ -95,7 +98,7 @@ export async function startRazorpay({ port, api }) {
 
   /** Somebody pays, whatever the state of the link. */
   async function pay(link) {
-    const payment = { id: newId("pay"), amount: link.amount, order: link.order, refunded: 0 };
+    const payment = { id: newId("pay"), amount: link.amount, order: link.order, refunded: 0, at: Date.now() / 1000 };
     payments.set(payment.id, payment);
     link.payments.push(payment.id);
     link.status = "paid";
@@ -159,7 +162,7 @@ export async function startRazorpay({ port, api }) {
     if (payment.refunded + body.amount > payment.amount) {
       return refusal("The refund amount provided is greater than amount captured.");
     }
-    const made = { id: newId("rfnd"), payment: id, amount: body.amount, receipt: body.receipt ?? null, status: sim.refundsBecome };
+    const made = { id: newId("rfnd"), at: Date.now() / 1000, payment: id, amount: body.amount, receipt: body.receipt ?? null, status: sim.refundsBecome };
     payment.refunded += body.amount;
     refunds.push(made);
     keys.set(key, made);
@@ -168,6 +171,12 @@ export async function startRazorpay({ port, api }) {
 
   async function answer(request, url, body) {
     const [, , kind, id, action] = url.pathname.split("/");
+    /** One page of all that is from this time. */
+    const list = (all, show) => {
+      const { from, to, count = 10, skip = 0 } = Object.fromEntries(url.searchParams);
+      const items = all.filter((one) => one.at >= from && one.at <= Number(to) + 1).slice(skip, Number(skip) + Math.min(count, 100));
+      return [200, { entity: "collection", count: items.length, items: items.map(show) }];
+    };
     const call = `${request.method} ${kind}${id ? "/:id" : ""}${action ? `/${action}` : ""}`;
     const link = links.find((one) => one.id === id);
     switch (call) {
@@ -190,6 +199,12 @@ export async function startRazorpay({ port, api }) {
         if (link.status !== "created") return refusal(`cannot cancel or expire an ${link.status} link`);
         link.status = "cancelled";
         return [200, showLink(sample("payment_link_cancel_response"), link, [])];
+      case "GET payments":
+        return list([...payments.values()], show);
+      case "GET refunds": {
+        const form = sample("refund_list_for_payment_response").items[0];
+        return list(refunds, (one) => showRefund(form, one));
+      }
       case "GET payments/:id":
         return payments.has(id) ? [200, show(payments.get(id))] : refusal("The id provided does not exist");
       case "POST payments/:id/refund":
@@ -226,6 +241,10 @@ export async function startRazorpay({ port, api }) {
       response.setHeader("content-type", "text/html; charset=utf-8");
       return response.end(await pay_page(request, url.pathname.split("/")[2]));
     }
+    if (alone && url.pathname.startsWith("/notify/")) {
+      const link = links.find((one) => one.id === url.pathname.split("/")[2]);
+      return response.end(String(await notify(link)));
+    }
     const key = Buffer.from(`${KEY_ID}:${KEY_SECRET}`).toString("base64");
     const [status, body] =
       request.headers.authorization === `Basic ${key}`
@@ -233,6 +252,11 @@ export async function startRazorpay({ port, api }) {
         : [401, sample("payment_link_fetch_error")];
     response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+  await new Promise((resolve, reject) => server.once("error", reject).listen(port, host, resolve));
   return sim;
+}
+
+if (alone) {
+  const [host, port, api] = process.argv.slice(2);
+  (await startRazorpay({ host, port: Number(port), api })).notifies = false;
 }

@@ -1652,7 +1652,10 @@ async fn payments_that_were_forgotten_are_found_and_credited_once() {
     assert_eq!(kinds(&looked), expected, "{looked:#?}");
 
     // The provider wants fewer calls; that is no reason to give up.
-    razorpay.next("GET /payments", Fault::Status(StatusCode::TOO_MANY_REQUESTS));
+    razorpay.next(
+        "GET /payments",
+        Fault::Status(StatusCode::TOO_MANY_REQUESTS),
+    );
     let settled = worker.compare(since, true).await.unwrap();
     assert_eq!(kinds(&settled), expected, "{settled:#?}");
     s.w.work_on_payments().await;

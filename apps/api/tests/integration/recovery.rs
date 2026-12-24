@@ -38,7 +38,10 @@ impl ServerThen {
         }
     }
     fn text(&self) -> String {
-        format!("{:?} {:?} {:?}", self.domains, self.accounts, self.forwarders)
+        format!(
+            "{:?} {:?} {:?}",
+            self.domains, self.accounts, self.forwarders
+        )
     }
     fn comes_back(self, engine: &FakeEngine) {
         *engine.domains.lock().unwrap() = self.domains;

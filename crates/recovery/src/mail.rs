@@ -198,20 +198,23 @@ impl Run<'_> {
                 .collect();
             self.step(&format!("unknown:{node}"), async |step| {
                 for domain in &unknown {
-                    step.note(
-                        NoteKind::Decide,
-                        if domain.owner_ref.is_some() {
+                    let name = &domain.name;
+                    if domain.owner_ref.is_some() {
+                        step.note(
+                            NoteKind::Decide,
                             format!(
-                                "{} on {node}: the platform does not know this domain. It was added \
-                                 after the platform's last backup, or its record was lost. Its \
+                                "{name} on {node}: the platform does not know this domain. It was \
+                                 added after the platform's last backup, or its record was lost. Its \
                                  mail goes on. To give it back to its customer: \
-                                 scripts/after-restore.sh adopt {} --on {node} --customer ID",
-                                domain.name, domain.name
-                            )
-                        } else {
-                            format!("{} on {node}: this domain is not from the platform.", domain.name)
-                        },
-                    );
+                                 scripts/after-restore.sh adopt {name} --on {node} --customer ID"
+                            ),
+                        );
+                    } else {
+                        step.check(format!(
+                            "{name} on {node}: not from the platform. For the domain of the mail \
+                             server itself that is right."
+                        ));
+                    }
                 }
                 Ok(())
             })

@@ -336,6 +336,8 @@ services:
       # Moves money, so no other process gets it.
       RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # Another one only for tests.
+      RM__RAZORPAY__API_URL: ${RAZORPAY_API_URL:-https://api.razorpay.com/v1}
       # Not the key that signs sessions: this process signs nobody in.
       RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
   # Carries domains to another mail server. Start it for a move, it ends by itself:

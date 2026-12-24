@@ -5,6 +5,8 @@
 #   scripts/backup-secrets.sh list                 what there is
 #   scripts/backup-secrets.sh open KEY-FILE FOLDER [NAME]
 #         the newest one, or the named one, opened into a new folder
+#   scripts/backup-secrets.sh place FOLDER         on a new machine: puts what was opened
+#         where it belongs. Overwrites nothing
 #
 # Only the key file opens them (AGE-SECRET-KEY-...). It belongs in a safe, never on this
 # machine. `list` and `open` also work on a machine that has nothing but this folder, the
@@ -14,6 +16,28 @@ cd "$(dirname "$0")/.."
 umask 077
 setting() { local stored; stored="$(sed -n "s/^$1=//p" .env 2>/dev/null || true)"; echo "${!1:-${stored:-${2:-}}}"; }
 fail() { echo "$*" >&2; exit 1; }
+if [[ "${1:-}" == place ]]; then
+  from="${2:-}"
+  [[ -s "$from/platform/.env" ]] || fail "$from is not an opened copy."
+  for name in .env .env.move .mail-nodes .certificates; do
+    [[ ! -e "$name" ]] || fail "$name exists already. Nothing was changed."
+  done
+  for name in .env .env.move .mail-nodes .certificates; do
+    [[ ! -e "$from/platform/$name" ]] || cp -a "$from/platform/$name" "$name"
+  done
+  # Through the services, so that Compose makes the volumes.
+  volume() { # folder service path
+    [[ -d "$from/$1" ]] || return 0
+    tar -C "$from/$1" -cf - . | docker compose --env-file .env -f infrastructure/compose/dev.yml run --rm --no-deps -T \
+      --user 0 --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint sh "$2" -c 'cd "$0" && [ -z "$(ls -A)" ] && tar -xpf -' "$3" 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2) ||
+      fail "The volume of $2 is not empty, or cannot be written."
+  }
+  volume stalwart stalwart /etc/stalwart
+  volume webmail webmail /app/data
+  ! grep -q '^STALWART_NODE02_URL=.' .env || volume stalwart2 stalwart2 /etc/stalwart
+  echo "Everything is in its place. Now scripts/restore.sh for each server."
+  exit
+fi
 [[ -n "$(setting BACKUP_S3_ENDPOINT)" ]] || fail "There is no backup storage in .env (BACKUP_S3_*)."
 DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)"
 image="resellermail/backup-files:$DEV_IMAGE_TAG"
@@ -47,5 +71,5 @@ case "${1:-}" in
       --entrypoint age "$image" -d -i /key /copy | tar -xpf - -C "$to" || fail "The key does not open $name."
     echo "$name is in $to"
     ;;
-  *) sed -n '2,11p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
