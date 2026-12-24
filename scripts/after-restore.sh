@@ -50,14 +50,58 @@ for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|
   grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
   compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
 done
+service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
+on_node() { compose exec -T "mail-postgres$([[ "$1" == node01 ]] || echo 2)" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -c "$2"; }
+# Mail servers that were restored, now or some time ago.
+restored_once() {
+  local node
+  for node in $(compose config --services | sed -n 's/^backup-\(node[0-9]*\)$/\1/p'); do
+    [[ -z "$(on_node "$node" "SELECT current_setting('resellermail.restore_id', true)")" ]] || echo "$node"
+  done
+}
+# Not running, or only for this script.
+closed_now() {
+  local id
+  id="$(compose ps -q "$(service "$1")")"
+  [[ -z "$id" ]] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN=.'
+}
+# When both sides are the same again.
+open_all() {
+  local node now all
+  echo "==> Opening"
+  for node in $(restored_once); do
+    # It knows everything until now. If later only the platform goes back, to a moment before
+    # this, the server must not count as the older one: what it has is right.
+    now="$(date -u +%FT%TZ)"
+    on_node "$node" "ALTER SYSTEM SET resellermail.restored_to = '$now'" >/dev/null &&
+      on_node "$node" 'SELECT pg_reload_conf()' >/dev/null || fail "The database of $node does not answer. Start this again."
+    # It gets its networks and ports back, and forgets the administrator.
+    ! closed_now "$node" || compose rm -sf "$(service "$node")" >/dev/null 2>&1
+  done
+  mapfile -t all < <(compose config --services | grep -vx migrate)
+  # So that no process waits for its next look.
+  compose up -d --wait "${all[@]}" >/dev/null 2>&1 ||
+    fail "The platform is set right, but not everything runs yet: docker compose ps -a"
+  echo "Everything works again."
+}
+# Whether an earlier run was cut off between its last step and the opening.
+still_closed() {
+  local node
+  for node in $(restored_once); do ! closed_now "$node" || return 0; done
+  return 1
+}
 mapfile -t restored < <(sql 'SELECT unnest(infrastructure.recovery_needed())')
 if ((${#restored[@]} == 0)); then
-  echo "No database was restored. Nothing to do."
+  if [[ -z "$show" ]] && still_closed; then
+    echo "The last run has set everything right, but a mail server is still closed."
+    open_all
+  else
+    echo "No database was restored. Nothing to do."
+  fi
   exit
 fi
 echo "==> Restored: ${restored[*]}"
 
-service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
 nodes=()
 for server in "${restored[@]}"; do [[ "$server" == platform ]] || nodes+=("$server"); done
 if ((${#nodes[@]})); then
@@ -135,12 +179,5 @@ fi
 worker after-restore --apply "${options[@]}" || fail "
 Everything stays locked. Start this again when the cause is gone; what is done stays done."
 
-echo "==> Opening"
 trap - EXIT
-mapfile -t all < <(compose config --services | grep -vx migrate)
-# A mail server gets its networks and ports back, and forgets the administrator.
-((${#nodes[@]} == 0)) || compose rm -sf "${services[@]}" >/dev/null 2>&1
-# So that no process waits for its next look.
-compose up -d --wait "${all[@]}" >/dev/null 2>&1 ||
-  fail "The platform is set right, but not everything runs yet: docker compose ps -a"
-echo "Everything works again."
+open_all
