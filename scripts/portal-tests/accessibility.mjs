@@ -217,17 +217,39 @@ async function notice(page, name) {
   await page.unrouteAll();
 }
 
+const visitor = (page, name, portal, seen = new Set()) => async (address) => {
+  await go(page, new URL(address, portal).href);
+  await settled(page).catch((error) => assert.fail(`${address} is still loading: ${error.message}`));
+  await check(page, `${name} ${address}`);
+  await dialogs(page, `${name} ${address}`, seen);
+};
+
+/** Abuse, a blocklist, reports about a domain and the usage of a year, for the platform. */
+async function abuse() {
+  const browser = await open(ADMIN);
+  const { page, context, close } = await browser.as("admin");
+  await still(page);
+  const visit = visitor(page, "admin", ADMIN);
+  const world = await signs(caller(context, ADMIN));
+  try {
+    for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
+      await visit(address);
+    }
+    await page.getByRole("button", { name: "Show history of Northwind Traders" }).click();
+    await check(page, "admin /usage with charts");
+  } finally {
+    await world.end();
+  }
+  await close();
+  await browser.finish();
+  step("admin: abuse and usage looked at");
+}
+
 async function person(name, portal) {
   const browser = await open(portal);
   const { page, context, close } = await browser.as(name);
   await still(page);
-  const seen = new Set();
-  const visit = async (address) => {
-    await go(page, new URL(address, portal).href);
-    await settled(page);
-    await check(page, `${name} ${address}`);
-    await dialogs(page, `${name} ${address}`, seen);
-  };
+  const visit = visitor(page, name, portal);
 
   // The frame: menu of phones, account menu, results of the search.
   await go(page, portal);
@@ -286,18 +308,6 @@ async function person(name, portal) {
     await visit(link);
     const tabs = await page.locator("#content nav.tabs a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
     for (const tab of tabs) await visit(tab);
-  }
-  if (name === "admin") {
-    const world = await signs(caller(context, portal), false);
-    try {
-      for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
-        await visit(address);
-      }
-      await page.getByRole("button", { name: "Show history of Northwind Traders" }).click();
-      await check(page, "admin /usage with charts");
-    } finally {
-      await world.end();
-    }
   }
   if (name === "support") await oneCustomer(page);
   // Refused if the person may not see domains, and otherwise a domain that does not exist.
@@ -366,18 +376,18 @@ async function guest() {
 const wanted = process.env.ONLY?.split(",") ?? ["guest", ...Object.keys(PEOPLE)];
 for (const name of wanted) assert(name === "guest" || name in PEOPLE, `nobody is called ${name}`);
 const failed = [];
+const tried = (name, look) => look().catch((error) => {
+  console.error(`FAIL  ${name}: ${error.message}`);
+  failed.push(name);
+});
+if (wanted.includes("admin")) await tried("abuse", abuse);
 // Pages about mail servers and moves would be nearly empty without this.
 const world = wanted.some((name) => ["admin", "support"].includes(name)) && process.env.SERVERS !== "no" ? manyServers() : null;
 const waiting = [...wanted];
 await Promise.all(
   Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
     for (let name = waiting.shift(); name; name = waiting.shift()) {
-      try {
-        await (name === "guest" ? guest() : person(name, PEOPLE[name]));
-      } catch (error) {
-        console.error(`FAIL  ${name}: ${error.message}`);
-        failed.push(name);
-      }
+      await tried(name, () => (name === "guest" ? guest() : person(name, PEOPLE[name])));
     }
   }),
 );

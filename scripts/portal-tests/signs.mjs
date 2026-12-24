@@ -75,10 +75,10 @@ export const caller = (context, portal) => async (method, route, data) => {
 };
 
 /**
- * `call` is from `caller`, of somebody who may create mailboxes there. `ready`: wait for the
- * mail server, which is in vain while the worker rests (servers.mjs).
+ * `call` is from `caller`, of somebody who may create mailboxes there. Not together with
+ * the servers of servers.mjs: they fill the plan, and the worker rests.
  */
-export async function signs(call, ready = true) {
+export async function signs(call) {
   const old = await call("GET", "/mailboxes?search=signs-&limit=200");
   sql(CLEAR);
   for (const box of old) if (box.status !== "purging") await call("DELETE", `/mailboxes/${box.id}?permanent=true`);
@@ -86,7 +86,7 @@ export async function signs(call, ready = true) {
   const mailbox = await call("POST", "/mailboxes", {
     address: `signs-${unique()}@${DOMAIN}`, display_name: "Test of the portals", password: `Aa1-${randomUUID()}`, quota_bytes: 1024 ** 3,
   });
-  for (let i = 0; ready; i++) {
+  for (let i = 0; ; i++) {
     const { status } = await call("GET", `/mailboxes/${mailbox.id}`);
     if (status === "active") break;
     assert(i < 60, `the mailbox is still ${status}`);
