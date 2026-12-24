@@ -36,7 +36,7 @@ groups:
         labels: { severity: urgent }
         annotations:
           summary: "A piece of the log of {{ $labels.server }} is missing or could not be checked, so not every moment can be restored."
-          action: "Make a full backup now (see docs/09-backup-and-recovery.md). Moments before it, after the gap, are lost."
+          action: "Make a full backup now (see docs/15-monitoring-and-recovery.md). Moments before it, after the gap, are lost."
       - alert: BackupTestRestoreFailed
         expr: resellermail_backup_failed{kind="test_restore"} == 1
         labels: { severity: urgent }
@@ -49,7 +49,7 @@ groups:
         labels: { severity: important }
         annotations:
           summary: "Nobody knows whether the backup of {{ $labels.server }} works: the last good test restore is more than eight days old."
-          action: "Start one by hand (see docs/09-backup-and-recovery.md) and look at why the weekly one does not run."
+          action: "Start one by hand (see docs/15-monitoring-and-recovery.md) and look at why the weekly one does not run."
       - alert: BackupStorageFillsUp
         expr: resellermail_backup_storage_used_ratio > 0.8
         for: 1h

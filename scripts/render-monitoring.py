@@ -141,7 +141,8 @@ def alertmanager(known, folder):
                     "matchers": ['alertname="Watchdog"'],
                     "group_wait": "0s",
                     "group_interval": "1m",
-                    "repeat_interval": "1m",
+                    # Shorter: with a full minute, every second call falls out.
+                    "repeat_interval": "50s",
                 },
                 {
                     # The platform ends an alarm that it does not hear of for three hours.

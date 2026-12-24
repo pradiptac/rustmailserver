@@ -1,15 +1,15 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH dropped AS (\n             UPDATE identity.outgoing_emails SET status = 'failed', payload = NULL,\n                 finished_at = now(), last_error = 'not_sent_after_restore'\n             WHERE status = 'queued' AND created_at <= $1 RETURNING id, user_id, created_at\n         )\n         SELECT d.id AS \"id!\", d.created_at AS \"created_at!\", u.email AS \"email?\" FROM dropped d\n         LEFT JOIN identity.users u ON u.id = d.user_id ORDER BY d.created_at",
+  "query": "WITH dropped AS (\n             UPDATE identity.outgoing_emails SET status = 'failed', payload = NULL,\n                 finished_at = now(), last_error = 'not_sent_after_restore'\n             WHERE status = 'queued' AND created_at <= $1 RETURNING user_id, created_at\n         )\n         SELECT u.id AS \"user?\", d.created_at AS \"created_at!\", u.email AS \"email?\" FROM dropped d\n         LEFT JOIN identity.users u ON u.id = d.user_id ORDER BY d.created_at",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id!",
+        "name": "user?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "identity.outgoing_emails",
+            "table": "identity.users",
             "name": "id"
           }
         }
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "8559d2d79f87c78fba542cd9e06fcc0bca6434086a816d7aa1656aaf16970355"
+  "hash": "02bfeda2c68abb15a0274eabfb2a233e06171f35a02ae0e0f134248f1a4f632c"
 }

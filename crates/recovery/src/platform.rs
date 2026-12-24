@@ -47,7 +47,7 @@ async fn numbers(step: &mut Step, jump: i32, since: OffsetDateTime) -> Result<()
         let name = format!("{} {}", one.kind, one.fiscal_year);
         step.changed(
             "numbers_left_out",
-            ("number_series", Uuid::nil()),
+            ("platform", Uuid::nil()),
             &name,
             format!(
                 "{} of the financial year {}: the numbers {} to {} are left out. Documents with \
@@ -183,9 +183,9 @@ async fn emails(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
         "WITH dropped AS (
              UPDATE identity.outgoing_emails SET status = 'failed', payload = NULL,
                  finished_at = now(), last_error = 'not_sent_after_restore'
-             WHERE status = 'queued' AND created_at <= $1 RETURNING id, user_id, created_at
+             WHERE status = 'queued' AND created_at <= $1 RETURNING user_id, created_at
          )
-         SELECT d.id AS \"id!\", d.created_at AS \"created_at!\", u.email AS \"email?\" FROM dropped d
+         SELECT u.id AS \"user?\", d.created_at AS \"created_at!\", u.email AS \"email?\" FROM dropped d
          LEFT JOIN identity.users u ON u.id = d.user_id ORDER BY d.created_at",
         since
     )
@@ -193,9 +193,13 @@ async fn emails(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
     .await?;
     for email in dropped {
         let to = email.email.unwrap_or_else(|| "somebody".into());
+        let resource = match email.user {
+            Some(user) => ("user", user),
+            None => ("platform", Uuid::nil()),
+        };
         step.changed(
             "email_not_sent",
-            ("email", email.id),
+            resource,
             &to,
             format!(
                 "An email to {to} from {} waited to be sent. It probably was, so it is not sent \

@@ -223,6 +223,9 @@ fn money_users_and_keys_are_never_for_keys() {
         "mail-queue:manage",
         "branding:manage",
         "support:access",
+        "abuse:manage",
+        "monitoring:read",
+        "backups:read",
     ];
     assert_eq!(refused, expected.into());
 }

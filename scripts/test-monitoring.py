@@ -118,7 +118,8 @@ def settings(**more):
 
 
 def sign_in_after(outage):
-    """The API notices only with its next request that Redis was away."""
+    """The API notices only with its next request that Redis was away, also by another
+    test before this one."""
     try:
         sign_in(f"monitoring-{outage}-{RUN}@platform.test")
     except SystemExit:
@@ -234,7 +235,7 @@ def once():
         kept = [a for a in history if a["name"] == name and a["started_at"] >= BEGIN]
         expect(f"{name} in the history", bool(kept) and all(a.get("resolved_at") for a in kept), True)
     ok("the history has all of them, also the outage of its own database")
-    expect("calls of the watchdog", len(watchdog) >= (time.time() - START) / 60 - 2, True)
+    expect(f"enough calls of the watchdog, {len(watchdog)} in {time.time() - START:.0f} s", len(watchdog) >= (time.time() - START) / 60 - 2, True)
     ok(f"the watchdog called every minute ({len(watchdog)} times)")
     texts = "\n".join(mails + telegram)
     expect("names of customers in alarms", RUN in texts or "@" in texts, False)
@@ -272,9 +273,9 @@ if before:
 settings(ALERT_EMAIL_TO=TO, ALERT_EMAIL_FROM="monitoring@platform.test", ALERT_EMAIL_HOST="mailpit:1025",
          ALERT_EMAIL_TLS="none", ALERT_TELEGRAM_TOKEN=TOKEN, ALERT_TELEGRAM_CHAT=CHAT, ALERT_TELEGRAM_API=outside,
          ALERT_WATCHDOG_URL=f"{outside}/watchdog-{RUN}", ALERT_GROUP_WAIT="10s", ALERT_GROUP_INTERVAL="15s")
-sign_in(f"monitoring-{RUN}@platform.test")
 customer = reseller = None
 try:
+    sign_in_after("tests")
     until("the watchdog calls", lambda: watchdog, 90)
     reseller = call("POST", "/resellers", {"kind": "reseller", "name": f"Monitoring {RUN}"}, 201)["id"]
     if len(NODES) == 2:
@@ -292,7 +293,7 @@ finally:
     while undo:
         undo.pop()()
     settings()
-    sign_in_after("test")
+    sign_in_after("end")
     if customer:
         clean(customer)
     if reseller:
