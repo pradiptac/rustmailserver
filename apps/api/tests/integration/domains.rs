@@ -23,7 +23,7 @@ pub async fn platform(w: &World) -> String {
         .await
 }
 
-async fn add(w: &World, token: &str, name: &str) -> Reply {
+pub async fn add(w: &World, token: &str, name: &str) -> Reply {
     let body = json!({"name": name});
     w.post("/api/v1/domains", body).token(token).send().await
 }

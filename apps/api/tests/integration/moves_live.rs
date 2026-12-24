@@ -24,7 +24,7 @@ use crate::{
     world::{PASSWORD, Reply, World, encryption_keys},
 };
 
-fn env(server: &str, name: &str) -> String {
+pub(crate) fn env(server: &str, name: &str) -> String {
     let name = format!("MOVE_{}_{name}", server.to_uppercase());
     std::env::var(&name).unwrap_or_else(|_| panic!("{name} is missing"))
 }
@@ -93,18 +93,18 @@ async fn subjects(server: &str, address: &str, account: &str) -> Option<Vec<Stri
     Some(found)
 }
 
-struct Live {
-    w: World,
+pub(crate) struct Live {
+    pub(crate) w: World,
     admin: String,
-    domain: String,
-    name: String,
+    pub(crate) domain: String,
+    pub(crate) name: String,
     engines: [(&'static str, Arc<StalwartEngine>); 2],
     accepted: BTreeSet<String>,
     sent: usize,
 }
 
 impl Live {
-    async fn send(&self, method: &str, path: &str, body: Value) -> Reply {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: Value) -> Reply {
         let mut call = self
             .w
             .call(method, &format!("/api/v1{path}"))
@@ -129,7 +129,7 @@ impl Live {
         status.unwrap()
     }
 
-    async fn provision(&self) {
+    pub(crate) async fn provision(&self) {
         for sql in [
             "UPDATE mail.domains SET next_run_at = now(), leased_until = NULL",
             "UPDATE mail.mailboxes SET next_run_at = now(), leased_until = NULL",
@@ -140,6 +140,15 @@ impl Live {
         for (name, engine) in &self.engines {
             self.w.provision_on(name, engine).await;
         }
+    }
+
+    pub(crate) fn engine(&self, name: &str) -> &StalwartEngine {
+        &self
+            .engines
+            .iter()
+            .find(|(node, _)| *node == name)
+            .unwrap()
+            .1
     }
 
     fn anna(&self) -> String {
@@ -211,7 +220,7 @@ impl Live {
         self.provision().await;
     }
 
-    async fn delete(&self, path: &str) {
+    pub(crate) async fn delete(&self, path: &str) {
         let reply = self.send("DELETE", path, Value::Null).await;
         assert!(reply.status.is_success(), "{path}: {}", reply.body);
     }
@@ -242,7 +251,7 @@ const AT_SOURCE: &str =
 const AT_TARGET: &str =
     "SELECT target_engine_id FROM infrastructure.mail_move_items WHERE kind = 'mailbox'";
 
-async fn live() -> Live {
+pub(crate) async fn live() -> Live {
     let (w, _, token) = world().await;
     let engines = ["source", "target"].map(|name| {
         let key = env(name, "PROVISIONING_KEY").into();
@@ -416,7 +425,7 @@ async fn a_domain_moves_between_real_servers() {
 /// Between the move worker and the mail servers. Kills the worker with SIGKILL at a
 /// certain request: before the server gets it, or before its answer arrives.
 #[derive(Default)]
-struct Cut {
+pub(crate) struct Cut {
     left: AtomicI64,
     answered: AtomicBool,
     child: Mutex<Option<Child>>,
@@ -427,7 +436,7 @@ impl Cut {
         self.left.load(Ordering::SeqCst) <= 0
     }
 
-    fn kill(&self) {
+    pub(crate) fn kill(&self) {
         if let Some(child) = &mut *self.child.lock().unwrap() {
             child.kill().unwrap();
             child.wait().unwrap();
@@ -441,13 +450,13 @@ impl Cut {
         }
     }
 
-    fn has_ended(&self) -> bool {
+    pub(crate) fn has_ended(&self) -> bool {
         let mut child = self.child.lock().unwrap();
         child.as_mut().unwrap().try_wait().unwrap().is_some()
     }
 
     /// Address to give to the worker in place of the server.
-    fn before(self: &Arc<Self>, url: &str) -> String {
+    pub(crate) fn before(self: &Arc<Self>, url: &str) -> String {
         let server = url.strip_prefix("http://").unwrap().to_owned();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -455,7 +464,10 @@ impl Cut {
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let client = client.unwrap();
-                let server = TcpStream::connect(&server).unwrap();
+                // It may be down as well.
+                let Ok(server) = TcpStream::connect(&server) else {
+                    continue;
+                };
                 let (from, to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
                 let up = Arc::clone(&cut);
                 std::thread::spawn(move || up.relay(from, to, true));
@@ -513,7 +525,13 @@ impl Drop for Cut {
 }
 
 /// Starts the real program, which ends at the `requests`th request.
-async fn start(live: &Live, cut: &Arc<Cut>, urls: &[String; 2], requests: i64, answered: bool) {
+pub(crate) async fn start(
+    live: &Live,
+    cut: &Arc<Cut>,
+    urls: &[String; 2],
+    requests: i64,
+    answered: bool,
+) {
     let database = live.text("SELECT current_database()::text").await.unwrap();
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let (server, _) = url.rsplit_once('/').unwrap();

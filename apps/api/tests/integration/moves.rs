@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::{
-    domains::{active, id_of, platform, read, world},
+    domains::{active, add, admin_of, id_of, platform, read, world},
     internet::TOKEN,
     two_servers::{Box_, SOURCE, Servers, TARGET},
     world::{PASSWORD, Reply, World},
@@ -1435,7 +1435,11 @@ async fn a_domain_opens_again_although_the_worker_is_gone() {
                  leased_until = now() + interval '3 minutes'",
         )
         .await;
-    assert!(watch.cancel_once().await.unwrap());
+    // The process does it, and goes on.
+    let watch = resellermail_billing_worker::watch_moves(watch);
+    let goes_on = tokio::time::timeout(Duration::from_secs(2), watch).await;
+    assert!(goes_on.is_err());
+    let watch = lab.w.move_watch();
     assert!(!watch.cancel_once().await.unwrap());
     assert_eq!(lab.reason().await.as_deref(), Some("took_too_long"));
     lab.provision().await;
@@ -1478,6 +1482,125 @@ async fn a_server_stays_until_the_copy_of_a_cancelled_move_is_gone() {
     lab.until(&worker, "removed").await;
     let removed = lab.send("DELETE", &path, Value::Null).await;
     assert!(removed.status.is_success(), "{}", removed.body);
+}
+
+/// Aliases, quota, forwarding addresses and deleted mailboxes, at each step and on
+/// the day after.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
+    for step in ["planned", "copying", "closing", "redirecting", "opened"] {
+        let lab = Lab::new().await;
+        lab.plan().await;
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        lab.until(&worker, step).await;
+        let anna = lab.mailbox_id("anna").await;
+        let ben = lab.mailbox_id("ben").await;
+        let sales: Uuid = lab.one("SELECT id FROM mail.mail_forwarders").await;
+        let closed = ["closing", "redirecting"].contains(&step);
+        let changes = [
+            (
+                "PUT",
+                format!("/mailboxes/{anna}/aliases"),
+                json!({"aliases": ["info"]}),
+            ),
+            (
+                "PATCH",
+                format!("/mailboxes/{anna}"),
+                json!({"quota_bytes": 3_i64 << 30}),
+            ),
+            ("DELETE", format!("/mailboxes/{ben}"), Value::Null),
+            ("POST", format!("/mailboxes/{ben}/restore"), Value::Null),
+            (
+                "PATCH",
+                format!("/forwarders/{sales}"),
+                json!({"destinations": ["y@example.org"]}),
+            ),
+            (
+                "POST",
+                "/forwarders".into(),
+                json!({"address": "new@example.com", "destinations": ["z@example.org"]}),
+            ),
+        ];
+        let change = async || {
+            for (method, path, body) in &changes {
+                let reply = lab.send(method, path, body.clone()).await;
+                let fine = reply.status.is_success();
+                assert_eq!(fine, !closed, "{step}: {method} {path} {}", reply.body);
+                // While one works, the other waits for it.
+                lab.provision().await;
+            }
+        };
+        change().await;
+        let quota = lab
+            .servers
+            .engine(TARGET)
+            .account(ANNA)
+            .map(|a| a.settings.quota_bytes);
+        if closed {
+            assert_ne!(quota, Some(3 << 30));
+        }
+        lab.until(&worker, "opened").await;
+        lab.provision().await;
+        let target = lab.servers.engine(TARGET);
+        let account = target.account(ANNA).unwrap();
+        if !closed {
+            assert_eq!(account.settings.aliases, ["info"], "{step}");
+            assert_eq!(account.settings.quota_bytes, 3 << 30, "{step}");
+            assert_eq!(target.forwards(SALES), Some(vec!["y@example.org".into()]));
+            assert_eq!(
+                target.forwards("new@example.com"),
+                Some(vec!["z@example.org".into()])
+            );
+        }
+        assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
+        lab.name_leads_to("192.0.2.2").await;
+        lab.w
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .await;
+        lab.until(&worker, "finished").await;
+        lab.all_is_on(TARGET).await;
+    }
+}
+
+impl Lab {
+    async fn mailbox_id(&self, name: &str) -> Uuid {
+        let sql = format!("SELECT id FROM mail.mailboxes WHERE local_part = '{name}'");
+        self.one(&sql).await
+    }
+}
+
+/// The name is free again, while the old server still has the copy.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_new_domain_of_the_same_name_is_not_mixed_up_with_the_old_copy() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "opened").await;
+    lab.provision().await;
+    lab.delete_domain().await;
+    let customer = admin_of(&lab.w, lab.customer).await;
+    let new = add(&lab.w, &customer, "example.com").await.expect(201);
+    lab.w.internet.publish(&new.data()["records"][0]);
+    // It gets the old server.
+    lab.w
+        .sql("UPDATE infrastructure.mail_nodes SET status = 'draining' WHERE name = 'node02'")
+        .await;
+    lab.provision().await;
+    lab.provision().await;
+    let state = "SELECT status || ' ' || coalesce(last_error, '') FROM mail.domains
+                 WHERE status <> 'deleted'";
+    // It waits, and touches nothing of the copy.
+    assert_eq!(lab.one::<String>(state).await, "verified conflict");
+    assert!(lab.servers.is_redirected("example.com"));
+    lab.until(&worker, "finished").await;
+    lab.provision().await;
+    lab.provision().await;
+    assert_eq!(lab.one::<String>(state).await, "active ");
+    lab.turn(&worker).await;
+    assert_eq!(lab.servers.engine(SOURCE).has("example.com"), Some(true));
+    assert!(!lab.servers.is_redirected("example.com"));
 }
 
 /// A worker of the old server that began before the move and answers after it.

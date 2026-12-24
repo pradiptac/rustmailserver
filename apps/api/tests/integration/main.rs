@@ -18,6 +18,7 @@ mod mailboxes;
 mod matrix;
 mod moves;
 mod moves_live;
+mod moves_storm;
 mod overview;
 mod own_data;
 mod payments;
