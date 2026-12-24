@@ -1630,6 +1630,27 @@ export interface paths {
         patch: operations["patch_me_tenant"];
         trace?: never;
     };
+    "/api/v1/monitoring/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The most important figures of the platform, for small charts.
+         * @description Without monitoring, or while it does not answer, `available` is `false` and
+         *     everything else works as usual.
+         */
+        get: operations["get_monitoring_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-requests": {
         parameters: {
             query?: never;
@@ -1919,6 +1940,27 @@ export interface paths {
         };
         /** Resellers, customers, domains and mailboxes in your scope by name. */
         get: operations["get_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/service-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alarms of the platform and its servers: open ones first, then the newest.
+         * @description This is the history. People are told by email and Telegram, also while the
+         *     platform is down. Alarms are kept for a year.
+         */
+        get: operations["get_service_alerts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2744,6 +2786,8 @@ export interface components {
              */
             reverses?: string | null;
         };
+        /** @enum {string} */
+        AlertSeverity: "urgent" | "important";
         Alias: {
             address: string;
             /** Format: uuid */
@@ -2958,6 +3002,27 @@ export interface components {
                  */
                 ended: number;
                 sign_in?: components["schemas"]["SignIn"] | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Figures: {
+            /** @description Values for small charts, each with the same times. */
+            data: {
+                /** @description `false`: there is no Prometheus, or it does not answer. `figures` is then empty. */
+                available: boolean;
+                /** @description Always the same ones in the same order. */
+                figures: components["schemas"]["Figure"][];
+                /**
+                 * Format: date-time
+                 * @description Time of the first value of every line.
+                 */
+                from: string;
+                range: components["schemas"]["FigureRange"];
+                /**
+                 * Format: int64
+                 * @description Between two values.
+                 */
+                step_seconds: number;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4591,6 +4656,41 @@ export interface components {
          * @enum {string}
          */
         ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_CODE" | "INVALID_LINK" | "MFA_REQUIRED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "CONFLICT" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE" | "INTERNAL";
+        Figure: {
+            /** @description Absent: this one could not be read. Empty: nothing was measured. */
+            lines?: components["schemas"]["FigureLine"][] | null;
+            /** @description For example `mail_queue`. */
+            name: string;
+            unit: components["schemas"]["FigureUnit"];
+        };
+        FigureLine: {
+            /** @description The mail server, host or database. Absent if there is only one line. */
+            name?: string | null;
+            /** @description `null` where nothing was measured. */
+            values: (number | null)[];
+        };
+        /** @enum {string} */
+        FigureRange: "24h" | "7d" | "30d";
+        /** @description Values for small charts, each with the same times. */
+        Figures: {
+            /** @description `false`: there is no Prometheus, or it does not answer. `figures` is then empty. */
+            available: boolean;
+            /** @description Always the same ones in the same order. */
+            figures: components["schemas"]["Figure"][];
+            /**
+             * Format: date-time
+             * @description Time of the first value of every line.
+             */
+            from: string;
+            range: components["schemas"]["FigureRange"];
+            /**
+             * Format: int64
+             * @description Between two values.
+             */
+            step_seconds: number;
+        };
+        /** @enum {string} */
+        FigureUnit: "messages" | "messages_per_hour" | "attempts_per_hour" | "percent" | "requests_per_minute";
         ForgotPassword: {
             email: string;
         };
@@ -5413,6 +5513,34 @@ export interface components {
                 parent_name?: string | null;
                 status: components["schemas"]["TenantStatus"];
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_ServiceAlert: {
+            data: {
+                /** @description What to do first. */
+                action: string;
+                /** @description Nobody reported the end. `resolved_at` is then the last time that it was on. */
+                end_unknown: boolean;
+                /** Format: uuid */
+                id: string;
+                /** @description What it is about, for example `{"node": "node01"}`. */
+                labels: {
+                    [key: string]: string;
+                };
+                /** @description For example `MailServerDown`. */
+                name: string;
+                /**
+                 * Format: date-time
+                 * @description Absent while it is open.
+                 */
+                resolved_at?: string | null;
+                severity: components["schemas"]["AlertSeverity"];
+                /** Format: date-time */
+                started_at: string;
+                /** @description What is wrong, in one sentence. */
+                summary: string;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -6463,7 +6591,7 @@ export interface components {
             count: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -6743,6 +6871,30 @@ export interface components {
         SendingHour: components["schemas"]["SendingCounts"] & {
             /** Format: date-time */
             start: string;
+        };
+        ServiceAlert: {
+            /** @description What to do first. */
+            action: string;
+            /** @description Nobody reported the end. `resolved_at` is then the last time that it was on. */
+            end_unknown: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description What it is about, for example `{"node": "node01"}`. */
+            labels: {
+                [key: string]: string;
+            };
+            /** @description For example `MailServerDown`. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description Absent while it is open.
+             */
+            resolved_at?: string | null;
+            severity: components["schemas"]["AlertSeverity"];
+            /** Format: date-time */
+            started_at: string;
+            /** @description What is wrong, in one sentence. */
+            summary: string;
         };
         SessionInfo: {
             /** Format: date-time */
@@ -7297,6 +7449,7 @@ export type AddDomain = components['schemas']['AddDomain'];
 export type AddTaxSettings = components['schemas']['AddTaxSettings'];
 export type AdjustmentKind = components['schemas']['AdjustmentKind'];
 export type AdjustWallet = components['schemas']['AdjustWallet'];
+export type AlertSeverity = components['schemas']['AlertSeverity'];
 export type Alias = components['schemas']['Alias'];
 export type ApiError = components['schemas']['ApiError'];
 export type ApiKey = components['schemas']['ApiKey'];
@@ -7313,6 +7466,7 @@ export type ApiResponseDocumentDetail = components['schemas']['ApiResponse_Docum
 export type ApiResponseDomainDetail = components['schemas']['ApiResponse_DomainDetail'];
 export type ApiResponseEnded = components['schemas']['ApiResponse_Ended'];
 export type ApiResponseEndedOwn = components['schemas']['ApiResponse_EndedOwn'];
+export type ApiResponseFigures = components['schemas']['ApiResponse_Figures'];
 export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'];
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
@@ -7424,6 +7578,11 @@ export type Ended = components['schemas']['Ended'];
 export type EndedOwn = components['schemas']['EndedOwn'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type ErrorCode = components['schemas']['ErrorCode'];
+export type Figure = components['schemas']['Figure'];
+export type FigureLine = components['schemas']['FigureLine'];
+export type FigureRange = components['schemas']['FigureRange'];
+export type Figures = components['schemas']['Figures'];
+export type FigureUnit = components['schemas']['FigureUnit'];
 export type ForgotPassword = components['schemas']['ForgotPassword'];
 export type Forwarder = components['schemas']['Forwarder'];
 export type ForwarderStatus = components['schemas']['ForwarderStatus'];
@@ -7456,6 +7615,7 @@ export type ListResponsePaymentRequest = components['schemas']['ListResponse_Pay
 export type ListResponsePlan = components['schemas']['ListResponse_Plan'];
 export type ListResponsePlanPrice = components['schemas']['ListResponse_PlanPrice'];
 export type ListResponseReseller = components['schemas']['ListResponse_Reseller'];
+export type ListResponseServiceAlert = components['schemas']['ListResponse_ServiceAlert'];
 export type ListResponseStatement = components['schemas']['ListResponse_Statement'];
 export type ListResponseSubscription = components['schemas']['ListResponse_Subscription'];
 export type ListResponseSupportGrant = components['schemas']['ListResponse_SupportGrant'];
@@ -7551,6 +7711,7 @@ export type SendingBlock = components['schemas']['SendingBlock'];
 export type SendingCounts = components['schemas']['SendingCounts'];
 export type SendingDay = components['schemas']['SendingDay'];
 export type SendingHour = components['schemas']['SendingHour'];
+export type ServiceAlert = components['schemas']['ServiceAlert'];
 export type SessionInfo = components['schemas']['SessionInfo'];
 export type SetAliases = components['schemas']['SetAliases'];
 export type SetCreditLimit = components['schemas']['SetCreditLimit'];
@@ -12542,6 +12703,60 @@ export interface operations {
             };
         };
     };
+    get_monitoring_figures: {
+        parameters: {
+            query?: {
+                /** @description 24 hours if absent. */
+                range?: "24h" | "7d" | "30d";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Figures"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_payment_requests: {
         parameters: {
             query?: {
@@ -13450,6 +13665,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_SearchHits"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_service_alerts: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description For example `MailServerDown`. */
+                name?: string;
+                severity?: "urgent" | "important";
+                /** @description `open` or `over`. */
+                state?: "open" | "over";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_ServiceAlert"];
                 };
             };
             401: {

@@ -167,7 +167,7 @@ async fn without_a_reason_there_are_only_names() {
     let me = read(&w, &token, "me").await.expect(200);
     assert_eq!(
         me.data()["permissions"],
-        json!(["mail-nodes:read", "support:access"])
+        json!(["mail-nodes:read", "monitoring:read", "support:access"])
     );
 }
 

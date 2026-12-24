@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use resellermail_metrics::Gauges;
 use resellermail_rbac::SystemTx;
 
-use super::Conditions;
+use super::{Conditions, figure};
 
 static EMAILS: LazyLock<Gauges> = LazyLock::new(|| {
     Gauges::new(
@@ -33,9 +33,8 @@ impl Conditions for Emails {
         )
         .fetch_one(tx.conn())
         .await?;
-        #[expect(clippy::cast_precision_loss, reason = "a figure for a chart")]
         for (state, number) in [("late", found.late), ("failed", found.failed)] {
-            EMAILS.set(&[state], number as f64);
+            EMAILS.set(&[state], figure(number));
         }
         Ok(())
     }

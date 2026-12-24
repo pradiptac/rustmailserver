@@ -148,6 +148,14 @@ for name in "$@"; do
   else
     echo "Without MAIL_EVENTS_URL nobody notices when a mailbox of $name is stolen." >&2
   fi
+  # Prometheus signs in with it and can do nothing else.
+  variable="$(prefix "$name")_METRICS_PASSWORD"
+  password="$(sed -n "s/^$variable=//p" .env)"
+  if [[ -z "$password" ]]; then
+    password="$(openssl rand -hex 24)"
+    echo "$variable=$password" | store .env
+  fi
+  STALWART_METRICS_PASSWORD="$password" stalwart "$name" metrics
 done
 
 # Each server knows all others, so the ones that exist change as well.

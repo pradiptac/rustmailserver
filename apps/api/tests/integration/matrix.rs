@@ -231,6 +231,8 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
         ("GET /api/v1/mail-names", Permission),
+        ("GET /api/v1/service-alerts", Permission),
+        ("GET /api/v1/monitoring/figures", Permission),
         ("GET /api/v1/mail-nodes", Permission),
         (
             "GET /api/v1/mail-nodes/{id}",
@@ -1070,6 +1072,8 @@ const FOR_SUPPORT: &[&str] = &[
     "GET /api/v1/summary",
     "GET /api/v1/mail-nodes",
     "GET /api/v1/mail-nodes/{id}",
+    "GET /api/v1/service-alerts",
+    "GET /api/v1/monitoring/figures",
     "GET /api/v1/support/customers",
     "GET /api/v1/support/resellers",
     "GET /api/v1/support-grants",
@@ -1744,6 +1748,7 @@ const SUPER: &[&str] = &[
     "mail-nodes:read",
     "mail-nodes:manage",
     "mail-queue:manage",
+    "monitoring:read",
     "domains:read",
     "domains:manage",
     "mailboxes:read",
@@ -1843,7 +1848,7 @@ const FULL_STAFF: &[&str] = &[
     SELLER,
 ];
 /// Which of them do not depend on a customer.
-const SUPPORT: &[&str] = &["mail-nodes:read", "support:access"];
+const SUPPORT: &[&str] = &["mail-nodes:read", "monitoring:read", "support:access"];
 const SUPPORT_OPENED: &[&str] = &[
     "users:read",
     "audit:read",

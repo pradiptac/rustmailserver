@@ -3,6 +3,7 @@
 //!
 //! The port is never public. Still, nobody is believed without the secret of the hook.
 
+pub mod alerts;
 pub mod mail_events;
 
 use std::sync::Arc;

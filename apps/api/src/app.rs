@@ -10,6 +10,7 @@ use resellermail_abuse::Abuse;
 use resellermail_api_common::{
     error,
     health::{self, Checks},
+    http_metrics::measure,
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
@@ -18,6 +19,7 @@ use resellermail_brands::{Brands, Reserved};
 use resellermail_domains::Domains;
 use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::Mailboxes;
+use resellermail_monitoring::Monitoring;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
 use resellermail_tenants::Tenants;
@@ -49,6 +51,7 @@ pub struct AppState {
     pub mailboxes: Mailboxes,
     pub nodes: Nodes,
     pub moves: Moves,
+    pub monitoring: Monitoring,
     pub payments: Payments,
     pub wallets: Wallets,
     pub billing: Billing,
@@ -76,6 +79,7 @@ impl AppState {
             tenants: Tenants::new(Arc::clone(&auth), Arc::new(Subscriptions)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
             moves: Moves::new(Arc::clone(&auth)),
+            monitoring: Monitoring::new(auth.db().clone(), None),
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
@@ -94,6 +98,13 @@ impl AppState {
     #[must_use]
     pub const fn with_support_grants_per_day(mut self, most: u32) -> Self {
         self.support_grants_per_day = most;
+        self
+    }
+
+    /// With figures from Prometheus.
+    #[must_use]
+    pub fn with_monitoring(mut self, monitoring: Monitoring) -> Self {
+        self.monitoring = monitoring;
         self
     }
 
@@ -199,6 +210,7 @@ pub fn router(state: AppState, checks: Checks) -> Router {
         .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(TraceLayer::new_for_http().make_span_with(request_span))
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeUuidRequestId))
+        .layer(axum::middleware::from_fn(measure))
 }
 
 /// Query strings are left out because they may carry personal data.

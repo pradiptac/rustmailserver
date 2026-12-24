@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: ResellerMail
+    type: file
+    allowUiUpdates: false
+    options: { path: /etc/dashboards }

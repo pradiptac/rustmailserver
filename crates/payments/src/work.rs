@@ -6,6 +6,7 @@ use std::{
 use resellermail_audit::{Action, Event};
 use resellermail_billing::BillingError;
 use resellermail_crypto::Sealer;
+use resellermail_monitoring::{Finding, report};
 use resellermail_notifications::{Job, Message, enqueue};
 use resellermail_rbac::{Db, Tenant};
 use serde_json::Value;
@@ -88,7 +89,11 @@ impl StepError {
         matches!(
             self,
             Self::Timeout
-                | Self::Provider(ProviderError::Unreachable(_) | ProviderError::NotNow(_))
+                | Self::Provider(
+                    ProviderError::Unreachable(_)
+                        | ProviderError::NotNow(_)
+                        | ProviderError::WrongKey
+                )
         )
     }
 
@@ -96,6 +101,7 @@ impl StepError {
         match self {
             Self::Provider(error) => match error {
                 ProviderError::Refused(_) => "refused",
+                ProviderError::WrongKey => "wrong_key",
                 ProviderError::NotNow(_) => "not_now",
                 ProviderError::InProgress => "in_progress",
                 ProviderError::Unreachable(_) => "unreachable",
@@ -163,6 +169,27 @@ impl Worker {
             Lane::Links => self.run_link().await,
             Lane::Refunds => self.run_refund().await,
         }
+    }
+
+    /// Asks for a link that does not exist, to learn whether our key is accepted. Work
+    /// that waits because of a wrong key looks like work that waits for an outage.
+    pub async fn check_key(&self) -> Result<(), sqlx::Error> {
+        let refused = match limited(async { Ok(self.provider.find_link("key-check").await?) }).await
+        {
+            Err(StepError::Provider(ProviderError::WrongKey)) => {
+                tracing::error!("the payment provider refuses our key");
+                1
+            }
+            Ok(_) | Err(StepError::Provider(ProviderError::Refused(_))) => 0,
+            // Says nothing about the key.
+            Err(error) => {
+                tracing::warn!(%error, "cannot check the key of the payment provider");
+                return Ok(());
+            }
+        };
+        let mut tx = self.db().begin_system().await?;
+        report(tx.conn(), Finding::PaymentKeyRefused, refused).await?;
+        tx.commit().await
     }
 
     // Notifications ---------------------------------------------------------

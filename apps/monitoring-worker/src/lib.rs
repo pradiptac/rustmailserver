@@ -2,6 +2,7 @@
 //! integration tests can run the loop.
 
 pub mod abuse;
+pub mod certificates;
 pub mod conditions;
 pub mod hooks;
 

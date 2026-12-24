@@ -26,6 +26,7 @@ use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
 use resellermail_mailboxes::Lane;
+use resellermail_monitoring::Monitoring;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_payments::WebhookSecrets;
@@ -528,6 +529,13 @@ impl World {
             .fetch_one(&self.root)
             .await
             .unwrap()
+    }
+
+    pub fn set_monitoring(&mut self, monitoring: Monitoring) {
+        self.router = router(
+            self.state.clone().with_monitoring(monitoring),
+            Arc::default(),
+        );
     }
 
     pub fn switch_online_payment_off(&mut self) {

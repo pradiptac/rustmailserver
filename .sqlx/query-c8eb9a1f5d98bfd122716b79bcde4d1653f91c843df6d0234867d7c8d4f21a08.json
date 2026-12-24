@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE monitoring.service_alerts SET seen_at = now(), summary = $2, action = $3\n         WHERE fingerprint = $1 AND resolved_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8eb9a1f5d98bfd122716b79bcde4d1653f91c843df6d0234867d7c8d4f21a08"
+}

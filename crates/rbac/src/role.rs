@@ -48,6 +48,7 @@ text_enum!(Permission {
     MailNodesRead = "mail-nodes:read",
     MailNodesManage = "mail-nodes:manage",
     MailQueueManage = "mail-queue:manage",
+    MonitoringRead = "monitoring:read",
     BillingRead = "billing:read",
     BillingManage = "billing:manage",
     PlansManage = "plans:manage",
@@ -100,6 +101,7 @@ impl Permission {
             | Self::MailQueueManage
             // A stolen key must not end the block of a stolen mailbox.
             | Self::AbuseManage
+            | Self::MonitoringRead
             | Self::BillingManage
             | Self::PlansManage
             | Self::WalletsManage
@@ -114,7 +116,7 @@ impl Permission {
     /// decided here.
     pub const fn for_support(self) -> ForSupport {
         match self {
-            Self::MailNodesRead | Self::SupportAccess => ForSupport::Always,
+            Self::MailNodesRead | Self::MonitoringRead | Self::SupportAccess => ForSupport::Always,
             Self::UsersRead
             | Self::AuditRead
             | Self::CustomersRead

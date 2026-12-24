@@ -38,8 +38,15 @@ fn route(method: &Method, path: &str) -> Option<Route> {
     let path = path.strip_prefix("/api/v1")?;
     if method == Method::GET {
         return Some(match path {
-            "/me" | "/me/sessions" | "/me/login-history" | "/me/brand" | "/me/support"
-            | "/mail-nodes" | "/mail-nodes/{id}" => Route::Platform,
+            "/me"
+            | "/me/sessions"
+            | "/me/login-history"
+            | "/me/brand"
+            | "/me/support"
+            | "/mail-nodes"
+            | "/mail-nodes/{id}"
+            | "/service-alerts"
+            | "/monitoring/figures" => Route::Platform,
             "/support/customers" | "/support/resellers" | "/support-grants" => Route::Names,
             // Only mail servers without a customer.
             "/summary" => Route::Both,

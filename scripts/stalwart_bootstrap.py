@@ -22,6 +22,8 @@ peers       makes the other mail servers known, each given as
             STALWART_PEER_CERTIFICATES=any
 certificate installs a certificate from the PEM files CERTIFICATE KEY
 webmail     lets the webmail sign people in who use a second step
+metrics     offers figures at /metrics/prometheus to who knows the password in
+            STALWART_METRICS_PASSWORD, and only those
 create-keys creates the control-plane service account and its API keys, and
             prints them as NAME=secret lines; everything that gave access to
             the account before stops working
@@ -492,6 +494,16 @@ def webmail():
     print("the webmail can sign people in")
 
 
+def metrics():
+    prometheus = {
+        "@type": "Enabled",
+        "authUsername": "metrics",
+        "authSecret": {"@type": "Value", "secret": os.environ["STALWART_METRICS_PASSWORD"]},
+    }
+    call("x:Metrics/set", {"update": {"singleton": {"prometheus": prometheus}}})
+    print("Prometheus can read the figures")
+
+
 def service_account(name, description, role="Admin"):
     domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
     found = call("x:Account/query", {"filter": {"name": name, "domainId": domain}})["ids"]
@@ -665,6 +677,7 @@ if __name__ == "__main__":
         "peers": (peers, None),
         "certificate": (certificate, 2),
         "webmail": (webmail, 0),
+        "metrics": (metrics, 0),
         "create-keys": (create_keys, 0),
         "create-move-keys": (create_move_keys, None),
     }

@@ -8,6 +8,7 @@ use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
 use resellermail_mail_moves::MoveError;
 use resellermail_mailboxes::MailboxError;
+use resellermail_monitoring::MonitoringError;
 use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
 use resellermail_tenants::TenantError;
@@ -117,6 +118,15 @@ impl From<DomainError> for Failure {
             DomainError::Cloudflare(error) => return error.into(),
             other => ApiError::internal(other),
         })
+    }
+}
+
+impl From<MonitoringError> for Failure {
+    fn from(error: MonitoringError) -> Self {
+        match error {
+            MonitoringError::Rbac(error) => error.into(),
+            other => Self(ApiError::internal(other)),
+        }
     }
 }
 

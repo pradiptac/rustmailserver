@@ -18,6 +18,7 @@ mod mail_moves;
 mod mail_names;
 mod mail_nodes;
 mod mailboxes;
+mod monitoring;
 mod payments;
 mod plans;
 mod prices;
@@ -134,6 +135,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(api_keys::list, api_keys::create))
         .routes(routes!(api_keys::revoke))
         .routes(routes!(mail_names::list))
+        .routes(routes!(monitoring::alerts))
+        .routes(routes!(monitoring::figures))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(
             mail_nodes::get,

@@ -1,0 +1,21 @@
+{{/* Plain text: read on a phone, at night. Names of customers never stand in an alarm. */}}
+{{ define "alarm.subject" -}}
+{{ if eq .Status "resolved" }}Over{{ else if eq .CommonLabels.severity "important" }}Important{{ else }}URGENT{{ end }}: {{ template "alarm.title" . }}
+{{- end }}
+
+{{ define "alarm.title" -}}
+{{ with index .Alerts 0 }}{{ or .Annotations.summary .Labels.alertname }}{{ end }}
+{{- if gt (len .Alerts) 1 }} (and {{ len (slice .Alerts 1) }} more){{ end }}
+{{- end }}
+
+{{ define "alarm.text" -}}
+{{ range .Alerts.Firing }}{{ or .Annotations.summary .Labels.alertname }}
+What to do: {{ .Annotations.action }}
+Since {{ .StartsAt.UTC.Format "2006-01-02 15:04" }} UTC. Alarm: {{ .Labels.alertname }}
+
+{{ end }}
+{{- range .Alerts.Resolved }}Over: {{ or .Annotations.summary .Labels.alertname }}
+From {{ .StartsAt.UTC.Format "2006-01-02 15:04" }} to {{ .EndsAt.UTC.Format "15:04" }} UTC. Alarm: {{ .Labels.alertname }}
+
+{{ end }}
+{{- end }}
