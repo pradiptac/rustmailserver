@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.engine_id AS \"engine_id!\", m.id, m.customer_id FROM mail.mailboxes m\n           JOIN mail.domains d ON d.id = m.domain_id\n           WHERE d.mail_node_id = $1 AND m.engine_id = ANY($2) AND m.status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "engine_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "64a2c2a167a48061e6db8b8000e6a02597624632901fe7f0433a148f5bb5cf75"
+}

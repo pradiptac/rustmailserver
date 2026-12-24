@@ -674,7 +674,10 @@ async fn an_order_starts_with_its_payment() {
     .fetch_all(&s.w.root)
     .await
     .unwrap();
-    assert_eq!(details, [json!({"purpose": "start", "outcome": "applied"})]);
+    assert_eq!(
+        details,
+        [json!({"purpose": "start", "outcome": "applied", "name": "Plan"})]
+    );
 }
 
 #[tokio::test]

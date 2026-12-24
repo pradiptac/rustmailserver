@@ -11,7 +11,7 @@ x-rust: &rust
   <<: *logging
   image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
   restart: unless-stopped
-  networks: [data]
+  networks: [data, monitoring]
   depends_on: &data-ready
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -21,7 +21,8 @@ x-rust-env: &rust-env
   RM__ENVIRONMENT: development
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
   RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
-  # For Prometheus. Not published, and no proxy leads here.
+  # For Prometheus, which comes over the network `monitoring`. Not published, and no
+  # proxy leads here.
   RM__HTTP__METRICS_BIND: 0.0.0.0:9000
 
 x-auth-env: &auth-env
@@ -121,6 +122,20 @@ x-restore: &restore
 x-node02-env: &node02-env
   RM__MAIL_NODES__NODE02__BASE_URL: ${STALWART_NODE02_URL:-}
   RM__MAIL_NODES__NODE02__HOSTNAME: ${STALWART_NODE02_HOSTNAME:-}
+
+# Prometheus and what belongs to it, after `dev-up.sh --monitoring`. It must notice when
+# everything else is down, so it depends on nothing. Settings: scripts/render-monitoring.py.
+x-monitoring: &monitoring
+  <<: *logging
+  image: resellermail/monitoring:3.17.0
+  profiles: [monitoring]
+  restart: unless-stopped
+  user: "65534:65534"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 128m
+  pids_limit: 100
 
 services:
   postgres:
@@ -307,7 +322,8 @@ services:
       # Checks what Razorpay reports. Without it, nothing can be paid online.
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
-    networks: [data, mail-admin, edge]
+      RM__MONITORING__PROMETHEUS_URL: ${PROMETHEUS_URL:-}
+    networks: [data, mail-admin, edge, monitoring]
     ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
     depends_on:
       <<: *data-ready
@@ -317,7 +333,7 @@ services:
     <<: *rust
     command: ["resellermail-provisioning-worker"]
     # `edge` for DNS lookups over HTTPS.
-    networks: [data, mail-admin, edge]
+    networks: [data, mail-admin, edge, monitoring]
     environment:
       <<: [*rust-env, *node02-env]
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
@@ -330,7 +346,7 @@ services:
     <<: *rust
     command: ["resellermail-billing-worker"]
     # `edge` for the API of Razorpay.
-    networks: [data, edge]
+    networks: [data, edge, monitoring]
     environment:
       <<: [*rust-env, *portals-env]
       # Moves money, so no other process gets it.
@@ -345,7 +361,7 @@ services:
     command: ["resellermail-move-worker"]
     profiles: [moves]
     restart: on-failure
-    networks: [data, mail-admin]
+    networks: [data, mail-admin, monitoring]
     environment:
       <<: [*rust-env, *portals-env]
       RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
@@ -356,13 +372,28 @@ services:
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
-    networks: [data, mail-admin]
+    # `edge` for DNS lookups over HTTPS: is an address of ours on a blocklist?
+    networks: [data, mail-admin, edge, monitoring]
     environment:
-      <<: [*rust-env, *node02-env]
+      <<: [*rust-env, *portals-env, *node02-env]
+      # For emails about a blocked mailbox. Not the key that signs sessions.
+      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
       RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_MONITOR_KEY:-}
+      # Proves that a report about sign-ins and sent mail comes from this server.
+      RM__MAIL_NODES__NODE01__EVENT_SECRET: ${STALWART_EVENT_SECRET:-}
+      RM__MAIL_NODES__NODE02__EVENT_SECRET: ${STALWART_NODE02_EVENT_SECRET:-}
+      # Can read and delete complaints and DMARC reports of others, and nothing else.
+      RM__MAIL_NODES__NODE01__REPORTS_KEY: ${STALWART_REPORTS_KEY:-}
+      RM__MAIL_NODES__NODE02__REPORTS_KEY: ${STALWART_NODE02_REPORTS_KEY:-}
+      # Looks at the certificates. In reality at port 993 of the public name.
+      RM__MAIL_NODES__NODE01__CERTIFICATE_ADDRESS: stalwart:993
+      RM__MAIL_NODES__NODE02__CERTIFICATE_ADDRESS: ${STALWART_NODE02_URL:+stalwart2:993}
+      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
+      # Only the Alertmanager knows it as well.
+      RM__MONITORING__ALERTS_SECRET: ${ALERTS_SECRET:-}
   usage-worker:
     <<: *rust
     command: ["resellermail-usage-worker"]
@@ -398,6 +429,7 @@ services:
       MP_ENABLE_CHAOS: "true"
     networks:
       data:
+      monitoring:
       mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.25" }
     ports: ["127.0.0.1:${DEV_MAILPIT_PORT:-8025}:8025"]
     healthcheck:
@@ -535,6 +567,125 @@ services:
     depends_on:
       webmail: { condition: service_healthy }
       usage-worker: { condition: service_healthy }
+
+  prometheus:
+    <<: *monitoring
+    command:
+      - prometheus
+      - --config.file=/etc/monitoring/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Whatever is reached first.
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=${PROMETHEUS_SIZE:-5GB}
+      - --web.listen-address=:9090
+      # For the links in the Alertmanager.
+      - --web.external-url=http://localhost:${DEV_PROMETHEUS_PORT:-9090}
+    mem_limit: 1g
+    volumes:
+      - ../monitoring:/etc/monitoring:ro
+      - ../../.monitoring/prometheus:/etc/generated:ro
+      - prometheus:/prometheus
+    # `mail-admin` for the figures of the mail servers, `monitoring-edge` for the port.
+    networks: [monitoring, mail-admin, monitoring-edge]
+    ports: ["127.0.0.1:${DEV_PROMETHEUS_PORT:-9090}:9090"]
+    healthcheck:
+      test: ["CMD", "promtool", "check", "ready", "--url=http://127.0.0.1:9090"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  alertmanager:
+    <<: *monitoring
+    command:
+      - alertmanager
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # There is one only.
+      - --cluster.listen-address=
+      - --web.external-url=http://localhost:${DEV_ALERTMANAGER_PORT:-9093}
+    volumes:
+      - ../../.monitoring/alertmanager:/etc/alertmanager:ro
+      - ../monitoring/alertmanager:/etc/alarm-messages:ro
+      - alertmanager:/alertmanager
+    # `monitoring-edge` is its way to people.
+    networks: [monitoring, monitoring-edge]
+    ports: ["127.0.0.1:${DEV_ALERTMANAGER_PORT:-9093}:9093"]
+    healthcheck: &listens
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9093"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  # CPU, memory and disks of this machine.
+  node-exporter:
+    <<: *monitoring
+    command:
+      - node_exporter
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.diskstats
+      - --collector.filesystem
+      - --collector.loadavg
+      - --collector.meminfo
+      - --collector.uname
+      - --collector.filesystem.fs-types-include=^(ext[234]|xfs|btrfs|zfs|f2fs)$$
+    volumes: ["/:/host:ro"]
+    networks: [monitoring]
+    healthcheck:
+      <<: *listens
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9100"]
+  # One for each PostgreSQL, with a role that sees statistics only.
+  postgres-exporter: &postgres-exporter
+    <<: *monitoring
+    command:
+      - postgres_exporter
+      - --datasource.uri=postgres:5432/postgres?sslmode=disable
+      - --datasource.user-file=/etc/metrics/user
+      - --datasource.pass-file=/etc/metrics/password
+      - --web.disable-exporter-metrics
+      # It has none, and would complain.
+      - --config.file=/dev/null
+    volumes: ["../../.monitoring/databases/platform:/etc/metrics:ro"]
+    networks: [data, monitoring]
+    healthcheck:
+      <<: *listens
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9187"]
+  mail-postgres-exporter:
+    <<: *postgres-exporter
+    volumes: ["../../.monitoring/databases/node01:/etc/metrics:ro"]
+    networks: [mail-data, monitoring]
+  mail-postgres2-exporter:
+    <<: *postgres-exporter
+    profiles: [monitoring-node02]
+    volumes: ["../../.monitoring/databases/node02:/etc/metrics:ro"]
+    networks: [mail-data2, monitoring]
+  # Charts. The profile is on where the image could be had.
+  grafana:
+    <<: *logging
+    image: docker.io/grafana/grafana:13.4.1
+    profiles: [grafana]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    tmpfs: ["/tmp"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /etc/grafana-password/password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/overview.json
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/etc/dashboards:ro
+      - ../../.monitoring/grafana:/etc/grafana-password:ro
+      - grafana:/var/lib/grafana
+    networks: [monitoring, monitoring-edge]
+    ports: ["127.0.0.1:${DEV_GRAFANA_PORT:-3003}:3000"]
 
   # --- Backups, with `dev-up.sh --backup`. In production the storage is a bought one in
   # another place, whose key cannot destroy older versions of an object.
@@ -719,6 +870,14 @@ networks:
   mail-admin:
     internal: true
     ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.1.0/24" }] }
+  # Prometheus, and whoever it asks. Fixed, because the API believes proxies on the
+  # networks that Docker chooses.
+  monitoring:
+    internal: true
+    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.4.0/24" }] }
+  # Published ports of the monitoring, and the way of the alarms.
+  monitoring-edge:
+    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.5.0/24", gateway: "${DEV_SUBNET:-10.213}.5.1" }] }
   # The published ports of the mail server, and its way to Mailpit.
   mail-edge:
     ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.2.0/24", gateway: "${DEV_SUBNET:-10.213}.2.1" }] }
@@ -747,6 +906,9 @@ volumes:
   webmail-data:
   proxy-config:
   webmail-domains:
+  prometheus:
+  alertmanager:
+  grafana:
   postgres-run:
   mail-postgres-run:
   mail-postgres2-run:

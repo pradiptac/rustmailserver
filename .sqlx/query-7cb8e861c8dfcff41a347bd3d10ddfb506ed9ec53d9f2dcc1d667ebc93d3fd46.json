@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.cases SET updated_at = now(),\n               signs = jsonb_build_object('complaints', (signs->>'complaints')::bigint + 1),\n               severity = CASE WHEN (signs->>'complaints')::bigint >= 2 THEN 'medium' ELSE severity END\n           WHERE customer_id = $1 AND mailbox_id IS NOT DISTINCT FROM $2 AND kind = 'complaint'\n             AND state <> 'closed'\n           RETURNING id, (signs->>'complaints')::bigint AS \"complaints!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "complaints!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7cb8e861c8dfcff41a347bd3d10ddfb506ed9ec53d9f2dcc1d667ebc93d3fd46"
+}

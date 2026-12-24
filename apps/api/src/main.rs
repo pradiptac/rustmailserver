@@ -7,6 +7,7 @@ use resellermail_config::{Environment, Settings};
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::StalwartQueue;
+use resellermail_monitoring::{Monitoring, Prometheus};
 use resellermail_nodes::{Nodes, Queues};
 use resellermail_payments::WebhookSecrets;
 use resellermail_rbac::Db;
@@ -126,6 +127,13 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     );
     let limits = Limits::new(redis.clone())?;
     let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts());
+    if let Some(most) = settings.support.grants_per_day {
+        state = state.with_support_grants_per_day(most);
+    }
+    if let Some(url) = &settings.monitoring.prometheus_url {
+        let prometheus = Prometheus::new(url).context("monitoring.prometheus_url")?;
+        state = state.with_monitoring(Monitoring::new(Db::new(pool.clone()), Some(prometheus)));
+    }
     if !settings.move_nodes.is_empty() {
         bail!("move_nodes is only for the move worker; this process faces the internet");
     }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.cases k SET state = 'closed', closed_at = now(), updated_at = now()\n             WHERE k.id = $1 AND (k.state = 'open' OR (k.state = 'blocked' AND EXISTS (\n                 SELECT 1 FROM mail.mailboxes m\n                 WHERE m.id = k.mailbox_id AND m.status = 'deleted')))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5178a1a5b2916e048710df4fcd51e113473ce186337ffcb5aa88a3812f16491e"
+}

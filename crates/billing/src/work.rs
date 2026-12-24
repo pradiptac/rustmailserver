@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+use resellermail_monitoring::{Finding, report};
 use resellermail_rbac::Db;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -199,6 +200,8 @@ impl Worker {
         )
         .fetch_all(tx.conn())
         .await?;
+        let number = i64::try_from(wrong.len()).unwrap_or(i64::MAX);
+        report(tx.conn(), Finding::WalletsDiffer, number).await?;
         tx.commit().await?;
         for wallet in &wrong {
             tracing::error!(reseller_id = %wallet.reseller_id, balance = wallet.balance_minor,

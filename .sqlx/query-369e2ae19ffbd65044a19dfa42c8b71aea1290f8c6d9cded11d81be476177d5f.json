@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.support_grants\n                 (id, user_id, session_id, customer_id, reason, expires_at)\n             VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "369e2ae19ffbd65044a19dfa42c8b71aea1290f8c6d9cded11d81be476177d5f"
+}

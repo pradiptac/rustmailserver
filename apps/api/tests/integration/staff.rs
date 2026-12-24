@@ -738,12 +738,13 @@ async fn a_change_of_permissions_is_audited_once() {
     let reply = get(&w, &admin, &path).await.expect(200);
     let entries = reply.data().as_array().unwrap();
     let details: Vec<&Value> = entries.iter().rev().map(|entry| &entry["detail"]).collect();
+    let email = &tree.reseller_staff.email;
     assert_eq!(
         details,
         [
-            &json!({"from": [], "to": ["audit:read", "users:manage"]}),
-            &json!({"from": ["audit:read", "users:manage"], "to": ["users:manage"]}),
-            &json!({"from": ["users:manage"], "to": []}),
+            &json!({"email": email, "from": [], "to": ["audit:read", "users:manage"]}),
+            &json!({"email": email, "from": ["audit:read", "users:manage"], "to": ["users:manage"]}),
+            &json!({"email": email, "from": ["users:manage"], "to": []}),
         ]
     );
     for entry in entries {
@@ -1552,13 +1553,14 @@ async fn users_of_one_tenant_are_listed_alone() {
 
     let root = w.sign_in(&platform).await;
     let support = w.sign_in(&support).await;
+    let support = w.opened(&support, tree.customer).await;
     let master = w.sign_in(&tree.master_admin).await;
     let reseller = w.sign_in(&tree.reseller_admin).await;
     let customer = w.sign_in(&tree.customer_admin).await;
     // Each caller and the first tenant of the list above that they reach.
     for (token, first) in [
         (&root, 0),
-        (&support, 0),
+        (&support, 2),
         (&master, 0),
         (&reseller, 1),
         (&customer, 2),

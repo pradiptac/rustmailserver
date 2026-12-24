@@ -13,9 +13,10 @@ use crate::{
     AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
     CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineAccount,
     EngineDomain, EngineDomainId, EngineForwarder, EngineForwarderId, ForwarderRequest, MailEngine,
-    MailError, Provisioned, TwoStep,
-    client::{JmapClient, ignore_missing},
+    MailError, Provisioned, QueuedMessageId, TwoStep,
+    client::{JmapClient, SetResponse, ignore_missing},
     dns,
+    queue::BATCH,
 };
 
 const ACCOUNT_PROPERTIES: [&str; 8] = [
@@ -800,6 +801,43 @@ impl MailEngine for StalwartEngine {
         self.client
             .update("Account", &account.id, Value::Object(patch))
             .await
+    }
+
+    async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError> {
+        // Without a property that the filter knows, the server answers with everything.
+        if !sender.contains('@') {
+            return Err(MailError::Protocol("not the address of a sender".into()));
+        }
+        let filter = json!({"returnPath": sender});
+        let found = self
+            .client
+            .query_all("QueuedMessage", filter, BATCH)
+            .await?;
+        found
+            .iter()
+            .map(|id| {
+                QueuedMessageId::parse(id)
+                    .ok_or_else(|| MailError::Protocol("unknown form of a queue ID".into()))
+            })
+            .collect()
+    }
+
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError> {
+        let mut problem = Ok(());
+        for messages in messages.chunks(BATCH) {
+            let ids: Vec<&str> = messages.iter().map(QueuedMessageId::as_str).collect();
+            let response: SetResponse = self
+                .client
+                .call("x:QueuedMessage/set", json!({"destroy": ids}))
+                .await?;
+            for refused in response.not_destroyed.into_values() {
+                match MailError::from(refused) {
+                    MailError::NotFound => {}
+                    error => problem = Err(error),
+                }
+            }
+        }
+        problem
     }
 
     async fn delete_account(

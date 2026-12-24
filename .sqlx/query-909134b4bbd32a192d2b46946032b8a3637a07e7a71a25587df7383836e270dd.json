@@ -1,0 +1,239 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT k.id, k.kind, k.state, k.severity, k.customer_id, c.name AS customer,\n               c.reseller_id, c.status AS customer_status, c.suspension_reason AS customer_reason,\n               k.mailbox_id, m.local_part || '@' || d.name AS address,\n               m.status = 'deleted' AS deleted,\n               m.sending_blocked_at AS \"sending_blocked_at?\",\n               coalesce(m.password_changed_at > m.sending_blocked_at, false)\n                   AS \"password_changed!\",\n               k.signs AS \"signs: Json<BTreeMap<String, i64>>\", k.platform_only, k.opened_at,\n               k.updated_at, k.closed_at\n        FROM abuse.cases k\n        JOIN customer.customers c ON c.id = k.customer_id\n        LEFT JOIN mail.mailboxes m ON m.id = k.mailbox_id\n        LEFT JOIN mail.domains d ON d.id = m.domain_id\n        WHERE ($1 OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                       WHERE ancestor_id = $2))\n          AND ($3::uuid IS NULL OR k.id = $3)\n          AND ($4::text IS NULL OR k.state = $4)\n          AND ($5::text IS NULL OR k.kind = $5)\n          AND ($6::uuid IS NULL OR k.customer_id = $6)\n          AND ($7::uuid IS NULL OR c.reseller_id IN (\n                  SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $7))\n          AND ($8::uuid IS NULL OR k.mailbox_id = $8)\n          AND ($9::uuid IS NULL OR k.id < $9)\n          AND ($11::text IS NULL OR k.severity = $11)\n        ORDER BY k.id DESC LIMIT $10\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "customer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reseller_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "customer_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "customer_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "suspension_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "address",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "deleted",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "sending_blocked_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "sending_blocked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "password_changed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "signs: Json<BTreeMap<String, i64>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "signs"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "platform_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "platform_only"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "closed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      null,
+      null,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "909134b4bbd32a192d2b46946032b8a3637a07e7a71a25587df7383836e270dd"
+}

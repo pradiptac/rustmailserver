@@ -31,7 +31,7 @@ pub(crate) const CLOSED_MINUTES: i32 = 60;
 /// How long the copy at the source is kept.
 pub(crate) const KEEP_DAYS: i32 = 7;
 /// Without a sign of life for this long, a worker counts as stopped.
-pub(crate) const SILENCE_SECONDS: f64 = 120.0;
+pub const SILENCE_SECONDS: f64 = 120.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MoveError {

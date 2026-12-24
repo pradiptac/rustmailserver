@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),\n                 urgent = true, next_run_at = now(),\n                 remove_two_step = remove_two_step OR $3\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e327503205a695212efb7ede6e11c663ab92e913e16621d1c44b6ad65600eaa"
+}

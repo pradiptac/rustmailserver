@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.blocklist_states SET ended_at = now()\n             WHERE ended_at IS NULL AND mail_node_id = $1 AND address = $2 AND list = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Inet",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a992a70e2a0fb1b057835f2cfe483325bbbb7ba7218b4c3b9d4510f486f48b60"
+}

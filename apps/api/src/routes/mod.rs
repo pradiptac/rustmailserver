@@ -1,6 +1,7 @@
 //! Handlers. Each is registered through its OpenAPI description, so an
 //! endpoint that is missing from the contract cannot exist.
 
+mod abuse;
 mod account;
 mod aliases;
 mod api_keys;
@@ -18,13 +19,16 @@ mod mail_moves;
 mod mail_names;
 mod mail_nodes;
 mod mailboxes;
+mod monitoring;
 mod payments;
 mod plans;
 mod prices;
 mod resellers;
 mod subscriptions;
 mod summary;
+mod support;
 mod tax_settings;
+mod usage;
 mod users;
 mod wallets;
 mod webhooks;
@@ -114,6 +118,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(payments::refund))
         .routes(routes!(payments::requests))
         .routes(routes!(payments::request))
+        .merge(abuse::router())
         .merge(webhooks::router())
         .merge(brands::router())
         .routes(routes!(plans::list, plans::create))
@@ -133,6 +138,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(backups::servers))
         .routes(routes!(backups::jobs))
         .routes(routes!(mail_names::list))
+        .routes(routes!(monitoring::alerts))
+        .routes(routes!(monitoring::figures))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(
             mail_nodes::get,
@@ -160,4 +167,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(invoices::pdf))
         .routes(routes!(invoices::charges))
         .routes(routes!(credit_notes::issue))
+        .routes(routes!(support::customers))
+        .routes(routes!(support::resellers))
+        .routes(routes!(support::list, support::open))
+        .routes(routes!(support::end))
+        .routes(routes!(usage::list))
+        .routes(routes!(usage::export))
+        .routes(routes!(usage::customer))
 }

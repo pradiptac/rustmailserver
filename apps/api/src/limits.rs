@@ -44,6 +44,12 @@ pub const MAILBOX_CHANGE: Limit = Limit {
     fail_open: true,
     ..limit("mailbox-change", 600, 3600)
 };
+/// Blocks of sending and cases of abuse, per user. Blocking must also be possible
+/// without Redis.
+pub const ABUSE: Limit = Limit {
+    fail_open: true,
+    ..limit("abuse", 300, 3600)
+};
 /// New passwords of mailboxes per user. Each is hashed.
 pub const MAILBOX_PASSWORD: Limit = limit("mailbox-password", 60, 3600);
 /// Each hashes up to 200 passwords.
@@ -88,6 +94,8 @@ pub const SUMMARY: Limit = Limit {
     fail_open: true,
     ..limit("summary", 60, 60)
 };
+/// Files with the usage of all tenants, per user: read up to 400 days of each.
+pub const EXPORT: Limit = limit("export", 20, 3600);
 /// The limit for a list, which can also be searched.
 pub fn reading(search: Option<&str>) -> Limit {
     if search.is_some_and(|text| !text.is_empty()) {
@@ -101,6 +109,8 @@ pub const BRAND: Limit = Limit {
     fail_open: true,
     ..limit("brand", 600, 60)
 };
+/// Opening customers for support, per user, also for those without a daily limit.
+pub const SUPPORT: Limit = limit("support", 60, 3600);
 /// Changes of brands and support contacts, per user.
 pub const BRANDING: Limit = limit("branding", 60, 3600);
 /// Asking whether an address is free, per user. Keeps people from listing all.

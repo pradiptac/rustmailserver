@@ -58,7 +58,7 @@ fn because(reason: &str) -> Value {
 }
 
 /// Publishes all records, so that mailboxes may send.
-async fn publish(w: &World, token: &str, domain: &str) {
+pub async fn publish(w: &World, token: &str, domain: &str) {
     for record in read(w, token, domain).await["records"].as_array().unwrap() {
         w.internet.publish(record);
     }

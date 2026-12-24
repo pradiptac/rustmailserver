@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tenant.usage_daily AS u\n             (customer_id, day, domains, mailboxes, storage_used_bytes, storage_booked_bytes)\n         SELECT c.id, billing.today(), coalesce(d.count, 0), coalesce(m.count, 0),\n                coalesce(m.used, 0), coalesce(m.booked, 0)\n         FROM customer.customers c\n         LEFT JOIN (SELECT customer_id, count(*)::integer AS count FROM mail.domains\n                    WHERE status <> 'deleted' GROUP BY 1) d ON d.customer_id = c.id\n         LEFT JOIN (SELECT customer_id, count(*)::integer AS count,\n                           sum(coalesce(used_bytes, 0))::bigint AS used,\n                           sum(quota_bytes)::bigint AS booked\n                    FROM mail.mailboxes WHERE status <> 'deleted' GROUP BY 1) m\n             ON m.customer_id = c.id\n         WHERE c.status <> 'closed' OR d.count > 0 OR m.count > 0\n         ON CONFLICT (customer_id, day) DO UPDATE SET\n             domains = excluded.domains, mailboxes = excluded.mailboxes,\n             storage_used_bytes = excluded.storage_used_bytes,\n             storage_booked_bytes = excluded.storage_booked_bytes\n         WHERE (u.domains, u.mailboxes, u.storage_used_bytes, u.storage_booked_bytes)\n             IS DISTINCT FROM (excluded.domains, excluded.mailboxes,\n                               excluded.storage_used_bytes, excluded.storage_booked_bytes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2b8c30fe66d13f74e64ac6872a1521d19e4e0abc91584c523286a9cf2cf7c6a3"
+}

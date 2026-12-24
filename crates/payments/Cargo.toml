@@ -17,6 +17,7 @@ resellermail-auth.workspace = true
 resellermail-billing.workspace = true
 resellermail-core.workspace = true
 resellermail-crypto.workspace = true
+resellermail-monitoring.workspace = true
 resellermail-notifications.workspace = true
 resellermail-rbac.workspace = true
 resellermail-tenants.workspace = true

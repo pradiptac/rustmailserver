@@ -10,6 +10,344 @@
     "version": "0.8.0"
   },
   "paths": {
+    "/api/v1/abuse-cases": {
+      "get": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Cases of abuse in your scope, newest first. Customers have no access.",
+        "operationId": "get_abuse_cases",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AbuseCaseState"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AbuseCaseKind"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AbuseSeverity"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mailbox",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_AbuseCase"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/abuse-cases/{id}": {
+      "get": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "A case with its history and the figures of the mailbox.",
+        "operationId": "get_abuse_cases_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbuseCaseDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Add a note to a case, or decide who can end the block.",
+        "operationId": "patch_abuse_cases_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeAbuseCase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbuseCaseDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/abuse-cases/{id}/close": {
+      "post": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Close a case that needs nothing more.",
+        "description": "What was counted until now opens no new one. The case of a blocked mailbox ends when\nthe mailbox is allowed to send again.",
+        "operationId": "post_abuse_cases_id_close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseAbuseCase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbuseCaseDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/aliases": {
       "get": {
         "tags": [
@@ -1081,6 +1419,44 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/blocklists": {
+      "get": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "What blocklists say about the addresses of the mail servers.",
+        "description": "What is true now comes first, then what was. Always one page. Only for the platform.",
+        "operationId": "get_blocklists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_BlocklistEntry"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -2461,6 +2837,113 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "Domains, mailboxes and storage of one customer in the past, also of a closed one.",
+        "operationId": "get_customers_id_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, in Indian time. 30 days or 12 months before the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TenantUsage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains": {
       "get": {
         "tags": [
@@ -3006,6 +3489,64 @@
             }
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/domains/{id}/dmarc": {
+      "get": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "What other mail providers report about mail with this domain as its sender.",
+        "description": "The last 90 days, oldest first, as one page. Anybody can send such reports, so the\nfigures are a hint.",
+        "operationId": "get_domains_id_dmarc",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_DmarcDay"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -5939,6 +6480,218 @@
         ]
       }
     },
+    "/api/v1/mailboxes/{id}/sending": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "How much a mailbox sent: the last 24 hours, and the last 30 days.",
+        "operationId": "get_mailboxes_id_sending",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Sending"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/sending-block": {
+      "post": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Stop a mailbox from sending, because somebody else may be using it.",
+        "description": "Mail still arrives and can be read. App passwords end, and waiting mail is cancelled.\nThe administrators of the customer and of its reseller get an email.",
+        "operationId": "post_mailboxes_id_sending_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockSending"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbuseCaseDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Allow a mailbox to send again and close its case.",
+        "description": "Only after it got a new password. If the platform has kept the decision for itself, or\nat the third block within 30 days, only the platform can do it.",
+        "operationId": "delete_mailboxes_id_sending_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "description": "For the history of the case, up to 2000 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/mailboxes/{id}/suspend": {
       "post": {
         "tags": [
@@ -6836,6 +7589,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_OwnTenant"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/monitoring/figures": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The most important figures of the platform, for small charts.",
+        "description": "Without monitoring, or while it does not answer, `available` is `false` and\neverything else works as usual.",
+        "operationId": "get_monitoring_figures",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "24 hours if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Figures"
                 }
               }
             }
@@ -8398,6 +9229,122 @@
         ]
       }
     },
+    "/api/v1/service-alerts": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Alarms of the platform and its servers: open ones first, then the newest.",
+        "description": "This is the history. People are told by email and Telegram, also while the\nplatform is down. Alarms are kept for a year.",
+        "operationId": "get_service_alerts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`open` or `over`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "over"
+              ]
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "urgent",
+                "important"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "For example `MailServerDown`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_ServiceAlert"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/subdomains": {
       "get": {
         "tags": [
@@ -9122,6 +10069,402 @@
         ]
       }
     },
+    "/api/v1/support-grants": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "Support access that was opened, newest first: your own, or all for administrators of\nthe platform.",
+        "operationId": "get_support_grants",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportGrant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "support"
+        ],
+        "summary": "Look at one customer for an hour, without changing anything.",
+        "description": "Send the `id` as `X-Support-Grant` with each request about this customer. The answers\nare then those that a person of the customer gets. It ends with your session, with a\nnew password, and when the customer is closed.",
+        "operationId": "post_support_grants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSupport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SupportGrant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Closed, or enough for today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support-grants/{id}": {
+      "delete": {
+        "tags": [
+          "support"
+        ],
+        "summary": "End support access before the hour is over: your own, or as an administrator of the\nplatform that of anybody.",
+        "operationId": "delete_support_grants_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/customers": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "The names of all customers, newest first, for support staff.",
+        "operationId": "get_support_customers",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only those directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportName"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/resellers": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "The names of all resellers, newest first, for support staff.",
+        "operationId": "get_support_resellers",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only those directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportName"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/tax-settings": {
       "get": {
         "tags": [
@@ -9204,6 +10547,278 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "Domains, mailboxes and storage in the past, tenants newest first.",
+        "description": "The figures of a month are those of its last recorded day. The platform also gets an\nentry without an `id` on the first page: the customers directly under it.",
+        "operationId": "get_usage",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, for example `2027-01-31`, in Indian time. 30 days or 12 months\nbefore the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "description": "One entry for each day, which is the default, or each month.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "description": "Resellers with the sum of the customers directly under each, or customers. The\ndefault is resellers for the platform and customers for resellers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resellers",
+                "customers"
+              ]
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only this reseller, or the customers directly under it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_TenantUsage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/usage/export": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "The same for all tenants as a CSV file of at most 100,000 lines.",
+        "description": "A name that a spreadsheet would run as a formula gets an apostrophe in front.",
+        "operationId": "get_usage_export",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, in Indian time. 30 days or 12 months before the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resellers",
+                "customers"
+              ]
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only this reseller, or the customers directly under it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -10651,6 +12266,263 @@
   },
   "components": {
     "schemas": {
+      "AbuseCase": {
+        "type": "object",
+        "description": "Something looks wrong with a mailbox, or with a customer as a whole.",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "severity",
+          "customer",
+          "signs",
+          "platform_only",
+          "opened_at",
+          "updated_at"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/AbuseCaseCustomer"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AbuseCaseKind"
+          },
+          "mailbox": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AbuseCaseMailbox",
+                "description": "Absent: the customer as a whole."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "platform_only": {
+            "type": "boolean",
+            "description": "Only the platform ends the block."
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AbuseSeverity"
+          },
+          "signs": {
+            "type": "object",
+            "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "$ref": "#/components/schemas/AbuseCaseState"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AbuseCaseCustomer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent: a customer of the platform itself."
+          },
+          "status": {
+            "type": "string",
+            "description": "As in the customer itself. If all of its mail is abuse, suspend it there with the\nreason `abuse`."
+          },
+          "suspension_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AbuseCaseDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AbuseCase"
+          },
+          {
+            "type": "object",
+            "required": [
+              "history",
+              "hours",
+              "networks"
+            ],
+            "properties": {
+              "history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AbuseCaseEvent"
+                },
+                "description": "Oldest first."
+              },
+              "hours": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SendingHour"
+                },
+                "description": "Of the mailbox, for the last three days. Hours without anything are absent."
+              },
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Networks (`/24` or `/48`) from which mail programs signed in within the last three\ndays, the latest first. Sign-ins to the webmail are not known."
+              }
+            }
+          }
+        ]
+      },
+      "AbuseCaseEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "automatic"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Nobody did it: the platform decided by the figures."
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent if it is somebody outside your scope, such as the platform."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`opened`, `sign`, `blocked`, `unblocked`, `note`, `platform_only`, `complaint` or\n`closed`."
+          },
+          "signs": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AbuseCaseKind": {
+        "type": "string",
+        "enum": [
+          "sending",
+          "complaint"
+        ]
+      },
+      "AbuseCaseMailbox": {
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "deleted",
+          "password_changed"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "It was destroyed. The case can be closed; a new mailbox with the same address\nbegins blocked."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "password_changed": {
+            "type": "boolean",
+            "description": "It has a new password since then. Without one the block cannot be ended."
+          },
+          "sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Absent if it may send."
+          }
+        }
+      },
+      "AbuseCaseState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "blocked",
+          "closed"
+        ]
+      },
+      "AbuseSeverity": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
       "AddDomain": {
         "type": "object",
         "required": [
@@ -10765,6 +12637,13 @@
         "enum": [
           "payment",
           "correction"
+        ]
+      },
+      "AlertSeverity": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "important"
         ]
       },
       "Alias": {
@@ -10884,6 +12763,53 @@
             "type": "string",
             "format": "uuid",
             "description": "Whom the key acts for."
+          }
+        }
+      },
+      "ApiResponse_AbuseCaseDetail": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AbuseCase"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "history",
+                  "hours",
+                  "networks"
+                ],
+                "properties": {
+                  "history": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/AbuseCaseEvent"
+                    },
+                    "description": "Oldest first."
+                  },
+                  "hours": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/SendingHour"
+                    },
+                    "description": "Of the mailbox, for the last three days. Hours without anything are absent."
+                  },
+                  "networks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Networks (`/24` or `/48`) from which mail programs signed in within the last three\ndays, the latest first. Sign-ins to the webmail are not known."
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -11390,6 +13316,52 @@
                     "type": "null"
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Figures": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Values for small charts, each with the same times.",
+            "required": [
+              "available",
+              "range",
+              "from",
+              "step_seconds",
+              "figures"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "`false`: there is no Prometheus, or it does not answer. `figures` is then empty."
+              },
+              "figures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Figure"
+                },
+                "description": "Always the same ones in the same order."
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Time of the first value of every line."
+              },
+              "range": {
+                "$ref": "#/components/schemas/FigureRange"
+              },
+              "step_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Between two values."
               }
             }
           }
@@ -11906,6 +13878,17 @@
               "quota_bytes": {
                 "type": "integer",
                 "format": "int64"
+              },
+              "sending_block": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SendingBlock",
+                    "description": "Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`\nsays, neither mail programs nor the webmail can send."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "status": {
                 "$ref": "#/components/schemas/MailboxStatus"
@@ -12953,6 +14936,39 @@
           }
         }
       },
+      "ApiResponse_Sending": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What a mailbox sent. Counted from the reports of the mail server, a few seconds late.",
+            "required": [
+              "hours",
+              "days"
+            ],
+            "properties": {
+              "days": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SendingDay"
+                },
+                "description": "The last 30 days, oldest first. Days without anything are absent."
+              },
+              "hours": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SendingHour"
+                },
+                "description": "The last 24 hours, oldest first. Hours without anything are absent."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_SignIn": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -13147,6 +15163,77 @@
           }
         }
       },
+      "ApiResponse_SupportGrant": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "One customer, opened for support.",
+            "required": [
+              "id",
+              "customer",
+              "customer_name",
+              "reason",
+              "user",
+              "open",
+              "created_at",
+              "expires_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When it was ended earlier."
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Send it as `X-Support-Grant` with every request about this customer."
+              },
+              "open": {
+                "type": "boolean",
+                "description": "Still works, for the session that opened it."
+              },
+              "reason": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "user_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absent for your own, because support staff see no other users."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_TaxSettings": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -13211,6 +15298,58 @@
                 "type": "string",
                 "format": "date",
                 "description": "First day in India on which they apply."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_TenantUsage": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "usage"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Reseller or customer. Absent for the customers directly under the platform."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reseller": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The reseller above, if it is in your scope."
+              },
+              "reseller_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "usage": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UsagePoint"
+                },
+                "description": "Oldest first. Periods without a record are missing."
               }
             }
           }
@@ -13691,7 +15830,7 @@
               "string",
               "null"
             ],
-            "description": "Like `actor_email`."
+            "description": "Like `actor_email`. \"Support\" for support access of somebody outside."
           },
           "actor_user_id": {
             "type": [
@@ -13976,6 +16115,87 @@
           "none"
         ]
       },
+      "BlockSending": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "platform_only": {
+            "type": "boolean",
+            "description": "Only the platform can end the block. Only the platform can ask for that."
+          },
+          "reason": {
+            "type": "string",
+            "description": "For the history of the case, 1 to 2000 characters. The customer does not see it."
+          }
+        }
+      },
+      "BlocklistEntry": {
+        "type": "object",
+        "description": "An answer that is true now, or was until `ended_at`.",
+        "required": [
+          "id",
+          "node",
+          "address",
+          "list",
+          "state",
+          "codes",
+          "since",
+          "checked_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The last answer that said so."
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The answers of a list that has the address. They say why; see the page of the list."
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string",
+            "description": "Name of the mail server."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BlocklistState"
+          }
+        }
+      },
+      "BlocklistState": {
+        "type": "string",
+        "description": "What a list says about an address of a mail server.",
+        "enum": [
+          "clean",
+          "listed",
+          "unknown"
+        ]
+      },
       "BrandBlock": {
         "type": "object",
         "required": [
@@ -14148,6 +16368,25 @@
             }
           }
         ]
+      },
+      "ChangeAbuseCase": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Added to the history, 1 to 2000 characters. Whoever sees the case sees it."
+          },
+          "platform_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether only the platform can end the block. Only the platform decides that."
+          }
+        }
       },
       "ChangeContact": {
         "type": "object",
@@ -14447,6 +16686,18 @@
             ],
             "format": "uuid",
             "description": "A mail server, or `null` to leave the choice to the platform. Must be\npresent."
+          }
+        }
+      },
+      "CloseAbuseCase": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What you found out, 1 to 2000 characters."
           }
         }
       },
@@ -15052,6 +17303,41 @@
           "credit",
           "debit"
         ]
+      },
+      "DmarcDay": {
+        "type": "object",
+        "description": "What other mail providers report about mail with a domain as its sender.",
+        "required": [
+          "day",
+          "ours",
+          "ours_failed",
+          "others",
+          "others_failed"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "others": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From elsewhere: other services of the customer, or forgeries."
+          },
+          "others_failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages from our mail servers, and how many of them failed the check."
+          },
+          "ours_failed": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Document": {
         "type": "object",
@@ -15718,6 +18004,113 @@
           "INTERNAL"
         ]
       },
+      "Figure": {
+        "type": "object",
+        "required": [
+          "name",
+          "unit"
+        ],
+        "properties": {
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FigureLine"
+            },
+            "description": "Absent: this one could not be read. Empty: nothing was measured."
+          },
+          "name": {
+            "type": "string",
+            "description": "For example `mail_queue`."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/FigureUnit"
+          }
+        }
+      },
+      "FigureLine": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mail server, host or database. Absent if there is only one line."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "`null` where nothing was measured."
+          }
+        }
+      },
+      "FigureRange": {
+        "type": "string",
+        "enum": [
+          "24h",
+          "7d",
+          "30d"
+        ]
+      },
+      "FigureUnit": {
+        "type": "string",
+        "enum": [
+          "messages",
+          "messages_per_hour",
+          "attempts_per_hour",
+          "percent",
+          "requests_per_minute"
+        ]
+      },
+      "Figures": {
+        "type": "object",
+        "description": "Values for small charts, each with the same times.",
+        "required": [
+          "available",
+          "range",
+          "from",
+          "step_seconds",
+          "figures"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "`false`: there is no Prometheus, or it does not answer. `figures` is then empty."
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Figure"
+            },
+            "description": "Always the same ones in the same order."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the first value of every line."
+          },
+          "range": {
+            "$ref": "#/components/schemas/FigureRange"
+          },
+          "step_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Between two values."
+          }
+        }
+      },
       "ForgotPassword": {
         "type": "object",
         "required": [
@@ -16030,6 +18423,96 @@
           }
         }
       },
+      "ListResponse_AbuseCase": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Something looks wrong with a mailbox, or with a customer as a whole.",
+              "required": [
+                "id",
+                "kind",
+                "state",
+                "severity",
+                "customer",
+                "signs",
+                "platform_only",
+                "opened_at",
+                "updated_at"
+              ],
+              "properties": {
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "customer": {
+                  "$ref": "#/components/schemas/AbuseCaseCustomer"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/AbuseCaseKind"
+                },
+                "mailbox": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AbuseCaseMailbox",
+                      "description": "Absent: the customer as a whole."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "opened_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "platform_only": {
+                  "type": "boolean",
+                  "description": "Only the platform ends the block."
+                },
+                "severity": {
+                  "$ref": "#/components/schemas/AbuseSeverity"
+                },
+                "signs": {
+                  "type": "object",
+                  "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any.",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "state": {
+                  "$ref": "#/components/schemas/AbuseCaseState"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_Alias": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -16207,7 +18690,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "Like `actor_email`."
+                  "description": "Like `actor_email`. \"Support\" for support access of somebody outside."
                 },
                 "actor_user_id": {
                   "type": [
@@ -16459,6 +18942,78 @@
           }
         }
       },
+      "ListResponse_BlocklistEntry": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An answer that is true now, or was until `ended_at`.",
+              "required": [
+                "id",
+                "node",
+                "address",
+                "list",
+                "state",
+                "codes",
+                "since",
+                "checked_at"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "checked_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "The last answer that said so."
+                },
+                "codes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The answers of a list that has the address. They say why; see the page of the list."
+                },
+                "ended_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "list": {
+                  "type": "string"
+                },
+                "node": {
+                  "type": "string",
+                  "description": "Name of the mail server."
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/BlocklistState"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_Customer": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -16544,6 +19099,57 @@
                       "type": "null"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_DmarcDay": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "What other mail providers report about mail with a domain as its sender.",
+              "required": [
+                "day",
+                "ours",
+                "ours_failed",
+                "others",
+                "others_failed"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "others": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "From elsewhere: other services of the customer, or forgeries."
+                },
+                "others_failed": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "ours": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Messages from our mail servers, and how many of them failed the check."
+                },
+                "ours_failed": {
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
@@ -17402,6 +20008,17 @@
                   "type": "integer",
                   "format": "int64"
                 },
+                "sending_block": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SendingBlock",
+                      "description": "Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`\nsays, neither mail programs nor the webmail can send."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "status": {
                   "$ref": "#/components/schemas/MailboxStatus"
                 },
@@ -17894,6 +20511,82 @@
           }
         }
       },
+      "ListResponse_ServiceAlert": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "severity",
+                "summary",
+                "action",
+                "labels",
+                "started_at",
+                "end_unknown"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "What to do first."
+                },
+                "end_unknown": {
+                  "type": "boolean",
+                  "description": "Nobody reported the end. `resolved_at` is then the last time that it was on."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "What it is about, for example `{\"node\": \"node01\"}`.",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "name": {
+                  "type": "string",
+                  "description": "For example `MailServerDown`."
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Absent while it is open."
+                },
+                "severity": {
+                  "$ref": "#/components/schemas/AlertSeverity"
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "What is wrong, in one sentence."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_Statement": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -18133,6 +20826,135 @@
           }
         }
       },
+      "ListResponse_SupportGrant": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One customer, opened for support.",
+              "required": [
+                "id",
+                "customer",
+                "customer_name",
+                "reason",
+                "user",
+                "open",
+                "created_at",
+                "expires_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "ended_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When it was ended earlier."
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Send it as `X-Support-Grant` with every request about this customer."
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "Still works, for the session that opened it."
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "user_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Absent for your own, because support staff see no other users."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_SupportName": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A reseller or customer, and nothing but its name.",
+              "required": [
+                "id",
+                "name",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "reseller": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The reseller above. Absent below the platform."
+                },
+                "reseller_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/TenantStatus"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_TaxSettings": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -18200,6 +21022,65 @@
                   "type": "string",
                   "format": "date",
                   "description": "First day in India on which they apply."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_TenantUsage": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "usage"
+              ],
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Reseller or customer. Absent for the customers directly under the platform."
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reseller": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The reseller above, if it is in your scope."
+                },
+                "reseller_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "usage": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UsagePoint"
+                  },
+                  "description": "Oldest first. Periods without a record are missing."
                 }
               }
             }
@@ -19506,6 +22387,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "sending_block": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SendingBlock",
+                "description": "Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`\nsays, neither mail programs nor the webmail can send."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MailboxStatus"
           },
@@ -19925,6 +22817,23 @@
           }
         }
       },
+      "OpenSupport": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "reason"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "description": "10 to 500 characters. The customer and its resellers can read it."
+          }
+        }
+      },
       "Order": {
         "allOf": [
           {
@@ -20339,12 +23248,16 @@
           "mail-nodes:read",
           "mail-nodes:manage",
           "mail-queue:manage",
+          "monitoring:read",
           "billing:read",
           "billing:manage",
           "plans:manage",
           "wallets:manage",
           "api-keys:manage",
           "branding:manage",
+          "abuse:read",
+          "abuse:manage",
+          "support:access",
           "backups:read"
         ]
       },
@@ -20967,6 +23880,202 @@
               "$ref": "#/components/schemas/TenantHit"
             },
             "description": "Without your own."
+          }
+        }
+      },
+      "Sending": {
+        "type": "object",
+        "description": "What a mailbox sent. Counted from the reports of the mail server, a few seconds late.",
+        "required": [
+          "hours",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SendingDay"
+            },
+            "description": "The last 30 days, oldest first. Days without anything are absent."
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SendingHour"
+            },
+            "description": "The last 24 hours, oldest first. Hours without anything are absent."
+          }
+        }
+      },
+      "SendingBlock": {
+        "type": "object",
+        "required": [
+          "since",
+          "password_changed",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What happened and what to do, for whoever manages the mailbox."
+          },
+          "password_changed": {
+            "type": "boolean",
+            "description": "It has a new password since then. Without one the block cannot be ended."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SendingCounts": {
+        "type": "object",
+        "required": [
+          "messages",
+          "recipients",
+          "recipients_elsewhere",
+          "refused",
+          "unknown",
+          "limit_reached",
+          "sign_ins",
+          "failed_sign_ins"
+        ],
+        "properties": {
+          "failed_sign_ins": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limit_reached": {
+            "type": "boolean",
+            "description": "The mail server said that a limit is reached. Not known for the webmail."
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipients": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipients_elsewhere": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of these, outside the platform."
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The receiving servers refused them for good."
+          },
+          "sign_ins": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unknown": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Addresses in domains of the platform that do not exist. Not known for the webmail."
+          }
+        }
+      },
+      "SendingDay": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SendingCounts"
+          },
+          {
+            "type": "object",
+            "required": [
+              "day"
+            ],
+            "properties": {
+              "day": {
+                "type": "string",
+                "format": "date",
+                "description": "In UTC."
+              }
+            }
+          }
+        ]
+      },
+      "SendingHour": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SendingCounts"
+          },
+          {
+            "type": "object",
+            "required": [
+              "start"
+            ],
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "description": "What a mailbox did in an hour."
+      },
+      "ServiceAlert": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "severity",
+          "summary",
+          "action",
+          "labels",
+          "started_at",
+          "end_unknown"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do first."
+          },
+          "end_unknown": {
+            "type": "boolean",
+            "description": "Nobody reported the end. `resolved_at` is then the last time that it was on."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "labels": {
+            "type": "object",
+            "description": "What it is about, for example `{\"node\": \"node01\"}`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "For example `MailServerDown`."
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Absent while it is open."
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertSeverity"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What is wrong, in one sentence."
           }
         }
       },
@@ -21618,6 +24727,103 @@
           }
         }
       },
+      "SupportGrant": {
+        "type": "object",
+        "description": "One customer, opened for support.",
+        "required": [
+          "id",
+          "customer",
+          "customer_name",
+          "reason",
+          "user",
+          "open",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was ended earlier."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Send it as `X-Support-Grant` with every request about this customer."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Still works, for the session that opened it."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for your own, because support staff see no other users."
+          }
+        }
+      },
+      "SupportName": {
+        "type": "object",
+        "description": "A reseller or customer, and nothing but its name.",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reseller above. Absent below the platform."
+          },
+          "reseller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantStatus"
+          }
+        }
+      },
       "SupportSeller": {
         "type": "object",
         "description": "Whom somebody can ask.",
@@ -21774,6 +24980,49 @@
           "closed"
         ]
       },
+      "TenantUsage": {
+        "type": "object",
+        "required": [
+          "usage"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Reseller or customer. Absent for the customers directly under the platform."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reseller above, if it is in your scope."
+          },
+          "reseller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsagePoint"
+            },
+            "description": "Oldest first. Periods without a record are missing."
+          }
+        }
+      },
       "TopUp": {
         "type": "object",
         "required": [
@@ -21905,6 +25154,54 @@
             ],
             "format": "date-time",
             "description": "Oldest check among the mailboxes: the used storage is at least as new."
+          },
+          "storage_used_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UsagePoint": {
+        "type": "object",
+        "required": [
+          "period",
+          "day",
+          "domains",
+          "mailboxes",
+          "storage_used_bytes",
+          "storage_booked_bytes"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The day that the figures are from: of a month the last one that was recorded."
+          },
+          "domains": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages_sent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In the whole period, counted when a day is over. Absent if nobody counted."
+          },
+          "period": {
+            "type": "string",
+            "format": "date",
+            "description": "The day, or the first day of the month."
+          },
+          "storage_booked_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of what the mailboxes may use."
           },
           "storage_used_bytes": {
             "type": "integer",

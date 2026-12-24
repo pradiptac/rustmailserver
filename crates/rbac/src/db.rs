@@ -1,4 +1,4 @@
-use resellermail_core::{ApiKeyId, CustomerId, ResellerId};
+use resellermail_core::{ApiKeyId, CustomerId, ResellerId, UserId};
 use resellermail_database::PgPool;
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -9,6 +9,8 @@ use crate::Tenant;
 pub struct Scope {
     reach: Reach,
     api_key: Option<ApiKeyId>,
+    /// The database refuses every change.
+    read_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +19,8 @@ enum Reach {
     /// A reseller, everything below it and all their customers.
     Reseller(ResellerId),
     Customer(CustomerId),
+    /// The names of resellers and customers, and what this user opened.
+    Names(UserId),
 }
 
 /// The scope as query parameters. Bind all three in
@@ -35,7 +39,33 @@ impl Scope {
             Tenant::Master(id) | Tenant::Reseller(id) => Reach::Reseller(id),
             Tenant::Customer(id) => Reach::Customer(id),
         };
-        Self { reach, api_key }
+        Self {
+            reach,
+            api_key,
+            read_only: false,
+        }
+    }
+
+    pub(crate) const fn names(user: UserId) -> Self {
+        Self {
+            reach: Reach::Names(user),
+            api_key: None,
+            read_only: true,
+        }
+    }
+
+    pub(crate) const fn opened(customer: CustomerId) -> Self {
+        Self {
+            reach: Reach::Customer(customer),
+            api_key: None,
+            read_only: true,
+        }
+    }
+
+    /// Whether the names of all resellers and customers are visible. Only names:
+    /// [`Self::filter`] stays empty for support staff.
+    pub const fn sees_names(self) -> bool {
+        matches!(self.reach, Reach::Platform | Reach::Names(_))
     }
 
     pub fn filter(self) -> ScopeFilter {
@@ -58,6 +88,7 @@ impl Scope {
             Reach::Platform => "platform".into(),
             Reach::Reseller(id) => format!("reseller:{id}"),
             Reach::Customer(id) => format!("customer:{id}"),
+            Reach::Names(user) => format!("support:{user}"),
         }
     }
 }
@@ -74,7 +105,9 @@ impl Db {
 
     pub async fn begin(&self, scope: Scope) -> Result<ScopedTx, sqlx::Error> {
         Ok(ScopedTx {
-            tx: self.open(&scope.setting(), scope.api_key).await?,
+            tx: self
+                .open(&scope.setting(), scope.api_key, scope.read_only)
+                .await?,
             scope,
         })
     }
@@ -82,7 +115,7 @@ impl Db {
     /// Without tenant limits. Only for work that no user is signed in for:
     /// sign-in itself, links from emails, workers and server commands.
     pub async fn begin_system(&self) -> Result<SystemTx, sqlx::Error> {
-        Ok(SystemTx(self.open("system", None).await?))
+        Ok(SystemTx(self.open("system", None, false).await?))
     }
 
     /// See [`resellermail_database::recovery_needed`]. Without a scope: it names servers
@@ -97,14 +130,17 @@ impl Db {
         &self,
         scope: &str,
         api_key: Option<ApiKeyId>,
+        read_only: bool,
     ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
         let mut tx = self.0.begin().await?;
         // `true`: ends with the transaction, so a pooled connection never
         // carries one user's scope into the next request.
         sqlx::query!(
-            "SELECT set_config('app.scope', $1, true), set_config('app.api_key', $2, true) AS key",
+            "SELECT set_config('app.scope', $1, true), set_config('app.api_key', $2, true) AS key,
+                    CASE WHEN $3 THEN set_config('transaction_read_only', 'on', true) END AS mode",
             scope,
-            api_key.map(|id| id.to_string()).unwrap_or_default()
+            api_key.map(|id| id.to_string()).unwrap_or_default(),
+            read_only
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -129,7 +165,8 @@ impl ScopedTx {
     }
     /// The same transaction without tenant limits, for the part of an action
     /// that reaches above the user: buying charges the wallets of all resellers
-    /// above a customer. Check permission, scope and input before.
+    /// above a customer. Check permission, scope and input before. One that cannot
+    /// write stays so.
     pub async fn into_system(mut self) -> Result<SystemTx, sqlx::Error> {
         sqlx::query!("SELECT set_config('app.scope', 'system', true)")
             .fetch_one(&mut *self.tx)

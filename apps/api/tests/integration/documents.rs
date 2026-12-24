@@ -902,7 +902,8 @@ async fn a_direct_customer_has_no_wallet_to_credit() {
     .await
     .unwrap();
     let keys: Vec<_> = detail.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["invoice", "number"]);
+    assert_eq!(keys, ["invoice", "name", "number"]);
+    assert_eq!(detail["name"], "C");
 }
 
 #[tokio::test]
@@ -963,9 +964,15 @@ async fn tax_settings_belong_to_the_platform() {
     let now = add(&token, body(dates.1, json!({}))).await.expect(201);
     assert_eq!(now.data()["current"], true);
     assert_eq!(now.data()["valid_from"], dates.1.to_string());
+    // Support staff see nothing of the platform's own bills.
+    w.get("/api/v1/tax-settings")
+        .token(&reader)
+        .send()
+        .await
+        .expect_error(403, "FORBIDDEN");
     let list = w
         .get("/api/v1/tax-settings")
-        .token(&reader)
+        .token(&token)
         .send()
         .await
         .expect(200);
@@ -1054,8 +1061,16 @@ async fn billing_addresses_are_kept_by_who_sees_the_tenant() {
     put(&reseller, &above, &good).await.expect(200);
     let support = w.user(Home::Platform, "SUPPORT_AGENT").await;
     let support = w.sign_in(&support).await;
-    w.get(&path).token(&support).send().await.expect(200);
-    put(&support, &path, &good)
+    let opened = w.opened(&support, t.customer).await;
+    w.get(&path).token(&opened).send().await.expect(200);
+    for token in [&support, &opened] {
+        put(token, &path, &good)
+            .await
+            .expect_error(403, "FORBIDDEN");
+    }
+    w.get(&path)
+        .token(&support)
+        .send()
         .await
         .expect_error(403, "FORBIDDEN");
     assert!(w.audited("billing_profile.changed", t.customer).await);

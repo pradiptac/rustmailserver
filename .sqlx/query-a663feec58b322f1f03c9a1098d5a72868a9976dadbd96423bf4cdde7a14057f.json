@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE monitoring.service_alerts\n         SET resolved_at = greatest(seen_at, started_at), end_unknown = true\n         WHERE resolved_at IS NULL AND seen_at < now() - make_interval(hours => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a663feec58b322f1f03c9a1098d5a72868a9976dadbd96423bf4cdde7a14057f"
+}

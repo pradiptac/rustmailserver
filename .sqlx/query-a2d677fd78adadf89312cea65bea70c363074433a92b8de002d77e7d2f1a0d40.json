@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET cancel_mail_requested_at = now(), urgent = true,\n             revision = revision + 1, next_run_at = now()\n         WHERE id IN (SELECT id FROM mail.mailboxes\n                      WHERE id = ANY($1) AND sending_blocked_at IS NOT NULL\n                        AND status <> 'deleted' ORDER BY id FOR UPDATE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a2d677fd78adadf89312cea65bea70c363074433a92b8de002d77e7d2f1a0d40"
+}

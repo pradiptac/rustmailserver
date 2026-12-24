@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET sending_block_rank = $2\n                 WHERE id = $1 AND sending_blocked_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9334c358ed530b745bafb8a01db0057ee19666e414fc021fb257b4b99750eca0"
+}

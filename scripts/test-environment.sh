@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks properties of the running development environment: database
 # isolation, readiness reporting, credential scope and clean logs, with one mail
-# server or two. Briefly stops PostgreSQL, Redis and Stalwart.
+# server or two, and of the monitoring if it runs. Briefly stops PostgreSQL, Redis and Stalwart.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
@@ -17,8 +17,9 @@ try_db() { # server role password database sql
     psql -h 127.0.0.1 -U "$2" -d "$4" -v ON_ERROR_STOP=1 -tAc "$5" 2>&1
 }
 app="$(value PLATFORM_APP_PASSWORD)" stalwart="$(value STALWART_DB_PASSWORD)"
-two="" backup=""
+two="" backup="" monitoring=""
 [[ "$(value BACKUP_LOG)" != on ]] || backup=yes
+! grep -qE '^COMPOSE_PROFILES=(.*,)?monitoring(,|$)' .env || monitoring=yes
 [[ -z "$(value STALWART_NODE02_URL)" ]] || two=yes
 try_db postgres platform_app "$app" resellermail_platform 'SELECT 1' >/dev/null || fail "app role cannot connect"
 try_db mail-postgres stalwart_node01 "$stalwart" stalwart_mail_node01 'SELECT 1' >/dev/null || fail "Stalwart role cannot connect"
@@ -33,6 +34,17 @@ out="$(try_db postgres platform_app "$app" resellermail_platform 'CREATE TABLE i
 grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
 pass "application role has no DDL rights"
 
+if [[ -n "$monitoring" ]]; then
+  for target in "postgres METRICS_DB_PASSWORD resellermail_platform" "mail-postgres MAIL_METRICS_DB_PASSWORD stalwart_mail_node01" \
+    ${two:+"mail-postgres2 MAIL2_METRICS_DB_PASSWORD stalwart_mail_node02"}; do
+    read -r server name database <<<"$target"
+    try_db "$server" metrics "$(value "$name")" postgres 'SELECT 1' >/dev/null || fail "the exporter cannot connect to $server"
+    out="$(try_db "$server" metrics "$(value "$name")" "$database" 'SELECT 1')" && fail "the exporter reached $database"
+    grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+  done
+  pass "the exporters see statistics only"
+fi
+
 jmap() { # key method arguments
   curl -s --noproxy '*' -H "Authorization: Bearer $(value "STALWART_$1_KEY")" \
     -H 'Content-Type: application/json' "$mail/jmap/" \
@@ -44,7 +56,7 @@ first_id() { sed 's/.*"ids":\["\([^"]*\)".*/\1/'; }
 
 allowed API x:Domain/query '{}'
 allowed API x:MailingList/query '{}'
-for key in API QUEUE MONITOR; do refused "$key" x:SystemSettings/get '{"ids":["singleton"]}'; done
+for key in API QUEUE MONITOR REPORTS; do refused "$key" x:SystemSettings/get '{"ids":["singleton"]}'; done
 domain="$(jmap API x:Domain/query '{"filter":{"name":"platform.test"}}' | first_id)"
 refused API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"evil\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"Admin\"}}}}"
 pass "no mail key reads settings, provisioning cannot create administrators"
@@ -60,11 +72,28 @@ refused QUEUE x:AccountPassword/get '{"ids":["singleton"]}'
 refused MONITOR x:Account/get '{"ids":null}'
 for key in API MONITOR; do refused "$key" x:QueuedMessage/get '{"ids":[]}'; done
 refused MONITOR x:QueuedMessage/set '{"destroy":["a"]}'
+# Takes back the mail of a blocked mailbox, and must not see what is in it.
+allowed API x:QueuedMessage/query '{"filter":{"returnPath":"nobody@platform.test"}}'
+allowed API x:QueuedMessage/set '{"destroy":["a"]}'
+refused API x:QueuedMessage/set '{"update":{"a":{"notes":"x"}}}'
 for key in QUEUE MONITOR; do
   for object in Domain Account MailingList MailRule ApiKey; do refused "$key" "x:$object/query" '{}'; done
   refused "$key" Mailbox/get '{"ids":null}'
 done
-pass "queue and monitoring keys reach only the queue; monitoring cannot read an entry"
+pass "queue and monitoring keys reach only the queue; monitoring and provisioning cannot read an entry"
+
+# A complaint contains mail of others.
+for object in ArfExternalReport DmarcExternalReport; do
+  allowed REPORTS "x:$object/get" '{"ids":[]}'
+  allowed REPORTS "x:$object/query" '{}'
+  for key in API QUEUE MONITOR; do refused "$key" "x:$object/get" '{"ids":[]}'; done
+done
+for object in Domain Account MailingList MailRule ApiKey QueuedMessage TlsExternalReport WebHook; do
+  refused REPORTS "x:$object/query" '{}'
+done
+for object in QueuedMessage Account ReportSettings; do refused REPORTS "x:$object/get" '{"ids":[]}'; done
+refused REPORTS Mailbox/get '{"ids":null}'
+pass "the key for reports of others reaches nothing else, and no other key reaches them"
 
 name="probe$RANDOM"
 jmap API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"}}}}" >/dev/null
@@ -77,14 +106,30 @@ for answer in "$mailbox" "$rules"; do
 done
 pass "provisioning key cannot open a customer's mailbox or its rules"
 
+figures() { # server options of curl...
+  curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "${@:2}" "http://$(compose port "$1" 8080)/metrics/prometheus"
+}
+for pair in stalwart:STALWART ${two:+stalwart2:STALWART_NODE02}; do
+  password="$(value "${pair##*:}_METRICS_PASSWORD")"
+  [[ -n "$password" ]] || fail "no ${pair##*:}_METRICS_PASSWORD"
+  [[ "$(figures "${pair%%:*}" -K - <<<"user = metrics:$password")" == 200 ]] || fail "${pair%%:*} gives no figures"
+  [[ "$(figures "${pair%%:*}")" == 401 ]] || fail "${pair%%:*} gives figures to everybody"
+  [[ "$(figures "${pair%%:*}" -K - <<<"header = \"Authorization: Bearer $(value STALWART_MONITOR_KEY)\"")" == 401 ]] ||
+    fail "${pair%%:*} gives figures to a key"
+  code="$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -K - "http://$(compose port "${pair%%:*}" 8080)/jmap/session" <<<"user = metrics:$password")"
+  [[ "$code" == 401 ]] || fail "the password for figures opens JMAP on ${pair%%:*}: $code"
+done
+pass "a mail server gives its figures to one password, which opens nothing else"
+
 # Each process has its own key and no other. Looks at everything Docker passes
 # to the containers, not only at the names we expect.
 declare -A passed
 for service in $(compose config --services | grep -vxE 'migrate|backup-storage-folders'); do
   passed[$service]="$(docker inspect "$(compose ps -q "$service")")" || fail "cannot inspect $service"
 done
-pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR)
-[[ -z "$two" ]] || pairs+=(provisioning-worker:NODE02_API api:NODE02_QUEUE monitoring-worker:NODE02_MONITOR)
+pairs=(provisioning-worker:API api:QUEUE monitoring-worker:MONITOR monitoring-worker:REPORTS)
+[[ -z "$two" ]] || pairs+=(provisioning-worker:NODE02_API api:NODE02_QUEUE monitoring-worker:NODE02_MONITOR
+  monitoring-worker:NODE02_REPORTS)
 for pair in "${pairs[@]}"; do [[ -n "$(value "STALWART_${pair##*:}_KEY")" ]] || fail "no ${pair##*:} key"; done
 holds() { [[ "${passed[$1]}" == *"$(value "STALWART_$2_KEY")"* ]]; }
 for pair in "${pairs[@]}"; do
@@ -93,6 +138,13 @@ for pair in "${pairs[@]}"; do
   for other in "${!passed[@]}"; do
     [[ "$other" != "$service" ]] || continue
     ! holds "$other" "$own" || fail "$other holds the key of $service"
+  done
+done
+# With it, anybody in the network could make us block a mailbox.
+for name in STALWART_EVENT_SECRET ${two:+STALWART_NODE02_EVENT_SECRET}; do
+  [[ -n "$(value "$name")" ]] || fail "no $name"
+  for other in "${!passed[@]}"; do
+    [[ "$other" == monitoring-worker || "${passed[$other]}" != *"$(value "$name")"* ]] || fail "$other holds $name"
   done
 done
 pass "each mail key is held by one process; the API has none for provisioning"
@@ -127,6 +179,17 @@ for other in "${!passed[@]}"; do
     || fail "$other holds the secret of the webmail"
 done
 pass "the secret of the webmail sessions is held by the webmail only"
+# The programs for the monitoring read theirs from files.
+for name in ALERTS_SECRET GRAFANA_PASSWORD METRICS_DB_PASSWORD MAIL_METRICS_DB_PASSWORD MAIL2_METRICS_DB_PASSWORD \
+  STALWART_METRICS_PASSWORD STALWART_NODE02_METRICS_PASSWORD ALERT_EMAIL_PASSWORD ALERT_TELEGRAM_TOKEN ALERT_WATCHDOG_URL; do
+  secret="$(value "$name")"
+  [[ -n "$secret" ]] || continue
+  for other in "${!passed[@]}"; do
+    [[ "$name $other" == "ALERTS_SECRET monitoring-worker" || "${passed[$other]}" != *"$secret"* ]] || fail "$other shows $name"
+  done
+done
+[[ -z "$monitoring" || "$(stat -c %a .monitoring)" == 700 ]] || fail "others can read .monitoring"
+pass "no container shows a secret of the monitoring"
 
 if [[ -n "$backup" ]]; then
   # Files, so that `docker inspect` shows them to nobody.
@@ -217,6 +280,9 @@ for service in $(compose config --services | grep -vxE 'migrate|move-worker|post
       "backup-platform postgres" | "backup-node0"[12]" postgres") wanted=open ;;
       stalwart* | webmail* | proxy* | *-portal* | backup-*) wanted=closed ;;
       "mailpit "* | mail-dns*) continue ;; # no shell, or only the zone
+      "postgres-exporter postgres" | "mail-postgres-exporter mail-postgres" | "mail-postgres2-exporter mail-postgres2") wanted=open ;;
+      *-exporter* | prometheus* | alertmanager*) wanted=closed ;;
+      grafana*) continue ;; # only in the networks of the monitoring
       *" postgres") wanted=open ;;
       *" mail-postgres"*) wanted=closed ;;
     esac
@@ -226,15 +292,15 @@ done | ways_are
 pass "a mail server reaches its own PostgreSQL only, and no other process reaches that one"
 for server in "${mail_servers[@]}"; do
   for service in api provisioning-worker monitoring-worker webmail-gateway \
-    billing-worker notification-worker usage-worker webmail proxy; do
+    billing-worker notification-worker usage-worker webmail proxy ${monitoring:+prometheus alertmanager}; do
     case "$service" in
-      api | provisioning-worker | monitoring-worker | webmail-gateway) wanted=open ;;
+      api | provisioning-worker | monitoring-worker | webmail-gateway | prometheus) wanted=open ;;
       *) wanted=closed ;;
     esac
     echo "$service $server 8080 $wanted"
   done
 done | ways_are
-pass "only processes with a mail key and the gateway of the webmail reach the HTTP port of a mail server"
+pass "only processes with a mail key, Prometheus and the gateway of the webmail reach the HTTP port of a mail server"
 for service in webmail proxy; do
   [[ "$(ways "$service" webmail-gateway 8080)" == open ]] || fail "$service does not reach the gateway"
 done
@@ -253,6 +319,11 @@ for target in "postgres 5432" "redis 6379" "api 8000"; do
   [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"
 done
 pass "the gateway reaches the mail servers and nothing else"
+# The way into the figures from the internet would be the proxy.
+[[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: webmail.localhost" -K - \
+  "http://$(compose port proxy 8080)/metrics/prometheus" <<<"user = metrics:$(value STALWART_METRICS_PASSWORD)")" != 200 ]] ||
+  fail "the figures of a mail server are public"
+pass "no figures through the proxy"
 
 # A key of ours is no way into the webmail, whatever address somebody claims.
 webmail="$(compose port proxy 8080)"
@@ -274,13 +345,15 @@ for name in STALWART_API_KEY $([[ -s .env.move ]] && grep -o '^[A-Z0-9_]*_KEY' .
   [[ "$code" == 401 ]] || fail "$name before a second header through the webmail: $code"
 done
 pass "no key of ours works through the webmail"
-for service in webmail webmail-gateway proxy; do
+guarded=(webmail webmail-gateway proxy)
+[[ -z "$monitoring" ]] || guarded+=(prometheus alertmanager node-exporter postgres-exporter mail-postgres-exporter ${two:+mail-postgres2-exporter})
+for service in "${guarded[@]}"; do
   state="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.Config.User}} {{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' \
     "$(compose ps -q "$service")")"
   [[ "$state" == "true [ALL] "* && "$state" != *docker.sock* ]] || fail "$service: $state"
   [[ "$(compose exec -T "$service" id -u)" != 0 ]] || fail "$service runs as root"
 done
-pass "webmail, gateway and proxy run read-only, without root, capabilities or a way to Docker"
+pass "webmail, gateway, proxy and the monitoring run read-only, without root, capabilities or a way to Docker"
 for server in "${mail_servers[@]}"; do
   [[ -z "$(compose exec -T "$server" printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active on $server"
 done
@@ -305,7 +378,7 @@ compose up -d --wait stalwart >/dev/null 2>&1
 [[ "$report" == *' 200' ]] || fail "stopping the mail server made the API unready: $report"
 pass "the API stays ready without the mail server"
 # What the monitoring collects.
-compose exec -T api curl -sf http://127.0.0.1:9000/metrics | grep -q '^resellermail_component_up{component="postgres"} 1' \
+grep -q '^resellermail_component_up{component="postgres"} 1' <<<"$(compose exec -T api curl -sf http://127.0.0.1:9000/metrics)" \
   || fail "the API shows no metrics"
 [[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$api/metrics")" == 404 ]] || fail "metrics on the public port"
 pass "metrics are offered on their own port only"
@@ -335,7 +408,8 @@ while IFS='=' read -r name secret; do
   case "$name" in # no secrets
     BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD | BACKUP_STORAGE_OWNER_SECRET) ;;
     BACKUP_* | BACKED_UP_SERVERS | RAZORPAY_KEY_ID) continue ;;
-    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | RM__MOVE_NODES__*_URL) continue ;;
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | RM__MOVE_NODES__*_URL) continue ;;
+    PROMETHEUS_* | ALERT_EMAIL_TO | ALERT_EMAIL_FROM | ALERT_EMAIL_HOST | ALERT_EMAIL_TLS | ALERT_TELEGRAM_CHAT | ALERT_TELEGRAM_API | ALERT_GROUP_* | ALERT_REPEAT | MONITOR_HOSTS) continue ;;
   esac
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"

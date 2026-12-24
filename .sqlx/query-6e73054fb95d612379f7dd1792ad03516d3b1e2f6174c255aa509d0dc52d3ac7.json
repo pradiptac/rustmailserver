@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.mailbox_id AS \"mailbox_id!\" FROM (\n                   SELECT c.mailbox_id FROM abuse.sending_counts c\n                   WHERE c.hour > now() - interval '1 day'\n                   GROUP BY c.mailbox_id\n                   HAVING max(c.recipients - c.judged_recipients) >= $1\n                       OR sum(c.limited - c.judged_limited) > 0\n                       OR sum(c.refused + c.unknown - c.judged_refused - c.judged_unknown) >= $2\n                   UNION\n                   SELECT n.mailbox_id FROM abuse.sign_in_networks n\n                   WHERE n.last_at > now() - interval '1 hour'\n                   GROUP BY n.mailbox_id HAVING count(DISTINCT n.network) >= $3) s\n               JOIN mail.mailboxes m ON m.id = s.mailbox_id\n               WHERE m.sending_blocked_at IS NULL AND m.status <> 'deleted'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mailbox_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6e73054fb95d612379f7dd1792ad03516d3b1e2f6174c255aa509d0dc52d3ac7"
+}

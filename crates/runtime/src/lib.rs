@@ -180,6 +180,21 @@ where
     R: Future<Output = Result<bool, E>>,
     E: Display,
 {
+    repeat_after(name, idle, AFTER_ERROR, step).await
+}
+
+/// [`repeat`] with its own pause after an error.
+pub async fn repeat_after<F, R, T, E>(
+    name: &'static str,
+    idle: Duration,
+    after_error: Duration,
+    step: F,
+) -> T
+where
+    F: Fn() -> R,
+    R: Future<Output = Result<bool, E>>,
+    E: Display,
+{
     let job = Job::new(name, idle);
     loop {
         let result = step().await;
@@ -196,7 +211,7 @@ where
                     error = format!("{error:#}"),
                     "cannot read or update the work"
                 );
-                AFTER_ERROR
+                after_error
             }
         };
         tokio::time::sleep(pause).await;

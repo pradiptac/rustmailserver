@@ -1,0 +1,79 @@
+rule_files:
+  - ../rules/abuse.yml
+evaluation_interval: 1m
+
+tests:
+  - name: everything is fine
+    interval: 1m
+    input_series:
+      - series: 'resellermail_abuse_blocks'
+        values: '0x60'
+      - series: 'resellermail_abuse_complaints'
+        values: '0x60'
+      - series: 'resellermail_abuse_blocklisted{node="node01", list="a.test", state="listed"}'
+        values: '0x60'
+      # Public resolvers are refused by most lists.
+      - series: 'resellermail_abuse_blocklisted{node="node01", list="b.test", state="unknown"}'
+        values: '2x60'
+      # Every five minutes, and once two reports late.
+      - series: 'resellermail_abuse_events_age_seconds{node="node01"}'
+        values: '0+60x4 0+60x14 0+60x4 0+60x4 0+60x20'
+    alert_rule_test:
+      - {eval_time: 19m, alertname: MailEventsMissing, exp_alerts: []}
+      - {eval_time: 45m, alertname: AddressOnBlocklist, exp_alerts: []}
+      - {eval_time: 45m, alertname: MailboxBlocked, exp_alerts: []}
+      - {eval_time: 45m, alertname: ComplaintAboutMail, exp_alerts: []}
+      # No figures at all, as while the worker is down: another rule tells about that.
+      - {eval_time: 2h, alertname: MailEventsMissing, exp_alerts: []}
+
+  - name: a stolen mailbox
+    interval: 1m
+    input_series:
+      - series: 'resellermail_abuse_blocks'
+        values: '0x5 1x60 0x60'
+      - series: 'resellermail_abuse_complaints'
+        values: '0x5 3x60'
+      - series: 'resellermail_abuse_blocklisted{node="node01", list="a.test", state="listed"}'
+        values: '0x5 1x60'
+      - series: 'resellermail_abuse_blocklisted{node="node02", list="a.test", state="listed"}'
+        values: '0x66'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MailboxBlocked
+        exp_alerts:
+          - exp_labels: {severity: important}
+            exp_annotations:
+              summary: "Mailboxes that were stopped from sending within the last hour: 1."
+              action: "Open the cases. One mailbox is nearly always a stolen password. Many of one customer or reseller need a call."
+      - {eval_time: 70m, alertname: MailboxBlocked, exp_alerts: []}
+      - eval_time: 10m
+        alertname: ComplaintAboutMail
+        exp_alerts:
+          - exp_labels: {severity: important}
+            exp_annotations:
+              summary: "Others complained about our mail 3 times within the last day."
+              action: "Open the cases with complaints. A complaint can be forged, so compare it with what the mailbox sent."
+      - eval_time: 10m
+        alertname: AddressOnBlocklist
+        exp_alerts:
+          - exp_labels: {severity: urgent, node: node01, list: a.test}
+            exp_annotations:
+              summary: "The mail server node01 is on the blocklist a.test."
+              action: "Look at the open cases of abuse and block the mailbox that sends. Ask the list to remove the address only after that."
+
+  - name: a server without events
+    interval: 1m
+    input_series:
+      - series: 'resellermail_abuse_events_age_seconds{node="node01"}'
+        values: '0+60x60'
+      - series: 'resellermail_abuse_events_age_seconds{node="node02"}'
+        values: '60x60'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: MailEventsMissing, exp_alerts: []}
+      - eval_time: 21m
+        alertname: MailEventsMissing
+        exp_alerts:
+          - exp_labels: {severity: urgent, node: node01}
+            exp_annotations:
+              summary: "The mail server node01 is up, but has reported nothing for 21m 0s."
+              action: "Read the log of the monitoring worker, then run scripts/dev-up.sh or scripts/add-node.sh again: they set the address and the secret of the reports."

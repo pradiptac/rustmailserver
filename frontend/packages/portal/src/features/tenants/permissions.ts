@@ -17,6 +17,7 @@ export const PERMISSIONS: Record<Permission, string> = {
   "mail-nodes:read": "See mail servers and their state",
   "mail-nodes:manage": "Set up mail servers and move domains between them",
   "mail-queue:manage": "See and manage waiting messages",
+  "monitoring:read": "See alarms and figures of the platform",
   "backups:read": "See backups and what can be restored",
   "billing:read": "See prices, subscriptions, payments and invoices",
   "billing:manage": "Order and change subscriptions",
@@ -24,4 +25,7 @@ export const PERMISSIONS: Record<Permission, string> = {
   "wallets:manage": "Enter payments and set credit limits",
   "api-keys:manage": "Create and revoke API keys",
   "branding:manage": "Change name, colour, logo and address of the brand",
+  "abuse:read": "See cases of abuse",
+  "abuse:manage": "Handle cases of abuse, block and release mailboxes",
+  "support:access": "Look at one customer for an hour after giving a reason",
 };

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE monitoring.service_alerts\n         SET resolved_at = greatest($3, started_at), seen_at = now(), end_unknown = false\n         WHERE fingerprint = $1 AND started_at <= $3\n           AND (resolved_at IS NULL OR (end_unknown AND started_at = $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db0435c93da29512202790672a7160cd5dbaad519701aec6b98cc9e1474ec767"
+}

@@ -8,8 +8,10 @@ pub enum ProviderError {
     /// The provider said no and did nothing. Its own words, shortened.
     #[error("the payment provider refused: {0}")]
     Refused(String),
-    /// Not the fault of the request: a wrong key, or too many requests. Nothing
-    /// was done.
+    /// Our key is wrong or was withdrawn. Nothing was done.
+    #[error("the payment provider refuses our key")]
+    WrongKey,
+    /// Not the fault of the request: too many requests. Nothing was done.
     #[error("the payment provider does not accept calls now: {0}")]
     NotNow(&'static str),
     /// The same or another call about this is still being worked on.

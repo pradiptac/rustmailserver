@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, found FROM monitoring.findings\n             WHERE name = $1 OR (name = $2 AND checked_at > now() - interval '1 hour')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.findings",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "found",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "monitoring.findings",
+            "name": "found"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8535edd685d6ebbbdd328bc70e83f11aa40583a7bea257612e07634493d3e9e2"
+}

@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT hour AS start, recipients - judged_recipients AS \"recipients!\",\n                   outside - judged_outside AS \"outside!\", refused - judged_refused AS \"refused!\",\n                   unknown - judged_unknown AS \"unknown!\", limited - judged_limited AS \"limited!\"\n               FROM abuse.sending_counts\n               WHERE mailbox_id = $1 AND hour > now() - interval '1 day'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "start",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "hour"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recipients!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "outside!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "refused!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "unknown!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "limited!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8727fcba64817968c44514b282c44292cf9981373f845aeea2183b5c7bc5a0a4"
+}

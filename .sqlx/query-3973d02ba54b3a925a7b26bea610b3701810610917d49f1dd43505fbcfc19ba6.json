@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO monitoring.service_alerts AS known\n             (id, fingerprint, name, severity, summary, action, labels, started_at, resolved_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,\n                 CASE WHEN $9::timestamptz IS NOT NULL\n                      THEN greatest($9::timestamptz, $8::timestamptz) END)\n         ON CONFLICT (fingerprint, started_at) DO UPDATE\n         SET resolved_at = NULL, end_unknown = false, seen_at = now()\n         WHERE known.end_unknown AND excluded.resolved_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3973d02ba54b3a925a7b26bea610b3701810610917d49f1dd43505fbcfc19ba6"
+}

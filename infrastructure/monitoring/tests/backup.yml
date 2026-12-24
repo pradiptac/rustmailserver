@@ -17,15 +17,15 @@ tests:
       - { series: 'resellermail_recovery_needed{job="billing-worker"}', values: '0x2880' }
       - { series: 'resellermail_moves_held', values: '0x2880' }
     alert_rule_test:
-      - { eval_time: 26h, alertname: BackupMissing }
-      - { eval_time: 26h, alertname: BackupLogLate }
-      - { eval_time: 26h, alertname: BackupLogPilesUp }
-      - { eval_time: 26h, alertname: BackupLogGap }
-      - { eval_time: 26h, alertname: BackupTestRestoreFailed }
-      - { eval_time: 47h, alertname: BackupTestRestoreMissing }
-      - { eval_time: 47h, alertname: BackupStorageFillsUp }
-      - { eval_time: 47h, alertname: RecoveryNotFinished }
-      - { eval_time: 47h, alertname: MovesHeld }
+      - { eval_time: 26h, alertname: BackupMissing, exp_alerts: [] }
+      - { eval_time: 26h, alertname: BackupLogLate, exp_alerts: [] }
+      - { eval_time: 26h, alertname: BackupLogPilesUp, exp_alerts: [] }
+      - { eval_time: 26h, alertname: BackupLogGap, exp_alerts: [] }
+      - { eval_time: 26h, alertname: BackupTestRestoreFailed, exp_alerts: [] }
+      - { eval_time: 47h, alertname: BackupTestRestoreMissing, exp_alerts: [] }
+      - { eval_time: 47h, alertname: BackupStorageFillsUp, exp_alerts: [] }
+      - { eval_time: 47h, alertname: RecoveryNotFinished, exp_alerts: [] }
+      - { eval_time: 47h, alertname: MovesHeld, exp_alerts: [] }
   - name: a mail server without any backup, and one whose backups stopped
     interval: 1m
     input_series:
@@ -55,7 +55,7 @@ tests:
           - exp_labels: { severity: important, server: node02 }
             exp_annotations:
               summary: "Nobody knows whether the backup of node02 works: the last good test restore is more than eight days old."
-              action: Start one by hand (see docs/09-backup-and-recovery.md) and look at why the weekly one does not run.
+              action: Start one by hand (see docs/15-monitoring-and-recovery.md) and look at why the weekly one does not run.
       - eval_time: 3m
         alertname: BackupLogPilesUp
         exp_alerts:
@@ -79,7 +79,7 @@ tests:
           - exp_labels: { severity: urgent, server: node01, kind: log_check }
             exp_annotations:
               summary: A piece of the log of node01 is missing or could not be checked, so not every moment can be restored.
-              action: Make a full backup now (see docs/09-backup-and-recovery.md). Moments before it, after the gap, are lost.
+              action: Make a full backup now (see docs/15-monitoring-and-recovery.md). Moments before it, after the gap, are lost.
       - eval_time: 1m
         alertname: BackupTestRestoreFailed
         exp_alerts:

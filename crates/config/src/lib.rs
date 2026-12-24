@@ -1,9 +1,11 @@
 //! Typed configuration, read from `RM__SECTION__KEY` environment variables.
 
+mod abuse;
 mod portals;
 
 use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
 
+pub use abuse::AbuseSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -58,9 +60,23 @@ pub struct Settings {
     /// The provisioning worker, and the API without the token.
     #[serde(default)]
     pub mail_names: MailNamesSettings,
+    /// The monitoring worker.
+    #[serde(default)]
+    pub abuse: AbuseSettings,
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
+    /// The API.
+    #[serde(default)]
+    pub support: SupportSettings,
+    #[serde(default)]
+    pub monitoring: MonitoringSettings,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SupportSettings {
+    /// For how many customers a support agent may give a reason on one day. 20 if absent.
+    pub grants_per_day: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -100,6 +116,14 @@ pub struct MailSettings {
     /// Public name of the mail server, which its certificate must have. If it is
     /// absent, administrators see the host of `base_url`.
     pub hostname: Option<String>,
+    /// The rest is only for the monitoring worker. With this secret the server signs its
+    /// events. Absent: nothing that happens there is counted.
+    pub event_secret: Option<SecretString>,
+    /// Can only read and delete reports of others about our mail. Absent: none are taken in.
+    pub reports_key: Option<SecretString>,
+    /// Where the monitoring worker looks at that certificate, if not at port 993 of
+    /// `hostname`, such as `stalwart:993`.
+    pub certificate_address: Option<String>,
 }
 
 impl MailSettings {
@@ -306,6 +330,17 @@ impl RazorpaySettings {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MonitoringSettings {
+    /// For the figures that the API shows, such as `http://prometheus:9090`. Absent:
+    /// there are none.
+    pub prometheus_url: Option<String>,
+    /// Only for the monitoring worker: the Alertmanager names it when it reports
+    /// alarms. Absent: there is no history of alarms.
+    pub alerts_secret: Option<SecretString>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AuthSettings {
     /// Ed25519 private key for access tokens, PKCS#8 DER in base64.
@@ -430,6 +465,13 @@ impl Settings {
                 ));
             }
             mail.hostname()?;
+            // Anybody could guess a short one and have mailboxes blocked.
+            let secret = mail.event_secret.as_ref();
+            if secret.is_some_and(|secret| secret.expose_secret().len() < 32) {
+                return Err(ConfigError::Invalid(
+                    "mail_nodes: event_secret needs at least 32 characters",
+                ));
+            }
             if self.environment == Environment::Production && !mail.base_url.starts_with("https://")
             {
                 return Err(ConfigError::Invalid(
@@ -437,6 +479,7 @@ impl Settings {
                 ));
             }
         }
+        self.abuse.validate()?;
         let production = self.environment == Environment::Production;
         for (name, node) in &self.move_nodes {
             if !is_node_name(name) {
@@ -478,6 +521,13 @@ impl Settings {
         }
         self.mail_names.validate()?;
         self.razorpay.validate(production)?;
+        // Anybody could guess a short one and report alarms.
+        let secret = self.monitoring.alerts_secret.as_ref();
+        if secret.is_some_and(|secret| secret.expose_secret().len() < 16) {
+            return Err(ConfigError::Invalid(
+                "monitoring.alerts_secret needs at least 16 characters",
+            ));
+        }
         if let Some(smtp) = &self.smtp
             && production
             && smtp.tls == SmtpTls::None
@@ -599,6 +649,37 @@ mod tests {
             assert!(nodes(wrong).is_err(), "{wrong:?}");
         }
         assert!(load(&BASE).unwrap().mail_nodes().is_err());
+    }
+
+    #[test]
+    fn signs_of_abuse_have_safe_limits() {
+        let abuse = |name: &'static str, value: &'static str| {
+            let mut vars = BASE.to_vec();
+            vars.push((name, value));
+            load(&vars).map(|settings| settings.abuse)
+        };
+        let usual = load(&BASE).unwrap().abuse;
+        assert_eq!(
+            (usual.hourly_recipients, usual.blocklists().len()),
+            (100, 3)
+        );
+        let set = abuse("RM__ABUSE__REFUSED_RECIPIENTS", "50").unwrap();
+        assert_eq!((set.refused_recipients, set.refused_percent), (50, 25));
+        assert!(
+            abuse("RM__ABUSE__BLOCKLISTS", " ")
+                .unwrap()
+                .blocklists()
+                .is_empty()
+        );
+        for (name, value) in [
+            ("RM__ABUSE__HOURS_AT_LIMIT", "1"),
+            ("RM__ABUSE__NETWORKS", "2"),
+            ("RM__ABUSE__HOURLY_RECIPIENTS", "0"),
+            ("RM__ABUSE__REFUSED_PERCENT", "100"),
+            ("RM__ABUSE__BLOCKLISTS", "http://bl.example"),
+        ] {
+            assert!(abuse(name, value).is_err(), "{name}");
+        }
     }
 
     #[test]

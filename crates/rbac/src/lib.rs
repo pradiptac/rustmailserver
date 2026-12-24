@@ -7,10 +7,11 @@
 mod db;
 mod identity;
 mod role;
+mod support;
 
 pub use db::{Db, Scope, ScopeFilter, ScopedTx, SystemTx};
-pub use identity::{Credential, Identity, Stage, mfa_required};
-pub use role::{Permission, Role, Tenant, TenantKind};
+pub use identity::{Access, Credential, Identity, Stage, mfa_required};
+pub use role::{ForSupport, Permission, Role, Tenant, TenantKind};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RbacError {

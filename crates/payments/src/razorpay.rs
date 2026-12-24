@@ -280,7 +280,7 @@ impl Razorpay {
         let status = response.status();
         tracing::debug!(status = status.as_u16(), "Razorpay call");
         match status {
-            StatusCode::UNAUTHORIZED => return Err(ProviderError::NotNow("wrong key")),
+            StatusCode::UNAUTHORIZED => return Err(ProviderError::WrongKey),
             StatusCode::TOO_MANY_REQUESTS => {
                 return Err(ProviderError::NotNow("too many requests"));
             }

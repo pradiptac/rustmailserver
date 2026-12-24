@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.support_grants SET ended_at = now()\n             WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2)\n               AND ended_at IS NULL AND expires_at > now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c0ef019663d07c8ea4969ab42015fbb86102adcdfd6a05ac4dade80289ce540"
+}

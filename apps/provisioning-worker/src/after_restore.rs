@@ -1,5 +1,6 @@
 //! The commands for a person after a database was restored. `scripts/after-restore.sh`
 //! calls them.
+#![expect(clippy::print_stdout, reason = "commands that a person runs")]
 
 use std::collections::{BTreeMap, BTreeSet};
 

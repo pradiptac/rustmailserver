@@ -1,0 +1,86 @@
+# Alarms about mail servers and machines. The rules for rules are in platform.yml.
+groups:
+  - name: mail_servers
+    rules:
+      # The platform asks as it needs the server, so its answer counts. Without one, that
+      # of Prometheus does.
+      - alert: MailServerDown
+        expr: >
+          min by (node) (resellermail_mail_server_up or on (node) up{job="mail_servers"}) == 0
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 1m
+        keep_firing_for: 2m
+        labels: { severity: urgent, causes: mail_server, hidden_by: mail_database }
+        annotations:
+          summary: "The mail server {{ $labels.node }} is down, so its customers have no mail."
+          action: Look at the state and the log of the mail server, and at the free disk space of its machine.
+
+      - alert: MailServerNotMeasured
+        expr: >
+          up{job="mail_servers"} == 0
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 10m
+        labels: { severity: important, hidden_by: mail_server mail_database }
+        annotations:
+          summary: "The mail server {{ $labels.node }} gives no figures, so its charts have a gap."
+          action: "Try its address /metrics/prometheus. After a new password, run scripts/dev-up.sh or scripts/render-monitoring.py."
+
+      - alert: PasswordHashesVisible
+        expr: resellermail_mail_server_shows_password_hashes > 0
+        labels: { severity: urgent }
+        annotations:
+          summary: "The mail server {{ $labels.node }} shows password hashes to every key that may read accounts."
+          action: Start the move worker once. It ends the move that was cut off, and hides them again.
+
+      - alert: MailQueueGrowing
+        expr: >
+          (min_over_time(resellermail_mail_queue_length[15m]) >= 100
+           and on (node) resellermail_mail_queue_length > resellermail_mail_queue_length offset 30m
+           or min_over_time(resellermail_mail_queue_length[30m]) >= 1000)
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 10m
+        labels: { severity: important, hidden_by: mail_server mail_database }
+        annotations:
+          summary: "Many messages wait on the mail server {{ $labels.node }} ({{ $value }}), and they do not get fewer."
+          action: Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there.
+
+      - alert: MailboxMissing
+        expr: >
+          resellermail_mailboxes_missing > 0
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        labels: { severity: important }
+        annotations:
+          summary: "Mailboxes are gone from the mail server {{ $labels.node }} ({{ $value }})."
+          action: The log of the provisioning worker names them. Do not create them again before their mail is found.
+
+      - alert: CertificateEnds
+        expr: >
+          (resellermail_certificate_end_timestamp_seconds - time()) / 86400 < 14
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 5m
+        labels: { severity: important }
+        annotations:
+          summary: "The certificate of the mail server {{ $labels.node }} {{ if lt $value 0.0 }}has ended{{ else }}ends in {{ printf \"%.0f\" $value }} days{{ end }}, and then mail programs refuse to connect."
+          action: Renew it, and load it into the mail server with scripts/add-node.sh.
+
+  - name: storage
+    rules:
+      - alert: MailStorageFilling
+        expr: >
+          resellermail_mail_server_storage_used_ratio > 0.8
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 10m
+        labels: { severity: important }
+        annotations:
+          summary: "Mailboxes use {{ $value | humanizePercentage }} of the storage of the mail server {{ $labels.node }}."
+          action: Move domains to another mail server, or give this one more storage.
+
+      - alert: DiskFilling
+        expr: >
+          max by (host, device) (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 0.8
+          and on (host, device) min by (host, device) (node_filesystem_readonly) == 0
+        for: 10m
+        labels: { severity: important }
+        annotations:
+          summary: "A disk of the machine {{ $labels.host }} ({{ $labels.device }}) is {{ $value | humanizePercentage }} full."
+          action: Find what grows (docker system df, the log of a database), and make room or enlarge the disk.

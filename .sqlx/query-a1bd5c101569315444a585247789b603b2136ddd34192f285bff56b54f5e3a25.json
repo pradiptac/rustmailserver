@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.blocklist_states s SET ended_at = now()\n         WHERE ended_at IS NULL AND NOT EXISTS (\n             SELECT 1 FROM unnest($1::uuid[], $2::inet[], $3::text[]) AS t (node, address, list)\n             WHERE t.node = s.mail_node_id AND t.address = s.address AND t.list = s.list)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "InetArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a1bd5c101569315444a585247789b603b2136ddd34192f285bff56b54f5e3a25"
+}

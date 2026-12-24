@@ -19,6 +19,12 @@
 #                     Without it, you are asked to do it.
 #   MAIL_TRUSTED      addresses and networks of our own processes
 #   MAIL_MOVE_FROM    network of the move worker. Without it, it gets no keys.
+#   MAIL_EVENTS_URL   where the mail servers reach the monitoring worker, for example
+#                     http://10.0.0.5:8000. In a private network only. Without it,
+#                     nobody notices a stolen mailbox.
+#   MAIL_REPORTS_TO   address for complaints and DMARC reports of others, also read
+#                     from .env. Without it, none are taken in.
+#   MAIL_FORWARDED_PER_HOUR  most forwarded messages to one domain; also from .env
 #   MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers. Each
 #                     has to cover the public name, and with MAIL_NAMES_ZONE (also
 #                     read from .env) every name in that zone.
@@ -42,7 +48,8 @@ while read -r name at public addresses within rest; do
   names+=("$name") url[$name]="$at" host[$name]="$public" address[$name]="$addresses" inside[$name]="${within:-$at}"
 done < .mail-nodes
 
-zone="${MAIL_NAMES_ZONE:-$(sed -n 's/^MAIL_NAMES_ZONE=//p' .env 2>/dev/null || true)}"
+setting() { echo "${!1:-$(sed -n "s/^$1=//p" .env 2>/dev/null || true)}"; }
+zone="$(setting MAIL_NAMES_ZONE)"
 # What is wrong with the certificate on standard input for this server. Mail
 # programs of customers connect to <code>.<zone>, and any domain can move here.
 problems() { # name
@@ -87,7 +94,8 @@ fi
 # Settings of node01 have the names from the time when it was the only one.
 prefix() { [[ "$1" == node01 ]] && echo STALWART || echo "STALWART_${1^^}"; }
 stalwart() { # node command...
-  STALWART_NODE="$1" STALWART_URL="${url[$1]}" STALWART_HOSTNAME="${host[$1]}" \
+  STALWART_FORWARDED_PER_HOUR="$(setting MAIL_FORWARDED_PER_HOUR)" \
+    STALWART_NODE="$1" STALWART_URL="${url[$1]}" STALWART_HOSTNAME="${host[$1]}" \
     python3 scripts/stalwart_bootstrap.py "${@:2}"
 }
 restart() {
@@ -127,6 +135,27 @@ for name in "$@"; do
   # shellcheck disable=SC2086 # several words
   stalwart "$name" bans ${MAIL_TRUSTED:-}
   stalwart "$name" webmail
+  # shellcheck disable=SC2046 # none, or one
+  stalwart "$name" reports $(setting MAIL_REPORTS_TO)
+  if [[ -n "${MAIL_EVENTS_URL:-}" ]]; then
+    variable="$(prefix "$name")_EVENT_SECRET"
+    secret="$(setting "$variable")"
+    if [[ -z "$secret" ]]; then
+      secret="$(openssl rand -hex 32)"
+      echo "$variable=$secret" | store .env
+    fi
+    STALWART_EVENT_SECRET="$secret" stalwart "$name" events "$MAIL_EVENTS_URL/hooks/mail-events/$name"
+  else
+    echo "Without MAIL_EVENTS_URL nobody notices when a mailbox of $name is stolen." >&2
+  fi
+  # Prometheus signs in with it and can do nothing else.
+  variable="$(prefix "$name")_METRICS_PASSWORD"
+  password="$(sed -n "s/^$variable=//p" .env)"
+  if [[ -z "$password" ]]; then
+    password="$(openssl rand -hex 24)"
+    echo "$variable=$password" | store .env
+  fi
+  STALWART_METRICS_PASSWORD="$password" stalwart "$name" metrics
 done
 
 # Each server knows all others, so the ones that exist change as well.

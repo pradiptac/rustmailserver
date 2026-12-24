@@ -2,7 +2,7 @@ use secrecy::SecretString;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{DnsRecord, MailError};
+use crate::{DnsRecord, MailError, QueuedMessageId};
 
 /// Identifier assigned by the mail server to a domain.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -248,6 +248,14 @@ pub trait MailEngine: Send + Sync {
     ) -> Result<(), MailError>;
     /// Removes app passwords and API keys and leaves the password alone.
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError>;
+    /// Messages that wait for delivery and whose sender contains this text, delayed
+    /// ones included. `anna@example.com` also finds mail of `joanna@example.com`: the
+    /// server compares nothing else, and showing senders takes the right to read mail.
+    async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError>;
+    /// Removes them from the queue without telling the senders. Those that have left it
+    /// are skipped. Fails with [`MailError::Busy`] if one is just being delivered; the
+    /// others are removed.
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
     /// have ended before this is called. An account that is gone already is a
     /// success only on the server that has its domain.

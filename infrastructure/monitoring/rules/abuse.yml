@@ -1,0 +1,39 @@
+groups:
+  - name: abuse
+    rules:
+      # Checked every hour. An answer that says nothing is not an alarm: public resolvers are
+      # often refused.
+      - alert: AddressOnBlocklist
+        expr: max by (node, list) (resellermail_abuse_blocklisted{state="listed"}) > 0
+        labels:
+          severity: urgent
+        annotations:
+          summary: "The mail server {{ $labels.node }} is on the blocklist {{ $labels.list }}."
+          action: "Look at the open cases of abuse and block the mailbox that sends. Ask the list to remove the address only after that."
+
+      - alert: MailboxBlocked
+        expr: max(resellermail_abuse_blocks) > 0
+        labels:
+          severity: important
+        annotations:
+          summary: "Mailboxes that were stopped from sending within the last hour: {{ $value }}."
+          action: "Open the cases. One mailbox is nearly always a stolen password. Many of one customer or reseller need a call."
+
+      - alert: ComplaintAboutMail
+        expr: max(resellermail_abuse_complaints) > 0
+        labels:
+          severity: important
+        annotations:
+          summary: "Others complained about our mail {{ $value }} times within the last day."
+          action: "Open the cases with complaints. A complaint can be forged, so compare it with what the mailbox sent."
+
+      # A server that is up reports at least every five minutes. Without its events nobody
+      # notices a stolen mailbox.
+      - alert: MailEventsMissing
+        expr: max by (node) (resellermail_abuse_events_age_seconds) > 900
+        for: 5m
+        labels:
+          severity: urgent
+        annotations:
+          summary: "The mail server {{ $labels.node }} is up, but has reported nothing for {{ $value | humanizeDuration }}."
+          action: "Read the log of the monitoring worker, then run scripts/dev-up.sh or scripts/add-node.sh again: they set the address and the secret of the reports."

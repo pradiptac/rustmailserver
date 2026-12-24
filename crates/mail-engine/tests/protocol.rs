@@ -760,3 +760,141 @@ async fn a_server_that_shows_the_hash_of_our_own_password_is_noticed() {
         assert_eq!(shows.ok(), expected);
     }
 }
+
+#[tokio::test]
+async fn waiting_mail_is_found_by_its_sender_and_cancelled() {
+    let refused = |kind: &str, text: &str| json!({"type": kind, "description": text});
+    let server = server(vec![
+        (
+            "x:QueuedMessage/query",
+            reply("x:QueuedMessage/query", json!({"ids": ["b", "c", "d"]})),
+        ),
+        (
+            "x:QueuedMessage/query",
+            reply("x:QueuedMessage/query", json!({"ids": []})),
+        ),
+        // One was delivered meanwhile.
+        (
+            "x:QueuedMessage/set",
+            reply(
+                "x:QueuedMessage/set",
+                json!({"destroyed": ["b", "d"], "notDestroyed": {"c": {"type": "notFound"}}}),
+            ),
+        ),
+        // One is just being delivered.
+        (
+            "x:QueuedMessage/set",
+            reply(
+                "x:QueuedMessage/set",
+                json!({"destroyed": ["b"], "notDestroyed": {
+                    "c": refused("forbidden", "Message is locked, retry later."),
+                    "d": {"type": "notFound"}}}),
+            ),
+        ),
+    ])
+    .await;
+    let engine = engine(&server);
+    let found = engine.waiting_from("bob@example.test").await.unwrap();
+    assert_eq!(
+        found
+            .iter()
+            .map(QueuedMessageId::as_str)
+            .collect::<Vec<_>>(),
+        ["b", "c", "d"]
+    );
+    engine.cancel_waiting(&found).await.unwrap();
+    let error = engine.cancel_waiting(&found).await.unwrap_err();
+    assert!(matches!(error, MailError::Busy), "{error:?}");
+    let requests = server.received_requests().await.unwrap();
+    let arguments = |request: &Request| {
+        let body: Value = request.body_json().unwrap();
+        body["methodCalls"][0][1].clone()
+    };
+    assert_eq!(
+        arguments(&requests[0])["filter"],
+        json!({"returnPath": "bob@example.test"})
+    );
+    assert_eq!(arguments(&requests[2]), json!({"destroy": ["b", "c", "d"]}));
+    // Would find the mail of everybody.
+    engine.waiting_from("").await.unwrap_err();
+    assert_eq!(server.received_requests().await.unwrap().len(), 4);
+}
+
+/// Taken from a real server.
+#[tokio::test]
+async fn reports_of_others_are_read_and_deleted() {
+    let complaint = |id: &str, kind: &str| {
+        json!({"id": id, "report": {"feedbackType": kind, "originalMailFrom": "<bob@example.test>",
+            "reportedDomains": {"example.test": true}, "sourceIp": "192.0.2.7", "incidents": 1,
+            "message": "..."}})
+    };
+    let dmarc = json!({"id": "d", "report": {"orgName": "Big Mail", "policyDomain": "example.test",
+        "dateRangeStart": "2026-12-23T00:00:00Z", "dateRangeEnd": "2026-12-24T00:00:00Z",
+        "records": {"0": {"sourceIp": "192.0.2.7", "count": 5, "evaluatedDkim": "fail",
+            "evaluatedSpf": "pass"},
+            "1": {"sourceIp": "198.51.100.1", "count": 3, "evaluatedDkim": "fail",
+            "evaluatedSpf": "fail"}}}});
+    let server = server(vec![
+        (
+            "x:ArfExternalReport/query",
+            reply("x:ArfExternalReport/query", json!({"ids": ["b", "c", "x"]})),
+        ),
+        (
+            "x:ArfExternalReport/get",
+            reply(
+                "x:ArfExternalReport/get",
+                json!({"list": [complaint("b", "abuse"), complaint("c", "notSpam"),
+                    {"id": "x", "report": {"feedbackType": 7}}]}),
+            ),
+        ),
+        (
+            "x:DmarcExternalReport/query",
+            reply("x:DmarcExternalReport/query", json!({"ids": ["d"]})),
+        ),
+        (
+            "x:DmarcExternalReport/get",
+            reply("x:DmarcExternalReport/get", json!({"list": [dmarc]})),
+        ),
+        (
+            "x:ArfExternalReport/set",
+            reply(
+                "x:ArfExternalReport/set",
+                json!({"notDestroyed": {"b": {"type": "notFound"}}}),
+            ),
+        ),
+    ])
+    .await;
+    let reports = StalwartReports::new(&server.uri(), "API_test-key".into(), None).unwrap();
+    let found = reports.waiting().await.unwrap();
+    let ours = "192.0.2.7".parse().unwrap();
+    assert_eq!(
+        found[0],
+        ExternalReport {
+            id: ReportId::Complaint("b".into()),
+            about: ReportAbout::Complaint {
+                sender: Some("bob@example.test".into()),
+                domains: vec!["example.test".into()],
+                source: Some(ours),
+            },
+        }
+    );
+    assert_eq!(found[1].about, ReportAbout::Other);
+    assert_eq!(found[2].about, ReportAbout::Other);
+    let ReportAbout::Dmarc {
+        domain, sources, ..
+    } = &found[3].about
+    else {
+        panic!("{found:?}");
+    };
+    assert_eq!(domain, "example.test");
+    assert_eq!(sources[0].address, Some(ours));
+    assert_eq!(
+        sources
+            .iter()
+            .map(|s| (s.messages, s.passed))
+            .collect::<Vec<_>>(),
+        [(5, true), (3, false)]
+    );
+    // Gone already.
+    reports.delete(&found[0].id).await.unwrap();
+}

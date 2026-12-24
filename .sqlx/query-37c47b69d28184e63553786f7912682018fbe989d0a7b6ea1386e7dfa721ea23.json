@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM abuse.seen WHERE forget_at < now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "37c47b69d28184e63553786f7912682018fbe989d0a7b6ea1386e7dfa721ea23"
+}

@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.name, n.status IN ('active', 'draining') AS \"watched!\",\n                      coalesce(usage.failing, false) AS \"down!\",\n                      latest.queue_length AS \"queue_length?\",\n                      latest.checked_at IS NOT NULL AS \"fresh!\",\n                      monitoring.shows_secrets(n.id) AS shows_hashes,\n                      usage.used_bytes::float8 / n.storage_bytes AS used\n               FROM infrastructure.mail_nodes n\n               JOIN infrastructure.mail_node_usage usage ON usage.id = n.id\n               LEFT JOIN LATERAL (\n                   SELECT c.checked_at, c.queue_length FROM monitoring.mail_node_checks c\n                   WHERE c.mail_node_id = n.id AND c.checked_at > now() - interval '2 minutes'\n                   ORDER BY c.checked_at DESC LIMIT 1) latest ON true\n               WHERE n.status <> 'removed'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "watched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "down!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "queue_length?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "queue_length"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fresh!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "shows_hashes",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "used",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "841bcc4fc3dacfc915db4ed55b6efd975c0c8a07d5afe7e9ac4a56e97a577533"
+}

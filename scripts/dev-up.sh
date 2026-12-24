@@ -2,16 +2,18 @@
 # Starts the development environment. Safe to run again at any time.
 #   --build     rebuild the platform and portal images first
 #   --nodes 2   start a second mail server, now and from now on
+#   --monitoring  start Prometheus, alarms and charts, now and from now on
 #   --backup    make backups, now and from now on. The storage is a container here,
 #               unless .env has the BACKUP_S3_* settings of another one.
 # A second environment on the same machine: docs/10-docker-deployment.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-build='' wanted_nodes='' backup=''
+build='' wanted_nodes='' monitoring='' backup=''
 while (($#)); do
   case "$1" in
     --build) build=yes ;;
+    --monitoring) monitoring=yes ;;
     --backup) backup=yes ;;
     --nodes) wanted_nodes="${2:-}"; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -42,6 +44,7 @@ done
 add AUTH_SIGNING_KEY signing_key
 add AUTH_ENCRYPTION_KEYS encryption_key
 add WEBMAIL_SESSION_SECRET secret
+add MAIL_REPORTS_TO echo reports@platform.test
 # From the shell or .env, as Compose does it.
 setting() { # name default
   local stored; stored="$(sed -n "s/^$1=//p" .env)"
@@ -80,6 +83,24 @@ if [[ "$wanted_nodes" == 2 || "$has_second" != 0 ]]; then
   add MAIL_NAMES_ZONE echo mailzone.test
   add_profile node02
 fi
+if [[ -n "$monitoring" ]] || grep -qE '^COMPOSE_PROFILES=(.*,)?monitoring(,|$)' .env; then
+  monitoring=yes
+  add_profile monitoring
+  add ALERTS_SECRET secret
+  add METRICS_DB_PASSWORD secret
+  add MAIL_METRICS_DB_PASSWORD secret
+  add GRAFANA_PASSWORD secret
+  add PROMETHEUS_URL echo http://prometheus:9090
+  # In reality a mail server that is not one of ours, see scripts/render-monitoring.py.
+  add ALERT_EMAIL_TO echo alarms@platform.test
+  add ALERT_EMAIL_FROM echo monitoring@platform.test
+  add ALERT_EMAIL_HOST echo mailpit:1025
+  add ALERT_EMAIL_TLS echo none
+  if [[ "${#nodes[@]}" == 2 ]]; then
+    add_profile monitoring-node02
+    add MAIL2_METRICS_DB_PASSWORD secret
+  fi
+fi
 
 # Every server is backed up on its own, with a passphrase of its own.
 [[ -n "$backup" ]] || backup="$(sed -n 's/^BACKUP_LOG=on$/yes/p' .env)"
@@ -116,6 +137,16 @@ echo "==> Images"
 exists() { docker image inspect "$1" >/dev/null 2>&1; }
 exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
 exists resellermail/webmail:1.25.1 || scripts/build-images.sh webmail
+if [[ -n "$monitoring" ]]; then
+  exists resellermail/monitoring:3.17.0 || scripts/build-images.sh monitoring
+  # Only for looking at charts: all alarms work without it.
+  grafana=docker.io/grafana/grafana:13.4.1
+  if exists "$grafana" || { [[ "$(setting DEV_GRAFANA yes)" == yes ]] && docker pull -q "$grafana"; }; then
+    add_profile grafana
+  else
+    echo "Grafana cannot be had, so there are no charts. Everything else works."
+  fi
+fi
 if [[ -n "$build" ]] || ! exists "resellermail/platform:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh platform
 fi
@@ -140,7 +171,7 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=7
+mail_setup=8
 incomplete=()
 curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
 authority() {
@@ -150,8 +181,8 @@ authority() {
 for node in "${nodes[@]}"; do
   prefix=STALWART
   [[ "$node" == node01 ]] || prefix="STALWART_${node^^}"
-  keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR)_KEY=." .env || true)"
-  [[ "$keys" == 3 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
+  keys="$(grep -cE "^${prefix}_(API|QUEUE|MONITOR|REPORTS)_KEY=." .env || true)"
+  [[ "$keys" == 4 ]] && grep -qx "${prefix}_SETUP=$mail_setup" .env || incomplete+=("$node")
 done
 if ((${#incomplete[@]})); then
   echo "==> Setting up mail servers: ${incomplete[*]}"
@@ -213,7 +244,7 @@ if ((${#incomplete[@]})); then
   # purpose.
   MAIL_TRUSTED="$DEV_SUBNET.1.0/24 $DEV_SUBNET.2.1 $DEV_SUBNET.3.1" \
     MAIL_MOVE_FROM="$DEV_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
-    STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
+    MAIL_EVENTS_URL=http://monitoring-worker:8000 STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
     scripts/add-node.sh "${incomplete[@]}"
   for node in "${incomplete[@]}"; do
     name=STALWART_SETUP
@@ -225,6 +256,19 @@ if ((${#incomplete[@]})); then
   end_recovery
 fi
 
+if [[ -n "$monitoring" ]]; then
+  echo "==> Settings of the monitoring"
+  scripts/render-monitoring.py
+  metrics_role() { # service password
+    compose up -d --wait "$1"
+    METRICS_PASSWORD="$(setting "$2" '')" compose exec -T -e METRICS_PASSWORD "$1" \
+      psql -U postgres -q < infrastructure/postgres/monitoring.sql
+  }
+  # Before the exporters: they would report a database that is down.
+  metrics_role postgres METRICS_DB_PASSWORD
+  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
+  [[ "${#nodes[@]}" == 1 ]] || metrics_role mail-postgres2 MAIL2_METRICS_DB_PASSWORD
+fi
 profiles="$(setting COMPOSE_PROFILES '')"
 if [[ ",$profiles," == *,backup-storage,* ]]; then
   echo "==> Backup storage"
@@ -264,6 +308,11 @@ else
   backup_note="Backups          none. What is lost stays lost. Start them with scripts/dev-up.sh --backup"
 fi
 
+if [[ -n "$monitoring" ]]; then
+  # They read their settings again. A mistake there is only in their log.
+  compose kill -s HUP prometheus alertmanager
+fi
+
 cat <<EOF
 
 Ready.
@@ -276,6 +325,14 @@ Ready.
   OpenAPI          http://$(compose port api 8000)/api/v1/openapi.json
   $backup_note
 EOF
+if [[ -n "$monitoring" ]]; then
+  cat <<EOF
+  Prometheus       http://$(compose port prometheus 9090)
+  Alarms           http://$(compose port alertmanager 9093)
+EOF
+  grep -qE '^COMPOSE_PROFILES=(.*,)?grafana(,|$)' .env &&
+    echo "  Charts           http://$(compose port grafana 3000)  (admin, GRAFANA_PASSWORD in .env)"
+fi
 
 # Known since the monitoring worker runs. In reality an administrator enters the
 # address and lets the server take domains.

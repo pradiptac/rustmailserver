@@ -57,6 +57,14 @@ jobs:
           cargo sqlx migrate run
           cargo sqlx prepare --workspace --check
 
+  alarms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/build-images.sh monitoring
+      - run: scripts/test-alerts.sh
+
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,8 +1,14 @@
 //! States that are only in the database, as figures for the alarms. Each part of the
 //! platform has a module here and an entry in [`all`].
 
+mod abuse;
 mod backups;
+mod billing;
 mod emails;
+mod mailboxes;
+mod moves;
+mod servers;
+mod work;
 
 use std::{sync::LazyLock, time::Duration};
 
@@ -31,7 +37,21 @@ pub trait Conditions: Send + Sync {
 }
 
 pub fn all() -> Vec<Box<dyn Conditions>> {
-    vec![Box::new(emails::Emails), Box::new(backups::Backups)]
+    vec![
+        Box::new(abuse::Abuse),
+        Box::new(backups::Backups),
+        Box::new(emails::Emails),
+        Box::new(servers::Servers),
+        Box::new(mailboxes::Mailboxes),
+        Box::new(moves::Moves),
+        Box::new(billing::Billing),
+        Box::new(work::Work),
+    ]
+}
+
+#[expect(clippy::cast_precision_loss, reason = "a figure for an alarm")]
+const fn figure(count: i64) -> f64 {
+    count as f64
 }
 
 /// Reads every part once. One that fails does not keep the others from being read.

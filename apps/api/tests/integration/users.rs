@@ -183,7 +183,7 @@ async fn nobody_rises_above_their_own_role() {
     w.get("/api/v1/me").token(&staff).send().await.expect(401);
     assert!(w.audited("user.role_changed", tree.customer_staff.id).await);
 
-    // Support: helps users, manages nobody, and cannot touch its peers.
+    // Support looks and changes nobody, neither a customer's user nor its peers.
     let support = w.sign_in(&platform_support).await;
     let post = async |id: Uuid, what: &str| {
         w.post(&format!("/api/v1/users/{id}/{what}"), json!({}))
@@ -191,7 +191,17 @@ async fn nobody_rises_above_their_own_role() {
             .send()
             .await
     };
-    post(tree.master_admin.id, "mfa/reset").await.expect(204);
+    post(tree.master_admin.id, "mfa/reset")
+        .await
+        .expect_error(403, "FORBIDDEN");
+    w.get("/api/v1/me").token(&master).send().await.expect(200);
+    let path = format!("/api/v1/users/{}/mfa/reset", tree.master_admin.id);
+    let admin = w.sign_in(&root).await;
+    w.post(&path, json!({}))
+        .token(&admin)
+        .send()
+        .await
+        .expect(204);
     w.get("/api/v1/me").token(&master).send().await.expect(401);
     assert!(w.audited("user.mfa_reset", tree.master_admin.id).await);
     post(tree.customer_admin.id, "block")

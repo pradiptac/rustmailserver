@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     ChangeUses, Entry, KEEP_DAYS, MAX_QUOTA, MIN_QUOTA, Mailbox, MailboxAccess, MailboxError,
-    MailboxStatus, MailboxUses, Mailboxes,
+    MailboxStatus, MailboxUses, Mailboxes, SendingBlock,
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
@@ -74,6 +74,8 @@ struct Row {
     allow_manage_sieve: bool,
     allow_sending: bool,
     two_step: Option<bool>,
+    sending_blocked_at: Option<OffsetDateTime>,
+    block_password_changed: bool,
 }
 
 impl Row {
@@ -94,6 +96,9 @@ impl Row {
                 manage_sieve: self.allow_manage_sieve,
                 sending: self.allow_sending,
             },
+            sending_block: self
+                .sending_blocked_at
+                .map(|since| SendingBlock::new(since, self.block_password_changed)),
             two_step: self.two_step,
             domain_suspended: self.domain_suspended,
             moving: self.moving,
@@ -126,7 +131,8 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step,
+               two_step, sending_blocked_at,
+               block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -165,7 +171,8 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step,
+               two_step, sending_blocked_at,
+               block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -206,7 +213,8 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step,
+               two_step, sending_blocked_at,
+               block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
@@ -727,7 +735,8 @@ impl Mailboxes {
         not_deleted(&before)?;
         refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now(),
+            "UPDATE mail.mailboxes SET password_hash = $2, password_changed_at = now(),
+                 urgent = true, next_run_at = now(),
                  remove_two_step = remove_two_step OR $3
              WHERE id = $1",
             id.as_uuid(),

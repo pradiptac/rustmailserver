@@ -81,7 +81,7 @@ fi
 echo "==> What does not fit"
 worker after-restore "${options[@]}" || fail "
 Nothing was changed. If a key is not accepted, it is newer than the backup of that mail
-server: see \"Restoring\" in docs/09-backup-and-recovery.md."
+server: see \"Restoring\" in docs/15-monitoring-and-recovery.md."
 platform=''
 if [[ " ${restored[*]} " == *' platform '* ]]; then
   platform=yes
