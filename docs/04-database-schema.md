@@ -156,8 +156,31 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 - `infrastructure.mail_moves`, `mail_move_items` (Phase 8, `0017`, `0020_moving_domains.sql`): one row per move and one per mailbox or forwarding address in it, with the IDs on both servers. One open move per domain. `lease_id` belongs to one step of the worker; a cancellation replaces it, so that the worker cannot store anything any more. An item can only be `finished_at` after `compared_at`. `target_enabled` (`0021`): whether the new server accepts mail for the domain between the redirection and the opening. `unconfirmed` (`0022`), here and in `mail.domains`, `mail.mailboxes` and `mail.mail_forwarders`: the last work was cut off, so the next one makes the mail server read its database again, see [08](08-stalwart-integration.md).
 - `infrastructure.move_worker` (Phase 8): one row, sign of life of the move worker and the servers in its settings.
 - `monitoring.mail_node_checks` (Phase 3): one row per check, every 30 seconds: reachable, response time, queue length, or the kind of failure, never a message of the server. `shows_secrets` (`0021`): it showed the password hash of our own account; `monitoring.shows_secrets()` makes an alarm of two in a row. Kept for 30 days. The state of a node is not stored; it follows from the latest checks.
-- Other tables in `monitoring`: append-only metrics and events, partitioned by month.
+- `monitoring.service_alerts` (Phase 9, `0023_alerts.sql`): the history of alarms, one row for each alarm and time that it began. Prometheus and the Alertmanager do not need it. Kept for a year.
+- `monitoring.findings` (Phase 9): what only one process can find out, such as wallets whose books differ.
+- `infrastructure.backup_servers`, `backup_jobs` (Phase 9, `0024_backups.sql`): the latest state of each backup, and what was done. Written only through `infrastructure.report_backup`, the one thing that the database role of the backup containers may call.
+- `infrastructure.recovery_state` (Phase 9): the history (timeline) and the ID of the last restore of every database that the platform works with. `infrastructure.recovery_needed()` compares it with what is there now. While they differ, no job runs, see [15](15-monitoring-and-recovery.md).
+- `infrastructure.recoveries`, `recovery_steps` (Phase 9): each run of `after-restore` and its report. Steps are never changed.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.
+
+## Abuse (Phase 9)
+
+`0025_abuse.sql`, in the schema `abuse`. Everything here comes from events that can be lost, so it is a hint and never a record of what was sent.
+
+| Table | Content |
+|---|---|
+| `sending_counts` | Per mailbox and hour: messages, recipients, refusals, sign-ins. Never who the recipients are. `judged_*` is what an administrator has already looked at. 30 days |
+| `sign_in_networks` | Networks (`/24`, `/48`) from which mail programs signed in, per day. 30 days |
+| `cases`, `case_events` | One open case per mailbox and kind, and its history. Events are only added |
+| `dmarc_days` | What other providers report about a domain. 90 days |
+| `blocklist_states` | What each blocklist said about our addresses, as periods. One year |
+| `seen`, `queued`, `connections`, `event_sources` | Working memory: repeated events, whose message is in the queue, who is signed in, and when each mail server last reported |
+
+`mail.mailboxes` has the block itself: `sending_blocked_at` and `sending_block_rank`. A trigger copies it to a mailbox that is created again under the same address.
+
+## Usage (Phase 9)
+
+`tenant.usage_daily` (`0026_support_and_usage.sql`): domains, mailboxes and storage of each customer per day, kept for three years. A finished day never changes; a trigger refuses it. The one exception is `messages_sent`, filled in once an hour after the day has ended. It is empty when nobody's mail was counted on that day.
 
 ## Row-level security
 
@@ -169,6 +192,7 @@ A second line of defence behind the checks in [07](07-authorization.md). Every t
 | `platform` | Everything except attempt counters |
 | `reseller:<id>` | The reseller, those below it, their customers, and all their users, domains, mailboxes, subscriptions, wallets and prices |
 | `customer:<id>` | The customer, its users, domains, mailboxes, subscription and own payments |
+| `support:<user>` | Resellers and customers, of which the application reads only the names, and the support access of this person |
 | missing or unknown | Nothing |
 
 Only the scopes `platform` and `system` see mail nodes and their checks. These two tables also force the policy on their owner, so `platform_owner` sees no rows without a scope.
