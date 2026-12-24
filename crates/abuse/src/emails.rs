@@ -2,6 +2,7 @@
 
 use resellermail_core::UserId;
 use resellermail_notifications::{Envelope, Job, QueueError};
+use resellermail_rbac::Role;
 use sqlx::PgConnection;
 
 use crate::block::{Outbox, Target};
@@ -19,8 +20,8 @@ fn for_customer(address: &str) -> String {
     )
 }
 
-fn for_reseller(address: &str, customer: &str, platform_only: bool) -> String {
-    let end = if platform_only {
+fn for_reseller(address: &str, customer: &str, can_lift: bool) -> String {
+    let end = if !can_lift {
         "After that, only we can allow the mailbox to send again. Please contact us."
     } else {
         "After that, you can allow the mailbox to send again in your portal. The case there shows \
@@ -34,15 +35,15 @@ fn for_reseller(address: &str, customer: &str, platform_only: bool) -> String {
     )
 }
 
-/// Queued in the transaction of the block.
+/// Queued in the transaction of the block. `rank` is what it takes to end it.
 pub(crate) async fn blocked(
     conn: &mut PgConnection,
     outbox: Outbox<'_>,
     mailbox: &Target,
-    platform_only: bool,
+    rank: i16,
 ) -> Result<(), QueueError> {
     let admins = sqlx::query!(
-        r#"SELECT u.id, u.email, u.customer_id IS NOT NULL AS "of_customer!",
+        r#"SELECT u.id, u.email, u.customer_id IS NOT NULL AS "of_customer!", r.role,
                (SELECT name FROM customer.customers WHERE id = $1) AS "customer!"
            FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
            WHERE u.status = 'active'
@@ -62,7 +63,8 @@ pub(crate) async fn blocked(
         let text = if admin.of_customer {
             for_customer(address)
         } else {
-            for_reseller(address, &admin.customer, platform_only)
+            let can_lift = Role::parse(&admin.role).is_some_and(|role| role.rank() >= rank);
+            for_reseller(address, &admin.customer, can_lift)
         };
         let text = format!("{text}\n\n{}\n", envelope.portal);
         let job = Job::Message(envelope.message(&admin.email, &subject, text));

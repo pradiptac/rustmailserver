@@ -151,7 +151,7 @@ Only administrators may call it, in a session of their own. Every change is audi
 - **While its domain moves to another mail server,** nobody can change a mailbox for up to an hour. Suspending works all the time.
 - **Limits** come from the plan. Deleted mailboxes that can still be restored count.
 
-- **A block of sending** is a state of its own with a rank, not the switch `allowed.sending`. The customer cannot lift it. It ends only when the password was changed after the block **and** someone with `abuse:manage` of at least the same rank lifts it. The third block within 30 days, and cases the platform has kept for itself, need the platform. Deleting the mailbox and creating it again does not end it. See [08](08-stalwart-integration.md#abuse).
+- **A block of sending** is a state of its own with a rank, not the switch `allowed.sending`. The customer cannot lift it. It ends only when the password was changed after the block **and** someone with `abuse:manage` of at least the same rank lifts it. The third block within 30 days, a block set by an administrator of the platform, and cases the platform has kept for itself need the platform, until it hands the case back (`platform_only`: false). Deleting the mailbox and creating it again does not end it. See [08](08-stalwart-integration.md#abuse).
 
 ## Usage history
 
