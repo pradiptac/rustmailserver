@@ -3,6 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use resellermail_audit::Action;
 use resellermail_core::{Client, UserId};
 use resellermail_crypto::{random_bytes, sha256};
+use resellermail_notifications::{Envelope, PRODUCT};
 use resellermail_rbac::{Identity, Stage, SystemTx};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
@@ -22,7 +23,8 @@ pub struct MfaSetup {
     pub url: SecretString,
 }
 
-fn totp(secret: &[u8], account: &str) -> Result<Totp, AuthError> {
+/// The issuer is only shown by the app.
+fn totp(secret: &[u8], account: &str, issuer: &str) -> Result<Totp, AuthError> {
     // Colons separate the parts of the otpauth label.
     Builder::new()
         .with_algorithm(Algorithm::SHA1) // the only one every app supports
@@ -30,7 +32,7 @@ fn totp(secret: &[u8], account: &str) -> Result<Totp, AuthError> {
         .with_skew(1)
         .with_step_duration(30)
         .with_secret(Secret::from(secret))
-        .with_issuer(Some("ResellerMail"))
+        .with_issuer(Some(issuer))
         .with_account_name(account.replace(':', "_"))
         .build()
         .map_err(|_| AuthError::Internal("TOTP parameters"))
@@ -111,7 +113,7 @@ impl Auth {
             return Ok(false);
         };
         let secret = self.sealer.open(&context(user.id), &sealed)?;
-        let Some(step) = totp(&secret, &user.email)?.check(code, now()?) else {
+        let Some(step) = totp(&secret, &user.email, PRODUCT)?.check(code, now()?) else {
             return Ok(false);
         };
         // Atomic: of two requests with the same code only one gets a row.
@@ -209,9 +211,10 @@ impl Auth {
             }
         }
         let secret = random_bytes::<20>()?;
-        let totp = totp(&secret, &identity.email)?;
         let sealed = self.sealer.seal(&context(identity.user_id), &secret)?;
         let mut tx = self.db.begin_system().await?;
+        let envelope = Envelope::of(tx.conn(), &self.portals, identity.user_id).await?;
+        let totp = totp(&secret, &identity.email, &envelope.product)?;
         sqlx::query!(
             "INSERT INTO identity.mfa_settings (user_id, pending_secret, pending_expires_at)
              VALUES ($1, $2, now() + make_interval(mins => $3))
@@ -260,7 +263,7 @@ impl Auth {
         .await?
         .ok_or(AuthError::NotAllowed("Start the setup again."))?;
         let secret = self.sealer.open(&context(user.id), &pending)?;
-        let step = totp(&secret, &user.email)?
+        let step = totp(&secret, &user.email, PRODUCT)?
             .check(&normalize_code(code), now()?)
             .ok_or(AuthError::InvalidCode)?;
         sqlx::query!(
@@ -437,7 +440,7 @@ pub async fn remove(conn: &mut sqlx::PgConnection, user: UserId) -> Result<(), s
 pub fn code_for_tests(secret: &SecretString, time: u64) -> Option<String> {
     let secret = Secret::try_from_base32(secret.expose_secret()).ok()?;
     Some(
-        totp(secret.as_ref(), "test")
+        totp(secret.as_ref(), "test", PRODUCT)
             .ok()?
             .generate(time)
             .to_string(),
@@ -451,7 +454,7 @@ mod tests {
     #[test]
     fn matches_the_rfc_6238_test_vectors() {
         // Appendix B, SHA-1, last six of the eight digits.
-        let totp = totp(b"12345678901234567890", "a:b@example.com").unwrap();
+        let totp = totp(b"12345678901234567890", "a:b@example.com", PRODUCT).unwrap();
         for (time, code) in [
             (59, "287082"),
             (1_111_111_109, "081804"),

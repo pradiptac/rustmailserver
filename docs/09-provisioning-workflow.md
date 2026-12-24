@@ -20,6 +20,7 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 - **Failures** are repeated after 10 seconds, then ever later, at most hourly. The platform sees the kind of failure in `last_error`.
 - **Order:** changes on the mail server, such as suspensions, go before lookups. Two of the four parallel slots never take claims without proof, because anyone can add those and make their lookups slow.
 - **Checks:** every minute in the first hour, every 10 minutes on the first day, then hourly, after a month daily. Daily once all records are right. After a failed lookup between 5 minutes and an hour, depending on the age.
+- **The proof** is a TXT record `_mail-verify.<domain>` with `mail-verify=<code>`. It does not name the platform, because customers of a reseller see it.
 - **Two resolvers** (Cloudflare and Google) must agree on a proof. They see the names of checked domains. If one fails, nothing is concluded and the last result stays. After 24 hours of failures `dns_ok` turns false.
 - **A proven claim to a name in use** does not expire while the proof is there.
 - **A suspended domain** is switched off on the mail server, also while its deletion waits. Before each call the state there is stored as unknown, so a lost answer leads to another call. See [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).

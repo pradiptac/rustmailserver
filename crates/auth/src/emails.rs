@@ -90,7 +90,7 @@ impl Notice<'_> {
             Self::ConfirmEmail { token, hours } => (
                 "Confirm your new address",
                 format!(
-                    "Someone wants to use this address to sign in to ResellerMail.\n\nConfirm it \
+                    "Someone wants to use this address to sign in to {product}.\n\nConfirm it \
                      here:\n{}\n\nThe link works once and for {hours} hours. If you did not ask \
                      for it, ignore this email; nothing changes.",
                     link(portal, "confirm-email", token)
@@ -98,10 +98,11 @@ impl Notice<'_> {
             ),
             Self::EmailTaken => (
                 "Your address is already in use",
-                "Someone wanted to use this address for another ResellerMail account. It already \
-                 belongs to an account, so nothing was changed. If this was not you, ignore this \
-                 email."
-                    .to_owned(),
+                format!(
+                    "Someone wanted to use this address for another {product} account. It already \
+                     belongs to an account, so nothing was changed. If this was not you, ignore \
+                     this email."
+                ),
             ),
             Self::EmailChangeRequested { new } => (
                 "Your address is about to change",

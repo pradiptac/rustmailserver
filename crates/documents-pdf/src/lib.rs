@@ -334,7 +334,8 @@ fn write(detail: &DocumentDetail) -> Result<Vec<u8>, PdfError> {
     let day = document.issued_on;
     let options = PdfOptions {
         ident: Smart::Custom(document.id.to_string()),
-        creator: Smart::Custom(Some("ResellerMail".to_owned())),
+        // A reseller's documents do not name the platform.
+        creator: Smart::Custom(None),
         timestamp: Datetime::from_ymd(day.year(), day.month().into(), day.day())
             .map(Timestamp::new_utc),
         ..PdfOptions::default()

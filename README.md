@@ -56,6 +56,10 @@ cargo test --workspace         # no services needed
 scripts/test-integration.sh    # API with throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs   # sign-in in a real browser; needs Playwright
 node scripts/test-webmail.mjs  # webmail and brands in a real browser
+# Every menu entry and the main actions, with the demo accounts, one after another:
+node scripts/portal-tests/admin.mjs
+node scripts/portal-tests/reseller-portal.mjs
+node scripts/portal-tests/customer.mjs
 scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker

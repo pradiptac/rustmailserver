@@ -61,7 +61,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 ## Customer portal
 
 - **Three kinds of people:** an administrator, staff with chosen permissions (without any, only the dashboard and support), and customers who buy from the platform itself. Only the last see invoices; the others get them from their reseller.
-- **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. The name of the platform appears in one place only, the DNS record that proves a domain (`_resellermail`), because the API gives it.
+- **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. Customers of a brand never read the name of the platform: not in emails, in the app for sign-in codes, in the DNS record that proves a domain (`_mail-verify`), or in the PDF files of invoices.
 - **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
 - **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
 - **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.

@@ -605,6 +605,48 @@ async fn emails_lead_to_the_portal_of_the_recipient() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn customers_of_a_brand_never_read_the_name_of_the_platform() {
+    let w = World::new().await;
+    let b = branded(&w).await;
+    let customer = w.sign_in(&b.tree.customer_admin).await;
+    w.deliver().await;
+    for new in ["free@acme.test", &b.tree.sibling_customer_admin.email] {
+        w.post(
+            "/api/v1/me/email",
+            json!({"email": new, "current_password": PASSWORD}),
+        )
+        .token(&customer)
+        .send()
+        .await
+        .expect(202);
+        let mails = w.deliver().await;
+        assert_eq!(mails.len(), 2, "{new}");
+        for mail in mails {
+            assert!(!mail.text.contains("ResellerMail"), "{}", mail.text);
+            assert_eq!(mail.from_name.as_deref(), Some("Acme Hosting"));
+        }
+    }
+
+    // What the app for the codes shows.
+    let issuer = async |token: &str| {
+        let setup = w
+            .post("/api/v1/me/mfa/setup", json!({"password": PASSWORD}))
+            .token(token)
+            .send()
+            .await
+            .expect(200);
+        let url = setup.data()["otpauth_url"].as_str().unwrap().to_owned();
+        url.split("issuer=").nth(1).unwrap().replace("%20", " ")
+    };
+    assert_eq!(issuer(&customer).await, "Acme Hosting");
+    let direct = w.customer(None).await;
+    let direct = w.user(Home::Customer(direct), "CUSTOMER_ADMIN").await;
+    let direct = w.sign_in(&direct).await;
+    assert_eq!(issuer(&direct).await, "ResellerMail");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn a_moved_customer_changes_everything_at_once() {
     let w = World::new().await;
     let b = branded(&w).await;

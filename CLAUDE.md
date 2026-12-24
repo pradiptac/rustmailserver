@@ -9,6 +9,7 @@ scripts/dev-up.sh            # start everything (--build rebuilds our images)
 scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
+node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development
 scripts/api-types.sh         # after every change of the API: contract and types of the portals
 scripts/test-live.sh         # mail engine against the running Stalwart
