@@ -223,7 +223,9 @@ impl Tenants {
             return Err(TenantError::Forbidden("Sign in for this."));
         };
         let reason = reason.trim();
-        if !REASON.contains(&reason.chars().count()) || reason.contains('\0') {
+        // The rest can be dots, or characters that nobody sees.
+        let readable = reason.chars().filter(|c| c.is_alphanumeric()).count() >= 5;
+        if !REASON.contains(&reason.chars().count()) || !readable || reason.contains('\0') {
             return Err(TenantError::Invalid {
                 field: "reason",
                 message: "Say in 10 to 500 characters why. The customer can read it.",

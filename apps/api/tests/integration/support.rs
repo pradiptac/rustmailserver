@@ -515,6 +515,9 @@ async fn a_reason_is_needed_and_the_number_a_day_is_limited() {
         ("too short".to_owned(), false),
         (format!("  {}  ", "x".repeat(9)), false),
         ("ä".repeat(501), false),
+        // The customer would see nothing.
+        ("\u{200b}".repeat(12), false),
+        (".".repeat(12), false),
         ("just right".to_owned(), true),
         ("ä".repeat(500), true),
     ] {
