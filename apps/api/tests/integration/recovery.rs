@@ -3,7 +3,9 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use resellermail_mail_engine::{AccountAccess, EngineDomain, MailEngine, MailError};
+use resellermail_mail_engine::{
+    AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
+};
 use resellermail_recovery::{
     AfterRestore, Note, NoteKind, Options, Outcome, Place, Report, payments_due, store_payments,
 };
@@ -293,6 +295,19 @@ impl Lab {
         )
         .await;
     }
+    /// The mailbox can no longer send, because it is stolen.
+    async fn block(&self, id: &str) {
+        let path = format!("/mailboxes/{id}/sending-block");
+        self.send("POST", &path, json!({"reason": "stolen"})).await;
+        self.w.provision().await;
+    }
+    async fn unblock(&self, id: &str) {
+        self.password(id, "a password that only one knows 7").await;
+        self.w.provision().await;
+        let path = format!("/mailboxes/{id}/sending-block");
+        self.send("DELETE", &path, Value::Null).await;
+        self.w.provision().await;
+    }
     async fn password(&self, id: &str, password: &str) {
         let path = format!("/mailboxes/{id}/password");
         self.send("POST", &path, json!({"password": password}))
@@ -562,6 +577,7 @@ async fn the_platform_went_back() {
         .await
         .unwrap();
     assert_eq!((adopted.mailboxes, adopted.forwarders), (0, 0));
+    assert_eq!(adopted.notes, []);
     let same: String = lab
         .one("SELECT id::text FROM mail.domains WHERE name = 'third.com'")
         .await;
@@ -692,6 +708,209 @@ async fn a_mail_server_went_back() {
     }
     assert_eq!(w.engine.has("gone.com"), None);
     assert_eq!(lab.row("dora").await, "deleted");
+}
+
+/// The settings of a stolen mailbox on the server, as `NoSending true`: its access, and
+/// whether an app password still opens it.
+fn stolen(lab: &Lab, name: &str) -> String {
+    let found = lab.w.engine.account(&format!("{name}@example.com"));
+    let found = found.unwrap();
+    format!(
+        "{:?} {}",
+        found.settings.access,
+        !found.credentials.is_empty()
+    )
+}
+
+fn app_password() -> AccountCredential {
+    AccountCredential {
+        kind: CredentialKind::AppPassword,
+        description: "telephone".into(),
+        created_at: None,
+        expires_at: None,
+    }
+}
+
+/// The server has the block, the platform has forgotten it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_forgotten_block_of_sending_stays() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl", "dora", "eva", "gina"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let uses = async |name: &str, sending: bool| {
+        let path = format!("/mailboxes/{}", ids[name]);
+        lab.send("PATCH", &path, json!({"allowed": {"sending": sending}}))
+            .await;
+    };
+    uses("carl", false).await;
+    uses("dora", false).await;
+    lab.block(&ids["eva"]).await;
+    lab.suspend(&ids["gina"]).await;
+    // Not ready to send, as every new domain.
+    let token = admin_of(w, lab.customer).await;
+    for domain in ["late.com", "alone.com"] {
+        active(w, &token, domain).await;
+        for name in ["yan", "zoe"] {
+            if domain == "late.com" || name == "zoe" {
+                let address = format!("{name}@{domain}");
+                let body = json!({"address": address, "password": PASSWORD});
+                lab.send("POST", "/mailboxes", body).await;
+            }
+        }
+    }
+    w.provision().await;
+    let backup = PlatformThen::of(w).await;
+    let since = now(w).await;
+
+    lab.block(&ids["ben"]).await;
+    uses("dora", true).await;
+    lab.unblock(&ids["eva"]).await;
+    lab.lift(&ids["gina"]).await;
+    lab.block(&ids["gina"]).await;
+    let fred = lab.create("fred").await;
+    w.provision().await;
+    lab.block(&fred).await;
+    w.sql("UPDATE mail.domains SET sending_since = now()").await;
+    for domain in ["late.com", "alone.com"] {
+        let zoe: String = lab
+            .one(&format!(
+                "SELECT id::text FROM mail.mailbox_details WHERE address = 'zoe@{domain}'"
+            ))
+            .await;
+        lab.block(&zoe).await;
+    }
+    w.sql("UPDATE mail.mailboxes SET revision = revision + 1, next_run_at = now()")
+        .await;
+    lab.work().await;
+    assert_eq!(lab.access("ben"), Some(AccountAccess::NoSending));
+    assert_eq!(lab.access("eva"), Some(AccountAccess::Full));
+
+    backup.comes_back(w).await;
+    platform_was_restored(w).await;
+    let went = Went::back(w, since);
+    let (before, server) = (lab.on_platform().await, lab.on_server());
+    assert_eq!(went.run(w, false).await.0, Outcome::Looked);
+    assert_eq!((lab.on_platform().await, lab.on_server()), (before, server));
+    let told = went.finish(w).await;
+
+    // Blocked by whom, with which status, which rank, and may its owner send.
+    let row = async |address: &str| -> String {
+        lab.one(&format!(
+            "SELECT concat_ws(' ', d.state, m.sending_block_rank, m.allow_sending,
+                 (SELECT string_agg(k.state || ' ' || k.platform_only, ',') FROM abuse.cases k
+                  WHERE k.mailbox_id = m.id))
+             FROM mail.mailbox_details d JOIN mail.mailboxes m ON m.id = d.id
+             WHERE d.address = '{address}'"
+        ))
+        .await
+    };
+    let blocked = "active 90 t blocked true";
+    assert_eq!(row("ben@example.com").await, blocked);
+    assert_eq!(row("fred@example.com").await, blocked);
+    assert_eq!(row("zoe@late.com").await, blocked);
+    assert_eq!(row("yan@late.com").await, "active t");
+    assert_eq!(row("anna@example.com").await, "active t");
+    assert_eq!(row("carl@example.com").await, "active f");
+    assert_eq!(row("dora@example.com").await, "active t");
+    assert_eq!(row("gina@example.com").await, "suspended 90 t blocked true");
+    // Lifted in the gap: nobody knows that any more.
+    let eva: String = row("eva@example.com").await;
+    assert!(eva.starts_with("active 100 t blocked"), "{eva}");
+    assert_eq!(lab.access("eva"), Some(AccountAccess::NoSending));
+    for name in ["ben", "fred", "gina"] {
+        let kind = told.about(&format!("{name}@example.com"), "cannot send on node01");
+        assert_eq!(kind, NoteKind::Changed);
+    }
+    told.about("eva@example.com", "stopped from sending again");
+    assert_eq!(told.about("zoe@alone.com", "cannot tell"), NoteKind::Check);
+    let quiet = |n: &&Note| n.text.contains("yan@") || n.text.contains("anna@");
+    assert_eq!(told.0.iter().filter(quiet).count(), 0, "{told:#?}");
+    let events: Vec<String> = sqlx::query_scalar(
+        "SELECT e.kind || ': ' || e.text FROM abuse.case_events e
+         JOIN mail.mailbox_details d ON d.id = (SELECT mailbox_id FROM abuse.cases
+                                               WHERE id = e.case_id)
+         WHERE d.address = 'ben@example.com'",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(events.len(), 1);
+    // The reseller reads it.
+    assert!(events[0].starts_with("blocked: ") && !events[0].contains(NODE));
+
+    lab.work().await;
+    let open = |name: &str| lab.access(name).unwrap();
+    for name in ["ben", "eva", "fred"] {
+        assert_eq!(open(name), AccountAccess::NoSending, "{name}");
+    }
+    assert_ne!(open("gina"), AccountAccess::Full);
+    assert_eq!(open("anna"), AccountAccess::Full);
+    // As every other block: a new password, then somebody allows it.
+    let boss = platform(w).await;
+    let lab = Lab { boss, ..lab };
+    lab.unblock(&ids["ben"]).await;
+    lab.work().await;
+    assert_eq!(lab.access("ben"), Some(AccountAccess::Full));
+}
+
+/// The platform has the block, the server has forgotten it. Its old queue would send at
+/// once, and the old app passwords work.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_block_of_sending_comes_before_an_old_server_is_reachable() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl", "dora"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    w.provision().await;
+    for (_, account) in w.engine.accounts.lock().unwrap().iter_mut() {
+        account.credentials.push(app_password());
+    }
+    let queue: BTreeMap<u64, String> = ["anna", "ben", "joben", "carl", "dora"]
+        .iter()
+        .zip(1..)
+        .map(|(name, id)| (id, format!("{name}@example.com")))
+        .collect();
+    let backup = ServerThen::of(&w.engine);
+    let since = now(w).await;
+
+    lab.block(&ids["ben"]).await;
+    lab.block(&ids["carl"]).await;
+    lab.block(&ids["dora"]).await;
+    lab.unblock(&ids["carl"]).await;
+    lab.destroy(&ids["dora"]).await;
+    lab.work().await;
+    assert_eq!(lab.row("dora").await, "deleted");
+    assert_eq!(stolen(&lab, "ben"), "NoSending false");
+
+    backup.comes_back(&w.engine);
+    w.engine.waiting.lock().unwrap().clone_from(&queue);
+    node_reports(w, NODE, Some(since)).await;
+    let went = Went::back(w, since);
+    let (before, server) = (lab.on_platform().await, lab.on_server());
+    assert_eq!(went.run(w, false).await.0, Outcome::Looked);
+    assert_eq!((lab.on_platform().await, lab.on_server()), (before, server));
+    assert_eq!(*w.engine.waiting.lock().unwrap(), queue);
+    let told = went.finish(w).await;
+
+    // Before any worker.
+    assert_eq!(stolen(&lab, "ben"), "NoSending false");
+    assert_eq!(stolen(&lab, "carl"), "Full false");
+    assert_eq!(stolen(&lab, "dora"), "Refused false");
+    assert_eq!(stolen(&lab, "anna"), "Full true");
+    let left: Vec<String> = w.engine.waiting.lock().unwrap().values().cloned().collect();
+    assert_eq!(left, ["anna@example.com", "joben@example.com"]);
+    told.about("ben@", "stopped from sending again");
+    assert_eq!(told.about("carl@", "the old one works"), NoteKind::Decide);
+    lab.work().await;
+    assert_eq!(stolen(&lab, "ben"), "NoSending false");
+    assert_eq!(stolen(&lab, "anna"), "Full true");
 }
 
 /// Both forget, the server more than the platform, and the other way round.
@@ -980,6 +1199,18 @@ async fn moving(lab: &Lab, status: &str) {
 async fn a_domain_on_two_servers_waits_for_a_person() {
     let (lab, target, went) = on_two().await;
     let w = &lab.w;
+    // At the target, one was stopped from sending since, and one suspended.
+    for (name, access) in [
+        ("carl", AccountAccess::NoSending),
+        ("eva", AccountAccess::Blocked),
+    ] {
+        lab.create(name).await;
+        w.provision().await;
+        let address = format!("{name}@example.com");
+        let mut account = w.engine.account(&address).unwrap();
+        account.settings.access = access;
+        target.accounts.lock().unwrap().insert(address, account);
+    }
     // It works at the target; the source has only the old copy.
     w.engine
         .domains
@@ -993,6 +1224,7 @@ async fn a_domain_on_two_servers_waits_for_a_person() {
     assert_eq!(told.about("example.com", "settle"), NoteKind::Decide);
     told.about("example.com", "node02 has the newer mail");
     // Suspended is closed on both.
+    told.about("eva@example.com", "Closed on node02");
     let closed = target.access("ben@example.com");
     assert_ne!(closed, Some(AccountAccess::Full));
 
@@ -1013,7 +1245,9 @@ async fn a_domain_on_two_servers_waits_for_a_person() {
     let all = went.all(w);
     assert!(all.settle("example.com", Place::GoOn).await.is_err());
     assert!(all.settle("other.com", Place::On(TARGET)).await.is_err());
-    all.settle("example.com", Place::On(TARGET)).await.unwrap();
+    let told = Told(all.settle("example.com", Place::On(TARGET)).await.unwrap());
+    told.about("carl@example.com", "cannot send on node02");
+    assert_eq!(told.0.len(), 1, "{told:?}");
     assert!(all.settle("example.com", Place::On(NODE)).await.is_err());
     let node: String = lab
         .one("SELECT n.name FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id")
@@ -1026,7 +1260,9 @@ async fn a_domain_on_two_servers_waits_for_a_person() {
     assert!(lab.calls("delete").is_empty() && lab.calls("create").is_empty());
     let calls = target.calls.lock().unwrap().clone();
     assert!(!calls.iter().any(|c| c.starts_with("delete")), "{calls:?}");
-    assert!(target.account("anna@example.com").is_some());
+    let open = |name: &str| target.access(&format!("{name}@example.com"));
+    assert_eq!(open("anna"), Some(AccountAccess::Full));
+    assert_eq!(open("carl"), Some(AccountAccess::NoSending));
     assert_eq!(target.has("example.com"), Some(true));
     // Works again.
     w.post("/api/v1/mailboxes", body)

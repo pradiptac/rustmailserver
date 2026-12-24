@@ -141,6 +141,83 @@ pub(crate) struct Block<'a> {
     pub platform_only: bool,
 }
 
+struct Case {
+    id: Uuid,
+    platform_only: bool,
+}
+
+/// The case is new, or the one that is already open.
+async fn open(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+    customer: Uuid,
+    signs: &serde_json::Value,
+    platform_only: bool,
+) -> Result<Case, sqlx::Error> {
+    sqlx::query_as!(
+        Case,
+        "INSERT INTO abuse.cases AS k (id, customer_id, mailbox_id, kind, severity, state, signs,
+             platform_only)
+         VALUES ($1, $2, $3, 'sending', 'high', 'blocked', $4, $5)
+         ON CONFLICT (mailbox_id, kind) WHERE state <> 'closed' DO UPDATE
+             SET severity = 'high', state = 'blocked', updated_at = now(),
+                 signs = k.signs || excluded.signs,
+                 platform_only = k.platform_only OR excluded.platform_only
+         RETURNING id, platform_only",
+        Uuid::now_v7(),
+        customer,
+        mailbox,
+        signs,
+        platform_only
+    )
+    .fetch_one(conn)
+    .await
+}
+
+async fn stop(conn: &mut PgConnection, mailbox: Uuid, rank: i16) -> Result<(), sqlx::Error> {
+    // Ending app passwords also ends the sessions that were opened with them.
+    sqlx::query!(
+        "UPDATE mail.mailboxes
+         SET sending_blocked_at = now(), sending_block_rank = $2, revoke_requested_at = now(),
+             cancel_mail_requested_at = now(), revision = revision + 1, urgent = true,
+             next_run_at = now()
+         WHERE id = $1",
+        mailbox,
+        rank
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The mail server has the block, but the platform has lost everything about it with a
+/// restore. Only the platform can end it. Nobody is told by email: they were, back then.
+pub async fn block_again(
+    conn: &mut PgConnection,
+    mailbox: Uuid,
+    customer: Uuid,
+    address: &str,
+) -> Result<(), sqlx::Error> {
+    let case = open(conn, mailbox, customer, &json!({}), true).await?;
+    stop(conn, mailbox, PLATFORM).await?;
+    let entry = Entry {
+        case: case.id,
+        customer,
+        kind: "blocked",
+        actor: None,
+        text: Some(
+            "Found after a restore of the platform: this mailbox could no longer send. When and \
+             why it was stopped is not known any more.",
+        ),
+        signs: None,
+    };
+    note(conn, entry).await?;
+    let detail = json!({"address": address, "automatic": true, "platform_only": true});
+    let resource = ("mailbox", mailbox);
+    let action = Action::MailboxSendingBlocked;
+    audit(conn, action, None, resource, customer, detail).await
+}
+
 /// Stops the mailbox from sending and tells its administrators. The case is new, or the
 /// one that is already open.
 pub(crate) async fn block(
@@ -164,40 +241,13 @@ pub(crate) async fn block(
     .await?;
     let signs = json!(request.signs);
     let platform_only = request.platform_only || before >= LAST_BLOCK_OF_A_RESELLER;
-    let case = sqlx::query!(
-        "INSERT INTO abuse.cases AS k (id, customer_id, mailbox_id, kind, severity, state, signs,
-             platform_only)
-         VALUES ($1, $2, $3, 'sending', 'high', 'blocked', $4, $5)
-         ON CONFLICT (mailbox_id, kind) WHERE state <> 'closed' DO UPDATE
-             SET severity = 'high', state = 'blocked', updated_at = now(),
-                 signs = k.signs || excluded.signs,
-                 platform_only = k.platform_only OR excluded.platform_only
-         RETURNING id, platform_only",
-        Uuid::now_v7(),
-        mailbox.customer,
-        mailbox.id,
-        signs,
-        platform_only
-    )
-    .fetch_one(&mut *conn)
-    .await?;
+    let case = open(conn, mailbox.id, mailbox.customer, &signs, platform_only).await?;
     let rank = match request.actor {
         _ if case.platform_only => PLATFORM,
         Some(actor) => actor.identity.authority(),
         None => RESELLER_SIDE,
     };
-    // Ending app passwords also ends the sessions that were opened with them.
-    sqlx::query!(
-        "UPDATE mail.mailboxes
-         SET sending_blocked_at = now(), sending_block_rank = $2, revoke_requested_at = now(),
-             cancel_mail_requested_at = now(), revision = revision + 1, urgent = true,
-             next_run_at = now()
-         WHERE id = $1",
-        mailbox.id,
-        rank
-    )
-    .execute(&mut *conn)
-    .await?;
+    stop(conn, mailbox.id, rank).await?;
     let actor = request.actor.map(|actor| actor.identity.user_id);
     let entry = Entry {
         case: case.id,

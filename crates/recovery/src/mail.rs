@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use resellermail_mail_engine::{
     AccountAccess, DomainRef, EngineAccount, EngineDomain, EngineForwarder,
 };
+use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -69,7 +70,7 @@ struct Mailbox {
     pop3: bool,
     manage_sieve: bool,
     sending: bool,
-    may_send: bool,
+    sending_blocked: bool,
 }
 
 struct Forwarder {
@@ -654,6 +655,9 @@ impl Work<'_> {
             }
             let accounts = self.accounts(domain.id, one).await?;
             self.close(step, domain, one, &accounts).await?;
+            if self.situation.compare(one.node) == Some(Server::Newer) {
+                closed_there(step, domain, one.node, &accounts).await?;
+            }
         }
         Ok(())
     }
@@ -668,38 +672,75 @@ impl Work<'_> {
         accounts: &[EngineAccount],
     ) -> Result<(), RecoveryError> {
         let wanted = sqlx::query!(
-            r#"SELECT m.id, m.local_part, v.access AS "access!", v.state AS "state!"
+            r#"SELECT m.id, m.local_part, v.access AS "access!", v.state AS "state!",
+                   m.sending_blocked_at IS NOT NULL AS "no_sending!",
+                   m.revoke_requested_at IS NOT NULL AS "revoke!",
+                   m.cancel_mail_requested_at IS NOT NULL AS "cancel!", v.aliases AS "aliases!"
                FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id
                WHERE m.domain_id = $1"#,
             domain.id
         )
         .fetch_all(step.conn())
         .await?;
+        let engine = self.all.engine(found.node)?;
         for account in accounts {
             let address = &account.account.address;
             let Some(wanted) = wanted.iter().find(|m| m.local_part == local_part(address)) else {
                 continue;
             };
+            if step.apply && wanted.revoke {
+                let ended = engine.revoke_app_passwords(&account.account).await;
+                ended.map_err(|error| Run::unreachable(found.node, error))?;
+            }
             let access = match wanted.access.as_str() {
                 "blocked" => AccountAccess::Blocked,
                 "refused" => AccountAccess::Refused,
-                _ => continue,
+                _ if wanted.no_sending => AccountAccess::NoSending,
+                _ => AccountAccess::Full,
             };
-            if closedness(account.settings.access) >= closedness(access) {
-                continue;
-            }
-            if step.apply {
+            let sends = wanted.no_sending && account.settings.allowed.sending;
+            let closes = sends || closedness(account.settings.access) < closedness(access);
+            if step.apply && closes {
                 let mut settings = account.settings.clone();
                 settings.access = access;
-                let engine = self.all.engine(found.node)?;
                 let closed = engine.configure_account(&account.account, &settings).await;
                 closed.map_err(|error| Run::unreachable(found.node, error))?;
+            }
+            if step.apply && wanted.cancel {
+                // The queue of the server is sent as soon as it reaches the internet.
+                let end = address.rsplit_once('@').map_or("", |(_, domain)| domain);
+                let others = account.settings.aliases.iter();
+                let others = others.map(|name| format!("{name}@{end}"));
+                let mut from: Vec<String> = others.chain([address.clone()]).collect();
+                from.extend(wanted.aliases.iter().cloned());
+                let at = (engine, found.node);
+                cancel_mail_of(&self.all.db, at, wanted.id, &from)
+                    .await
+                    .map_err(|error| match error {
+                        CancelError::Database(error) => error.into(),
+                        CancelError::Mail(error) => Run::unreachable(found.node, error),
+                    })?;
+            }
+            if !closes {
+                continue;
             }
             let text = if wanted.state == "deleting" {
                 format!(
                     "{address}: closed on {} again, because it is to be deleted.",
                     found.node
                 )
+            } else if access == AccountAccess::NoSending {
+                let mut text = format!(
+                    "{address}: stopped from sending again on {}, as on the platform.",
+                    found.node
+                );
+                if self.situation.compare(found.node) == Some(Server::Newer) {
+                    text.push_str(
+                        " If that was ended after the platform's last backup, set a new password \
+                         and end it once more.",
+                    );
+                }
+                text
             } else if self.situation.compare(found.node) == Some(Server::Newer) {
                 format!(
                     "{address}: suspended on the platform but open on {}, so closed again. If the \
@@ -831,6 +872,41 @@ impl Work<'_> {
     }
 }
 
+/// A move closes mailboxes as well, so this is for a person.
+async fn closed_there(
+    step: &mut Step,
+    domain: &Domain,
+    node: &str,
+    on_server: &[EngineAccount],
+) -> Result<(), RecoveryError> {
+    let closed = on_server.iter().filter(|one| {
+        one.owner_ref.is_none() && closedness(one.settings.access) > closedness(AccountAccess::Full)
+    });
+    let closed: Vec<String> = closed
+        .map(|one| local_part(&one.account.address).to_owned())
+        .collect();
+    let found = sqlx::query_scalar!(
+        r#"SELECT v.address AS "address!" FROM mail.mailbox_details v
+           JOIN mail.mailboxes m ON m.id = v.id
+           WHERE m.domain_id = $1 AND m.local_part = ANY($2)
+             AND v.access IN ('full', 'no_sending') ORDER BY 1"#,
+        domain.id,
+        &closed
+    )
+    .fetch_all(step.conn())
+    .await?;
+    if !found.is_empty() {
+        step.check(format!(
+            "Closed on {node}, because of a move, or because somebody suspended them after the \
+             platform's last backup: {}. They open once you say where {} belongs, so suspend \
+             before that whoever has to stay closed.",
+            found.join(", "),
+            domain.name
+        ));
+    }
+    Ok(())
+}
+
 async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::Error> {
     sqlx::query_as!(
         Mailbox,
@@ -841,7 +917,7 @@ async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::
                (m.applied_revision IS DISTINCT FROM m.revision OR m.unconfirmed) AS "pending!",
                m.password_hash IS NOT NULL AS "new_password!", m.allow_imap AS imap,
                m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,
-               m.allow_sending AS sending, d.sending_since IS NOT NULL AS "may_send!"
+               m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS "sending_blocked!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
            WHERE m.domain_id = $1 AND m.status <> 'deleted' ORDER BY m.id FOR UPDATE OF m"#,
         domain
@@ -882,6 +958,9 @@ pub(crate) async fn accounts(
             (None, Server::Older(_)) => revive(step, domain, node, account).await?,
         }
     }
+    if server == Server::Newer {
+        keep_blocks_of_sending(step, domain.id, node, on_server).await?;
+    }
     for mailbox in left {
         not_there(step, domain, &mailbox, node, server).await?;
     }
@@ -894,6 +973,66 @@ pub(crate) async fn accounts(
     )
     .execute(step.conn())
     .await?;
+    Ok(())
+}
+
+/// Mailboxes that are open on the server but closed for sending, which the platform would
+/// let send. Mostly they are stolen, so none of them sends again by itself. The server
+/// does not say why.
+pub(crate) async fn keep_blocks_of_sending(
+    step: &mut Step,
+    domain: Uuid,
+    node: &str,
+    on_server: &[EngineAccount],
+) -> Result<(), RecoveryError> {
+    let closed = on_server.iter().filter(|one| {
+        let settings = &one.settings;
+        one.owner_ref.is_none()
+            && settings.access == AccountAccess::Full
+            && !settings.allowed.sending
+    });
+    let closed: Vec<String> = closed
+        .map(|one| local_part(&one.account.address).to_owned())
+        .collect();
+    let found = sqlx::query!(
+        r#"SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS "address!",
+               d.sending_since IS NOT NULL AS "ready!"
+           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)
+             AND m.allow_sending AND m.sending_blocked_at IS NULL
+           ORDER BY m.id"#,
+        domain,
+        &closed
+    )
+    .fetch_all(step.conn())
+    .await?;
+    let some_send = on_server.iter().any(|one| one.settings.allowed.sending);
+    let mut in_doubt = Vec::new();
+    for mailbox in found {
+        let address = mailbox.address;
+        if !mailbox.ready && !some_send {
+            // As in every new domain.
+            in_doubt.push(address);
+            continue;
+        }
+        let (id, customer) = (mailbox.id, mailbox.customer_id);
+        resellermail_abuse::block_again(step.conn(), id, customer, &address).await?;
+        let text = format!(
+            "{address}: cannot send on {node}, so it was stopped from sending after the platform's \
+             last backup, or its owner switched that off. It stays stopped, with a case, until it \
+             has a new password and you allow it again."
+        );
+        step.changed("sending_blocked", ("mailbox", id), &address, text)
+            .await?;
+    }
+    if !in_doubt.is_empty() {
+        step.check(format!(
+            "Nobody in this domain can send on {node} yet, so the platform cannot tell whether one \
+             of these was stopped from sending after its last backup. If you know of one, stop it \
+             again before the domain is ready: {}.",
+            in_doubt.join(", ")
+        ));
+    }
     Ok(())
 }
 
@@ -979,13 +1118,13 @@ async fn matched(
                 let text = format!(
                     "{address}: closed on {node}, so it or its customer was suspended, or it was to \
                      be deleted, after the platform's last backup. It stays suspended until you \
-                     lift that."
+                     lift that. If it was also stopped from sending, do that again before."
                 );
                 step.changed("mailbox_suspended", subject, address, text)
                     .await?;
             }
         }
-        Server::Older(until) => older_secrets(step, mailbox, address, until).await?,
+        Server::Older(until) => older_secrets(step, mailbox, account, until).await?,
     }
     Ok(())
 }
@@ -1026,16 +1165,21 @@ async fn postpone(step: &mut Step, mailbox: &Mailbox, address: &str) -> Result<(
 async fn older_secrets(
     step: &mut Step,
     mailbox: &Mailbox,
-    address: &str,
+    account: &EngineAccount,
     until: OffsetDateTime,
 ) -> Result<(), RecoveryError> {
+    let address = &account.account.address;
+    // The worker of the server needs a moment for each of them.
+    let from = until - time::Duration::minutes(10);
     let changes = sqlx::query!(
         r#"SELECT coalesce(bool_or(action = 'mailbox.password_reset'), false) AS "password!",
+               coalesce(bool_or(action = 'mailbox.sending_blocked'), false) AS "stolen!",
                count(*) > 0 AS "any!"
            FROM audit.audit_logs WHERE resource_id = $1 AND created_at > $2
-             AND action IN ('mailbox.password_reset', 'mailbox.app_passwords_revoked')"#,
+             AND action IN ('mailbox.password_reset', 'mailbox.app_passwords_revoked',
+                            'mailbox.sending_blocked')"#,
         mailbox.id,
-        until
+        from
     )
     .fetch_one(step.conn())
     .await?;
@@ -1043,17 +1187,28 @@ async fn older_secrets(
     if changes.password && !mailbox.new_password {
         step.note(
             NoteKind::Decide,
-            format!("{address}: its password was changed after {until}, and the old one works again. Set a new one."),
+            format!(
+                "{address}: its password was changed after {from}, and the old one works again. \
+                 Set a new one."
+            ),
         );
     }
-    if changes.any {
+    let stolen = changes.stolen || (mailbox.sending_blocked && account.settings.allowed.sending);
+    if stolen || changes.any {
         sqlx::query!(
-            "UPDATE mail.mailboxes SET revoke_requested_at = now() WHERE id = $1",
-            mailbox.id
+            "UPDATE mail.mailboxes SET revoke_requested_at = now(),
+                 cancel_mail_requested_at = CASE WHEN $2 THEN now()
+                                                 ELSE cancel_mail_requested_at END
+             WHERE id = $1",
+            mailbox.id,
+            stolen
         )
         .execute(step.conn())
         .await?;
-        let text = format!("{address}: its app passwords were revoked, so they are once more.");
+        let mut text = format!("{address}: its app passwords were revoked, so they are once more.");
+        if stolen {
+            text.push_str(" Its mail that waited to be sent is cancelled, because it was stolen.");
+        }
         step.changed(
             "app_passwords_revoked",
             ("mailbox", mailbox.id),
@@ -1105,12 +1260,8 @@ async fn take_over(
         changes.push("name".into());
     }
     let allowed = settings.allowed;
-    // Off for everybody while the access is closed or the domain may not send.
-    let sending = if settings.access == AccountAccess::Full && mailbox.may_send {
-        allowed.sending
-    } else {
-        mailbox.sending
-    };
+    // Off for many reasons, but on for one only.
+    let sending = mailbox.sending || allowed.sending;
     let uses = (allowed.imap, allowed.pop3, allowed.manage_sieve, sending);
     if uses
         != (
@@ -1346,9 +1497,9 @@ pub(crate) async fn adopt(
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, status, engine_id, suspension_reason, suspension_rank,
-             allow_imap, allow_pop3, allow_manage_sieve, allow_sending)
+             allow_imap, allow_pop3, allow_manage_sieve)
          VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, CASE WHEN $8 THEN 'admin' END,
-             CASE WHEN $8 THEN $9::smallint END, $10, $11, $12, $13)",
+             CASE WHEN $8 THEN $9::smallint END, $10, $11, $12)",
         id,
         domain.customer,
         domain.id,
@@ -1360,8 +1511,7 @@ pub(crate) async fn adopt(
         RANK,
         settings.allowed.imap,
         settings.allowed.pop3,
-        settings.allowed.manage_sieve,
-        settings.allowed.sending || settings.access != AccountAccess::Full
+        settings.allowed.manage_sieve
     )
     .execute(step.conn())
     .await?;
@@ -1387,7 +1537,8 @@ pub(crate) async fn adopt(
         "{address}: created on {node} after the platform's last backup. Taken over{}. Look whether \
          its customer has paid for it.",
         if suspend {
-            ", closed as it was there"
+            ", closed as it was there. If it was also stopped from sending, do that again before \
+             you open it"
         } else {
             ""
         }
@@ -1428,6 +1579,8 @@ async fn revive(
     sqlx::query!(
         "UPDATE mail.mailboxes SET status = 'active', deleted_at = NULL, engine_id = $2,
              purge_at = now() + make_interval(days => $3), missing_since = NULL,
+             revoke_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
+             cancel_mail_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              revision = revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,
              failures = 0, last_error = NULL
          WHERE id = $1",

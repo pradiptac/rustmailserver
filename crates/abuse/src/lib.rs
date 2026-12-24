@@ -17,6 +17,7 @@ mod events;
 mod judge;
 mod reports;
 
+pub use block::block_again;
 pub use blocklists::{BlocklistEntry, BlocklistState, Lists, Lookup, check_blocklists};
 pub use cases::{
     Abuse, Case, CaseChange, CaseCustomer, CaseDetail, CaseEvent, CaseFilter, CaseKind,

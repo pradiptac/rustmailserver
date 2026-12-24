@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS \"address!\",\n               d.sending_since IS NOT NULL AS \"ready!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)\n             AND m.allow_sending AND m.sending_blocked_at IS NULL\n           ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ready!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "aa584baf5e5b1faf48aa12c33e61627d4ec193f7beff322d1e7ed6a3b082c1b4"
+}

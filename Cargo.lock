@@ -3949,9 +3949,11 @@ name = "resellermail-recovery"
 version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
+ "resellermail-abuse",
  "resellermail-audit",
  "resellermail-core",
  "resellermail-mail-engine",
+ "resellermail-mailboxes",
  "resellermail-rbac",
  "serde",
  "serde_json",

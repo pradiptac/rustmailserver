@@ -20,7 +20,7 @@ pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use manage::{Changes, MailboxFilter, NewMailbox};
-pub use work::{Lane, Worker};
+pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
 use std::{collections::BTreeMap, sync::Arc};
 
