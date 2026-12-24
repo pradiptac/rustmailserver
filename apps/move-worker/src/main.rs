@@ -30,10 +30,6 @@ fn nodes(settings: &Settings) -> anyhow::Result<Vec<MoveNode>> {
 }
 
 #[tokio::main]
-#[expect(
-    clippy::print_stdout,
-    reason = "`redirections` is a command that a script reads"
-)]
 async fn main() -> anyhow::Result<()> {
     let stay = match std::env::args().nth(1).as_deref() {
         None => false,
