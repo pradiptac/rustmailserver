@@ -1,7 +1,7 @@
 """What the live tests share: the API of the running development environment,
 its database, and real SMTP and IMAP."""
 
-import base64, hashlib, hmac, imaplib, json, os, re, smtplib, ssl, struct
+import base64, email.utils, hashlib, hmac, imaplib, json, os, re, smtplib, ssl, struct
 import subprocess, sys, time, urllib.error, urllib.request, uuid
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -37,13 +37,14 @@ def ok(text):
     print(f"ok    {text}", flush=True)
 
 
-def until(what, check, seconds=40):
+def until(what, check, seconds=40, otherwise=None):
     end = time.time() + seconds
     while time.time() < end:
         if value := check():
             return value
         time.sleep(0.25)
-    sys.exit(f"FAIL  no result in {seconds} s: {what}")
+    print(f"FAIL  no result in {seconds} s: {what}")
+    sys.exit(otherwise() if otherwise else 1)
 
 
 def expect(what, value, wanted):
@@ -108,7 +109,11 @@ def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):
 
 def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01"):
     """True if the server took the message for delivery."""
-    text = f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\n" + "x" * 70 + "\r\n"
+    # Complete, because a server with internet access judges it by Stalwart's real rules.
+    text = f"From: Test Person <{sender}>\r\nTo: {to}\r\nSubject: {subject}\r\n"
+    text += f"Date: {email.utils.formatdate()}\r\nMessage-ID: <{uuid.uuid4()}@{sender.split('@')[1]}>\r\n"
+    text += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+    text += "Hello, here are the notes of our meeting. See you on Monday.\r\n"
     text += ("y" * 70 + "\r\n") * (size // 72)
     smtp = port(SERVERS[node], 465)
     with smtplib.SMTP_SSL("127.0.0.1", smtp, context=TLS, timeout=30) as server:
@@ -134,7 +139,19 @@ def jmap(address, method, arguments, password=PASSWORD):
 
 def arrives(address, subject, node="node01", folder="INBOX"):
     found = lambda: subject in (inbox(address, node=node, folder=folder) or [])
-    until(f"{subject} at {address}", found)
+    until(f"{subject} at {address}", found, otherwise=lambda: verdicts(address, node))
+
+
+def verdicts(address, node):
+    """What the spam filter wrote on the messages in the junk folder."""
+    server = imaplib.IMAP4_SSL("127.0.0.1", port(SERVERS[node], 993), ssl_context=TLS, timeout=15)
+    try:
+        server.login(address, PASSWORD)
+        server.select('"Junk Mail"', readonly=True)
+        _, found = server.fetch("1:*", "(BODY.PEEK[HEADER.FIELDS (SUBJECT X-SPAM-SCORE X-SPAM-RESULT)])")
+        return "In junk: " + "".join(part[1].decode() for part in found if isinstance(part, tuple))
+    finally:
+        server.shutdown()
 
 
 def make_domain(customer, name, node="node01"):
