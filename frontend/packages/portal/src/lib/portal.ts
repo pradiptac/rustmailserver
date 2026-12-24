@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
-import type { Me, MyBrand, Permission, TenantKind } from "./api-types";
+import type { MyBrand, Permission, TenantKind } from "./api-types";
+import type { Viewer } from "./support";
 
 export type MenuItem = {
   label: string;
@@ -8,11 +9,11 @@ export type MenuItem = {
   /** Hidden from people without all of these. */
   needs?: Permission[];
   /** For rules that permissions cannot express. */
-  when?: (me: Me) => boolean;
+  when?: (me: Viewer) => boolean;
   /** Leaves the portal. */
   external?: boolean;
-  /** Replaces `href`, where the brand decides about the address. */
-  at?: (home: MyBrand) => string;
+  /** Replaces `href`, where the brand or the opened customer decides about the address. */
+  at?: (home: MyBrand, me: Viewer) => string;
 };
 export type MenuSection = { label: string; icon: LucideIcon; items: MenuItem[] };
 
@@ -29,6 +30,8 @@ export type Portal = {
   menu: readonly (MenuItem | MenuSection)[];
   /** Pages that are not in the menu but need more than the entry they belong to. */
   inner?: readonly Pick<MenuItem, "label" | "href" | "needs">[];
+  /** Page where support staff open a customer, if this portal has one. */
+  support?: string;
   /** Pages for what the search field at the top finds. Without it there is none. */
   search?: SearchPlaces;
   /** Page with the list of changes, if this portal has one. */
@@ -38,13 +41,13 @@ export type Portal = {
 export type Brand = { name: string; logo: string | null };
 export const PRODUCT: Brand = { name: "ResellerMail", logo: null };
 
-const visible = (item: Pick<MenuItem, "needs" | "when">, me: Me) =>
+const visible = (item: Pick<MenuItem, "needs" | "when">, me: Viewer) =>
   (item.needs ?? []).every((permission) => me.permissions.includes(permission)) &&
   (item.when?.(me) ?? true);
 
 /** The menu for one person, without sections that would be empty. */
-export function menuFor(portal: Portal, me: Me, home: MyBrand): (MenuItem | MenuSection)[] {
-  const placed = (item: MenuItem) => (item.at ? { ...item, href: item.at(home) } : item);
+export function menuFor(portal: Portal, me: Viewer, home: MyBrand): (MenuItem | MenuSection)[] {
+  const placed = (item: MenuItem) => (item.at ? { ...item, href: item.at(home, me) } : item);
   return portal.menu.flatMap<MenuItem | MenuSection>((entry) => {
     if (!("items" in entry)) return visible(entry, me) ? [placed(entry)] : [];
     const items = entry.items.filter((item) => visible(item, me)).map(placed);
@@ -60,7 +63,7 @@ const SEARCHED = {
 } as const satisfies Record<keyof SearchPlaces, Permission>;
 
 /** What this person can search for, or undefined if there is nothing. */
-export function searchFor({ search = {} }: Portal, me: Me): SearchPlaces | undefined {
+export function searchFor({ search = {} }: Portal, me: Viewer): SearchPlaces | undefined {
   const kinds = Object.keys(SEARCHED) as (keyof SearchPlaces)[];
   const found = kinds.filter((kind) => search[kind] && me.permissions.includes(SEARCHED[kind]));
   return found.length > 0 ? Object.fromEntries(found.map((kind) => [kind, search[kind]])) : undefined;
@@ -81,9 +84,9 @@ export const currentItem = (menu: readonly (MenuItem | MenuSection)[], pathname:
   around(itemsOf(menu), pathname);
 
 /** The page, if this person may not open it: its name, and whether a permission is what is missing. */
-export function closedPage(portal: Portal, me: Me, pathname: string) {
+export function closedPage(portal: Portal, me: Viewer, home: MyBrand, pathname: string) {
   const page: Pick<MenuItem, "label" | "href" | "needs" | "when"> | undefined = around(
-    [...itemsOf(portal.menu), ...(portal.inner ?? [])],
+    [...itemsOf(menuFor(portal, me, home)), ...itemsOf(portal.menu), ...(portal.inner ?? [])],
     pathname,
   );
   if (!page || visible(page, me)) return null;

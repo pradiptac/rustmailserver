@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { MyBrand } from "../lib/api-types";
 import { closedPage, menuFor, searchFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
+import { useSupport, viewer, type Viewer } from "../lib/support";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
 import { AuthLayout } from "./auth-layout";
 import { BrandMark } from "./brand";
@@ -17,8 +18,10 @@ import { ErrorAlert } from "./form";
 import { Menu } from "./menu";
 import { Notices } from "./notice";
 import { SearchBox } from "./search";
+import { Loading } from "./ui";
+import { SupportBanner, useSupportEnd } from "./support-banner";
 
-type Context = { me: Me; set: (me: Me) => void; home: MyBrand };
+type Context = { me: Viewer; set: (me: Me) => void; home: MyBrand };
 const MeContext = createContext<Context | null>(null);
 
 function useContextOfShell() {
@@ -26,8 +29,8 @@ function useContextOfShell() {
   if (!context) throw new Error("only inside Shell");
   return context;
 }
-/** The signed-in user; only inside the shell. */
-export const useMe = (): Me => useContextOfShell().me;
+/** The signed-in user, with what an opened customer adds; only inside the shell. */
+export const useMe = (): Viewer => useContextOfShell().me;
 /** After people changed something about themselves. */
 export const useSetMe = () => useContextOfShell().set;
 /** Brand, portal and webmail of the signed-in user. */
@@ -110,11 +113,14 @@ export function Shell({
   const session = useSessionState();
   const router = useRouter();
   const pathname = usePathname();
-  const [me, setMe] = useState<Me | null>(null);
+  const [person, setMe] = useState<Me | null>(null);
+  const { opened, leaving } = useSupport();
+  const me = person && viewer(person, opened);
   const [home, setHome] = useState<MyBrand | null>(null);
   const [error, setError] = useState<string | null>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   useKeptFocus();
+  useSupportEnd(portal.support);
 
   useEffect(() => {
     drawer.current?.close();
@@ -188,7 +194,7 @@ export function Shell({
 
   const entries = menuFor(portal, me, home);
   const places = searchFor(portal, me);
-  const closed = closedPage(portal, me, pathname);
+  const closed = closedPage(portal, me, home, pathname);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
@@ -217,6 +223,7 @@ export function Shell({
           </form>
         </dialog>
         <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
+          {opened && <SupportBanner opened={opened} />}
           <header className="flex items-center gap-3 border-b border-base-300 bg-base-100 px-4 py-3 sm:px-8">
             <button
               type="button"
@@ -231,7 +238,7 @@ export function Shell({
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">
             {error && <ErrorAlert>{error}</ErrorAlert>}
-            <Notices>{closed ? <Forbidden page={closed} me={me} /> : children}</Notices>
+            <Notices>{closed ? leaving ? <Loading /> : <Forbidden page={closed} me={me} support={portal.support} /> : children}</Notices>
           </main>
           <Footer changes={portal.changes} />
         </div>

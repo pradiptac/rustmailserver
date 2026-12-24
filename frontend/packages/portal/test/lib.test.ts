@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
 import { safeNext } from "../src/lib/next-page.ts";
+import { grantFor, untilOf } from "../src/lib/support.ts";
 
 test("money is exact in both directions", () => {
   assert.equal(money(12_345_600), "₹1,23,456.00");
@@ -52,6 +54,26 @@ test("a brand colour is kept if it can be seen, and moved if not", () => {
   for (const wrong of ["#777777", "teal", "#fff", ""]) assert.equal(brandColors(wrong), null, wrong);
 });
 
+test("the grant of support goes only to what is about the opened customer", () => {
+  const opened = { id: "g", customer: "c", name: "C", reason: "Ticket 4711", until: Date.now() + 1000 };
+  for (const path of ["/customers/c", "/domains?limit=5", "/mailboxes/1/sending", "/search?q=x", "/invoices/1/pdf"]) {
+    assert.equal(grantFor("GET", `/api/v1${path}`, opened), opened, path);
+    assert.equal(grantFor("GET", `/api/v1${path}`, null), null, path);
+  }
+  for (const path of ["/me", "/me/brand", "/support/customers?limit=5", "/support-grants", "/summary", "/mail-nodes/1", "/service-alerts?open=true"]) {
+    assert.equal(grantFor("GET", `/api/v1${path}`, opened), null, path);
+  }
+  assert.equal(grantFor("POST", "/api/v1/domains", opened), null);
+  assert.equal(grantFor("GET", "/api/status", opened), null);
+});
+
+test("the hour of a new grant does not depend on the clock of the computer", () => {
+  const grant = { created_at: "2026-12-23T12:00:00Z", expires_at: "2026-12-23T13:00:00Z" };
+  const wrong = Date.parse("2026-12-23T15:00:00Z");
+  assert.equal(untilOf(grant, true, wrong), wrong + 3_600_000);
+  assert.equal(untilOf(grant, false, wrong), Date.parse(grant.expires_at));
+});
+
 test("the filter of the audit log offers only what the log can contain", () => {
   const offered = (kind: "platform" | "reseller" | "customer") => actionsFor(kind).flatMap(([, actions]) => actions.map(([action]) => action));
   for (const kind of ["platform", "reseller", "customer"] as const) {
@@ -64,4 +86,11 @@ test("the filter of the audit log offers only what the log can contain", () => {
   for (const action of ["customer.moved_away", "reseller.closed", "price.set", "wallet.adjusted", "brand.changed"]) {
     assert(!offered("customer").includes(action), action);
   }
+});
+
+test("every action that the API writes has words", () => {
+  const source = readFileSync(new URL("../../../../crates/audit/src/lib.rs", import.meta.url), "utf8");
+  const actions = [...source.matchAll(/^ {4}\w+ = "([a-z_.]+)", "(?:security|admin)";$/gm)].map(([, action = ""]) => action);
+  assert(actions.length > 90, `${actions.length} actions found`);
+  assert.deepEqual(actions.filter((action) => !actionText(action)), []);
 });
