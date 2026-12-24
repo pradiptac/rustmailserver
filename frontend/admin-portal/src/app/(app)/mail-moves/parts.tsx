@@ -11,13 +11,9 @@ import { hasAddress, statusText } from "../mail-nodes/parts";
 const HOUR = 3600_000;
 const COMPOSE = "docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves";
 
-/** The process with the keys to all mailboxes is off until a person starts it. */
-export function StartWorker({ waiting }: { waiting: number }) {
+function HowToStart() {
   return (
-    <div role="status" className="alert alert-soft alert-warning block space-y-3">
-      <p className="font-medium">
-        {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
-      </p>
+    <>
       <p>
         It is normally off, because its keys open every mailbox. Each move needs it twice: for the first copy, up to two days before, and
         again at the closing time. A week later it is needed once more, to delete the old copy.
@@ -29,7 +25,32 @@ export function StartWorker({ waiting }: { waiting: number }) {
       <p>These commands are for the development system, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
       <CopyValue label="Keeps running" value={`${COMPOSE} run --rm move-worker resellermail-move-worker --wait`} />
       <CopyValue label="Ends by itself" value={`${COMPOSE} up move-worker`} />
+    </>
+  );
+}
+
+/** The process with the keys to all mailboxes is off until a person starts it. */
+export function StartWorker({ waiting }: { waiting: number }) {
+  return (
+    <div role="status" className="alert alert-soft alert-warning block space-y-3">
+      <p className="font-medium">
+        {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
+      </p>
+      <HowToStart />
     </div>
+  );
+}
+
+/** Also without a move: it has to run once before the first one can be planned. */
+export function WorkerHelp() {
+  return (
+    <details className="collapse-arrow collapse rounded-box border border-base-300 bg-base-100">
+      <summary className="collapse-title font-medium">How to start the move worker</summary>
+      <div className="collapse-content space-y-3">
+        <p>The move worker does the moves. Start it once after its settings changed: before that, no move to a new server can be planned.</p>
+        <HowToStart />
+      </div>
+    </details>
   );
 }
 

@@ -15,7 +15,7 @@ export const sql = (text) =>
 
 /** Only what is made here has these names. */
 const DOMAINS = "%.servers.test";
-export const ZONE = "mailzone.test";
+export const ZONE = "movezone.test";
 const nodes = "SELECT id FROM infrastructure.mail_nodes WHERE name LIKE 'test%'";
 const domains = `SELECT id FROM mail.domains WHERE name LIKE '${DOMAINS}'`;
 const moves = `SELECT id FROM infrastructure.mail_moves WHERE domain_id IN (${domains})`;

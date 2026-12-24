@@ -6,7 +6,7 @@ export const MOVE_STATUS: Record<MailMoveStatus, readonly [Tone, string]> = {
   planned: ["info", "Planned"],
   copying: ["info", "Being copied"],
   closing: ["warning", "Closed, last copy"],
-  redirecting: ["warning", "Closed, being compared"],
+  redirecting: ["warning", "Closed, switching over"],
   opened: ["success", "Open on the new server"],
   finished: ["success", "Finished"],
   cancelled: ["neutral", "Cancelled"],

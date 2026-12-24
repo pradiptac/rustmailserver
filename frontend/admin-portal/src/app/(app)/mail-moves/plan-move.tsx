@@ -37,7 +37,8 @@ export function PlanMove({ domain: given, close }: { domain?: Subject; close: ()
         <>
           <p>
             All mail is copied while people go on working. At the chosen time the domain is closed for up to an hour: nobody can sign in or
-            send, and mail that arrives is kept. The customer changes nothing in its DNS.
+            send, and mail that arrives is kept. The customer changes nothing in its DNS. Passwords stay, but app passwords and passkeys have to be created again. The email to
+            the customer says all this.
           </p>
           {!given && (
             <Picker

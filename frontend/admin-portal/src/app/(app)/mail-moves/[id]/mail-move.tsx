@@ -122,13 +122,14 @@ function Situation({ move }: { move: Move }) {
     );
   }
   if (move.failures > 0 && move.last_error) {
+    const next = ago(move.next_run_at);
     return (
       <div role="status" className={`alert alert-soft block space-y-2 ${isClosed(move) ? "alert-error" : "alert-warning"}`}>
         <p className="font-medium">
           {move.failures === 1 ? "The last step failed." : `The last step failed ${number(move.failures)} times in a row.`} It is tried again
-          by itself, next {ago(move.next_run_at)}.
+          by itself{next === "just now" ? " in a moment" : `, next ${next}`}.
         </p>
-        <p>{whyFailed(move.last_error)}</p>
+        <p>{whyFailed(move.last_error)}{isClosed(move) && " Until it works, the domain is closed: nobody can sign in or send."}</p>
       </div>
     );
   }
@@ -154,8 +155,9 @@ function ChangeEntry({ move }: { move: Move }) {
     <section className="space-y-4">
       <h2 className="text-lg font-semibold">Change the DNS entry of the domain now</h2>
       <p className="alert alert-soft alert-warning block">
-        The domain works on {move.target.name}, but its permanent name still leads to {move.source.name}. Change the entry below where the
-        zone of the platform is managed. Until then mail programs reach the old server, where nobody can sign in.
+        The domain works on {move.target.name} now, so its permanent name has to lead there. Change the entry below where the zone of the
+        platform is managed. Until then mail programs reach {move.source.name}, where nobody can sign in. This note goes away when the
+        platform sees the new entry.
       </p>
       <Loaded from={names}>{() => <NameEntries rows={wrong} byHand label="Entries to change" />}</Loaded>
     </section>

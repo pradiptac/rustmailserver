@@ -9,6 +9,7 @@ import { useFilters } from "@resellermail/portal/lib/use-filters";
 import { ArrowRightLeft } from "lucide-react";
 import { useState } from "react";
 import { MovesTable, useMoves } from "./moves-table";
+import { waitingFor, WorkerHelp } from "./parts";
 import { PlanMove } from "./plan-move";
 import { MOVE_STATUS, STATUSES } from "./states";
 
@@ -26,7 +27,7 @@ export function MailMoves() {
   const filtered = filters.get("search") ?? filters.get("status") ?? filters.get("node") ?? domain;
   return (
     <>
-      <PageHeader title="Moves" hint="Domains that go from one mail server to another. Nothing changes for their owners, except an announced break of up to an hour.">
+      <PageHeader title="Moves" hint="Domains that go from one mail server to another. Their owners change nothing in their DNS. They have an announced break of up to an hour, and create new app passwords afterwards.">
         {manage && (
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setPlanning(true)}>
             <ArrowRightLeft className="size-4" aria-hidden />
@@ -50,6 +51,7 @@ export function MailMoves() {
             : "No domain was moved yet. Plan a move to bring a domain to another server, or empty a whole server on its page under “Mail servers”."
         }
       />
+      {manage && !list.loading && waitingFor(list.rows) === 0 && <WorkerHelp />}
       {planning && <PlanMove close={() => setPlanning(false)} />}
     </>
   );

@@ -542,8 +542,8 @@ async function several({ nodes, domains, moves }) {
   for (const [name, status, texts, buttons] of [
     ["planned", "Planned", ["A move waits for the move worker.", "--profile moves up move-worker", "Each move needs it twice", "resellermail-move-worker --wait", "These commands are for the development system", "Prepare testeast"], ["Change time", "Cancel move"]],
     ["copying", "Being copied", ["Copy the mail (now)", "2,900 of 4,210 messages are copied."], ["Change time", "Cancel move"]],
-    ["closing", "Closed, last copy", ["The last step failed 2 times in a row.", "A mail server did not answer.", "Copy the rest (now)"], ["Cancel move"]],
-    ["redirecting", "Closed, being compared", ["From here on the move only goes forward", "Not equal yet", "Compare (now)"], []],
+    ["closing", "Closed, last copy", ["The last step failed 2 times in a row.", "A mail server did not answer. Until it works, the domain is closed", "Copy the rest (now)"], ["Cancel move"]],
+    ["redirecting", "Closed, switching over", ["From here on the move only goes forward", "Not equal yet", "Compare (now)"], []],
     ["opened", "Open on the new server", ["Change the DNS entry of the domain now", "There now: 198.51.100.9", "Everything agrees"], []],
     ["finished", "Finished", ["Everything agrees"], []],
     ["cancelled", "Cancelled", ["The last copy took longer than an hour"], []],
@@ -561,6 +561,10 @@ async function several({ nodes, domains, moves }) {
 
   await go(`/mail-moves?status=copying&node=${nodes.testold}`);
   assert.equal(await page.locator("tbody > tr").count(), 1);
+  // Nothing waits here, but the worker may still have to be started before a first move.
+  await page.getByText("How to start the move worker").click();
+  await seen("--profile moves up move-worker");
+  await fits(page);
   await go(`/mail-moves?domain=${domains.finished}`);
   assert.equal(await page.locator("tbody > tr").count(), 1);
   await button("Show all domains").click();
