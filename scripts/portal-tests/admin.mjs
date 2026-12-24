@@ -404,9 +404,29 @@ async function several({ nodes, domains, moves }) {
   assert.match(await row("mx-full.").innerText(), /It did not answer/);
   assert.match(await row("mx-old.").innerText(), /Being emptied[\s\S]*Running/);
   assert.match(await row("mx-full.").innerText(), /Full[\s\S]*Down/);
+
+  // Critical: a move was cut off, and the server shows password hashes since then.
+  const secret = page.getByRole("alert").filter({ hasText: "testold shows password hashes" });
+  await secret.getByText("Start the move worker once").waitFor();
+  await secret.getByText("up move-worker").waitFor();
+  assert.match(await secret.getAttribute("class"), /alert-error/);
+  assert.match(await row("mx-old.").innerText(), /Shows password hashes/);
+  assert.equal(await page.locator("tbody").getByText("Shows password hashes").count(), 1);
+  await row("mx-old.").getByRole("link", { name: "testold" }).click();
+  await page.getByRole("heading", { name: "testold", level: 1 }).waitFor();
+  await secret.getByText("A move was cut off").waitFor();
+  assert.match(await fact("Health").innerText(), /Shows password hashes/);
+  await go("/");
+  const alarm = page.getByRole("link", { name: "1 mail server shows password hashes" });
+  assert.equal(await alarm.locator("svg.text-error").count(), 1);
+  await alarm.click();
+  await secret.waitFor();
+  step("a server that shows password hashes is critical on the dashboard, in the list and on its page");
+
   await row("mx-new.").getByRole("link", { name: "testnew" }).click();
   await page.getByRole("heading", { name: "testnew", level: 1 }).waitFor();
   await page.getByRole("heading", { name: "Before you put it into use" }).waitFor();
+  assert.equal(await secret.count(), 0);
   const checked = page.locator("section", { has: page.getByRole("heading", { name: "Before you put it into use" }) });
   assert.equal(await checked.getByRole("img", { name: "Open" }).count(), 2, "address and limits are still open");
   await confirm("Edit", "Save changes", async () => {

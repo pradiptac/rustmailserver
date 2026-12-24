@@ -106,6 +106,8 @@ const ACTIONS = {
   "Mail servers": {
     "mail_node.changed": "Changed a mail server",
     "mail_node.removed": "Removed a mail server",
+    "mail_node.shows_secrets": "Mail server shows password hashes",
+    "mail_node.masks_secrets": "Mail server hides password hashes again",
     "domain.mail_node_chosen": "Chose the mail server of a domain",
     "mail_move.planned": "Planned a move",
     "mail_move.changed": "Changed the time of a move",

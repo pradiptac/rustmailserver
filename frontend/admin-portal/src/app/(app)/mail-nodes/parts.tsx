@@ -17,6 +17,8 @@ const HEALTH: Record<MailNodeState, readonly [Tone, string]> = {
   unknown: ["warning", "Not checked lately"],
 };
 
+const SECRETS: Record<"shown", readonly [Tone, string]> = { shown: ["error", "Shows password hashes"] };
+
 const FAILURES: Partial<Record<MailNodeFailure, string>> = {
   unauthorized: "It did not accept our key.",
   forbidden: "Our key may not do this there.",
@@ -38,7 +40,7 @@ export function Use({ node }: { node: MailNode }) {
   );
 }
 
-export function Health({ node: { state, down_since, last_check: check } }: { node: MailNode }) {
+export function Health({ node: { state, down_since, last_check: check, shows_secrets } }: { node: MailNode }) {
   return (
     <>
       <StatusBadge value={state} map={HEALTH} />
@@ -48,6 +50,7 @@ export function Health({ node: { state, down_since, last_check: check } }: { nod
       {check && !check.reachable && (
         <span className="block text-sm">{(check.error && FAILURES[check.error]) ?? "It gave an unexpected answer."}</span>
       )}
+      {shows_secrets && <span className="mt-1 block"><StatusBadge value="shown" map={SECRETS} /></span>}
     </>
   );
 }
