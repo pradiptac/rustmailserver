@@ -234,7 +234,7 @@ def once():
         kept = [a for a in history if a["name"] == name and a["started_at"] >= BEGIN]
         expect(f"{name} in the history", bool(kept) and all(a.get("resolved_at") for a in kept), True)
     ok("the history has all of them, also the outage of its own database")
-    expect("calls of the watchdog", len(watchdog) >= (time.time() - START) / 60 - 2, True)
+    expect(f"enough calls of the watchdog, {len(watchdog)} in {time.time() - START:.0f} s", len(watchdog) >= (time.time() - START) / 60 - 2, True)
     ok(f"the watchdog called every minute ({len(watchdog)} times)")
     texts = "\n".join(mails + telegram)
     expect("names of customers in alarms", RUN in texts or "@" in texts, False)
