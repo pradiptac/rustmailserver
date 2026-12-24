@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_char(greatest(moving_since + interval '1 hour', now() + interval '10 minutes')\n                          AT TIME ZONE 'UTC', 'HH24:MI \"UTC\"') AS \"until!\"\n           FROM mail.domains\n           WHERE (id = $1 OR customer_id = $2) AND moving_since IS NOT NULL\n           ORDER BY moving_since DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "until!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f048b16f7234b301ea141b0fd37e011c389e519b0df2e7c3346099639235ddad"
+}

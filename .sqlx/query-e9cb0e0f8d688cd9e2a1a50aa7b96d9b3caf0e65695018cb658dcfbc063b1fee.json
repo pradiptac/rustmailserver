@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT floor(extract(epoch FROM close_at - $2) / 86400)::bigint AS \"day!\",\n                   count(*)::int AS \"planned!\"\n               FROM infrastructure.mail_moves WHERE source_node_id = $1 AND status <> 'cancelled'\n               GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "planned!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e9cb0e0f8d688cd9e2a1a50aa7b96d9b3caf0e65695018cb658dcfbc063b1fee"
+}

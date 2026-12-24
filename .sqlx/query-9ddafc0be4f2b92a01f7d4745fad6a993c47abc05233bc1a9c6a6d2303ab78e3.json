@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)\n                 SELECT $1::uuid, 'mailbox', id, engine_id FROM mail.mailboxes\n                 WHERE domain_id = $2 AND status = 'active' AND engine_id IS NOT NULL\n                 UNION ALL\n                 SELECT $1::uuid, 'forwarder', id, engine_id FROM mail.mail_forwarders\n                 WHERE domain_id = $2 AND status = 'active' AND engine_id IS NOT NULL\n                   AND on_server IS NOT FALSE\n                 ON CONFLICT (move_id, kind, item_id) DO UPDATE\n                     SET source_engine_id = excluded.source_engine_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ddafc0be4f2b92a01f7d4745fad6a993c47abc05233bc1a9c6a6d2303ab78e3"
+}

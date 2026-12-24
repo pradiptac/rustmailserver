@@ -3309,8 +3309,10 @@ dependencies = [
  "resellermail-dns",
  "resellermail-domains",
  "resellermail-mail-engine",
+ "resellermail-mail-moves",
  "resellermail-mailboxes",
  "resellermail-monitoring-worker",
+ "resellermail-move-worker",
  "resellermail-nodes",
  "resellermail-notifications",
  "resellermail-payments",
@@ -3576,6 +3578,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-mail-moves"
+version = "0.7.0"
+dependencies = [
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-config",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-nodes",
+ "resellermail-notifications",
+ "resellermail-rbac",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-mailboxes"
 version = "0.7.0"
 dependencies = [
@@ -3608,6 +3634,20 @@ dependencies = [
  "anyhow",
  "resellermail-mail-engine",
  "resellermail-nodes",
+ "resellermail-rbac",
+ "resellermail-runtime",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "resellermail-move-worker"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-mail-moves",
  "resellermail-rbac",
  "resellermail-runtime",
  "tokio",

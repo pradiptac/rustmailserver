@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_move_items\n             SET progress = $3, messages_found = $4, messages_copied = $5\n             WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c54fc67526b81ec6ed904f0a27feb8b7d8bdf6d5f96b6798f2185ca84c50be4c"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves\n         SET status = 'closing', closed_at = now(), round_started_at = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ba679a4b7c738b6892dc6b3ed61585aeef2742fbef5dcbae483a84e60f2762f"
+}

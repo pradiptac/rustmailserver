@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves\n                 SET close_at = $2, short_notice = $3,\n                     next_run_at = CASE status WHEN 'planned' THEN greatest(now(), $4)\n                                               ELSE now() END\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3716436d79f0c7e565b7289787923b2208979e87f6b73090e070114db34be1b8"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET moving_since = NULL, next_run_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c21ab55a1f431a6d7e7cf54101c86e6a00a3ca7f2a8b051cb0d91779f682613"
+}

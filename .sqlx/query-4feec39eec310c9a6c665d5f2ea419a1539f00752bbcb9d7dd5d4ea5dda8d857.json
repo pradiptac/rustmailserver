@@ -1,0 +1,211 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.kind, i.item_id, i.source_engine_id, i.target_engine_id, i.progress,\n                   coalesce(b.local_part, f.local_part) || '@' || d.name AS \"address!\",\n                   b.display_name, b.quota_bytes AS \"quota_bytes?\",\n                   b.allow_imap AS \"allow_imap?\", b.allow_pop3 AS \"allow_pop3?\",\n                   b.allow_manage_sieve AS \"allow_manage_sieve?\",\n                   b.allow_sending AS \"allow_sending?\",\n                   ARRAY(SELECT a.local_part FROM mail.addresses a\n                         WHERE a.mailbox_id = b.id AND a.alias ORDER BY 1) AS \"aliases!\",\n                   v.access IS NOT DISTINCT FROM 'refused' AS \"refused!\",\n                   f.destinations AS \"destinations?\",\n                   coalesce(i.prepared_at >= $2, false) AS \"prepared!\",\n                   coalesce(i.copied_at >= $2, false) AS \"copied!\",\n                   i.compared_at IS NOT NULL AS \"compared!\",\n                   i.finished_at IS NOT NULL AS \"finished!\"\n               FROM infrastructure.mail_move_items i\n               JOIN infrastructure.mail_moves m ON m.id = i.move_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id\n               LEFT JOIN mail.mailbox_details v ON v.id = b.id\n               LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id\n               LEFT JOIN customer.customers c ON c.id = f.customer_id\n               WHERE i.move_id = $1\n                 AND ($3::boolean IS NULL OR $3 = NOT coalesce(b.status = 'active', f.status = 'active'\n                      AND mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                          <> 'refused', false))\n               ORDER BY 6, i.item_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source_engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "source_engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "target_engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "progress",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_move_items",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "quota_bytes?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "quota_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "allow_imap?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "allow_imap"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "allow_pop3?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "allow_pop3"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "allow_manage_sieve?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "allow_manage_sieve"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "allow_sending?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "allow_sending"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "aliases!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "refused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "destinations?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "destinations"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "prepared!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "copied!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "compared!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "finished!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      null,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4feec39eec310c9a6c665d5f2ea419a1539f00752bbcb9d7dd5d4ea5dda8d857"
+}

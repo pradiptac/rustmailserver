@@ -1,7 +1,9 @@
 use resellermail_audit::Action;
 use resellermail_core::{Client, MailboxId, Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
-use resellermail_tenants::{SuspensionReason, resolve_customer, resolve_reseller};
+use resellermail_tenants::{
+    SuspensionReason, refuse_while_moving, resolve_customer, resolve_reseller,
+};
 use secrecy::SecretString;
 use serde_json::json;
 use time::OffsetDateTime;
@@ -584,6 +586,7 @@ impl Mailboxes {
         lock_customer(&mut tx, customer).await?;
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
+        refuse_while_moving(tx.conn(), before.domain).await?;
         let name = match &changes.display_name {
             Some(name) => valid_name(name)?,
             None => before.display_name.clone(),
@@ -647,6 +650,7 @@ impl Mailboxes {
         lock_customer(&mut tx, mailbox.customer).await?;
         let (before, rank) = target(&mut tx, id).await?;
         not_deleted(&before)?;
+        refuse_while_moving(tx.conn(), before.domain).await?;
         let wanted = parse_aliases(aliases, &Address::parse(&before.address)?)?;
         // Taking some away is always possible.
         if wanted.iter().any(|name| !has_alias(&before, name)) {
@@ -702,6 +706,7 @@ impl Mailboxes {
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
+        refuse_while_moving(tx.conn(), mailbox.domain).await?;
         tx.commit().await?;
         not_deleted(&mailbox)?;
         let mut context = vec![mailbox.address.clone()];
@@ -712,6 +717,7 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
+        refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET password_hash = $2, urgent = true, next_run_at = now(),
                  remove_two_step = remove_two_step OR $3
@@ -768,6 +774,7 @@ impl Mailboxes {
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let (before, rank) = target(&mut tx, id).await?;
+        refuse_while_moving(tx.conn(), before.domain).await?;
         let action = match before.status {
             MailboxStatus::Purging => {
                 return Err(MailboxError::Conflict("This mailbox is being destroyed."));
@@ -817,6 +824,7 @@ impl Mailboxes {
         if again || before.status == MailboxStatus::Purging {
             return Ok(before);
         }
+        refuse_while_moving(tx.conn(), before.domain).await?;
         may_remove(&mut tx, actor, &before, rank).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2) WHERE id = $1",

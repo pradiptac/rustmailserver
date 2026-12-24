@@ -1,0 +1,318 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,\n               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,\n               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,\n               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,\n               m.failures, m.last_error, m.next_run_at, m.comparison,\n               (m.next_run_at <= now()\n                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))\n                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w\n                                WHERE w.instance IS NOT NULL\n                                  AND w.seen_at > now() - make_interval(secs => $7)))\n                   AS \"waits_for_worker!\"\n           FROM infrastructure.mail_moves m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)\n             AND ($3::text IS NULL OR m.status = $3)\n             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))\n             AND ($5::uuid IS NULL OR m.domain_id = $5)\n             AND ($6::uuid IS NULL OR m.id < $6)\n           ORDER BY m.id DESC LIMIT $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domain_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "customer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "source_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "source_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "source_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "target_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "target_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "target_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "close_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "close_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "short_notice",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "short_notice"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "clean_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "clean_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "cancel_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "cancel_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "messages_found",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "messages_found"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "messages_copied",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "messages_copied"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "next_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "next_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "comparison",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "comparison"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "waits_for_worker!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "b803bf6c5a2c29bf3a25fb67ee287dd7b36b6314a2958598e02388295ad6ea07"
+}

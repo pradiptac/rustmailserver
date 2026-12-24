@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true\n             WHERE id = $1 AND status = 'verified' AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "007cc6f60edd0c490fb54339c33d8a26568e2c590067271e84e798485a1e640a"
+}

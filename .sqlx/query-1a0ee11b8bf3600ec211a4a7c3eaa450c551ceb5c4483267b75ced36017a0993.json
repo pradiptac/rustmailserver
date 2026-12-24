@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET engine_id = $2 WHERE id = $1 AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a0ee11b8bf3600ec211a4a7c3eaa450c551ceb5c4483267b75ced36017a0993"
+}

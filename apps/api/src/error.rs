@@ -5,6 +5,7 @@ use resellermail_brands::{BrandError, LogoError};
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
+use resellermail_mail_moves::MoveError;
 use resellermail_mailboxes::MailboxError;
 use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
@@ -96,7 +97,10 @@ impl From<UserError> for Failure {
 
 impl From<TenantError> for Failure {
     fn from(error: TenantError) -> Self {
-        UserError::from(error).into()
+        match error {
+            TenantError::Moving(message) => Self(ApiError::new(ErrorCode::Conflict, message)),
+            other => UserError::from(other).into(),
+        }
     }
 }
 
@@ -106,6 +110,7 @@ impl From<DomainError> for Failure {
             DomainError::NotFound => not_found(),
             DomainError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             DomainError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            DomainError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             DomainError::Invalid { field, message } => ApiError::invalid(field, message),
             DomainError::Rbac(error) => return error.into(),
             DomainError::Cloudflare(error) => return error.into(),
@@ -120,6 +125,7 @@ impl From<MailboxError> for Failure {
             MailboxError::NotFound => not_found(),
             MailboxError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
             MailboxError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            MailboxError::Moving(message) => ApiError::new(ErrorCode::Conflict, message),
             MailboxError::Invalid { field, message } => ApiError::invalid(field, message),
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
             MailboxError::Rbac(error) => return error.into(),
@@ -210,6 +216,18 @@ impl From<CloudflareError> for Failure {
                 )
             }
             CloudflareError::Invalid(_) => ApiError::internal(error),
+        })
+    }
+}
+
+impl From<MoveError> for Failure {
+    fn from(error: MoveError) -> Self {
+        Self(match error {
+            MoveError::NotFound => not_found(),
+            MoveError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            MoveError::Invalid { field, message } => ApiError::invalid(field, message),
+            MoveError::Rbac(error) => return error.into(),
+            other => ApiError::internal(other),
         })
     }
 }

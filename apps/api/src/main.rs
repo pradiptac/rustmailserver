@@ -122,7 +122,11 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     let limits = Limits::new(redis.clone())?;
     let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts())
         // Until every domain has a name of its own.
-        .with_mail_host(node_hosts.first().map(String::as_str));
+        .with_mail_host(node_hosts.first().map(String::as_str))
+        .with_mail_zone(settings.mail_names.zone.as_deref());
+    if !settings.move_nodes.is_empty() {
+        bail!("move_nodes is only for the move worker; this process faces the internet");
+    }
     if settings.razorpay.key_secret.is_some() {
         bail!(
             "razorpay.key_secret is only for the billing worker; this process faces the internet"

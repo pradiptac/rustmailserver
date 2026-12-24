@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders\n             SET on_server = NULL, engine_id = coalesce($2, engine_id)\n             WHERE id = $1 AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "741deb2104def7f27750cf43c8c9ac71dff5e73d30276138154cad0d001720c4"
+}

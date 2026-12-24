@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET missing_since = coalesce(missing_since, now())\n             WHERE id = $1 AND leased_until = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e6119731307ec288662d754b30da5133543dc812148e0b86a2a80991a786a8b1"
+}

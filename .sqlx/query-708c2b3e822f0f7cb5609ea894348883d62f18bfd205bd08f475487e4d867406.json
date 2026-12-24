@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.domain_dns_records r\n                          WHERE r.domain_id = d.id AND r.purpose = 'mx' AND r.state = 'verified'\n                            AND r.value = '10 ' || d.mail_code || '.' || $2)\n              AND EXISTS (SELECT 1 FROM mail.domain_dns_records r\n                          WHERE r.domain_id = d.id AND r.purpose = 'spf' AND r.state = 'verified'\n                            AND position(' include:_spf.' || $2 || ' ' IN r.value) > 0)\n                  AS \"ready!\"\n           FROM mail.domains d WHERE d.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ready!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "708c2b3e822f0f7cb5609ea894348883d62f18bfd205bd08f475487e4d867406"
+}

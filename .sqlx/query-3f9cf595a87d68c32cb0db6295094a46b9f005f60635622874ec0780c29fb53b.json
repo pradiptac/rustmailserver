@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET\n                 leased_until = NULL,\n                 next_run_at = CASE WHEN next_run_at = $2\n                                    THEN now() + make_interval(secs => $3) ELSE next_run_at END,\n                 failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,\n                 last_error = $4\n             WHERE id = $1 AND leased_until = $5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Float8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f9cf595a87d68c32cb0db6295094a46b9f005f60635622874ec0780c29fb53b"
+}

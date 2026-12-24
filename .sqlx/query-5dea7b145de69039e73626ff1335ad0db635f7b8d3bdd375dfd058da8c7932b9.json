@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_moves\n                 (id, domain_id, customer_id, source_node_id, target_node_id, source_engine_id,\n                  close_at, short_notice, created_by, next_run_at)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, greatest(now(), $10))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Bool",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dea7b145de69039e73626ff1335ad0db635f7b8d3bdd375dfd058da8c7932b9"
+}

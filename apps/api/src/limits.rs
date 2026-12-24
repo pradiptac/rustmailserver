@@ -57,6 +57,13 @@ pub const CLOUDFLARE: Limit = limit("cloudflare", 20, 600);
 pub const BILLING: Limit = limit("billing", 300, 3600);
 /// Reading and changing the mail queue, per user.
 pub const QUEUE: Limit = limit("queue", 60, 60);
+/// Plans and changes of moves between mail servers, per user. Each tells a customer.
+pub const MOVE: Limit = limit("move", 300, 3600);
+/// Must also be possible without Redis.
+pub const CANCEL_MOVE: Limit = Limit {
+    fail_open: true,
+    ..limit("cancel-move", 300, 3600)
+};
 /// Entries, credit limits and top-ups of wallets, per user.
 pub const WALLET: Limit = limit("wallet", 120, 3600);
 /// Reading lists, per user. A page of a portal needs several.

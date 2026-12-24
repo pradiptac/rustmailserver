@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.move_worker SET instance = NULL WHERE instance = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68f6b2663bb5e748c9e23f4ec25d903c6f31a98eacc78b69154ce71489f8c914"
+}

@@ -122,6 +122,13 @@ actions! {
     MailQueueRetryRequested = "mail_queue.retry_requested", "admin";
     MailQueueCancelRequested = "mail_queue.cancel_requested", "admin";
     MailQueueRequestFailed = "mail_queue.request_failed", "admin";
+    // They name mail servers, so they belong to the platform.
+    MailMovePlanned = "mail_move.planned", "admin";
+    MailMoveChanged = "mail_move.changed", "admin";
+    MailMoveCancelled = "mail_move.cancelled", "admin";
+    MailMoveClosed = "mail_move.closed", "admin";
+    MailMoveOpened = "mail_move.opened", "admin";
+    MailMoveFinished = "mail_move.finished", "admin";
 }
 
 pub struct Event<'a> {

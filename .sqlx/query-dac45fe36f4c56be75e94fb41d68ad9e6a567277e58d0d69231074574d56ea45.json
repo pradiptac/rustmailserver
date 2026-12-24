@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.move_worker (instance, seen_at, nodes)\n             VALUES ($1, now(), $2)\n             ON CONFLICT (single) DO UPDATE\n                 SET instance = excluded.instance, seen_at = now(), nodes = excluded.nodes\n                 WHERE move_worker.instance IS NULL OR move_worker.instance = $1\n                    OR move_worker.seen_at < now() - make_interval(secs => $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dac45fe36f4c56be75e94fb41d68ad9e6a567277e58d0d69231074574d56ea45"
+}

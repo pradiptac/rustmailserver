@@ -3,7 +3,9 @@ use resellermail_core::{Client, DomainId, Page, PageRequest};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{RecordPurpose, RecordState};
 use resellermail_rbac::{Identity, Permission, ScopedTx, TenantKind};
-use resellermail_tenants::{SuspensionReason, resolve_customer, resolve_reseller};
+use resellermail_tenants::{
+    SuspensionReason, refuse_while_moving, resolve_customer, resolve_reseller,
+};
 use secrecy::ExposeSecret;
 use serde_json::json;
 use time::OffsetDateTime;
@@ -493,6 +495,7 @@ impl Domains {
             return Ok(before);
         }
         may_lift(actor, rank)?;
+        refuse_while_moving(tx.conn(), id.as_uuid()).await?;
         sqlx::query!(
             "UPDATE mail.domains
              SET suspension_reason = NULL, suspension_rank = NULL, next_run_at = now()
@@ -544,6 +547,7 @@ impl Domains {
             return Ok(());
         }
         may_lift(actor, rank)?;
+        refuse_while_moving(tx.conn(), id.as_uuid()).await?;
         let action = if domain.status == DomainStatus::Pending {
             sqlx::query!(
                 "DELETE FROM mail.domain_dns_records WHERE domain_id = $1",

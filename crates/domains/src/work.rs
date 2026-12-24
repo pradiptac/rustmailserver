@@ -71,6 +71,8 @@ struct Claimed {
     node: Uuid,
     /// To notice a request that arrives during the work.
     next_run_at: time::OffsetDateTime,
+    /// Unique among the claims of this domain, so that nobody stores a result too late.
+    leased_until: time::OffsetDateTime,
     seconds: f64,
     expired: bool,
     name_taken: bool,
@@ -184,7 +186,9 @@ impl Worker {
             r#"
             WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (
                 SELECT d.id FROM mail.domains d, node
-                WHERE d.status <> 'deleted' AND d.moving_since IS NULL AND d.next_run_at <= now()
+                WHERE d.status <> 'deleted' AND d.next_run_at <= now()
+                  -- During a move only what blocks.
+                  AND (d.moving_since IS NULL OR (d.server_work AND d.status = 'active'))
                   AND (d.leased_until IS NULL OR d.leased_until <= now())
                   AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)
                   AND ($4 OR d.status <> 'pending')
@@ -195,6 +199,7 @@ impl Worker {
             RETURNING d.id, d.customer_id, d.name, d.status,
                 d.suspension_reason IS NOT NULL AS "suspended!", d.engine_id, d.engine_enabled,
                 d.failures, d.name_taken, node.id AS node, d.next_run_at,
+                d.leased_until AS "leased_until!",
                 extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
                     AS "seconds!",
                 d.created_at < now() - make_interval(days => $3) AS "expired!",
@@ -226,11 +231,12 @@ impl Worker {
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
                  last_error = $4
-             WHERE id = $1",
+             WHERE id = $1 AND leased_until = $5",
             domain.id,
             domain.next_run_at,
             next.as_secs_f64(),
-            error
+            error,
+            domain.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -375,9 +381,10 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         let active = sqlx::query!(
             "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true
-             WHERE id = $1 AND status = 'verified'",
+             WHERE id = $1 AND status = 'verified' AND leased_until = $3",
             domain.id,
-            engine_id.0
+            engine_id.0,
+            domain.leased_until
         )
         .execute(tx.conn())
         .await?
@@ -441,9 +448,10 @@ impl Worker {
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
-            "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1",
+            "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1 AND leased_until = $3",
             domain.id,
-            enabled
+            enabled,
+            domain.leased_until
         )
         .execute(tx.conn())
         .await?;

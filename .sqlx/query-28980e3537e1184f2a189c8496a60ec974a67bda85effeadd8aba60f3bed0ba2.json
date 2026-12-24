@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ended_at IS NULL AS \"open!\" FROM infrastructure.mail_moves\n               WHERE domain_id = $1 AND (ended_at IS NULL OR\n                     (status = 'cancelled' AND clean_at IS NOT NULL))\n               ORDER BY ended_at NULLS FIRST LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "28980e3537e1184f2a189c8496a60ec974a67bda85effeadd8aba60f3bed0ba2"
+}

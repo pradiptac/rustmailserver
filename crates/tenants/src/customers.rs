@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     Changes, Current, Entry, SuspensionReason, TenantError, TenantStatus, Tenants, active_parent,
-    open_parent, page_of, resolve_reseller, valid_name,
+    moving::refuse_while_any_moves, open_parent, page_of, resolve_reseller, valid_name,
 };
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -443,6 +443,7 @@ impl Tenants {
         if before.reseller == to {
             return Ok(before);
         }
+        refuse_while_any_moves(tx.conn(), id.as_uuid()).await?;
         // Written first, while the customer still belongs to the previous owner.
         // Neither entry names a reseller: the history moves along, so a later
         // owner would read it. The platform can follow the first kind.

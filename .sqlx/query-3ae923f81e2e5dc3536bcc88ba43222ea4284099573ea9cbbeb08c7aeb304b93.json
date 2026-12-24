@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT NOT EXISTS (\n                   SELECT 1 FROM infrastructure.mail_moves\n                   WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))\n                     AND (next_run_at <= now() + interval '10 minutes' OR failures > 0\n                          OR status IN ('closing', 'redirecting'))) AS \"idle!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "idle!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3ae923f81e2e5dc3536bcc88ba43222ea4284099573ea9cbbeb08c7aeb304b93"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves\n             SET copied_at = now(), round_started_at = NULL, status = coalesce($2, status),\n                 comparison = CASE WHEN status = 'copying' THEN comparison ELSE $3 END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90f1390d7707d0c96732cde8327bd010b8c876b7b0ca50676e288958506d1c14"
+}

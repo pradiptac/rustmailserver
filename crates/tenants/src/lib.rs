@@ -7,6 +7,7 @@
 //! shared lock on the parent keeps it from being closed in the meantime.
 
 mod customers;
+mod moving;
 mod own;
 mod resellers;
 mod search;
@@ -15,6 +16,7 @@ mod summary;
 use std::sync::Arc;
 
 pub use customers::{Customer, CustomerFilter, NewCustomer, SubscriptionState};
+pub use moving::refuse_while_moving;
 pub use own::{BillingState, OwnTenant};
 pub use resellers::{NewReseller, Reseller, ResellerFilter, ResellerKind};
 pub use search::{DomainHit, MailboxHit, Named, SearchHits};
@@ -35,6 +37,9 @@ pub enum TenantError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// Closed for the move to another mail server.
+    #[error("{0}")]
+    Moving(String),
     #[error("{message}")]
     Invalid {
         field: &'static str,

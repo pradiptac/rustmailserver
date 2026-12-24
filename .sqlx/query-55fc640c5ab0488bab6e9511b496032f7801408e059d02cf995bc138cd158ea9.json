@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id FROM customer.customers c\n         WHERE c.id = (SELECT d.customer_id FROM infrastructure.mail_moves m\n                       JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $1)\n         FOR NO KEY UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "55fc640c5ab0488bab6e9511b496032f7801408e059d02cf995bc138cd158ea9"
+}

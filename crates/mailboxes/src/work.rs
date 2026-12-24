@@ -113,6 +113,9 @@ struct Claimed {
     failures: i16,
     /// To notice a request that arrives during the work.
     next_run_at: OffsetDateTime,
+    /// Unique among the claims of this mailbox. Whoever comes too late, perhaps
+    /// after the domain has moved to another server, no longer finds it.
+    leased_until: OffsetDateTime,
 }
 
 impl Claimed {
@@ -147,6 +150,7 @@ struct ClaimedForwarder {
     revision: i64,
     failures: i16,
     next_run_at: OffsetDateTime,
+    leased_until: OffsetDateTime,
 }
 
 impl ClaimedForwarder {
@@ -202,11 +206,12 @@ impl Worker {
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
                  last_error = $4
-             WHERE id = $1",
+             WHERE id = $1 AND leased_until = $5",
             mailbox.id,
             mailbox.next_run_at,
             next,
-            error
+            error,
+            mailbox.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -221,7 +226,9 @@ impl Worker {
                  SELECT m.id FROM mail.mailboxes m
                  JOIN mail.domains d ON d.id = m.domain_id
                  JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                 WHERE n.name = $1 AND d.moving_since IS NULL
+                 WHERE n.name = $1
+                   -- During a move only what blocks or closes.
+                   AND (d.moving_since IS NULL OR (m.server_work AND m.status = 'active'))
                    AND m.status <> 'deleted' AND m.next_run_at <= now()
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3)
@@ -247,12 +254,14 @@ impl Worker {
                         m.display_name, m.quota_bytes,
                         ARRAY(SELECT a.local_part FROM mail.addresses a
                               WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
-                        v.access AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
+                        CASE WHEN d.moving_since IS NOT NULL AND v.access IN ('full', 'no_sending')
+                             THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id!", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
                         m.password_hash, m.remove_two_step, m.revoke_requested_at, m.revision, m.server_work, m.urgent, m.failures,
-                        m.next_run_at,
+                        m.next_run_at, m.leased_until AS "leased_until!",
                         m.status = 'purging' AS "purging!",
-                        extract(epoch FROM m.purge_at - now())::float8 AS seconds_left
+                        CASE WHEN d.moving_since IS NULL
+                             THEN extract(epoch FROM m.purge_at - now())::float8 END AS seconds_left
                     FROM mail.mailboxes m
                     JOIN mail.mailbox_details v ON v.id = m.id
                     JOIN mail.domains d ON d.id = m.domain_id
@@ -361,9 +370,10 @@ impl Worker {
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET engine_id = $2 WHERE id = $1",
+            "UPDATE mail.mailboxes SET engine_id = $2 WHERE id = $1 AND leased_until = $3",
             mailbox.id,
-            account.id
+            account.id,
+            mailbox.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -385,7 +395,7 @@ impl Worker {
             .map(AppPassword::from)
             .collect();
         let mut tx = self.db.begin_system().await?;
-        sqlx::query!(
+        let stored = sqlx::query!(
             "UPDATE mail.mailboxes SET
                  status = 'active', applied_revision = $2, used_bytes = $3, checked_at = now(),
                  missing_since = NULL, credentials = $5, two_step = $6,
@@ -395,17 +405,23 @@ impl Worker {
                  password_hash = CASE WHEN password_hash = $4 THEN NULL ELSE password_hash END,
                  urgent = urgent AND (revision <> $2
                      OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
-             WHERE id = $1 AND status IN ('provisioning', 'active')",
+             WHERE id = $1 AND status IN ('provisioning', 'active') AND leased_until = $8",
             mailbox.id,
             mailbox.revision,
             used,
             mailbox.password_hash,
             sqlx::types::Json(credentials) as _,
             state.two_step,
-            mailbox.revoke_requested_at
+            mailbox.revoke_requested_at,
+            mailbox.leased_until
         )
         .execute(tx.conn())
-        .await?;
+        .await?
+        .rows_affected();
+        if stored == 0 {
+            tracing::warn!(mailbox_id = %mailbox.id, "the work took too long; its result is not used");
+            return Ok(());
+        }
         sqlx::query!(
             "INSERT INTO mail.mailbox_usage_snapshots
                  (mailbox_id, customer_id, day, used_bytes, quota_bytes)
@@ -434,8 +450,10 @@ impl Worker {
         tracing::error!(mailbox_id = %mailbox.id, "the mail server no longer has this mailbox");
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET missing_since = coalesce(missing_since, now()) WHERE id = $1",
-            mailbox.id
+            "UPDATE mail.mailboxes SET missing_since = coalesce(missing_since, now())
+             WHERE id = $1 AND leased_until = $2",
+            mailbox.id,
+            mailbox.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -448,8 +466,10 @@ impl Worker {
             let mut tx = self.db.begin_system().await?;
             let begun = sqlx::query!(
                 "UPDATE mail.mailboxes SET status = 'purging'
-                 WHERE id = $1 AND status IN ('provisioning', 'active') AND purge_at <= now()",
-                mailbox.id
+                 WHERE id = $1 AND status IN ('provisioning', 'active') AND purge_at <= now()
+                   AND leased_until = $2",
+                mailbox.id,
+                mailbox.leased_until
             )
             .execute(tx.conn())
             .await?
@@ -478,8 +498,9 @@ impl Worker {
             "UPDATE mail.mailboxes
              SET status = 'deleted', deleted_at = now(), password_hash = NULL,
                  remove_two_step = false, credentials = '[]', urgent = false
-             WHERE id = $1 AND status = 'purging'",
-            mailbox.id
+             WHERE id = $1 AND status = 'purging' AND leased_until = $2",
+            mailbox.id,
+            mailbox.leased_until
         )
         .execute(tx.conn())
         .await?
@@ -532,11 +553,12 @@ impl Worker {
                                     THEN now() + make_interval(secs => $3) ELSE next_run_at END,
                  failures = CASE WHEN $4::text IS NULL THEN 0 ELSE least(failures + 1, 1000) END,
                  last_error = $4
-             WHERE id = $1",
+             WHERE id = $1 AND leased_until = $5",
             forwarder.id,
             forwarder.next_run_at,
             next,
-            error
+            error,
+            forwarder.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -551,7 +573,8 @@ impl Worker {
                  SELECT f.id FROM mail.mail_forwarders f
                  JOIN mail.domains d ON d.id = f.domain_id
                  JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                 WHERE n.name = $1 AND d.moving_since IS NULL
+                 WHERE n.name = $1
+                   AND (d.moving_since IS NULL OR (f.server_work AND f.status = 'active'))
                    AND f.status <> 'deleted' AND f.next_run_at <= now()
                    AND (f.leased_until IS NULL OR f.leased_until <= now())
                  ORDER BY f.server_work DESC, f.next_run_at
@@ -574,7 +597,7 @@ impl Worker {
                         mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
                             = 'refused' AS "refused!",
                         d.engine_id AS "domain_engine_id!", f.engine_id, f.on_server, f.revision,
-                        f.failures, f.next_run_at
+                        f.failures, f.next_run_at, f.leased_until AS "leased_until!"
                     FROM mail.mail_forwarders f
                     JOIN mail.domains d ON d.id = f.domain_id
                     JOIN customer.customers c ON c.id = f.customer_id
@@ -634,8 +657,9 @@ impl Worker {
         let ended = sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET status = 'deleted', deleted_at = now(), engine_id = NULL, on_server = false
-             WHERE id = $1 AND status = 'deleting'",
-            forwarder.id
+             WHERE id = $1 AND status = 'deleting' AND leased_until = $2",
+            forwarder.id,
+            forwarder.leased_until
         )
         .execute(tx.conn())
         .await?
@@ -671,9 +695,11 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
-             SET on_server = NULL, engine_id = coalesce($2, engine_id) WHERE id = $1",
+             SET on_server = NULL, engine_id = coalesce($2, engine_id)
+             WHERE id = $1 AND leased_until = $3",
             forwarder.id,
-            id.map(|id| id.0.as_str())
+            id.map(|id| id.0.as_str()),
+            forwarder.leased_until
         )
         .execute(tx.conn())
         .await?;
@@ -689,10 +715,11 @@ impl Worker {
         sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET on_server = $2, engine_id = CASE WHEN $2 THEN engine_id END, applied_revision = $3
-             WHERE id = $1",
+             WHERE id = $1 AND leased_until = $4",
             forwarder.id,
             on_server,
-            forwarder.revision
+            forwarder.revision,
+            forwarder.leased_until
         )
         .execute(tx.conn())
         .await?;

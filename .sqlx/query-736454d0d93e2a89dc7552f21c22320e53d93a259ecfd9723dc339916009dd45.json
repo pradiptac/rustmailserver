@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves\n         SET status = 'opened', opened_at = now(), clean_at = now() + make_interval(days => $2)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "736454d0d93e2a89dc7552f21c22320e53d93a259ecfd9723dc339916009dd45"
+}

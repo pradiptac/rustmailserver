@@ -97,6 +97,9 @@ impl From<TenantError> for BillingError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Moving(_) => Self::Conflict(
+                "A domain of this customer is being moved to another server. Try again in an hour.",
+            ),
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),

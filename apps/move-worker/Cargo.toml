@@ -1,0 +1,20 @@
+[package]
+name = "resellermail-move-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+resellermail-crypto.workspace = true
+resellermail-mail-engine.workspace = true
+resellermail-mail-moves.workspace = true
+resellermail-rbac.workspace = true
+resellermail-runtime.workspace = true
+tokio.workspace = true
+tracing.workspace = true

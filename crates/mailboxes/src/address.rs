@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use resellermail_domains::normalize_name;
 use resellermail_rbac::ScopedTx;
+use resellermail_tenants::refuse_while_moving;
 use uuid::Uuid;
 
 use crate::{MailboxError, invalid};
@@ -147,6 +148,7 @@ pub(crate) async fn place(tx: &mut ScopedTx, domain: &str) -> Result<Place, Mail
             "This customer is suspended or closed.",
         ));
     }
+    refuse_while_moving(tx.conn(), found.id).await?;
     match state.state.as_str() {
         "active" => Ok(Place {
             customer: found.customer_id,

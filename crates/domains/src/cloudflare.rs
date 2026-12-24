@@ -4,6 +4,7 @@ use resellermail_audit::Action;
 use resellermail_core::{Client, DomainId};
 use resellermail_dns::{CloudflareError, ExpectedRecord, Plan, RecordPurpose, RecordState};
 use resellermail_rbac::{Identity, Permission};
+use resellermail_tenants::refuse_while_moving;
 use secrecy::SecretString;
 use serde_json::json;
 
@@ -114,6 +115,7 @@ impl Domains {
     ) -> Result<Plan, DomainError> {
         let mut tx = self.begin(actor, Permission::DomainsManage).await?;
         let domain = find(&mut tx, id).await?;
+        refuse_while_moving(tx.conn(), id.as_uuid()).await?;
         let records = wanted(&domain)?;
         let confirmed = confirmed_names(&domain);
         let entry = Entry {

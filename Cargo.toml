@@ -31,8 +31,10 @@ resellermail-billing = { path = "crates/billing" }
 resellermail-documents-pdf = { path = "crates/documents-pdf" }
 resellermail-payments = { path = "crates/payments" }
 resellermail-nodes = { path = "crates/nodes" }
+resellermail-mail-moves = { path = "crates/mail-moves" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
+resellermail-move-worker = { path = "apps/move-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
 
 anyhow = "1"

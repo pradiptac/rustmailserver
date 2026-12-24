@@ -1,0 +1,372 @@
+use resellermail_core::{Page, PageRequest};
+use resellermail_mail_engine::Comparison;
+use resellermail_rbac::{Identity, Permission, ScopedTx};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{MoveError, Moves, SILENCE_SECONDS};
+
+/// - `planned`: nothing happened yet
+/// - `copying`: copied again and again while people work, until `close_at`
+/// - `closing`: nobody can sign in; the last copy is made and compared
+/// - `redirecting`: the old server passes on what arrives; no way back from here
+/// - `opened`: people work on the new server; the old copy is kept, closed
+/// - `finished`: the old copy is deleted
+/// - `cancelled`: everything is as before
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = MailMoveStatus)]
+pub enum MoveStatus {
+    Planned,
+    Copying,
+    Closing,
+    Redirecting,
+    Opened,
+    Finished,
+    Cancelled,
+}
+
+impl MoveStatus {
+    const ALL: [Self; 7] = [
+        Self::Planned,
+        Self::Copying,
+        Self::Closing,
+        Self::Redirecting,
+        Self::Opened,
+        Self::Finished,
+        Self::Cancelled,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Copying => "copying",
+            Self::Closing => "closing",
+            Self::Redirecting => "redirecting",
+            Self::Opened => "opened",
+            Self::Finished => "finished",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Self, MoveError> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.as_str() == text)
+            .ok_or(MoveError::Data("status of a move"))
+    }
+}
+
+/// A mail server in a move.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMoveNode)]
+pub struct MoveNode {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMove)]
+pub struct Move {
+    pub id: Uuid,
+    pub domain: Uuid,
+    pub domain_name: String,
+    pub customer: Uuid,
+    pub customer_name: String,
+    pub source: MoveNode,
+    pub target: MoveNode,
+    pub status: MoveStatus,
+    /// When the mailboxes are closed, as the customer was told.
+    #[serde(with = "time::serde::rfc3339")]
+    pub close_at: OffsetDateTime,
+    /// The customer agreed to less than a day of notice.
+    pub short_notice: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub closed_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub opened_at: Option<OffsetDateTime>,
+    /// When the copy on the old server is deleted. On a cancelled move: the copy
+    /// on the new server has not been deleted yet.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub clean_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    /// `person`, `not_ready` (the copy was not ready in time), `took_too_long`
+    /// (closed for more than an hour), `domain_deleted`, or why something in the
+    /// domain cannot move, such as `encrypted_mailbox`.
+    pub cancel_reason: Option<String>,
+    /// Messages found on the old server, and how many of them are copied.
+    pub messages_found: i64,
+    pub messages_copied: i64,
+    /// Failures in a row, and the kind of the latest one.
+    pub failures: i16,
+    pub last_error: Option<String>,
+    /// When the move worker works on it next.
+    #[serde(with = "time::serde::rfc3339")]
+    pub next_run_at: OffsetDateTime,
+    /// There is work, but the move worker does not run. Somebody has to start it.
+    pub waits_for_worker: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = MailMoveItemKind)]
+pub enum ItemKind {
+    Mailbox,
+    Forwarder,
+}
+
+/// The two servers compared, in numbers. They agree if the last three are 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = MailMoveComparison)]
+pub struct Compared {
+    pub messages: u64,
+    pub folders: u64,
+    /// Filters, signatures, calendars, contacts, files and the like.
+    pub others: u64,
+    /// Only on the old server.
+    pub missing: u64,
+    /// On both, but not the same.
+    pub different: u64,
+    /// Only on the new server.
+    pub extra: u64,
+}
+
+impl From<Comparison> for Compared {
+    fn from(of: Comparison) -> Self {
+        Self {
+            messages: of.messages,
+            folders: of.folders,
+            others: of.others,
+            missing: of.missing,
+            different: of.different,
+            extra: of.extra,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMoveItem)]
+pub struct MoveItemView {
+    pub id: Uuid,
+    pub kind: ItemKind,
+    pub address: String,
+    pub messages_found: i64,
+    pub messages_copied: i64,
+    /// End of the last complete copy.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub copied_at: Option<OffsetDateTime>,
+    pub comparison: Option<Compared>,
+    /// The comparison after the redirection agreed; nothing is copied any more.
+    pub compared: bool,
+}
+
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = MailMoveDetail)]
+pub struct MoveDetail {
+    #[serde(flatten)]
+    pub summary: Move,
+    /// Of all mailboxes together, once the domain is closed.
+    pub comparison: Option<Compared>,
+    /// Mailboxes and forwarding addresses, by address.
+    pub items: Vec<MoveItemView>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MoveFilter {
+    pub status: Option<MoveStatus>,
+    /// Old or new server.
+    pub node: Option<Uuid>,
+    pub domain: Option<Uuid>,
+}
+
+struct Row {
+    id: Uuid,
+    domain_id: Uuid,
+    domain_name: String,
+    customer_id: Uuid,
+    customer_name: String,
+    source_node_id: Uuid,
+    source_name: String,
+    target_node_id: Uuid,
+    target_name: String,
+    status: String,
+    close_at: OffsetDateTime,
+    short_notice: bool,
+    created_at: OffsetDateTime,
+    closed_at: Option<OffsetDateTime>,
+    opened_at: Option<OffsetDateTime>,
+    clean_at: Option<OffsetDateTime>,
+    ended_at: Option<OffsetDateTime>,
+    cancel_reason: Option<String>,
+    messages_found: i64,
+    messages_copied: i64,
+    failures: i16,
+    last_error: Option<String>,
+    next_run_at: OffsetDateTime,
+    waits_for_worker: bool,
+    comparison: Option<serde_json::Value>,
+}
+
+impl TryFrom<Row> for Move {
+    type Error = MoveError;
+    fn try_from(row: Row) -> Result<Self, MoveError> {
+        Ok(Self {
+            id: row.id,
+            domain: row.domain_id,
+            domain_name: row.domain_name,
+            customer: row.customer_id,
+            customer_name: row.customer_name,
+            source: MoveNode {
+                id: row.source_node_id,
+                name: row.source_name,
+            },
+            target: MoveNode {
+                id: row.target_node_id,
+                name: row.target_name,
+            },
+            status: MoveStatus::parse(&row.status)?,
+            close_at: row.close_at,
+            short_notice: row.short_notice,
+            created_at: row.created_at,
+            closed_at: row.closed_at,
+            opened_at: row.opened_at,
+            clean_at: row.clean_at,
+            ended_at: row.ended_at,
+            cancel_reason: row.cancel_reason,
+            messages_found: row.messages_found,
+            messages_copied: row.messages_copied,
+            failures: row.failures,
+            last_error: row.last_error,
+            next_run_at: row.next_run_at,
+            waits_for_worker: row.waits_for_worker,
+        })
+    }
+}
+
+fn compared(value: Option<serde_json::Value>) -> Result<Option<Compared>, MoveError> {
+    value
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| MoveError::Data("comparison"))
+}
+
+/// One move, or a page of them. Only for the platform.
+async fn select(
+    tx: &mut ScopedTx,
+    id: Option<Uuid>,
+    filter: &MoveFilter,
+    page: PageRequest,
+) -> Result<Vec<Row>, sqlx::Error> {
+    let all = tx.scope().filter().all;
+    sqlx::query_as!(
+        Row,
+        r#"SELECT m.id, m.domain_id, d.name AS domain_name, m.customer_id, c.name AS customer_name,
+               m.source_node_id, s.name AS source_name, m.target_node_id, t.name AS target_name,
+               m.status, m.close_at, m.short_notice, m.created_at, m.closed_at, m.opened_at,
+               m.clean_at, m.ended_at, m.cancel_reason, m.messages_found, m.messages_copied,
+               m.failures, m.last_error, m.next_run_at, m.comparison,
+               (m.next_run_at <= now()
+                AND (m.ended_at IS NULL OR (m.status = 'cancelled' AND m.clean_at IS NOT NULL))
+                AND NOT EXISTS (SELECT 1 FROM infrastructure.move_worker w
+                                WHERE w.instance IS NOT NULL
+                                  AND w.seen_at > now() - make_interval(secs => $7)))
+                   AS "waits_for_worker!"
+           FROM infrastructure.mail_moves m
+           JOIN mail.domains d ON d.id = m.domain_id
+           JOIN customer.customers c ON c.id = m.customer_id
+           JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
+           JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
+           WHERE $1 AND ($2::uuid IS NULL OR m.id = $2)
+             AND ($3::text IS NULL OR m.status = $3)
+             AND ($4::uuid IS NULL OR $4 IN (m.source_node_id, m.target_node_id))
+             AND ($5::uuid IS NULL OR m.domain_id = $5)
+             AND ($6::uuid IS NULL OR m.id < $6)
+           ORDER BY m.id DESC LIMIT $8"#,
+        all,
+        id,
+        filter.status.map(MoveStatus::as_str),
+        filter.node,
+        filter.domain,
+        page.before,
+        SILENCE_SECONDS,
+        page.limit + 1,
+    )
+    .fetch_all(tx.conn())
+    .await
+}
+
+pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<MoveDetail, MoveError> {
+    let page = PageRequest {
+        limit: 1,
+        before: None,
+    };
+    let mut row = select(tx, Some(id), &MoveFilter::default(), page)
+        .await?
+        .pop()
+        .ok_or(MoveError::NotFound)?;
+    let items = sqlx::query!(
+        r#"SELECT i.item_id, i.kind, i.messages_found, i.messages_copied, i.copied_at, i.comparison,
+               i.compared_at IS NOT NULL AS "compared!",
+               coalesce(b.local_part, f.local_part) || '@' || d.name AS "address!"
+           FROM infrastructure.mail_move_items i
+           JOIN infrastructure.mail_moves m ON m.id = i.move_id
+           JOIN mail.domains d ON d.id = m.domain_id
+           LEFT JOIN mail.mailboxes b ON i.kind = 'mailbox' AND b.id = i.item_id
+           LEFT JOIN mail.mail_forwarders f ON i.kind = 'forwarder' AND f.id = i.item_id
+           WHERE i.move_id = $1 ORDER BY 8, i.item_id"#,
+        id
+    )
+    .fetch_all(tx.conn())
+    .await?
+    .into_iter()
+    .map(|item| {
+        Ok(MoveItemView {
+            id: item.item_id,
+            kind: match item.kind.as_str() {
+                "mailbox" => ItemKind::Mailbox,
+                "forwarder" => ItemKind::Forwarder,
+                _ => return Err(MoveError::Data("kind of an item")),
+            },
+            address: item.address,
+            messages_found: item.messages_found,
+            messages_copied: item.messages_copied,
+            copied_at: item.copied_at,
+            comparison: compared(item.comparison)?,
+            compared: item.compared,
+        })
+    })
+    .collect::<Result<_, MoveError>>()?;
+    Ok(MoveDetail {
+        comparison: compared(row.comparison.take())?,
+        summary: row.try_into()?,
+        items,
+    })
+}
+
+impl Moves {
+    /// Newest first.
+    pub async fn list(
+        &self,
+        actor: &Identity,
+        filter: &MoveFilter,
+        page: PageRequest,
+    ) -> Result<Page<Move>, MoveError> {
+        let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
+        let limit = page.limit;
+        let rows = select(&mut tx, None, filter, page)
+            .await?
+            .into_iter()
+            .map(Move::try_from)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Page::from_rows(rows, limit, |found| found.id))
+    }
+
+    pub async fn get(&self, actor: &Identity, id: Uuid) -> Result<MoveDetail, MoveError> {
+        let mut tx = self.begin(actor, Permission::MailNodesRead).await?;
+        find(&mut tx, id).await
+    }
+}

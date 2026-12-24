@@ -1,7 +1,7 @@
 //! Process lifecycle shared by the API and the workers: logging, dependency
 //! health checks, graceful shutdown.
 
-use std::{fmt::Display, net::SocketAddr, time::Duration};
+use std::{fmt::Display, net::SocketAddr, path::Path, time::Duration};
 
 use anyhow::Context;
 use axum::Router;
@@ -69,10 +69,11 @@ pub fn redis_client(settings: &Settings) -> anyhow::Result<redis::Client> {
 
 /// The private CA of a mail node, if one is configured.
 pub fn mail_ca(settings: &MailSettings) -> anyhow::Result<Option<Vec<u8>>> {
-    settings
-        .ca_certificate_path
-        .as_ref()
-        .map(|path| std::fs::read(path).with_context(|| format!("cannot read {}", path.display())))
+    ca(settings.ca_certificate_path.as_deref())
+}
+
+pub fn ca(path: Option<&Path>) -> anyhow::Result<Option<Vec<u8>>> {
+    path.map(|path| std::fs::read(path).with_context(|| format!("cannot read {}", path.display())))
         .transpose()
 }
 
@@ -153,6 +154,25 @@ pub async fn run_worker_with_checks<F>(
 where
     F: Future<Output = anyhow::Result<()>>,
 {
+    run_worker_until_done(name, |settings, pool| {
+        let (jobs, checks) = start(settings, pool)?;
+        let jobs = async move {
+            jobs.await
+                .and_then(|()| anyhow::bail!("the job loop ended"))
+        };
+        Ok((jobs, checks))
+    })
+    .await
+}
+
+/// The same for a worker that ends by itself when its jobs end.
+pub async fn run_worker_until_done<F>(
+    name: &'static str,
+    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<(F, Vec<Box<dyn HealthCheck>>)>,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = anyhow::Result<()>>,
+{
     let settings = Settings::load()?;
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
@@ -163,6 +183,6 @@ where
     let router = health::router(checks);
     tokio::select! {
         served = serve(&settings, router) => served,
-        stopped = jobs => stopped.and_then(|()| anyhow::bail!("the job loop ended")),
+        stopped = jobs => stopped,
     }
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1 AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b6a2419cbe7a3142af2082c4c10b544ba8645553bbe2c0f1348f0ec434cc12c"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes b\n         SET engine_id = i.target_engine_id, leased_until = NULL, missing_since = NULL,\n             credentials = '[]'\n         FROM infrastructure.mail_move_items i\n         WHERE i.move_id = $1 AND i.kind = 'mailbox' AND i.item_id = b.id\n           AND b.domain_id = $2 AND b.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d1d4eb37650045352342529557c114446f41def5f946324f79e79d8ff20972e"
+}

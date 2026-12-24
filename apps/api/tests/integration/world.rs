@@ -42,6 +42,7 @@ use uuid::Uuid;
 use crate::{
     internet::{FakeEngine, Internet},
     razorpay::{OLD_WEBHOOK_SECRET, Razorpay, WEBHOOK_SECRET},
+    two_servers::{FakeMovers, Servers},
 };
 
 pub const PASSWORD: &str = "orbit-lantern-violet-42";
@@ -53,6 +54,9 @@ pub const WEBMAIL: &str = "https://webmail.brands.test";
 /// Of a brand: `https://<subdomain>.brands.test`.
 pub const BRANDS: &str = "brands.test";
 const TEMPLATE: &str = "resellermail_platform";
+
+/// Of the permanent mail names.
+pub const MAIL_ZONE: &str = "names.test";
 
 /// Name of the mail node that the API of the tests is connected to.
 pub const NODE: &str = "node01";
@@ -396,7 +400,8 @@ impl World {
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
         let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"])
-            .with_mail_host(Some("mx1.brands.test"));
+            .with_mail_host(Some("mx1.brands.test"))
+            .with_mail_zone(Some(MAIL_ZONE));
         let state = offline.clone().with_online_payment(WebhookSecrets {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),
@@ -437,6 +442,8 @@ impl World {
             "confirm",
             "branding",
             "subdomain",
+            "move",
+            "cancel-move",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -503,8 +510,32 @@ impl World {
     }
 
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+        self.mailbox_worker_on(NODE, &self.engine)
+    }
+
+    pub fn mailbox_worker_on(
+        &self,
+        node: &str,
+        engine: &Arc<FakeEngine>,
+    ) -> resellermail_mailboxes::Worker {
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
+    }
+
+    pub fn move_worker(
+        &self,
+        servers: &Arc<Servers>,
+        pace: resellermail_mail_moves::Pace,
+    ) -> resellermail_mail_moves::Worker {
+        resellermail_mail_moves::Worker::new(
+            self.auth.db().clone(),
+            Arc::new(FakeMovers(Arc::clone(servers))),
+            resellermail_crypto::Sealer::new(&encryption_keys()).unwrap(),
+            portals(),
+            Some(MAIL_ZONE),
+            servers.engines.keys().cloned().collect(),
+            pace,
+        )
     }
 
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
@@ -514,6 +545,10 @@ impl World {
     }
 
     pub fn worker(&self) -> Worker {
+        self.worker_on(NODE, &self.engine)
+    }
+
+    pub fn worker_on(&self, node: &str, engine: &Arc<FakeEngine>) -> Worker {
         let resolver = Resolver::new(&DnsSettings {
             endpoints: [0, 1].map(|n| format!("{}/dns/{n}", self.internet.url)),
             system_proxy: false,
@@ -524,15 +559,19 @@ impl World {
             keys_every: Duration::from_millis(5),
             keys_at_most: Duration::from_millis(50),
         };
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        Worker::new(self.auth.db().clone(), engine, resolver, node, pace)
     }
 
     /// Lets the provisioning worker do everything that is due now.
     pub async fn provision(&self) {
-        let worker = self.worker();
+        self.provision_on(NODE, &self.engine).await;
+    }
+
+    pub async fn provision_on(&self, node: &str, engine: &Arc<FakeEngine>) {
+        let worker = self.worker_on(node, engine);
         while worker.run_once().await.unwrap() {}
-        let worker = self.mailbox_worker();
+        let worker = self.mailbox_worker_on(node, engine);
         for lane in [Lane::Urgent, Lane::Mailboxes, Lane::Rest] {
             while worker.run_once(lane).await.unwrap() {}
         }

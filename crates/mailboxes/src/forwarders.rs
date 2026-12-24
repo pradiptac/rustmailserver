@@ -5,7 +5,7 @@ use resellermail_auth::normalize_email;
 use resellermail_core::{Client, Page, PageRequest};
 use resellermail_domains::normalize_name;
 use resellermail_rbac::{Identity, Permission, ScopedTx};
-use resellermail_tenants::{resolve_customer, resolve_reseller};
+use resellermail_tenants::{refuse_while_moving, resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
@@ -378,6 +378,7 @@ impl Mailboxes {
         if before.status == ForwarderStatus::Deleting {
             return Err(MailboxError::Conflict("This address is being deleted."));
         }
+        refuse_while_moving(tx.conn(), before.domain).await?;
         let destinations = parse_destinations(destinations, &Address::parse(&before.address)?)?;
         if destinations == before.destinations {
             return Ok(before);
@@ -423,6 +424,7 @@ impl Mailboxes {
         if before.status == ForwarderStatus::Deleting {
             return Ok(());
         }
+        refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()
              WHERE id = $1",

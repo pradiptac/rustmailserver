@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM infrastructure.move_worker w, infrastructure.mail_nodes s\n                   WHERE s.id = $1 AND ARRAY[s.name, $2] <@ w.nodes) AS \"has!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7af3caa5300b40be166ca5605a07e368f4a24d65235d3caa8f42d29450f2d41d"
+}

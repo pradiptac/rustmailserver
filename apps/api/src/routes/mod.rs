@@ -13,6 +13,7 @@ mod customers;
 mod domains;
 mod forwarders;
 mod invoices;
+mod mail_moves;
 mod mail_nodes;
 mod mailboxes;
 mod payments;
@@ -131,6 +132,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))
+        .routes(routes!(mail_moves::list, mail_moves::plan))
+        .routes(routes!(mail_moves::get, mail_moves::change))
+        .routes(routes!(mail_moves::cancel))
+        .routes(routes!(mail_moves::drain))
         .routes(routes!(wallets::list))
         .routes(routes!(wallets::get))
         .routes(routes!(wallets::entries))

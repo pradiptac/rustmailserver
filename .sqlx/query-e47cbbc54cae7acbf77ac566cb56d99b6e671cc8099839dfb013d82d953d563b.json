@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders f\n         SET engine_id = (SELECT i.target_engine_id FROM infrastructure.mail_move_items i\n                          WHERE i.move_id = $1 AND i.kind = 'forwarder' AND i.item_id = f.id),\n             on_server = NULL, leased_until = NULL\n         WHERE f.domain_id = $2 AND f.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e47cbbc54cae7acbf77ac566cb56d99b6e671cc8099839dfb013d82d953d563b"
+}

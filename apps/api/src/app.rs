@@ -15,6 +15,7 @@ use resellermail_auth::Auth;
 use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
 use resellermail_brands::{Brands, Reserved};
 use resellermail_domains::Domains;
+use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
@@ -46,6 +47,7 @@ pub struct AppState {
     pub domains: Domains,
     pub mailboxes: Mailboxes,
     pub nodes: Nodes,
+    pub moves: Moves,
     pub payments: Payments,
     pub wallets: Wallets,
     pub billing: Billing,
@@ -72,6 +74,7 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth), Arc::new(Subscriptions)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
+            moves: Moves::new(Arc::clone(&auth), None),
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
@@ -88,6 +91,13 @@ impl AppState {
     #[must_use]
     pub fn with_mail_host(mut self, host: Option<&str>) -> Self {
         self.mail_host = host.map(Into::into);
+        self
+    }
+
+    /// The zone of the permanent mail names. Without it no domain can move.
+    #[must_use]
+    pub fn with_mail_zone(mut self, zone: Option<&str>) -> Self {
+        self.moves = Moves::new(Arc::clone(&self.auth), zone);
         self
     }
 

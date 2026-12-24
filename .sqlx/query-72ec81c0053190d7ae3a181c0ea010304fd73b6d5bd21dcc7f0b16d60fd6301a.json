@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves\n               SET round_started_at = coalesce(round_started_at, now())\n               WHERE id = $1 RETURNING round_started_at AS \"since!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "since!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "round_started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "72ec81c0053190d7ae3a181c0ea010304fd73b6d5bd21dcc7f0b16d60fd6301a"
+}

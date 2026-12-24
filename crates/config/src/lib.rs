@@ -35,6 +35,14 @@ pub struct Settings {
     /// that talk to them need this section.
     #[serde(default)]
     pub mail_nodes: BTreeMap<String, MailSettings>,
+    /// The same servers with far more powerful keys: `RM__MOVE_NODES__NODE01__BASE_URL`.
+    /// Only for the move worker.
+    #[serde(default)]
+    pub move_nodes: BTreeMap<String, MoveSettings>,
+    /// The permanent names of the mail servers. The API and the move worker only
+    /// need the zone.
+    #[serde(default)]
+    pub mail_names: MailNamesSettings,
     /// Before there were several mail servers. Refused, so that nobody wonders.
     mail: Option<serde::de::IgnoredAny>,
     /// Whoever sends emails to users: the API, the notification worker and the
@@ -105,6 +113,36 @@ impl MailSettings {
                 "mail_nodes: base_url or hostname has no valid host name",
             ))
     }
+}
+
+/// Access to a mail server for moving domains.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MoveSettings {
+    pub base_url: String,
+    /// Can open every mailbox of the server. The process only creates short-lived
+    /// keys with it.
+    pub api_key: SecretString,
+    /// The key that the provisioning worker has for this server.
+    pub provisioning_key: SecretString,
+    pub ca_certificate_path: Option<PathBuf>,
+}
+
+/// Names of our own that customers publish, so that a domain can move to another
+/// mail server while nothing changes for its owner.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MailNamesSettings {
+    /// A domain that serves nothing else, such as `mailzone.example`. Absent: no
+    /// domain can move.
+    pub zone: Option<String>,
+}
+
+/// As in the table of the mail servers.
+fn is_node_name(name: &str) -> bool {
+    let mut letters = name.chars();
+    name.len() <= 30
+        && letters.next().is_some_and(|c| c.is_ascii_lowercase())
+        && letters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -307,6 +345,17 @@ impl Settings {
         Ok(&self.mail_nodes)
     }
 
+    /// For the move worker, which needs two servers at least.
+    pub fn move_nodes(&self) -> Result<&BTreeMap<String, MoveSettings>, ConfigError> {
+        if self.move_nodes.len() < 2 {
+            return Err(ConfigError::Invalid(
+                "set RM__MOVE_NODES__<NAME>__BASE_URL, __API_KEY and __PROVISIONING_KEY for each \
+                 mail server between which domains move (docs/10-docker-deployment.md)",
+            ));
+        }
+        Ok(&self.move_nodes)
+    }
+
     pub fn portals(&self) -> Result<Portals, ConfigError> {
         self.portals
             .as_ref()
@@ -330,12 +379,7 @@ impl Settings {
             ));
         }
         for (name, mail) in &self.mail_nodes {
-            // As in the table of the mail servers.
-            let mut letters = name.chars();
-            if name.len() > 30
-                || !letters.next().is_some_and(|c| c.is_ascii_lowercase())
-                || !letters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            {
+            if !is_node_name(name) {
                 return Err(ConfigError::Invalid(
                     "mail_nodes: a name has up to 30 letters and digits and starts with a letter",
                 ));
@@ -354,6 +398,24 @@ impl Settings {
             }
         }
         let production = self.environment == Environment::Production;
+        for (name, node) in &self.move_nodes {
+            if !is_node_name(name) {
+                return Err(ConfigError::Invalid(
+                    "move_nodes: use the same names as in mail_nodes",
+                ));
+            }
+            let keys = [&node.api_key, &node.provisioning_key];
+            if keys.iter().any(|key| key.expose_secret().is_empty()) {
+                return Err(ConfigError::Invalid(
+                    "move_nodes: api_key and provisioning_key must not be empty",
+                ));
+            }
+            if production && !node.base_url.starts_with("https://") {
+                return Err(ConfigError::Invalid(
+                    "move_nodes: base_url must use https in production",
+                ));
+            }
+        }
         let mut dns = self.dns.resolver_urls()?.to_vec();
         dns.push(self.dns.cloudflare_url.clone());
         if production && !dns.iter().all(|url| url.starts_with("https://")) {
@@ -628,5 +690,32 @@ mod tests {
             ("RM__SMTP__FROM", "a@example.com"),
         ]);
         assert!(matches!(load(&vars), Err(ConfigError::Invalid(_))));
+    }
+
+    #[test]
+    fn the_move_worker_has_keys_of_its_own() {
+        let nodes = |vars: &[(&'static str, &'static str)]| {
+            let mut all = BASE.to_vec();
+            all.extend(vars);
+            load(&all)
+        };
+        let one = [
+            ("RM__MOVE_NODES__NODE01__BASE_URL", "http://mail1:8080"),
+            ("RM__MOVE_NODES__NODE01__API_KEY", "secret-one"),
+            ("RM__MOVE_NODES__NODE01__PROVISIONING_KEY", "secret-two"),
+        ];
+        let two = [
+            ("RM__MOVE_NODES__NODE02__BASE_URL", "http://mail2:8080"),
+            ("RM__MOVE_NODES__NODE02__API_KEY", "secret-three"),
+            ("RM__MOVE_NODES__NODE02__PROVISIONING_KEY", "secret-four"),
+        ];
+        assert!(nodes(&one).unwrap().move_nodes().is_err());
+        let both = nodes(&[one, two].concat()).unwrap();
+        let names: Vec<_> = both.move_nodes().unwrap().keys().collect();
+        assert_eq!(names, ["node01", "node02"]);
+        assert!(!format!("{both:?}").contains("secret-"));
+        assert!(nodes(&one[..2]).is_err());
+        assert!(nodes(&[("RM__ENVIRONMENT", "production")]).is_ok());
+        assert!(nodes(&[&one[..], &[("RM__ENVIRONMENT", "production")]].concat()).is_err());
     }
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM infrastructure.mail_move_items\n             WHERE move_id = $1 AND kind = $2 AND item_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e9be44372853fdcec8c2a5763cbd747abb716b10a5abdd3717f664bff5c6605"
+}

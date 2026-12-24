@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (comparison->>'messages')::bigint FROM infrastructure.mail_move_items\n             WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "int8",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "feb60152678642174aa0f99d1abfcbb8393e0152e937e3b3084ea949bf215d00"
+}

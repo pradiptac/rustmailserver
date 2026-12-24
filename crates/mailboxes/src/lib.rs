@@ -51,6 +51,9 @@ pub enum MailboxError {
     Forbidden(&'static str),
     #[error("{0}")]
     Conflict(&'static str),
+    /// Closed for the move to another mail server.
+    #[error("{0}")]
+    Moving(String),
     #[error("{message}")]
     Invalid {
         field: &'static str,
@@ -77,6 +80,7 @@ impl From<TenantError> for MailboxError {
             TenantError::NotFound => Self::NotFound,
             TenantError::Forbidden(message) => Self::Forbidden(message),
             TenantError::Conflict(message) => Self::Conflict(message),
+            TenantError::Moving(message) => Self::Moving(message),
             TenantError::Invalid { field, message } => Self::Invalid { field, message },
             TenantError::Rbac(error) => Self::Rbac(error),
             TenantError::Database(error) => Self::Database(error),

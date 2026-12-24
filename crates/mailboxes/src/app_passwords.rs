@@ -2,6 +2,7 @@ use resellermail_audit::Action;
 use resellermail_core::{Client, MailboxId};
 use resellermail_mail_engine::{AccountCredential, CredentialKind};
 use resellermail_rbac::{Identity, Permission};
+use resellermail_tenants::refuse_while_moving;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::types::Json;
@@ -122,6 +123,7 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let (before, _) = target(&mut tx, id).await?;
         not_deleted(&before)?;
+        refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(
             "UPDATE mail.mailboxes SET revoke_requested_at = clock_timestamp() WHERE id = $1",
             id.as_uuid()
