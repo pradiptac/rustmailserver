@@ -308,6 +308,20 @@ impl StalwartMover {
         act(&route, "ReloadLookupStores").await
     }
 
+    pub(super) async fn leave_source_(&self) -> Result<(), MailError> {
+        // Without the redirection the source would refuse all mail.
+        if !self.redirected().await? {
+            return Err(conflict("the domain is not redirected"));
+        }
+        match self.source_domain().await? {
+            Some(domain) if domain.enable => {
+                let own = self.owned(&domain);
+                self.source.engine.set_domain_enabled(&own, false).await
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Messages in the queue of the source from or to the domain.
     async fn waiting(&self) -> Result<Vec<Waiting>, MailError> {
         let route = self.client(&self.source, Purpose::Route).await?;
