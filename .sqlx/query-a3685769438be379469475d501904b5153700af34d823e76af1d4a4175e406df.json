@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n              AND ($9::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))\n        ), page AS (\n            SELECT d.* FROM customers t CROSS JOIN LATERAL (\n                SELECT * FROM mail.domains d\n                WHERE d.customer_id = t.id AND d.status <> 'deleted'\n                  AND ($5::text IS NULL OR d.state = $5)\n                  AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)\n                  AND ($7::uuid IS NULL OR d.id < $7)\n                  AND (NOT $10 OR (d.state = 'active' AND EXISTS (\n                      SELECT 1 FROM mail.domain_dns_records r\n                      WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                        AND (r.state IS DISTINCT FROM 'verified'\n                             OR r.failing_since <= now() - interval '24 hours'))))\n                ORDER BY d.id DESC LIMIT $8) d\n            ORDER BY d.id DESC LIMIT $8\n        )\n        SELECT d.id AS \"id!\", d.customer_id AS \"customer_id!\", d.name AS \"name!\",\n               d.state AS \"state!\", d.name_taken AS \"name_taken!\", d.suspension_reason,\n               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                    AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                FROM mail.domain_dns_records r\n                WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n               d.created_at AS \"created_at!\", d.verified_at, d.mail_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n        FROM page d ORDER BY d.id DESC\n        ",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n              AND ($9::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))\n        ), page AS (\n            SELECT d.* FROM customers t CROSS JOIN LATERAL (\n                SELECT * FROM mail.domains d\n                WHERE d.customer_id = t.id AND d.status <> 'deleted'\n                  AND ($5::text IS NULL OR d.state = $5)\n                  AND ($6::text IS NULL OR strpos(d.name, lower($6)) > 0)\n                  AND ($7::uuid IS NULL OR d.id < $7)\n                  AND (NOT $10 OR (d.state = 'active' AND EXISTS (\n                      SELECT 1 FROM mail.domain_dns_records r\n                      WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                        AND (r.state IS DISTINCT FROM 'verified'\n                             OR r.failing_since <= now() - interval '24 hours'))))\n                ORDER BY d.id DESC LIMIT $8) d\n            ORDER BY d.id DESC LIMIT $8\n        )\n        SELECT d.id AS \"id!\", d.customer_id AS \"customer_id!\", d.name AS \"name!\",\n               d.state AS \"state!\", d.name_taken AS \"name_taken!\", d.suspension_reason,\n               (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                    AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                FROM mail.domain_dns_records r\n                WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n               d.created_at AS \"created_at!\", d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n        FROM page d ORDER BY d.id DESC\n        ",
   "describe": {
     "columns": [
       {
@@ -110,6 +110,17 @@
       },
       {
         "ordinal": 10,
+        "name": "wanted_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "wanted_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "sending_since",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "unknown_mailboxes!",
         "type_info": "Int4",
         "origin": {
@@ -142,13 +153,13 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "mailboxes!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -181,10 +192,11 @@
       true,
       true,
       true,
+      true,
       false,
       null,
       null
     ]
   },
-  "hash": "fa9edaa66ab0a42ca87ed21bbac602bfaaa624c2758513c33a4768d622cbe998"
+  "hash": "a3685769438be379469475d501904b5153700af34d823e76af1d4a4175e406df"
 }

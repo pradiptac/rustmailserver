@@ -1,0 +1,264 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT n.id, n.name, n.hostname, n.status, n.region,\n               host(n.ipv4) AS ipv4, host(n.ipv6) AS ipv6,\n               n.max_domains, n.max_mailboxes, n.storage_bytes,\n               usage.domains AS \"domains!\", usage.mailboxes AS \"mailboxes!\",\n               usage.used_bytes AS \"used_bytes!\", usage.has_room AS \"has_room!\",\n               latest.checked_at AS \"checked_at?\", latest.reachable AS \"reachable?\",\n               latest.response_ms, latest.queue_length, latest.error,\n               coalesce(latest.checked_at > now() - make_interval(secs => $3), false) AS \"fresh!\",\n               series.failures AS \"failures!\", series.since AS failing_since,\n               series.was_up AS \"was_up!\"\n        FROM infrastructure.mail_nodes n\n        JOIN infrastructure.mail_node_usage usage ON usage.id = n.id\n        LEFT JOIN LATERAL (\n            SELECT * FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id\n            ORDER BY c.checked_at DESC LIMIT 1) latest ON true\n        LEFT JOIN LATERAL (\n            SELECT max(c.checked_at) AS at FROM monitoring.mail_node_checks c\n            WHERE c.mail_node_id = n.id AND c.reachable) success ON true\n        -- Failures since the last success, or since the last gap after it.\n        CROSS JOIN LATERAL (\n            SELECT count(*) FILTER (WHERE f.gaps = 0) AS failures,\n                   min(f.checked_at) FILTER (WHERE f.gaps = 0) AS since,\n                   success.at IS NOT NULL AND coalesce(max(f.all_gaps), 0) = 0 AS was_up\n            FROM (\n                SELECT g.checked_at,\n                       count(*) FILTER (WHERE g.after_gap) OVER (\n                           ORDER BY g.checked_at DESC\n                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS gaps,\n                       count(*) FILTER (WHERE g.after_gap) OVER () AS all_gaps\n                FROM (\n                    SELECT c.checked_at,\n                           c.checked_at - lag(c.checked_at, 1, success.at) OVER (ORDER BY c.checked_at)\n                               > make_interval(secs => $3) AS after_gap\n                    FROM monitoring.mail_node_checks c\n                    WHERE c.mail_node_id = n.id\n                      AND c.checked_at > coalesce(success.at, '-infinity')) g) f) series\n        WHERE $1 AND n.status <> 'removed' AND ($2::uuid IS NULL OR n.id = $2)\n        ORDER BY n.name\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "hostname",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "hostname"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "region",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "ipv4",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ipv6",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "max_domains",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "max_domains"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "max_mailboxes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "max_mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "storage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "domains!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_node_usage",
+            "name": "domains"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_node_usage",
+            "name": "mailboxes"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "used_bytes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_node_usage",
+            "name": "used_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "has_room!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_node_usage",
+            "name": "has_room"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "checked_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "reachable?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "reachable"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "response_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "response_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "queue_length",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "queue_length"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.mail_node_checks",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "fresh!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "failures!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "failing_since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 22,
+        "name": "was_up!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ea3cb2e1566a4bc32b33929556eb656ad86dcf605aa11ed34fff193a777f3427"
+}

@@ -24,7 +24,7 @@ pub struct CustomerCounts {
     pub new_this_month: i64,
 }
 
-/// Each domain counts once, except for `problems`.
+/// Each domain counts once, except for `problems` and `being_prepared`.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct DomainCounts {
     pub pending: i64,
@@ -35,6 +35,9 @@ pub struct DomainCounts {
     /// Those of the active ones whose DNS records are not all right, which is
     /// `dns_ok: false` in the list.
     pub problems: i64,
+    /// Those of the pending ones that are proven and wait for a mail server with
+    /// room. They are repeated until there is one.
+    pub being_prepared: i64,
 }
 
 /// Each mailbox counts once.
@@ -190,7 +193,9 @@ async fn domains(tx: &mut ScopedTx) -> Result<DomainCounts, sqlx::Error> {
                   count(*) FILTER (WHERE d.state = 'suspended') AS "suspended!",
                   count(*) FILTER (WHERE d.state = 'deleting') AS "deleting!",
                   count(*) FILTER (WHERE d.state = 'active'
-                      AND d.id IN (SELECT domain_id FROM bad)) AS "problems!"
+                      AND d.id IN (SELECT domain_id FROM bad)) AS "problems!",
+                  count(*) FILTER (WHERE d.state = 'pending' AND NOT d.name_taken
+                      AND d.last_error = 'no_server') AS "being_prepared!"
            FROM mail.domains d
            WHERE d.status <> 'deleted' AND ($1 OR d.customer_id IN (SELECT id FROM customers))"#,
         scope.all,

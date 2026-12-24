@@ -233,6 +233,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(MailNode, "mail-nodes:read", none.clone()),
         ),
         (
+            "PATCH /api/v1/mail-nodes/{id}",
+            On(MailNode, "mail-nodes:manage", json!({"region": "x"})),
+        ),
+        (
+            "DELETE /api/v1/mail-nodes/{id}",
+            On(MailNode, "mail-nodes:manage", none.clone()),
+        ),
+        (
             "GET /api/v1/mail-nodes/{id}/queue",
             On(MailNode, "mail-queue:manage", none.clone()),
         ),
@@ -265,6 +273,10 @@ fn routes() -> BTreeMap<&'static str, Access> {
         (
             "POST /api/v1/domains/{id}/restore",
             On(Domain, "domains:manage", none.clone()),
+        ),
+        (
+            "PUT /api/v1/domains/{id}/mail-node",
+            On(Domain, "mail-nodes:manage", json!({"mail_node": null})),
         ),
         (
             "POST /api/v1/domains/{id}/cloudflare/preview",
@@ -727,7 +739,7 @@ fn any_body(route: &str) -> Value {
            "mailboxes": 1, "storage_bytes": 10_485_760, "domains": 1, "forwarders": 1,
            "api_access": false, "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
            "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
-           "item": 1, "net_minor": 1, "expires_at": "2030-01-01T00:00:00Z"});
+           "item": 1, "net_minor": 1, "mail_node": null, "expires_at": "2030-01-01T00:00:00Z"});
     if route.ends_with("/adjustments") {
         body["kind"] = json!("payment");
     }

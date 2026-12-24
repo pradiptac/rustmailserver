@@ -467,6 +467,7 @@ impl World {
             "confirm",
             "branding",
             "subdomain",
+            "mail-node",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -533,8 +534,16 @@ impl World {
     }
 
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+        self.mailbox_worker_on(NODE, &self.engine)
+    }
+
+    pub fn mailbox_worker_on(
+        &self,
+        node: &str,
+        engine: &Arc<FakeEngine>,
+    ) -> resellermail_mailboxes::Worker {
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
     }
 
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
@@ -584,13 +593,22 @@ impl World {
 
     /// Waits so long for the DKIM keys and the name of a new domain.
     pub fn patient_worker(&self, keys_at_most: Duration) -> Worker {
+        self.build_worker(NODE, &self.engine, keys_at_most)
+    }
+
+    /// The worker of one mail server.
+    pub fn worker_on(&self, node: &str, engine: &Arc<FakeEngine>) -> Worker {
+        self.build_worker(node, engine, Duration::from_millis(50))
+    }
+
+    fn build_worker(&self, node: &str, engine: &Arc<FakeEngine>, keys_at_most: Duration) -> Worker {
         let resolver = self.resolver();
         let pace = Pace {
             keys_every: Duration::from_millis(5),
             keys_at_most,
         };
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        Worker::new(self.auth.db().clone(), engine, resolver, node, pace)
     }
 
     /// Lets the provisioning worker do everything that is due now.

@@ -255,6 +255,84 @@ fn wait_for_inbox(user: &str, password: &str, expected: usize) {
     }
 }
 
+fn domain_ref(domain: &EngineDomain) -> DomainRef {
+    DomainRef {
+        id: domain.id.clone(),
+        owner_ref: domain.owner_ref.unwrap(),
+    }
+}
+
+/// Two domains whose numbers were mixed up, as after a move: every call that
+/// names a domain compares the owner first.
+async fn nothing_happens_with_a_wrong_number(
+    engine: &StalwartEngine,
+    domain: &EngineDomain,
+    account: &AccountRef,
+) {
+    let owner_ref = Uuid::new_v4();
+    let name = format!("t{}.example.test", Uuid::new_v4().simple());
+    let request = CreateDomainRequest { name, owner_ref };
+    let other = engine.create_domain(request).await.unwrap().value;
+    let wrong = DomainRef {
+        id: domain.id.clone(),
+        owner_ref,
+    };
+    let before = engine.list_accounts(&domain_ref(domain)).await.unwrap();
+    let create = CreateAccountRequest {
+        domain: wrong.clone(),
+        local_part: "mallory".into(),
+        owner_ref,
+        password: SecretString::from(PASSWORD),
+        quota_bytes: MIB,
+    };
+    let forward = ForwarderRequest {
+        domain: wrong.clone(),
+        local_part: "mallory".into(),
+        owner_ref,
+        destinations: vec![account.address.clone()],
+    };
+    let moved = AccountRef {
+        id: account.id.clone(),
+        address: format!("bob@{}", other.name),
+    };
+    let results = [
+        engine.set_domain_enabled(&wrong, false).await,
+        engine.list_accounts(&wrong).await.map(drop),
+        engine.create_account(create).await.map(drop),
+        engine.provide_forwarder(forward).await.map(drop),
+        engine
+            .find_new_account(&wrong, "bob", owner_ref)
+            .await
+            .map(drop),
+        engine.delete_account(&wrong, &moved).await,
+    ];
+    for (call, result) in results.into_iter().enumerate() {
+        assert!(
+            matches!(result, Err(MailError::Conflict(_))),
+            "{call}: {result:?}"
+        );
+    }
+    let state = engine.find_domain(&domain.name).await.unwrap().unwrap();
+    assert!(state.enabled);
+    let after = engine.list_accounts(&domain_ref(domain)).await.unwrap();
+    assert_eq!(after, before);
+    // A number that this server does not have.
+    engine.delete_domain(&other.id).await.unwrap();
+    let gone = domain_ref(&other);
+    assert_eq!(
+        engine.set_domain_enabled(&gone, true).await,
+        Err(MailError::NotFound)
+    );
+    let unknown = AccountRef {
+        id: "zzzzz".into(),
+        address: moved.address,
+    };
+    assert_eq!(
+        engine.delete_account(&gone, &unknown).await,
+        Err(MailError::NotFound)
+    );
+}
+
 /// Long enough for local delivery, which normally takes well under a second.
 fn settle() {
     std::thread::sleep(Duration::from_secs(3));
@@ -290,6 +368,7 @@ async fn domain_and_mailbox_lifecycle() {
         .await;
     assert!(matches!(stolen, Err(MailError::Conflict(_))), "{stolen:?}");
     let domain = domain.value;
+    let own = domain_ref(&domain);
 
     // DNS records, DKIM keys included once the background task has run.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -313,7 +392,7 @@ async fn domain_and_mailbox_lifecycle() {
 
     // Mailboxes. Created closed, and opened by the first settings.
     let account = |local_part: &str| CreateAccountRequest {
-        domain_id: domain.id.clone(),
+        domain: own.clone(),
         local_part: local_part.into(),
         owner_ref: Uuid::new_v4(),
         password: SecretString::from(PASSWORD),
@@ -340,7 +419,7 @@ async fn domain_and_mailbox_lifecycle() {
     let again = engine.create_account(request.clone()).await.unwrap();
     assert!(!again.created);
     assert_eq!(again.value, bob_account);
-    let find = |owner_ref| engine.find_new_account(&domain.id, "bob", owner_ref);
+    let find = |owner_ref| engine.find_new_account(&own, "bob", owner_ref);
     assert_eq!(find(request.owner_ref).await, Ok(Some(bob_account.clone())));
     assert_eq!(find(Uuid::new_v4()).await, Ok(None));
     let stolen = engine.create_account(account("bob")).await;
@@ -352,7 +431,7 @@ async fn domain_and_mailbox_lifecycle() {
         .await
         .unwrap();
     assert!(!before.changed);
-    let mut listed = engine.list_accounts(&domain.id).await.unwrap();
+    let mut listed = engine.list_accounts(&own).await.unwrap();
     listed.sort();
     assert_eq!(listed, [alice.clone(), bob.clone()]);
     // An ID that now belongs to another address changes nothing.
@@ -369,7 +448,20 @@ async fn domain_and_mailbox_lifecycle() {
         engine.set_password(&reused, &password, TwoStep::Keep).await,
         Err(MailError::NotFound)
     );
-    engine.delete_account(&reused).await.unwrap();
+    // Nor does an ID that belongs to somebody else delete anything.
+    let anothers = AccountRef {
+        address: alice.clone(),
+        ..bob_account.clone()
+    };
+    let refused = engine.delete_account(&own, &anothers).await;
+    assert!(
+        matches!(refused, Err(MailError::Conflict(_))),
+        "{refused:?}"
+    );
+    // There is no Carol here: nothing is left to delete.
+    engine.delete_account(&own, &reused).await.unwrap();
+    assert_eq!(engine.list_accounts(&own).await.unwrap().len(), 2);
+    nothing_happens_with_a_wrong_number(&engine, &domain, &bob_account).await;
 
     // Real mail flow, and usage that follows it.
     send(&alice, PASSWORD, &bob, "one".into()).unwrap();
@@ -430,14 +522,14 @@ async fn domain_and_mailbox_lifecycle() {
 
     // A disabled domain: no sign-in, no sending, nothing arrives; stored mail
     // is back afterwards.
-    engine.set_domain_enabled(&domain.id, false).await.unwrap();
-    engine.set_domain_enabled(&domain.id, false).await.unwrap();
+    engine.set_domain_enabled(&own, false).await.unwrap();
+    engine.set_domain_enabled(&own, false).await.unwrap();
     let state = engine.find_domain(&domain_name).await.unwrap().unwrap();
     assert!(!state.enabled);
     assert_eq!(state.owner_ref, Some(owner_ref));
     assert!(inbox(&bob, PASSWORD).is_err());
     assert!(send(&alice, PASSWORD, &bob, "blocked".into()).is_err());
-    engine.set_domain_enabled(&domain.id, true).await.unwrap();
+    engine.set_domain_enabled(&own, true).await.unwrap();
     wait_for_inbox(&bob, PASSWORD, 4);
 
     // Quota is enforced on delivery.
@@ -505,14 +597,14 @@ async fn domain_and_mailbox_lifecycle() {
         engine.delete_domain(&domain.id).await,
         Err(MailError::InUse)
     );
-    engine.delete_account(&bob_account).await.unwrap();
-    engine.delete_account(&bob_account).await.unwrap();
+    engine.delete_account(&own, &bob_account).await.unwrap();
+    engine.delete_account(&own, &bob_account).await.unwrap();
     assert!(inbox(&bob, NEW_PASSWORD).is_err());
     assert_eq!(
         engine.configure_account(&bob_account, &settings).await,
         Err(MailError::NotFound)
     );
-    engine.delete_account(&alice_account).await.unwrap();
+    engine.delete_account(&own, &alice_account).await.unwrap();
     engine.delete_domain(&domain.id).await.unwrap();
     engine.delete_domain(&domain.id).await.unwrap();
     assert_eq!(engine.find_domain(&domain_name).await, Ok(None));
@@ -584,7 +676,7 @@ impl Fixture {
         let mut accounts = Vec::new();
         for local_part in mailboxes {
             let request = CreateAccountRequest {
-                domain_id: domain.id.clone(),
+                domain: domain_ref(&domain),
                 local_part: (*local_part).into(),
                 password: SecretString::from(PASSWORD),
                 owner_ref: Uuid::new_v4(),
@@ -619,8 +711,9 @@ impl Fixture {
     }
 
     async fn remove(self) {
+        let domain = domain_ref(&self.domain);
         for account in &self.accounts {
-            self.engine.delete_account(account).await.unwrap();
+            self.engine.delete_account(&domain, account).await.unwrap();
         }
         self.engine.delete_domain(&self.domain.id).await.unwrap();
     }
@@ -642,7 +735,7 @@ async fn forwarding_address_lifecycle() {
     eventually("DKIM keys", || world.dkim_keys(), |n| *n == 2).await;
 
     let request = ForwarderRequest {
-        domain_id: world.domain.id.clone(),
+        domain: domain_ref(&world.domain),
         local_part: "Sales".into(),
         owner_ref: Uuid::new_v4(),
         destinations: vec![anna.clone(), ben.clone(), outside.clone()],
@@ -699,9 +792,15 @@ async fn forwarding_address_lifecycle() {
 
     // A remaining forwarding address protects the domain and its keys.
     for id in &world.accounts[1..] {
-        engine.delete_account(id).await.unwrap();
+        engine
+            .delete_account(&domain_ref(&world.domain), id)
+            .await
+            .unwrap();
     }
-    engine.delete_account(&world.accounts[0]).await.unwrap();
+    engine
+        .delete_account(&domain_ref(&world.domain), &world.accounts[0])
+        .await
+        .unwrap();
     assert_eq!(
         engine.delete_domain(&world.domain.id).await,
         Err(MailError::InUse)
@@ -720,7 +819,7 @@ async fn deleted_forwarding_address_refuses_mail() {
     let world = Fixture::new(&["alice", "anna"]).await;
     let sales = world.address("sales");
     let request = ForwarderRequest {
-        domain_id: world.domain.id.clone(),
+        domain: domain_ref(&world.domain),
         local_part: "sales".into(),
         owner_ref: Uuid::new_v4(),
         destinations: vec![world.address("anna")],

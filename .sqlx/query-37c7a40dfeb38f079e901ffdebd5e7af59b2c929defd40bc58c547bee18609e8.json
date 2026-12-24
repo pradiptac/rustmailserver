@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.id FROM infrastructure.mail_nodes n\n         JOIN infrastructure.mail_node_usage u ON u.id = n.id\n         WHERE n.status = 'active' AND u.has_room AND NOT u.failing\n         ORDER BY n.id IS NOT DISTINCT FROM $2::uuid DESC,\n                  coalesce(n.ipv4, n.ipv6) IS NOT NULL OR NOT EXISTS (\n                      SELECT FROM infrastructure.mail_zone WHERE zone IS NOT NULL) DESC,\n                  (SELECT count(*) FROM mail.domains d WHERE d.customer_id = $1\n                       AND d.mail_node_id = n.id AND d.status <> 'deleted') DESC,\n                  u.load, u.domains, n.name\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "37c7a40dfeb38f079e901ffdebd5e7af59b2c929defd40bc58c547bee18609e8"
+}

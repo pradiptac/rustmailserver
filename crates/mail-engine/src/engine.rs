@@ -8,6 +8,17 @@ use crate::{DnsRecord, MailError};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EngineDomainId(pub String);
 
+/// A domain on the mail server and whom it belongs to. The server gives the ID of
+/// a deleted domain to a new one, and another server has the same IDs for other
+/// domains. Every call therefore compares the owner first, and fails with
+/// [`MailError::Conflict`] without a change if it is another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainRef {
+    pub id: EngineDomainId,
+    /// As in [`CreateDomainRequest`].
+    pub owner_ref: Uuid,
+}
+
 /// An account on the mail server. Every call compares the address first: the
 /// server gives the ID of a deleted account to a new one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +55,7 @@ pub struct EngineDomain {
 
 #[derive(Clone, Debug)]
 pub struct CreateAccountRequest {
-    pub domain_id: EngineDomainId,
+    pub domain: DomainRef,
     pub local_part: String,
     /// Platform ID of the mailbox. Marks the account until
     /// [`MailEngine::configure_account`] is called for the first time.
@@ -139,7 +150,7 @@ pub struct EngineForwarderId(pub String);
 /// An address without a mailbox that passes mail on to others.
 #[derive(Clone, Debug)]
 pub struct ForwarderRequest {
-    pub domain_id: EngineDomainId,
+    pub domain: DomainRef,
     pub local_part: String,
     /// Platform ID of the address, an ownership marker as for domains.
     pub owner_ref: Uuid,
@@ -172,8 +183,7 @@ pub trait MailEngine: Send + Sync {
     /// A disabled domain keeps its mailboxes and their mail, but nobody can sign
     /// in or send. Mail from outside is refused for good. Mail from other
     /// domains of this server goes to the public MX of the domain instead.
-    async fn set_domain_enabled(&self, id: &EngineDomainId, enabled: bool)
-    -> Result<(), MailError>;
+    async fn set_domain_enabled(&self, domain: &DomainRef, enabled: bool) -> Result<(), MailError>;
     /// Fails with [`MailError::InUse`] while the domain still has accounts or
     /// forwarding addresses, and then changes nothing.
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError>;
@@ -186,7 +196,7 @@ pub trait MailEngine: Send + Sync {
     /// Finds an account that was created but never configured.
     async fn find_new_account(
         &self,
-        domain_id: &EngineDomainId,
+        domain: &DomainRef,
         local_part: &str,
         owner_ref: Uuid,
     ) -> Result<Option<AccountRef>, MailError>;
@@ -208,10 +218,15 @@ pub trait MailEngine: Send + Sync {
     /// Removes app passwords and API keys and leaves the password alone.
     async fn revoke_app_passwords(&self, account: &AccountRef) -> Result<(), MailError>;
     /// Permanently destroys the mailbox and its mail. Retention periods must
-    /// have ended before this is called.
-    async fn delete_account(&self, account: &AccountRef) -> Result<(), MailError>;
+    /// have ended before this is called. An account that is gone already is a
+    /// success only on the server that has its domain.
+    async fn delete_account(
+        &self,
+        domain: &DomainRef,
+        account: &AccountRef,
+    ) -> Result<(), MailError>;
     /// Addresses of all accounts in a domain, without aliases.
-    async fn list_accounts(&self, domain_id: &EngineDomainId) -> Result<Vec<String>, MailError>;
+    async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError>;
 
     /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside

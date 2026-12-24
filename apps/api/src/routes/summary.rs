@@ -1,6 +1,6 @@
 use axum::extract::State;
 use resellermail_api_common::{ApiError, ApiResponse};
-use resellermail_nodes::{MailNode, NodeState};
+use resellermail_nodes::{MailNode, NodeState, NodeStatus};
 use resellermail_rbac::Permission;
 use resellermail_tenants::{SearchHits, Summary};
 use serde::{Deserialize, Serialize};
@@ -13,21 +13,35 @@ use crate::{
     limits,
 };
 
+/// `up`, `down` and `unknown` only count servers that work for customers, so also
+/// `draining` ones.
 #[derive(Serialize, ToSchema)]
 pub struct MailNodeCounts {
     up: usize,
     down: usize,
     /// Not checked lately.
     unknown: usize,
+    /// Whatever their state is: somebody is working on them.
+    maintenance: usize,
+    /// Wait for a person to put them to use.
+    new: usize,
 }
 
 impl From<Vec<MailNode>> for MailNodeCounts {
     fn from(nodes: Vec<MailNode>) -> Self {
-        let count = |state| nodes.iter().filter(|node| node.state == state).count();
+        let with = |status| nodes.iter().filter(|node| node.status == status).count();
+        let works =
+            |node: &&MailNode| matches!(node.status, NodeStatus::Active | NodeStatus::Draining);
+        let count = |state| {
+            let working = nodes.iter().filter(works);
+            working.filter(|node| node.state == state).count()
+        };
         Self {
             up: count(NodeState::Up),
             down: count(NodeState::Down),
             unknown: count(NodeState::Unknown),
+            maintenance: with(NodeStatus::Maintenance),
+            new: with(NodeStatus::New),
         }
     }
 }

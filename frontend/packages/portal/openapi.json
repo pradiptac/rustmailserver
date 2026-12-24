@@ -2848,6 +2848,125 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/mail-node": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Choose the mail server of a domain that is on none yet.",
+        "description": "Once it is on one (`mail_node`), this is refused with 409. If the chosen server\nis not active, does not answer or has no room when the ownership is proven, the\nplatform takes another one.",
+        "operationId": "put_domains_id_mail_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseMailNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/restore": {
       "post": {
         "tags": [
@@ -3811,6 +3930,203 @@
           },
           {
             "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "mail nodes"
+        ],
+        "summary": "Remove a mail server for good. Its history stays.",
+        "description": "Only a server that is `draining` or `new`, without domains and unfinished moves,\nand whose latest check is recent and found an empty mail queue. The name cannot\nbe used again.",
+        "operationId": "delete_mail_nodes_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "mail nodes"
+        ],
+        "summary": "Describe a mail server, set its limits, or change what it is used for.",
+        "operationId": "patch_mail_nodes_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMailNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailNode"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
           }
         ]
       }
@@ -10584,9 +10900,19 @@
               "id",
               "name",
               "hostname",
+              "status",
+              "domains",
+              "mailboxes",
+              "used_bytes",
+              "has_room",
+              "queue_available",
               "state"
             ],
             "properties": {
+              "domains": {
+                "type": "integer",
+                "format": "int64"
+              },
               "down_since": {
                 "type": [
                   "string",
@@ -10595,12 +10921,29 @@
                 "format": "date-time",
                 "description": "First of the failed checks in a row, only while the state is `down`. At\nmost 30 days back, because older checks are deleted."
               },
+              "has_room": {
+                "type": "boolean",
+                "description": "Whether one more domain fits into the limits."
+              },
               "hostname": {
                 "type": "string"
               },
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "ipv4": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Public addresses, for our own DNS entries."
+              },
+              "ipv6": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "last_check": {
                 "oneOf": [
@@ -10613,11 +10956,58 @@
                   }
                 ]
               },
+              "mailboxes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Also deleted ones that still have their mail."
+              },
+              "max_domains": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Limits for taking new domains. Absent: no limit. New mailboxes in domains\nthat are there already are not refused."
+              },
+              "max_mailboxes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32"
+              },
               "name": {
                 "type": "string"
               },
+              "queue_available": {
+                "type": "boolean",
+                "description": "Whether the API has a key for the mail queue of this server."
+              },
+              "region": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where it stands, for people."
+              },
               "state": {
                 "$ref": "#/components/schemas/MailNodeState"
+              },
+              "status": {
+                "$ref": "#/components/schemas/MailNodeStatus"
+              },
+              "storage_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "What its owner promises to it, not measured."
+              },
+              "used_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Sum of what its mailboxes used when they were last looked at."
               }
             }
           }
@@ -12893,6 +13283,67 @@
           }
         }
       },
+      "ChangeMailNode": {
+        "type": "object",
+        "description": "Absent fields stay as they are, `null` empties one.",
+        "properties": {
+          "ipv4": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In production only a public address."
+          },
+          "ipv6": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_domains": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_mailboxes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailNodeStatus",
+                "description": "`new` to `active`, and between `active`, `maintenance` and `draining` one\nstep at a time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
       "ChangeMailbox": {
         "type": "object",
         "properties": {
@@ -13048,6 +13499,22 @@
           "plan": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ChooseMailNode": {
+        "type": "object",
+        "required": [
+          "mail_node"
+        ],
+        "properties": {
+          "mail_node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A mail server, or `null` to leave the choice to the platform. Must be\npresent."
           }
         }
       },
@@ -13888,10 +14355,15 @@
           "name",
           "status",
           "name_taken",
+          "being_prepared",
           "mailboxes",
           "created_at"
         ],
         "properties": {
+          "being_prepared": {
+            "type": "boolean",
+            "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -13985,24 +14457,38 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "wanted_mail_node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The mail server that an administrator chose before there was one. Only\nfor the platform."
           }
         }
       },
       "DomainCounts": {
         "type": "object",
-        "description": "Each domain counts once, except for `problems`.",
+        "description": "Each domain counts once, except for `problems` and `being_prepared`.",
         "required": [
           "pending",
           "verified",
           "active",
           "suspended",
           "deleting",
-          "problems"
+          "problems",
+          "being_prepared"
         ],
         "properties": {
           "active": {
             "type": "integer",
             "format": "int64"
+          },
+          "being_prepared": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of the pending ones that are proven and wait for a mail server with\nroom. They are repeated until there is one."
           },
           "deleting": {
             "type": "integer",
@@ -15033,10 +15519,15 @@
                 "name",
                 "status",
                 "name_taken",
+                "being_prepared",
                 "mailboxes",
                 "created_at"
               ],
               "properties": {
+                "being_prepared": {
+                  "type": "boolean",
+                  "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
@@ -15130,6 +15621,14 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "wanted_mail_node": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The mail server that an administrator chose before there was one. Only\nfor the platform."
                 }
               }
             }
@@ -15275,9 +15774,19 @@
                 "id",
                 "name",
                 "hostname",
+                "status",
+                "domains",
+                "mailboxes",
+                "used_bytes",
+                "has_room",
+                "queue_available",
                 "state"
               ],
               "properties": {
+                "domains": {
+                  "type": "integer",
+                  "format": "int64"
+                },
                 "down_since": {
                   "type": [
                     "string",
@@ -15286,12 +15795,29 @@
                   "format": "date-time",
                   "description": "First of the failed checks in a row, only while the state is `down`. At\nmost 30 days back, because older checks are deleted."
                 },
+                "has_room": {
+                  "type": "boolean",
+                  "description": "Whether one more domain fits into the limits."
+                },
                 "hostname": {
                   "type": "string"
                 },
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "ipv4": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Public addresses, for our own DNS entries."
+                },
+                "ipv6": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "last_check": {
                   "oneOf": [
@@ -15304,11 +15830,58 @@
                     }
                   ]
                 },
+                "mailboxes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Also deleted ones that still have their mail."
+                },
+                "max_domains": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Limits for taking new domains. Absent: no limit. New mailboxes in domains\nthat are there already are not refused."
+                },
+                "max_mailboxes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
                 "name": {
                   "type": "string"
                 },
+                "queue_available": {
+                  "type": "boolean",
+                  "description": "Whether the API has a key for the mail queue of this server."
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where it stands, for people."
+                },
                 "state": {
                   "$ref": "#/components/schemas/MailNodeState"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/MailNodeStatus"
+                },
+                "storage_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "What its owner promises to it, not measured."
+                },
+                "used_bytes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Sum of what its mailboxes used when they were last looked at."
                 }
               }
             }
@@ -16713,9 +17286,19 @@
           "id",
           "name",
           "hostname",
+          "status",
+          "domains",
+          "mailboxes",
+          "used_bytes",
+          "has_room",
+          "queue_available",
           "state"
         ],
         "properties": {
+          "domains": {
+            "type": "integer",
+            "format": "int64"
+          },
           "down_since": {
             "type": [
               "string",
@@ -16724,12 +17307,29 @@
             "format": "date-time",
             "description": "First of the failed checks in a row, only while the state is `down`. At\nmost 30 days back, because older checks are deleted."
           },
+          "has_room": {
+            "type": "boolean",
+            "description": "Whether one more domain fits into the limits."
+          },
           "hostname": {
             "type": "string"
           },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ipv4": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public addresses, for our own DNS entries."
+          },
+          "ipv6": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "last_check": {
             "oneOf": [
@@ -16742,11 +17342,58 @@
               }
             ]
           },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Also deleted ones that still have their mail."
+          },
+          "max_domains": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Limits for taking new domains. Absent: no limit. New mailboxes in domains\nthat are there already are not refused."
+          },
+          "max_mailboxes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "name": {
             "type": "string"
           },
+          "queue_available": {
+            "type": "boolean",
+            "description": "Whether the API has a key for the mail queue of this server."
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it stands, for people."
+          },
           "state": {
             "$ref": "#/components/schemas/MailNodeState"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MailNodeStatus"
+          },
+          "storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What its owner promises to it, not measured."
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of what its mailboxes used when they were last looked at."
           }
         }
       },
@@ -16794,14 +17441,27 @@
       },
       "MailNodeCounts": {
         "type": "object",
+        "description": "`up`, `down` and `unknown` only count servers that work for customers, so also\n`draining` ones.",
         "required": [
           "up",
           "down",
-          "unknown"
+          "unknown",
+          "maintenance",
+          "new"
         ],
         "properties": {
           "down": {
             "type": "integer",
+            "minimum": 0
+          },
+          "maintenance": {
+            "type": "integer",
+            "description": "Whatever their state is: somebody is working on them.",
+            "minimum": 0
+          },
+          "new": {
+            "type": "integer",
+            "description": "Wait for a person to put them to use.",
             "minimum": 0
           },
           "unknown": {
@@ -16836,6 +17496,16 @@
           "up",
           "down",
           "unknown"
+        ]
+      },
+      "MailNodeStatus": {
+        "type": "string",
+        "description": "What an administrator uses a mail server for. A removed one is not shown.",
+        "enum": [
+          "new",
+          "active",
+          "maintenance",
+          "draining"
         ]
       },
       "MailProtocol": {
