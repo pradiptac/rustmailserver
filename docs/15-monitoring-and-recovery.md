@@ -244,7 +244,7 @@ Write down what you did and when. If mail or personal data was lost, somebody ha
 - **Never copy a volume of a database** in place of a restore. The platform cannot always see that such a copy is old, and works on with it.
 - **Never end the lock by changing the database.** It is there because both sides do not fit together.
 - **Never change a passphrase** of the backups while you need the old ones.
-- **Never delete the old data** (`docker.before-...`) in the first week.
+- **Never delete the old data** (`docker.before-...`) in the first week. **After it, do:** it has mail that should have been destroyed, and nobody else removes it. `restore.sh` says where it is.
 
 ### If something fails
 
