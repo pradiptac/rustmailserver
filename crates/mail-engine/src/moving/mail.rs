@@ -28,6 +28,8 @@ const OBJECTS: usize = 500;
 const PAGE: usize = 5000;
 /// Requests at the same time.
 const PARALLEL: usize = 6;
+/// Messages at the same time. The target waits for its disk after each.
+const TRANSFERS: usize = 16;
 /// A batch of messages: their number, and what is held in memory. A larger
 /// message goes alone.
 const BATCH: usize = 200;
@@ -437,7 +439,7 @@ async fn import(
     // The keys keep the order, because JSON objects are sorted by them here.
     let mut emails = Map::new();
     loop {
-        while copying.len() < PARALLEL
+        while copying.len() < TRANSFERS
             && let Some((index, (number, message))) = waiting.next()
         {
             let Some((mailboxes, keywords)) = wanted(number, message, folders, mark) else {
@@ -667,6 +669,10 @@ async fn create_folder(
             });
             return Ok(id);
         };
+        if refused.properties.iter().any(|p| p == "parentId") {
+            // The one above has just gone.
+            return Err(MailError::Busy);
+        }
         let Some(existing) = refused.existing_id.clone() else {
             return Err(refusal("Mailbox", refused));
         };
@@ -687,7 +693,7 @@ async fn update_folder(
     id: &str,
     value: &Value,
 ) -> Result<(), MailError> {
-    for _ in 0..2 {
+    for _ in 0..3 {
         let arguments = json!({"update": {id: value}});
         let mut done = target
             .client
@@ -696,6 +702,18 @@ async fn update_folder(
         let Some(refused) = done.not_updated.remove(id) else {
             return Ok(());
         };
+        if refused.properties.iter().any(|p| p == "parentId") {
+            // With what is still inside it, it would be too deep there.
+            let inside: Vec<String> = there
+                .iter()
+                .filter(|folder| folder.parent_id.as_deref() == Some(id))
+                .map(|folder| folder.id.clone())
+                .collect();
+            for inside in inside {
+                make_room(target, there, finished, &inside).await?;
+            }
+            continue;
+        }
         let Some(existing) = refused.existing_id.clone() else {
             return Err(refusal("Mailbox", refused));
         };
@@ -704,8 +722,8 @@ async fn update_folder(
     Err(MailError::Busy)
 }
 
-/// Another folder has the name now, but will not keep it: names at the source are
-/// unique. It gets its own when its turn comes, or it goes.
+/// Another folder is in the way now, but will not stay there: names at the source
+/// are unique. It gets its place when its turn comes, or it goes.
 async fn make_room(
     target: &Side,
     there: &mut [Folder],
@@ -716,11 +734,12 @@ async fn make_room(
         return Err(MailError::Busy);
     }
     let name = format!("rmv {id}");
-    let arguments = json!({"update": {id: {"name": name}}});
+    let arguments = json!({"update": {id: {"name": name, "parentId": null}}});
     target.change("Mailbox", arguments).await?;
     for folder in there {
         if folder.id == id {
             folder.name.clone_from(&name);
+            folder.parent_id = None;
         }
     }
     Ok(())

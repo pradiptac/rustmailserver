@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.moving_since IS NULL AND d.next_run_at <= now()\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  -- During a move only what blocks.\n                  AND (d.moving_since IS NULL OR (d.server_work AND d.status = 'active'))\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                d.leased_until AS \"leased_until!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -127,18 +127,29 @@
       },
       {
         "ordinal": 12,
+        "name": "leased_until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "leased_until"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
         "name": "seconds!",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "expired!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "customer_active!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -166,10 +177,11 @@
       true,
       false,
       null,
+      true,
       null,
       null,
       null
     ]
   },
-  "hash": "7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2"
+  "hash": "56ce6abf6425eb558e27c189caa63548c68590255c242fa98baa1139cc2ac215"
 }

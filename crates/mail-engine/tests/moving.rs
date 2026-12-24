@@ -1,5 +1,10 @@
 //! Moving a domain between two running servers: `scripts/test-move-engine.sh`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stdout
+)]
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -137,8 +142,31 @@ impl Node {
             .to_owned()
     }
 
-    /// Stores messages, all in one request.
-    async fn store(self, account: &str, mails: &[Mail]) -> Vec<String> {
+    async fn upload_all(self, account: &str, mails: &[Mail]) -> Vec<String> {
+        let texts: Option<Vec<&str>> = mails
+            .iter()
+            .map(|mail| std::str::from_utf8(&mail.content).ok())
+            .collect();
+        if let Some(texts) = texts
+            && texts.iter().map(|text| text.len()).sum::<usize>() < 2_000_000
+        {
+            // Many in one request are much faster.
+            let create: serde_json::Map<String, Value> = texts
+                .iter()
+                .enumerate()
+                .map(|(i, text)| (i.to_string(), json!({"data": [{"data:asText": text}]})))
+                .collect();
+            let arguments = json!({"accountId": account, "create": create});
+            let result = self.admin("Blob/upload", arguments).await;
+            return (0..mails.len())
+                .map(|i| {
+                    result["created"][i.to_string()]["id"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                })
+                .collect();
+        }
         let mut blobs = vec![String::new(); mails.len()];
         let mut uploading = tokio::task::JoinSet::new();
         for (index, mail) in mails.iter().enumerate() {
@@ -153,6 +181,12 @@ impl Node {
             let (index, blob) = done.unwrap();
             blobs[index] = blob;
         }
+        blobs
+    }
+
+    /// Stores messages, all in one request.
+    async fn store(self, account: &str, mails: &[Mail]) -> Vec<String> {
+        let blobs = self.upload_all(account, mails).await;
         let mut emails = serde_json::Map::new();
         for (index, mail) in mails.iter().enumerate() {
             let folders: Value = mail
@@ -205,7 +239,7 @@ impl Node {
             let arguments = json!({"accountId": account, "ids": ids, "properties":
                 ["id", "blobId", "mailboxIds", "keywords", "receivedAt", "size", "subject"]});
             let mut page = self.call("Email/get", arguments).await;
-            emails.extend(page["list"].as_array_mut().unwrap().drain(..));
+            emails.append(page["list"].as_array_mut().unwrap());
         }
         emails
     }
@@ -393,6 +427,11 @@ struct World {
 
 impl World {
     async fn new(mailboxes: &[&str]) -> Self {
+        // A failed test leaves servers that are stopped, and keys.
+        for node in [Source, Target] {
+            node.docker("start");
+            node.ready().await;
+        }
         let tag = Uuid::new_v4().simple().to_string();
         let domain = format!("m{}.test", &tag[..10]);
         let engine = Source.engine();
@@ -416,7 +455,6 @@ impl World {
             },
             items: Vec::new(),
         };
-        // What a failed test has left.
         world.movers.tidy().await.unwrap();
         for mailbox in mailboxes {
             world.add(mailbox, &[]).await;
@@ -428,7 +466,7 @@ impl World {
         let id = Uuid::new_v4();
         let engine = Source.engine();
         let request = CreateAccountRequest {
-            domain_id: self.job.source_domain.clone(),
+            domain: self.domain(Source),
             local_part: local_part.into(),
             owner_ref: id,
             password: PASSWORD.into(),
@@ -447,6 +485,17 @@ impl World {
             target_id: None,
             what: MoveWhat::Mailbox(settings(aliases)),
         });
+    }
+
+    fn domain(&self, node: Node) -> DomainRef {
+        let id = match node {
+            Source => Some(self.job.source_domain.clone()),
+            Target => self.job.target_domain.clone(),
+        };
+        DomainRef {
+            id: id.unwrap(),
+            owner_ref: self.job.domain_id,
+        }
     }
 
     async fn open(&self) -> Box<dyn Mover> {
@@ -504,7 +553,10 @@ impl World {
                             id,
                             address: item.address.clone(),
                         };
-                        engine.delete_account(&account).await.unwrap();
+                        engine
+                            .delete_account(&self.domain(node), &account)
+                            .await
+                            .unwrap();
                     }
                     MoveWhat::Forwarder(_) => {
                         engine
@@ -763,6 +815,177 @@ async fn a_copy_that_is_killed_anywhere_loses_and_doubles_nothing() {
 
 #[tokio::test]
 #[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_folder_with_others_inside_moves_deep_down() {
+    let mut world = World::new(&["deep"]).await;
+    let a = world.s(0).to_owned();
+    let chain = async |mut parent: Value, name: &str, count: usize| {
+        let mut ids = Vec::new();
+        for i in 0..count {
+            let folder = json!({"name": format!("{name} {i}"), "parentId": parent});
+            let id = Source.create("Mailbox", &a, folder).await;
+            Source
+                .store(&a, &[mail(&format!("in {name} {i}"), &id)])
+                .await;
+            parent = json!(id);
+            ids.push(id);
+        }
+        ids
+    };
+    let drafts = Source.folder(&a, "drafts").await;
+    let inside = chain(json!(drafts), "inside", 4).await;
+    let mover = world.prepare().await;
+    let item = world.items[0].clone();
+    copy(&*mover, &item).await;
+    Source
+        .update("Mailbox", &a, &inside[0], json!({"parentId": null}))
+        .await;
+    let deep = chain(Value::Null, "down", 8).await;
+    Source
+        .update("Mailbox", &a, &drafts, json!({"parentId": deep[7]}))
+        .await;
+    copy(&*mover, &item).await;
+    let wanted = inventory(Source, &a).await;
+    assert_same(&wanted, &inventory(Target, world.t(0)).await);
+    mover.copy_rest(&item).await.unwrap();
+    world.check(&*mover).await;
+    mover.end().await.unwrap();
+    world.remove().await;
+}
+
+/// Numbers that are the same in every run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (self.0 >> 33) as usize % limit
+    }
+}
+
+/// Somebody who does everything at once with a mailbox, for some seconds.
+async fn work_wildly(a: String, address: String, seconds: u64) -> usize {
+    let mut dice = Dice(7);
+    let end = Instant::now() + Duration::from_secs(seconds);
+    let mut done = 0;
+    // Refusals are normal here, such as for a folder that is in use.
+    let set = async |object: &str, mut arguments: Value| {
+        arguments["accountId"] = json!(a);
+        Source.post(None, &format!("{object}/set"), arguments).await
+    };
+    while Instant::now() < end {
+        let emails = Source.emails(&a).await;
+        let folders = Source.get("Mailbox", &a).await;
+        let pick = |dice: &mut Dice, all: &[Value]| {
+            all[dice.below(all.len())]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for _ in 0..10 {
+            let (email, folder) = (pick(&mut dice, &emails), pick(&mut dice, &folders));
+            let name = format!("folder {}", dice.below(12));
+            match dice.below(10) {
+                0 | 1 => {
+                    let new = [mail(&format!("new {done}"), &folder)];
+                    let blob = Source.upload_all(&a, &new).await.remove(0);
+                    let new = json!({"blobId": blob, "mailboxIds": {folder: true}});
+                    let new = json!({"accountId": a, "emails": {"n": new}});
+                    Source.post(None, "Email/import", new).await;
+                }
+                2 => {
+                    let to = address.clone();
+                    let subject = format!("delivered {done}");
+                    let deliver = move || Source.deliver("x@outside.test", &to, &message(&subject));
+                    tokio::task::spawn_blocking(deliver).await.unwrap();
+                }
+                3 => drop(set("Email", json!({"destroy": [email]})).await),
+                4 => drop(
+                    set(
+                        "Email",
+                        json!({"update": {email: {"mailboxIds": {folder: true}}}}),
+                    )
+                    .await,
+                ),
+                5 => {
+                    let path = format!("mailboxIds/{folder}");
+                    set("Email", json!({"update": {email: {path: true}}})).await;
+                }
+                6 => {
+                    let path = format!("keywords/k{}", dice.below(5));
+                    let value = if dice.below(2) == 0 {
+                        json!(true)
+                    } else {
+                        Value::Null
+                    };
+                    set("Email", json!({"update": {email: {path: value}}})).await;
+                }
+                7 => drop(
+                    set(
+                        "Mailbox",
+                        json!({"create": {"n": {"name": name, "parentId": folder}}}),
+                    )
+                    .await,
+                ),
+                8 => {
+                    let patch = json!({"name": name, "parentId": pick(&mut dice, &folders)});
+                    set("Mailbox", json!({"update": {folder: patch}})).await;
+                }
+                _ => {
+                    let gone = json!({"destroy": [folder], "onDestroyRemoveEmails": true});
+                    set("Mailbox", gone).await;
+                }
+            }
+            done += 1;
+        }
+    }
+    done
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn nothing_is_lost_while_people_go_on_working() {
+    let mut world = World::new(&["busy"]).await;
+    let a = world.s(0).to_owned();
+    let inbox = Source.folder(&a, "inbox").await;
+    let mails: Vec<Mail> = (0..500)
+        .map(|i| mail(&format!("old {i}"), &inbox))
+        .collect();
+    Source.store(&a, &mails).await;
+    let mover = world.prepare().await;
+    let item = world.items[0].clone();
+    let working = tokio::spawn(work_wildly(a.clone(), item.address.clone(), 40));
+    let mut dice = Dice(3);
+    let (mut cut, mut runs, mut refused) = (0, 0, 0);
+    while !working.is_finished() {
+        let progress = Progress::default();
+        let limit = Duration::from_millis(200 + dice.below(6000) as u64);
+        match tokio::time::timeout(limit, mover.copy(&item, &progress)).await {
+            Err(_) => cut += 1,
+            Ok(Ok(_)) => runs += 1,
+            Ok(Err(MailError::Busy)) => refused += 1,
+            Ok(Err(error)) => panic!("{error:?}"),
+        }
+    }
+    println!(
+        "{} changes, {runs} runs, {cut} cut off, {refused} busy",
+        working.await.unwrap()
+    );
+    copy(&*mover, &item).await;
+    assert_same(
+        &inventory(Source, &a).await,
+        &inventory(Target, world.t(0)).await,
+    );
+    mover.copy_rest(&item).await.unwrap();
+    world.check(&*mover).await;
+    mover.end().await.unwrap();
+    world.remove().await;
+}
+
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
 async fn a_full_mailbox_is_an_error_that_can_be_repeated() {
     let mut world = World::new(&["full"]).await;
     let a = world.s(0).to_owned();
@@ -777,7 +1000,7 @@ async fn a_full_mailbox_is_an_error_that_can_be_repeated() {
         mail.content.extend(line.iter().cycle().take(size));
         mail
     };
-    for size in [60, 30, 1] {
+    for size in [95, 30, 1] {
         Source.store(&a, &[big(size * MIB as usize)]).await;
     }
     let mover = world.prepare().await;
@@ -1321,16 +1544,20 @@ async fn signing_keys(node: Node, domain: &EngineDomainId) -> Vec<String> {
     keys
 }
 
-/// Tries at once to deliver what waits.
-async fn retry_queue(node: Node) {
+/// Sets the time of the next attempt for all that waits. `false` if one is being
+/// delivered at the moment.
+async fn retry_queue(node: Node, at: &str) -> bool {
     let waiting = node
         .admin("x:QueuedMessage/get", json!({"ids": null}))
         .await;
+    let mut all = true;
     for message in waiting["list"].as_array().unwrap() {
         let id = message["id"].as_str().unwrap();
-        let patch = json!({"update": {id: {"nextRetry": "2020-01-01T00:00:00Z"}}});
-        node.admin("x:QueuedMessage/set", patch).await;
+        let patch = json!({"update": {id: {"nextRetry": at}}});
+        let done = node.admin("x:QueuedMessage/set", patch).await;
+        all &= done.get("notUpdated").is_none();
     }
+    all
 }
 
 fn message(subject: &str) -> String {
@@ -1365,7 +1592,7 @@ async fn a_domain_moves_with_everything() {
     );
     let forwarder = Uuid::new_v4();
     let request = ForwarderRequest {
-        domain_id: world.job.source_domain.clone(),
+        domain: world.domain(Source),
         local_part: "team".into(),
         owner_ref: forwarder,
         destinations: vec![anna.clone(), "x@outside.test".into()],
@@ -1489,6 +1716,9 @@ async fn a_domain_moves_with_everything() {
         );
     }
     assert!(alarms_are_off(Source, &a).await);
+    mover.silence(&item, false).await.unwrap();
+    assert!(!alarms_are_off(Source, &a).await);
+    mover.silence(&item, true).await.unwrap();
     assert_eq!(
         Source.deliver("x@outside.test", &masked, &message("masked")),
         "250"
@@ -1600,6 +1830,11 @@ async fn a_domain_moves_with_everything() {
         "250"
     );
     assert!(!mover.drained().await.unwrap());
+    // The first attempt must be over, or it would set the time itself.
+    eventually("the end of the first attempt", || {
+        retry_queue(Source, "2050-01-01T00:00:00Z")
+    })
+    .await;
     Target.docker("start");
     Target.ready().await;
     for item in &world.items {
@@ -1614,9 +1849,10 @@ async fn a_domain_moves_with_everything() {
         mover.clean_item(item).await.unwrap();
         assert_eq!(mover.count_source(item).await.unwrap(), 0);
     }
-    assert!(matches!(mover.clean_source().await, Err(MailError::Busy)));
+    let refused = mover.clean_source().await;
+    assert!(matches!(refused, Err(MailError::Busy)), "{refused:?}");
     eventually("the end of the queue", || async {
-        retry_queue(Source).await;
+        retry_queue(Source, "2020-01-01T00:00:00Z").await;
         mover.drained().await.unwrap()
     })
     .await;
@@ -1712,7 +1948,7 @@ async fn remove_target(world: &World) {
             MoveWhat::Mailbox(_) => {
                 let address = item.address.clone();
                 engine
-                    .delete_account(&AccountRef { id, address })
+                    .delete_account(&world.domain(Target), &AccountRef { id, address })
                     .await
                     .unwrap();
             }
@@ -1875,7 +2111,7 @@ async fn what_belongs_to_others_is_never_touched() {
     let mover = world.open().await;
     // A mailbox with this address that another owner has made.
     let request = CreateAccountRequest {
-        domain_id: id,
+        domain: world.domain(Target),
         local_part: "mine".into(),
         owner_ref: Uuid::new_v4(),
         password: PASSWORD.into(),
@@ -1893,7 +2129,10 @@ async fn what_belongs_to_others_is_never_touched() {
             "{refused:?}"
         );
     }
-    target.delete_account(&account).await.unwrap();
+    target
+        .delete_account(&world.domain(Target), &account)
+        .await
+        .unwrap();
     // The source gives a number of a deleted mailbox to somebody else.
     let mut gone = item.clone();
     gone.address = format!("gone@{}", world.job.domain);
@@ -1931,6 +2170,7 @@ async fn speed() {
     let started = Instant::now();
     let numbers: Vec<usize> = (0..count).collect();
     let mut line = [0_u8; 78];
+    let mut storing = tokio::task::JoinSet::new();
     for numbers in numbers.chunks((40_000_000 / size).clamp(1, 400)) {
         let mails: Vec<Mail> = numbers
             .iter()
@@ -1953,8 +2193,13 @@ async fn speed() {
                 mail
             })
             .collect();
-        Source.store(&a, &mails).await;
+        let a = a.clone();
+        storing.spawn(async move { Source.store(&a, &mails).await });
+        if storing.len() == 3 {
+            storing.join_next().await.unwrap().unwrap();
+        }
     }
+    storing.join_all().await;
     println!("stored after {:?}", started.elapsed());
     let mover = world.prepare().await;
     let item = world.items[0].clone();

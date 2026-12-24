@@ -79,12 +79,17 @@ fn check_time(close_at: OffsetDateTime, short_notice: bool) -> Result<(), MoveEr
 }
 
 /// One of `nodes` that is in use and has room for this domain as well, the
-/// emptiest first. Counts what is on its way there.
+/// emptiest first. Counts what is on its way there. The domain must be locked
+/// already: whoever puts one on a server locks it before the servers.
 async fn room(
     conn: &mut PgConnection,
     nodes: &[Uuid],
     domain: Uuid,
 ) -> Result<Option<Uuid>, sqlx::Error> {
+    // The lock of `resellermail_nodes::choose_node`: nobody else takes the last place.
+    sqlx::query!("SELECT id FROM infrastructure.mail_nodes ORDER BY id FOR NO KEY UPDATE")
+        .fetch_all(&mut *conn)
+        .await?;
     sqlx::query_scalar!(
         "WITH size AS (
              SELECT d.id, d.mail_node_id,
@@ -96,14 +101,16 @@ async fn room(
              WHERE d.status <> 'deleted' GROUP BY d.id
          )
          SELECT n.id FROM infrastructure.mail_nodes n
+         JOIN infrastructure.mail_node_usage u ON u.id = n.id
          CROSS JOIN LATERAL (
              SELECT count(*) AS domains, sum(s.mailboxes) AS mailboxes, sum(s.bytes) AS bytes
              FROM size s WHERE n.id IN (s.mail_node_id, s.going_to) OR s.id = $2) then_there
-         WHERE n.id = ANY($1) AND n.status = 'active'
+         WHERE n.id = ANY($1) AND n.status = 'active' AND u.has_room
+           -- With the size of this domain, which the view does not know yet.
            AND coalesce(then_there.domains <= n.max_domains, true)
            AND coalesce(then_there.mailboxes <= n.max_mailboxes, true)
            AND coalesce(then_there.bytes <= n.storage_bytes, true)
-         ORDER BY then_there.domains, n.name LIMIT 1",
+         ORDER BY u.failing, then_there.domains, n.name LIMIT 1",
         nodes,
         domain
     )
@@ -178,10 +185,9 @@ impl Moves {
         if source == new.mail_node {
             return Err(conflict("The domain is on this mail server already."));
         }
-        // Two plans at once must not share the last place.
         let target = sqlx::query!(
             r#"SELECT name, status, coalesce(ipv4, ipv6) IS NOT NULL AS "has_address!"
-               FROM infrastructure.mail_nodes WHERE id = $1 FOR NO KEY UPDATE"#,
+               FROM infrastructure.mail_nodes WHERE id = $1"#,
             new.mail_node
         )
         .fetch_optional(tx.conn())
@@ -419,6 +425,12 @@ impl Moves {
                 day += 1;
             }
             let mut tx = self.begin(actor, Permission::MailNodesManage).await?;
+            sqlx::query!(
+                "SELECT id FROM mail.domains WHERE id = $1 FOR UPDATE",
+                domain.id
+            )
+            .fetch_optional(tx.conn())
+            .await?;
             let planned = match room(tx.conn(), &drain.mail_nodes, domain.id).await? {
                 Some(mail_node) => {
                     let new = NewMove {

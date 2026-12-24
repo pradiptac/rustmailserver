@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
+  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at, f.leased_until AS \"leased_until!\"\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
   "describe": {
     "columns": [
       {
@@ -152,6 +152,17 @@
             "name": "next_run_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "leased_until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "leased_until"
+          }
+        }
       }
     ],
     "parameters": {
@@ -175,8 +186,9 @@
       true,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "7f644b0f4df507026940fb8611a6da82af0cbe422101a75c0a57dde7e027caf5"
+  "hash": "2ff352b6d110971f67b8333a4f205d0728a9603313503042ea985b64af1e781c"
 }

@@ -17,7 +17,6 @@ use resellermail_mail_moves::{Pace, Worker};
 use resellermail_mailboxes::Lane;
 use resellermail_move_worker::Waits;
 use serde_json::{Value, json};
-use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::{
@@ -706,20 +705,6 @@ impl Lab {
             .await;
         assert_eq!(rest, 0);
     }
-
-    /// The database of a test is in memory, and some tests need hundreds.
-    async fn throw_away(self) {
-        let name: String = self.one("SELECT current_database()::text").await;
-        self.w.app.close().await;
-        self.w.root.close().await;
-        let admin = std::env::var("TEST_ADMIN_DATABASE_URL").unwrap();
-        let mut connection = sqlx::PgConnection::connect(&admin).await.unwrap();
-        let sql = format!("DROP DATABASE {name} WITH (FORCE)");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-            .execute(&mut connection)
-            .await
-            .unwrap();
-    }
 }
 
 fn content(mailbox: &Box_) -> Content {
@@ -785,7 +770,6 @@ async fn a_domain_moves_while_people_work() {
         .unwrap();
         let steps = ["planned", "closed", "opened", "finished"].map(|s| format!("mail_move.{s}"));
         assert_eq!(audit, steps);
-        lab.throw_away().await;
     }
 }
 
@@ -824,7 +808,6 @@ async fn all_points() -> usize {
     let worker = lab.w.move_worker(&lab.servers, PATIENT);
     lab.drive(&worker, None).await;
     let points = lab.servers.points();
-    lab.throw_away().await;
     assert!(points > 80, "{points}");
     points
 }
@@ -840,7 +823,6 @@ async fn a_worker_can_die_before_and_after_every_call() {
         let ended = lab.drive(&worker, Some(Then::Dies)).await;
         assert_eq!(ended, "finished", "point {point}");
         lab.all_is_on(TARGET).await;
-        lab.throw_away().await;
     })
     .await;
 }
@@ -900,7 +882,6 @@ async fn a_worker_can_die_anywhere_in_between() {
         let worker = lab.w.move_worker(&lab.servers, PATIENT);
         assert_eq!(lab.drive(&worker, None).await, "finished", "{number}");
         lab.all_is_on(TARGET).await;
-        lab.throw_away().await;
     })
     .await;
 }
@@ -925,7 +906,6 @@ async fn a_move_can_be_cancelled_until_it_is_redirected() {
                 TARGET
             };
             lab.all_is_on(node).await;
-            lab.throw_away().await;
         }
     })
     .await;
@@ -948,7 +928,6 @@ async fn blocks_and_changes_count_at_every_point() {
         let ended = lab.drive(&worker, Some(Then::Event(point))).await;
         assert_eq!(ended, "finished", "point {point}");
         lab.all_is_on(TARGET).await;
-        lab.throw_away().await;
     })
     .await;
 }
@@ -1136,7 +1115,6 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
     // Cancelled before a worker did anything: nothing keeps the next plan.
     assert!(lab.cancel().await);
     lab.plan().await;
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1207,7 +1185,6 @@ async fn the_customer_is_told() {
     let told = lab.told().await;
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, "example.com has moved to another mail server");
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1271,7 +1248,6 @@ async fn a_move_that_cannot_work_ends_before_people_notice() {
     lab.until(&worker, "removed").await;
     assert_eq!(lab.reason().await.as_deref(), Some("domain_deleted"));
     assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1329,7 +1305,6 @@ async fn after_the_redirection_it_only_goes_forward() {
         .await;
     lab.until(&worker, "opened").await;
     lab.check().await;
-    lab.throw_away().await;
 }
 
 /// A worker of the old server that began before the move and answers after it.
@@ -1414,7 +1389,6 @@ async fn an_old_provisioning_worker_cannot_write_over_the_new_ids() {
         );
     }
     lab.check().await;
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1452,7 +1426,6 @@ async fn a_block_during_the_move_reaches_the_old_server_at_once() {
     assert!(lab.servers.people(TARGET, BEN, |_| {}).is_some());
     assert!(lab.servers.people(TARGET, ANNA, |_| {}).is_none());
     assert!(lab.servers.people(SOURCE, BEN, |_| {}).is_none());
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1525,7 +1498,6 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
     assert_eq!(lab.error().await.as_deref(), Some("not_elsewhere"));
     assert!(copy.account(ANNA).is_some());
     assert_eq!(lab.servers.count("clean_"), 0);
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1572,7 +1544,6 @@ async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
         assert!(engine.accounts.lock().unwrap().is_empty());
     }
     assert!(!lab.servers.is_redirected("example.com"));
-    lab.throw_away().await;
 }
 
 #[tokio::test]
@@ -1638,7 +1609,6 @@ async fn a_server_is_emptied_day_by_day() {
     // Again: nothing twice.
     let again = lab.send("POST", &path, body).await.expect(200);
     assert_eq!(again.data()["planned"], 0);
-    lab.throw_away().await;
 }
 
 /// The process itself, as `apps/move-worker` runs it.
@@ -1743,7 +1713,6 @@ async fn the_process_ends_by_itself_and_only_one_works() {
         .unwrap()
         .unwrap();
     assert_eq!(lab.status().await, "finished");
-    lab.throw_away().await;
 }
 
 impl Lab {

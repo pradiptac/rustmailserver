@@ -12,7 +12,7 @@ use super::{
     secrets::{MASK, act},
 };
 use crate::{
-    EngineDomainId, MailEngine, MailError,
+    DomainRef, EngineDomainId, MailEngine, MailError,
     client::{JmapClient, ignore_missing},
     stalwart::{RawDomain, owner_marker},
 };
@@ -73,6 +73,13 @@ impl StalwartMover {
     fn is_ours(&self, domain: &RawDomain) -> bool {
         domain.name == self.job.domain
             && domain.description.as_deref() == Some(&owner_marker(self.job.domain_id))
+    }
+
+    pub(super) fn owned(&self, domain: &RawDomain) -> DomainRef {
+        DomainRef {
+            id: EngineDomainId(domain.id.clone()),
+            owner_ref: self.job.domain_id,
+        }
     }
 
     async fn domain_by_id(
@@ -277,7 +284,7 @@ impl StalwartMover {
         }
         self.target
             .engine
-            .set_domain_enabled(&EngineDomainId(domain.id), enabled)
+            .set_domain_enabled(&self.owned(&domain), enabled)
             .await
     }
 
@@ -392,10 +399,12 @@ impl StalwartMover {
             return Ok(());
         };
         let engine = &self.target.engine;
-        let id = EngineDomainId(domain.id);
         if domain.enable {
-            engine.set_domain_enabled(&id, false).await?;
+            engine
+                .set_domain_enabled(&self.owned(&domain), false)
+                .await?;
         }
+        let id = EngineDomainId(domain.id);
         // The refusal names what is left in the domain, perhaps not everything.
         loop {
             let refused = match engine.client.try_destroy("Domain", &id.0).await? {

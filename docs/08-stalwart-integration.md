@@ -177,7 +177,7 @@ The domain, the mailboxes and the forwarding addresses are made with the normal 
 
 ### What to know
 
-- **Masked addresses** belong to one server. At the target they become normal aliases, so mail to them still arrives. The owner no longer sees them in the list of masked addresses.
+- **Masked addresses** belong to one server. At the target they become normal aliases, so mail to them still arrives. The owner no longer sees them in the list of masked addresses, and one with an end date does not end any more.
 - **Encryption at rest** is copied last, with the key. If the key cannot be read, `check_item` answers `encrypted_mailbox`.
 - **Alarms by email and incoming invitations** are off at the target until `finish_item`.
 - **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.

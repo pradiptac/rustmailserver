@@ -14,8 +14,8 @@ use super::{
     secrets::MASK,
 };
 use crate::{
-    AccountSettings, Comparison, EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine,
-    MailError, MoveItem, MoveWhat,
+    AccountSettings, Comparison, EngineForwarderId, ForwarderRequest, MailEngine, MailError,
+    MoveItem, MoveWhat,
     client::{JmapClient, SetError, ignore_missing},
     stalwart::{OWNER_MARKER, Permissions, is_masked, normalize_local_part, owner_marker},
 };
@@ -219,7 +219,7 @@ impl StalwartMover {
             MoveWhat::Forwarder(destinations) => {
                 let domain = self.target_domain().await?.ok_or(MailError::NotFound)?;
                 let request = ForwarderRequest {
-                    domain_id: EngineDomainId(domain.id),
+                    domain: self.owned(&domain),
                     local_part: local_part(item)?,
                     owner_ref: item.id,
                     destinations: destinations.clone(),
@@ -447,7 +447,7 @@ impl StalwartMover {
         }
         // Without its ID it can only be found by creating it again.
         let request = ForwarderRequest {
-            domain_id: EngineDomainId(domain.id),
+            domain: self.owned(&domain),
             local_part: local_part(item)?,
             owner_ref: item.id,
             destinations: vec![item.address.clone()],
