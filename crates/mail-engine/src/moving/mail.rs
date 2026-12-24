@@ -264,7 +264,10 @@ fn joined<T>(result: Result<Result<T, MailError>, tokio::task::JoinError>) -> Re
 
 /// The texts of the server could repeat what the owner has written.
 fn refusal(object: &str, refused: SetError) -> MailError {
+    // For example because the server still works on what a cut-off copy had sent.
+    let again = |text: &String| text.ends_with("please try again.");
     match refused.kind.as_str() {
+        "forbidden" if refused.description.as_ref().is_some_and(again) => MailError::Busy,
         "overQuota" => MailError::Unavailable(format!("{object}: the mailbox is full")),
         "forbidden" => MailError::Forbidden(format!("{object}/set")),
         kind => MailError::InvalidInput {
@@ -1102,6 +1105,25 @@ mod tests {
         assert_eq!(document_number("a").unwrap(), 0);
         for wrong in ["", "A", "4", "a-b"] {
             assert!(document_number(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_message_that_somebody_else_changes_is_busy_and_not_forbidden() {
+        for (text, expected) in [
+            // Both as Stalwart says them.
+            (
+                "Another process modified this message, please try again.",
+                MailError::Busy,
+            ),
+            (
+                "You are not allowed to modify keywords.",
+                MailError::Forbidden("Email/set".into()),
+            ),
+        ] {
+            let refused = json!({"type": "forbidden", "description": text});
+            let refused = serde_json::from_value(refused).unwrap();
+            assert_eq!(refusal("Email", refused), expected);
         }
     }
 

@@ -89,9 +89,13 @@ impl Node {
         body["methodResponses"][0][1].take()
     }
 
-    /// With the key of the mover, which may open every mailbox.
+    /// Reads with the key of the mover, which may open every mailbox. Whatever
+    /// people change is not done with it: it lacks the rights that a move does not
+    /// need.
     async fn call(self, method: &str, arguments: Value) -> Value {
-        let result = self.post(None, method, arguments.clone()).await;
+        let password = env("MOVE_ADMIN_PASSWORD");
+        let person = method.ends_with("/set").then_some(("recovery", &*password));
+        let result = self.post(person, method, arguments.clone()).await;
         for refused in ["notCreated", "notUpdated", "notDestroyed", "type"] {
             let error = result.get(refused);
             assert!(error.is_none(), "{method}: {refused} {error:?} {arguments}");
