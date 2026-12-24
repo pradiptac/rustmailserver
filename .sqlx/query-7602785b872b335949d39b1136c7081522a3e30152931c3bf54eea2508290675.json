@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT day, ours, ours_failed, others, others_failed FROM abuse.dmarc_days\n             WHERE domain_id = $1 ORDER BY day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "abuse.dmarc_days",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ours",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "abuse.dmarc_days",
+            "name": "ours"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ours_failed",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "abuse.dmarc_days",
+            "name": "ours_failed"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "others",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "abuse.dmarc_days",
+            "name": "others"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "others_failed",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "abuse.dmarc_days",
+            "name": "others_failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7602785b872b335949d39b1136c7081522a3e30152931c3bf54eea2508290675"
+}

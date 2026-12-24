@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, n.name AS node, s.address AS \"address: IpNetwork\", s.list, s.state,\n                   s.codes, s.since, s.checked_at, s.ended_at\n               FROM abuse.blocklist_states s\n               JOIN infrastructure.mail_nodes n ON n.id = s.mail_node_id\n               ORDER BY s.ended_at DESC NULLS FIRST, n.name, s.address, s.list LIMIT 1000",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "node",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address: IpNetwork",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "list",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "codes",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "codes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.blocklist_states",
+            "name": "ended_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6284891b14cf706d116f606dbc6b7ef6c5de7024b130b2485e9233de34044e64"
+}

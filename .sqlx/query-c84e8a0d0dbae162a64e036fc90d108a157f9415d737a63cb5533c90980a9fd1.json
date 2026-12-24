@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.event_sources (mail_node_id, last_at) VALUES ($1, now())\n         ON CONFLICT (mail_node_id) DO UPDATE SET last_at = excluded.last_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c84e8a0d0dbae162a64e036fc90d108a157f9415d737a63cb5533c90980a9fd1"
+}

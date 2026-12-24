@@ -80,6 +80,10 @@ actions! {
     MailboxDeletionRequested = "mailbox.deletion_requested", "admin";
     MailboxDeletionCancelled = "mailbox.deletion_cancelled", "admin";
     MailboxDeleted = "mailbox.deleted", "admin";
+    MailboxSendingBlocked = "mailbox.sending_blocked", "security";
+    MailboxSendingAllowed = "mailbox.sending_allowed", "security";
+    AbuseCaseChanged = "abuse_case.changed", "security";
+    AbuseCaseClosed = "abuse_case.closed", "security";
     MailboxesImported = "mailbox.imported", "admin";
     ForwarderCreated = "forwarder.created", "admin";
     ForwarderChanged = "forwarder.changed", "admin";

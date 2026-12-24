@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.cases k SET mailbox_id = new.id\n         FROM mail.mailboxes old JOIN mail.domains od ON od.id = old.domain_id,\n              mail.mailboxes new JOIN mail.domains nd ON nd.id = new.domain_id\n         WHERE k.state = 'blocked' AND old.id = k.mailbox_id AND old.status = 'deleted'\n           AND new.customer_id = old.customer_id AND new.local_part = old.local_part\n           AND nd.name = od.name AND new.status <> 'deleted'\n           AND new.sending_blocked_at IS NOT NULL\n           AND NOT EXISTS (SELECT 1 FROM abuse.cases other\n                           WHERE other.mailbox_id = new.id AND other.kind = 'sending'\n                             AND other.state <> 'closed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "63ea06f2043ccdd6198be4ca18bbee8a74fe3ce240a18201645f5354606092d2"
+}

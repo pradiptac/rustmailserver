@@ -6,6 +6,7 @@ use axum::{
     routing::get,
 };
 use ipnet::IpNet;
+use resellermail_abuse::Abuse;
 use resellermail_api_common::{
     error,
     health::{self, Checks},
@@ -52,6 +53,7 @@ pub struct AppState {
     pub wallets: Wallets,
     pub billing: Billing,
     pub brands: Brands,
+    pub abuse: Abuse,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -76,6 +78,7 @@ impl AppState {
             payments: Payments::new(Arc::clone(&auth), None),
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
+            abuse: Abuse::new(Arc::clone(&auth)),
             brands: Brands::new(Arc::clone(&auth), reserved),
             domains,
             nodes,

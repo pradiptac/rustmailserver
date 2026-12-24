@@ -1,3 +1,4 @@
+use resellermail_abuse::AbuseError;
 use resellermail_api_common::{ApiError, ErrorCode};
 use resellermail_auth::AuthError;
 use resellermail_billing::BillingError;
@@ -130,6 +131,20 @@ impl From<MailboxError> for Failure {
             MailboxError::Rows(rows) => ApiError::invalid_fields(rows),
             MailboxError::Rbac(error) => return error.into(),
             MailboxError::Auth(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<AbuseError> for Failure {
+    fn from(error: AbuseError) -> Self {
+        Self(match error {
+            AbuseError::NotFound => not_found(),
+            AbuseError::Forbidden(message) => ApiError::new(ErrorCode::Forbidden, message),
+            AbuseError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
+            AbuseError::Invalid { field, message } => ApiError::invalid(field, message),
+            AbuseError::Rbac(error) => return error.into(),
+            AbuseError::Tenant(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

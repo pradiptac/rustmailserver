@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.address AS \"address!: IpNetwork\"\n           FROM infrastructure.mail_nodes n CROSS JOIN LATERAL (VALUES (n.ipv4), (n.ipv6)) AS a (address)\n           WHERE a.address IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!: IpNetwork",
+        "type_info": "Inet",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0dd0f7970033f11a56334a5feef4dd06fccfdc601f4fef97dd103b085f8ffc86"
+}

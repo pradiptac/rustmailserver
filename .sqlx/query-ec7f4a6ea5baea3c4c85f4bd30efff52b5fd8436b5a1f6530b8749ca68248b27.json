@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT network AS \"network!: IpNetwork\" FROM abuse.sign_in_networks\n               WHERE mailbox_id = $1 AND last_at > now() - interval '3 days'\n               GROUP BY network ORDER BY max(last_at) DESC LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "network!: IpNetwork",
+        "type_info": "Cidr",
+        "origin": {
+          "Table": {
+            "table": "abuse.sign_in_networks",
+            "name": "network"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec7f4a6ea5baea3c4c85f4bd30efff52b5fd8436b5a1f6530b8749ca68248b27"
+}

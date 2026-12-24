@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.kind AS \"kind!\", s.state AS \"state!\",\n                   (SELECT count(*) FROM abuse.cases c\n                    WHERE c.kind = k.kind AND c.state = s.state) AS \"count!\"\n               FROM (VALUES ('sending'), ('complaint')) k (kind),\n                    (VALUES ('open'), ('blocked')) s (state)\n               WHERE k.kind = 'sending' OR s.state = 'open'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c5da060955d34ee1d54ff7b5fd37518137e55fbb3c29b92d4d8a335737fa5193"
+}

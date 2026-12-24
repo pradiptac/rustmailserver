@@ -15,6 +15,7 @@ async-trait.workspace = true
 axum.workspace = true
 ipnet.workspace = true
 redis.workspace = true
+resellermail-abuse.workspace = true
 resellermail-api-common.workspace = true
 resellermail-audit.workspace = true
 resellermail-auth.workspace = true

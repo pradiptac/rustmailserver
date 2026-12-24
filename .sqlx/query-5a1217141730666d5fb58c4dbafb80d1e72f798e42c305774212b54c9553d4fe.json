@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.seen (mail_node_id, id, forget_at)\n         SELECT id, $2, $3 FROM infrastructure.mail_nodes WHERE name = $1\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a1217141730666d5fb58c4dbafb80d1e72f798e42c305774212b54c9553d4fe"
+}

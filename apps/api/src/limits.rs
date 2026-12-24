@@ -44,6 +44,12 @@ pub const MAILBOX_CHANGE: Limit = Limit {
     fail_open: true,
     ..limit("mailbox-change", 600, 3600)
 };
+/// Blocks of sending and cases of abuse, per user. Blocking must also be possible
+/// without Redis.
+pub const ABUSE: Limit = Limit {
+    fail_open: true,
+    ..limit("abuse", 300, 3600)
+};
 /// New passwords of mailboxes per user. Each is hashed.
 pub const MAILBOX_PASSWORD: Limit = limit("mailbox-password", 60, 3600);
 /// Each hashes up to 200 passwords.

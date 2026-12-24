@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.queued (mail_node_id, queue_id, mailbox_id, forget_at)\n         SELECT $1, id, mailbox, forget_at\n         FROM unnest($2::text[], $3::uuid[], $4::timestamptz[]) AS t (id, mailbox, forget_at)\n         ON CONFLICT (mail_node_id, queue_id) DO UPDATE\n             SET mailbox_id = excluded.mailbox_id, forget_at = excluded.forget_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7659cd33d667daf82eff8a168f3f50fbfd4a69f49a9e9bcf437e0199facb6137"
+}

@@ -1679,6 +1679,41 @@ async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
     }
 }
 
+/// A stolen mailbox, noticed at any time.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mailbox_that_must_not_send_does_not_send_from_the_new_server() {
+    for step in ["planned", "copying", "closing", "redirecting", "opened"] {
+        let lab = Lab::new().await;
+        lab.plan().await;
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        lab.until(&worker, step).await;
+        let path = format!("/mailboxes/{}/sending-block", lab.mailbox_id("anna").await);
+        let reason = json!({"reason": "Spam"});
+        lab.send("POST", &path, reason).await.expect(200);
+        lab.provision().await;
+        if ["planned", "copying"].contains(&step) {
+            let access = lab.servers.engine(SOURCE).access(ANNA);
+            assert_eq!(access, Some(AccountAccess::NoSending), "{step}");
+        }
+        lab.until(&worker, "opened").await;
+        lab.provision().await;
+        let target = lab.servers.engine(TARGET);
+        assert_eq!(
+            target.access(ANNA),
+            Some(AccountAccess::NoSending),
+            "{step}"
+        );
+        assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
+        lab.name_leads_to("192.0.2.2").await;
+        lab.w
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .await;
+        lab.until(&worker, "finished").await;
+        lab.all_is_on(TARGET).await;
+    }
+}
+
 impl Lab {
     async fn mailbox_id(&self, name: &str) -> Uuid {
         let sql = format!("SELECT id FROM mail.mailboxes WHERE local_part = '{name}'");

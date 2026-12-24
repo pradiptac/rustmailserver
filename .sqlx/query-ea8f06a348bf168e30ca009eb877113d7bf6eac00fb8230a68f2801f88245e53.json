@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.cases SET platform_only = $2, updated_at = now()\n                 WHERE id = $1 AND platform_only <> $2 AND state <> 'closed' AND kind = 'sending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea8f06a348bf168e30ca009eb877113d7bf6eac00fb8230a68f2801f88245e53"
+}

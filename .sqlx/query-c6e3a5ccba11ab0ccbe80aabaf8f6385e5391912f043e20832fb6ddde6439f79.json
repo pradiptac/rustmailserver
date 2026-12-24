@@ -1,0 +1,97 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.customer_id AS customer, c.reseller_id AS reseller,\n               m.local_part || '@' || d.name AS \"address!\", m.sending_blocked_at AS blocked_at,\n               m.sending_block_rank AS rank,\n               coalesce(m.password_changed_at > m.sending_blocked_at, false) AS \"password_changed!\",\n               m.cancel_mail_requested_at IS NOT NULL AS \"cancelling!\"\n           FROM mail.mailboxes m\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id\n           WHERE m.id = $1 AND m.status <> 'deleted' FOR UPDATE OF m",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reseller",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "reseller_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "blocked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "sending_blocked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "rank",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "sending_block_rank"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "password_changed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "cancelling!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "c6e3a5ccba11ab0ccbe80aabaf8f6385e5391912f043e20832fb6ddde6439f79"
+}

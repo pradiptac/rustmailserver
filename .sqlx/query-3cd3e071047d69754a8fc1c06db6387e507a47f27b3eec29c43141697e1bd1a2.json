@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(DISTINCT network) AS \"count!\" FROM abuse.sign_in_networks\n               WHERE mailbox_id = $1\n                 AND last_at > greatest(now() - interval '1 hour',\n                     (SELECT max(closed_at) FROM abuse.cases\n                      WHERE mailbox_id = $1 AND kind = 'sending'))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3cd3e071047d69754a8fc1c06db6387e507a47f27b3eec29c43141697e1bd1a2"
+}

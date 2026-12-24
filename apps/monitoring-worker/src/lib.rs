@@ -1,6 +1,7 @@
 //! Checks the mail servers at regular intervals. A library, so that the
 //! integration tests can run the loop.
 
+pub mod abuse;
 pub mod conditions;
 pub mod hooks;
 

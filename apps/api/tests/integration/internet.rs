@@ -322,6 +322,9 @@ pub struct FakeEngine {
     pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
     /// DKIM keys that exist so far.
     pub keys: Mutex<Option<usize>>,
+    /// Senders of the messages in the queue.
+    pub waiting: Mutex<BTreeMap<u64, String>>,
+    pub cannot_cancel: Mutex<Option<MailError>>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -584,6 +587,23 @@ impl MailEngine for FakeEngine {
         let result = self.with_account(account, |found| found.credentials.clear());
         self.answer().await;
         result
+    }
+    async fn waiting_from(&self, sender: &str) -> Result<Vec<QueuedMessageId>, MailError> {
+        self.called(format!("waiting {sender}"))?;
+        let waiting = self.waiting.lock().unwrap();
+        let from = waiting.iter().filter(|(_, from)| from.contains(sender));
+        Ok(from
+            .map(|(id, _)| QueuedMessageId::from_number(*id))
+            .collect())
+    }
+    async fn cancel_waiting(&self, messages: &[QueuedMessageId]) -> Result<(), MailError> {
+        self.called(format!("cancel {}", messages.len()))?;
+        if let Some(error) = self.cannot_cancel.lock().unwrap().clone() {
+            return Err(error);
+        }
+        let mut waiting = self.waiting.lock().unwrap();
+        waiting.retain(|id, _| !messages.contains(&QueuedMessageId::from_number(*id)));
+        Ok(())
     }
     async fn delete_account(
         &self,

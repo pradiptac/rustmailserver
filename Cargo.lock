@@ -3298,6 +3298,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-abuse"
+version = "0.8.0"
+dependencies = [
+ "async-trait",
+ "ipnetwork",
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-config",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-dns",
+ "resellermail-mail-engine",
+ "resellermail-metrics",
+ "resellermail-notifications",
+ "resellermail-rbac",
+ "resellermail-tenants",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-api"
 version = "0.8.0"
 dependencies = [
@@ -3311,6 +3339,7 @@ dependencies = [
  "pdf-extract",
  "redis",
  "reqwest",
+ "resellermail-abuse",
  "resellermail-api-common",
  "resellermail-audit",
  "resellermail-auth",
@@ -3660,7 +3689,10 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "resellermail-abuse",
+ "resellermail-config",
  "resellermail-crypto",
+ "resellermail-dns",
  "resellermail-mail-engine",
  "resellermail-metrics",
  "resellermail-nodes",

@@ -4,8 +4,8 @@ use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_mail_engine::{
     AccountRef, AccountSettings, AccountState, AccountUses, CreateAccountRequest, DomainRef,
-    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, TwoStep,
-    Unconfirmed,
+    EngineDomainId, EngineForwarderId, ForwarderRequest, MailEngine, MailError, QueuedMessageId,
+    TwoStep, Unconfirmed,
 };
 use resellermail_nodes::Failure;
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -132,6 +132,7 @@ struct Claimed {
     password_hash: Option<String>,
     remove_two_step: bool,
     revoke_requested_at: Option<OffsetDateTime>,
+    cancel_mail_requested_at: Option<OffsetDateTime>,
     revision: i64,
     server_work: bool,
     urgent: bool,
@@ -367,7 +368,8 @@ impl Worker {
                         CASE WHEN d.moving_since IS NOT NULL AND v.access IN ('full', 'no_sending')
                              THEN 'blocked' ELSE v.access END AS "access!", d.engine_id AS "domain_engine_id?", m.engine_id,
                         m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending,
-                        m.password_hash, m.remove_two_step, m.revoke_requested_at, m.revision, m.server_work, m.urgent, m.failures,
+                        m.password_hash, m.remove_two_step, m.revoke_requested_at,
+                        m.cancel_mail_requested_at, m.revision, m.server_work, m.urgent, m.failures,
                         $3::boolean AS "unconfirmed!",
                         m.next_run_at, m.leased_until AS "leased_until!",
                         m.status = 'purging' AS "purging!",
@@ -433,8 +435,10 @@ impl Worker {
                 sending: mailbox.allow_sending,
             },
         };
-        // Nothing opens with an old password, and nothing delays blocking.
-        let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending);
+        // Nothing opens with an old password, and nothing delays blocking. That holds for
+        // a new block of sending as well.
+        let opens = matches!(access, MailboxAccess::Full | MailboxAccess::NoSending)
+            && (hash.is_some() || mailbox.cancel_mail_requested_at.is_none());
         let two_step = if mailbox.remove_two_step {
             TwoStep::Remove
         } else {
@@ -467,6 +471,10 @@ impl Worker {
         match work.await {
             Ok(state) => {
                 mailbox.unconfirmed.settle(self.engine.refresh()).await?;
+                // Not before the server refuses new mail.
+                if mailbox.cancel_mail_requested_at.is_some() {
+                    self.cancel_mail(mailbox).await?;
+                }
                 self.applied(mailbox, state).await?;
                 Ok(mailbox.seconds_left.unwrap_or(DAY).min(DAY))
             }
@@ -476,6 +484,68 @@ impl Worker {
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Takes the waiting and delayed mail of the mailbox out of the queue. The events of
+    /// the mail server name each message with its mailbox, also when it was sent as
+    /// `name+x@`. The search by address finds what was not reported.
+    async fn cancel_mail(&self, mailbox: &Claimed) -> Result<(), StepError> {
+        let domain = mailbox.address.rsplit_once('@').map_or("", |(_, d)| d);
+        let names = mailbox.aliases.iter().chain([&mailbox.local_part]);
+        let addresses: Vec<String> = names.map(|name| format!("{name}@{domain}")).collect();
+        let mut found = Vec::new();
+        for address in &addresses {
+            for message in self.engine.waiting_from(address).await? {
+                found.push((address, message.as_str().to_owned()));
+            }
+        }
+        let ids: Vec<String> = found.iter().map(|(_, id)| id.clone()).collect();
+        let mut tx = self.db.begin_system().await?;
+        let reported = sqlx::query!(
+            r#"SELECT q.queue_id, q.mailbox_id = $1 AS "own!" FROM abuse.queued q
+               JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id
+               WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))"#,
+            mailbox.id,
+            &*self.node,
+            &ids
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        found.retain(|(_, id)| !reported.iter().any(|message| message.queue_id == *id));
+        let mut waiting: BTreeSet<String> = reported
+            .into_iter()
+            .filter(|message| message.own)
+            .map(|message| message.queue_id)
+            .collect();
+        for address in &addresses {
+            let mut of_address: BTreeSet<String> = found
+                .iter()
+                .filter(|(by, _)| *by == address)
+                .map(|(_, id)| id.clone())
+                .collect();
+            // The server compares parts of addresses: anna@example.com also finds
+            // joanna@example.com and anna@example.com.au. Those have one more letter.
+            for letter in (b'!'..=b'~').map(char::from) {
+                if of_address.is_empty() {
+                    break;
+                }
+                for longer in [format!("{letter}{address}"), format!("{address}{letter}")] {
+                    for message in self.engine.waiting_from(&longer).await? {
+                        of_address.remove(message.as_str());
+                    }
+                }
+            }
+            waiting.append(&mut of_address);
+        }
+        let waiting: Vec<QueuedMessageId> = waiting
+            .iter()
+            .filter_map(|id| QueuedMessageId::parse(id))
+            .collect();
+        self.engine.cancel_waiting(&waiting).await?;
+        tracing::info!(mailbox_id = %mailbox.id, messages = waiting.len(),
+            "waiting mail of a blocked mailbox cancelled");
+        Ok(())
     }
 
     async fn store_account(
@@ -518,6 +588,8 @@ impl Worker {
                                             ELSE revoke_requested_at END,
                  remove_two_step = remove_two_step AND password_hash IS DISTINCT FROM $4,
                  password_hash = CASE WHEN password_hash = $4 THEN NULL ELSE password_hash END,
+                 cancel_mail_requested_at = CASE WHEN cancel_mail_requested_at = $9 THEN NULL
+                                                 ELSE cancel_mail_requested_at END,
                  urgent = urgent AND (revision <> $2
                      OR (password_hash IS NOT NULL AND password_hash IS DISTINCT FROM $4))
              WHERE id = $1 AND status IN ('provisioning', 'active') AND leased_until = $8",
@@ -528,7 +600,8 @@ impl Worker {
             sqlx::types::Json(credentials) as _,
             state.two_step,
             mailbox.revoke_requested_at,
-            mailbox.leased_until
+            mailbox.leased_until,
+            mailbox.cancel_mail_requested_at
         )
         .execute(tx.conn())
         .await?

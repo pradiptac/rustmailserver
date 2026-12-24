@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes\n         SET sending_blocked_at = now(), sending_block_rank = $2, revoke_requested_at = now(),\n             cancel_mail_requested_at = now(), revision = revision + 1, urgent = true,\n             next_run_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2e4db5a96d9a7d3e6e4eaa93c7c4913d3349b81c063a242edacd5fd303eabb1"
+}

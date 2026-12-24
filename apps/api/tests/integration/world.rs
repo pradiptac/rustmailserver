@@ -483,6 +483,7 @@ impl World {
             "move",
             "cancel-move",
             "mail-node",
+            "abuse",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")

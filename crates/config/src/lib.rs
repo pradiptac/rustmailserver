@@ -1,9 +1,11 @@
 //! Typed configuration, read from `RM__SECTION__KEY` environment variables.
 
+mod abuse;
 mod portals;
 
 use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
 
+pub use abuse::AbuseSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -58,6 +60,9 @@ pub struct Settings {
     /// The provisioning worker, and the API without the token.
     #[serde(default)]
     pub mail_names: MailNamesSettings,
+    /// The monitoring worker.
+    #[serde(default)]
+    pub abuse: AbuseSettings,
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
@@ -100,6 +105,11 @@ pub struct MailSettings {
     /// Public name of the mail server, which its certificate must have. If it is
     /// absent, administrators see the host of `base_url`.
     pub hostname: Option<String>,
+    /// The rest is only for the monitoring worker. With this secret the server signs its
+    /// events. Absent: nothing that happens there is counted.
+    pub event_secret: Option<SecretString>,
+    /// Can only read and delete reports of others about our mail. Absent: none are taken in.
+    pub reports_key: Option<SecretString>,
 }
 
 impl MailSettings {
@@ -430,6 +440,13 @@ impl Settings {
                 ));
             }
             mail.hostname()?;
+            // Anybody could guess a short one and have mailboxes blocked.
+            let secret = mail.event_secret.as_ref();
+            if secret.is_some_and(|secret| secret.expose_secret().len() < 32) {
+                return Err(ConfigError::Invalid(
+                    "mail_nodes: event_secret needs at least 32 characters",
+                ));
+            }
             if self.environment == Environment::Production && !mail.base_url.starts_with("https://")
             {
                 return Err(ConfigError::Invalid(
@@ -437,6 +454,7 @@ impl Settings {
                 ));
             }
         }
+        self.abuse.validate()?;
         let production = self.environment == Environment::Production;
         for (name, node) in &self.move_nodes {
             if !is_node_name(name) {
@@ -599,6 +617,37 @@ mod tests {
             assert!(nodes(wrong).is_err(), "{wrong:?}");
         }
         assert!(load(&BASE).unwrap().mail_nodes().is_err());
+    }
+
+    #[test]
+    fn signs_of_abuse_have_safe_limits() {
+        let abuse = |name: &'static str, value: &'static str| {
+            let mut vars = BASE.to_vec();
+            vars.push((name, value));
+            load(&vars).map(|settings| settings.abuse)
+        };
+        let usual = load(&BASE).unwrap().abuse;
+        assert_eq!(
+            (usual.hourly_recipients, usual.blocklists().len()),
+            (100, 3)
+        );
+        let set = abuse("RM__ABUSE__REFUSED_RECIPIENTS", "50").unwrap();
+        assert_eq!((set.refused_recipients, set.refused_percent), (50, 25));
+        assert!(
+            abuse("RM__ABUSE__BLOCKLISTS", " ")
+                .unwrap()
+                .blocklists()
+                .is_empty()
+        );
+        for (name, value) in [
+            ("RM__ABUSE__HOURS_AT_LIMIT", "1"),
+            ("RM__ABUSE__NETWORKS", "2"),
+            ("RM__ABUSE__HOURLY_RECIPIENTS", "0"),
+            ("RM__ABUSE__REFUSED_PERCENT", "100"),
+            ("RM__ABUSE__BLOCKLISTS", "http://bl.example"),
+        ] {
+            assert!(abuse(name, value).is_err(), "{name}");
+        }
     }
 
     #[test]

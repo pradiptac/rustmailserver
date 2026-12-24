@@ -1,6 +1,7 @@
 //! States that are only in the database, as figures for the alarms. Each part of the
 //! platform has a module here and an entry in [`all`].
 
+mod abuse;
 mod emails;
 
 use std::{sync::LazyLock, time::Duration};
@@ -30,7 +31,7 @@ pub trait Conditions: Send + Sync {
 }
 
 pub fn all() -> Vec<Box<dyn Conditions>> {
-    vec![Box::new(emails::Emails)]
+    vec![Box::new(abuse::Abuse), Box::new(emails::Emails)]
 }
 
 /// Reads every part once. One that fails does not keep the others from being read.

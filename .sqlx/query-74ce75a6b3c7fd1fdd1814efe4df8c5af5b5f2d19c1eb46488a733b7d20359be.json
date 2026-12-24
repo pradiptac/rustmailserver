@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.connections (mail_node_id, span_id, mailbox_id, forget_at)\n         SELECT $1, span, mailbox, $4 FROM unnest($2::bigint[], $3::uuid[]) AS t (span, mailbox)\n         ON CONFLICT (mail_node_id, span_id) DO UPDATE\n             SET mailbox_id = excluded.mailbox_id, forget_at = excluded.forget_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array",
+        "UuidArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "74ce75a6b3c7fd1fdd1814efe4df8c5af5b5f2d19c1eb46488a733b7d20359be"
+}

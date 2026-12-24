@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT hour, messages, recipients, outside, refused, unknown, limited, sign_ins,\n                failed_sign_ins\n         FROM abuse.sending_counts\n         WHERE mailbox_id = $1 AND hour > now() - make_interval(days => $2) ORDER BY hour",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hour",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "hour"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "messages",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "messages"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "recipients",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "recipients"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "outside",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "outside"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "refused",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "refused"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "unknown",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "unknown"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "limited",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "limited"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "sign_ins",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "sign_ins"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "failed_sign_ins",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "abuse.sending_counts",
+            "name": "failed_sign_ins"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cff59077c8821c06c5c437ced6e5b28a608c96ad67beca7206b1d7e396a5f5a7"
+}

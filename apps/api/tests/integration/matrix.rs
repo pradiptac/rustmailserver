@@ -33,6 +33,7 @@ enum Kind {
     Plan,
     Price,
     Subscription,
+    AbuseCase,
 }
 
 enum Access {
@@ -55,8 +56,8 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// `{message}` a message in the mail queue, `{plan}` something the caller can buy.
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
-        ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode, Mailbox,
-        Payment, PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
+        AbuseCase, ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode,
+        Mailbox, Payment, PaymentRequest, Plan, Price, Reseller, Subscription, Tenant, TopUp, User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -380,6 +381,36 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "mailboxes:manage", none.clone()),
         ),
         (
+            "POST /api/v1/mailboxes/{id}/sending-block",
+            On(Mailbox, "abuse:manage", json!({"reason": "Spam"})),
+        ),
+        (
+            "DELETE /api/v1/mailboxes/{id}/sending-block",
+            On(Mailbox, "abuse:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}/sending",
+            On(Mailbox, "mailboxes:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/domains/{id}/dmarc",
+            On(Domain, "domains:read", none.clone()),
+        ),
+        ("GET /api/v1/blocklists", Permission),
+        ("GET /api/v1/abuse-cases", Permission),
+        (
+            "GET /api/v1/abuse-cases/{id}",
+            On(AbuseCase, "abuse:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/abuse-cases/{id}",
+            On(AbuseCase, "abuse:manage", json!({"note": "Called"})),
+        ),
+        (
+            "POST /api/v1/abuse-cases/{id}/close",
+            On(AbuseCase, "abuse:manage", json!({})),
+        ),
+        (
             "GET /api/v1/forwarders/{id}",
             On(Forwarder, "mailboxes:read", none.clone()),
         ),
@@ -591,6 +622,14 @@ fn mentions() -> Vec<(&'static str, Access)> {
         (
             "GET /api/v1/resellers?parent={id}",
             On(Reseller, "resellers:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/abuse-cases?reseller={id}",
+            On(Reseller, "abuse:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/abuse-cases?customer={id}",
+            On(Customer, "abuse:read", Value::Null),
         ),
         (
             "GET /api/v1/customers?reseller={id}",
@@ -899,6 +938,11 @@ const FOR_API_KEYS: &[&str] = &[
     "DELETE /api/v1/mailboxes/{id}",
     "PUT /api/v1/mailboxes/{id}/aliases",
     "GET /api/v1/mailboxes/{id}/connection",
+    "GET /api/v1/mailboxes/{id}/sending",
+    "GET /api/v1/domains/{id}/dmarc",
+    "GET /api/v1/blocklists",
+    "GET /api/v1/abuse-cases",
+    "GET /api/v1/abuse-cases/{id}",
     "GET /api/v1/mailboxes/{id}/app-passwords",
     "DELETE /api/v1/mailboxes/{id}/app-passwords",
     "POST /api/v1/mailboxes/{id}/suspend",
@@ -990,6 +1034,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'domain ' || t::text FROM mail.domains t
          UNION ALL SELECT 'record ' || t::text FROM mail.domain_dns_records t
          UNION ALL SELECT 'mailbox ' || t::text FROM mail.mailboxes t
+         UNION ALL SELECT 'case ' || t::text FROM abuse.cases t
+         UNION ALL SELECT 'case event ' || t::text FROM abuse.case_events t
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
@@ -1104,7 +1150,7 @@ async fn plan_of(w: &World, tree: &Tree, prices: &mut BTreeMap<Option<Uuid>, Vec
     sqlx::query(
         "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
              aliases, api_access)
-         VALUES ($1, $1::text, 50, 10737418240, 50, 50, 50, true)",
+         VALUES ($1, $1::text, 80, 107374182400, 80, 80, 80, true)",
     )
     .bind(plan)
     .execute(&w.root)
@@ -1155,6 +1201,7 @@ pub struct Mail {
     pub mailbox: Uuid,
     pub forwarder: Uuid,
     pub import: Uuid,
+    pub case: Uuid,
 }
 
 /// As the worker leaves them, without a mail server.
@@ -1163,6 +1210,7 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
         mailbox: Uuid::now_v7(),
         forwarder: Uuid::now_v7(),
         import: Uuid::now_v7(),
+        case: Uuid::now_v7(),
     };
     for sql in [
         "INSERT INTO mail.mailbox_imports (id, customer_id, total) VALUES ($5, $1, 1)",
@@ -1177,16 +1225,26 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
         "INSERT INTO mail.mailbox_usage_snapshots
              (mailbox_id, customer_id, day, used_bytes, quota_bytes)
          VALUES ($3, $1, '2026-01-01', 1, 2)",
+        "INSERT INTO abuse.cases (id, customer_id, mailbox_id, kind, severity, state)
+         VALUES ($6, $1, $3, 'complaint', 'low', 'open')",
+        "INSERT INTO abuse.case_events (id, customer_id, case_id, kind) VALUES ($6, $1, $6, 'complaint')",
+        "INSERT INTO abuse.sending_counts (mailbox_id, customer_id, hour)
+         VALUES ($3, $1, '2026-01-01T00:00:00Z')",
+        "INSERT INTO abuse.sign_in_networks (mailbox_id, customer_id, day, network, last_at)
+         VALUES ($3, $1, '2026-01-01', '10.0.0.0/24', now())",
+        "INSERT INTO abuse.dmarc_days (domain_id, customer_id, day) VALUES ($2, $1, '2026-01-01')",
     ] {
         // Every statement has the same parameters, whether it needs them or not.
-        let sql =
-            format!("WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid) {sql}");
+        let sql = format!(
+            "WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid) {sql}"
+        );
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(customer)
             .bind(domain)
             .bind(mail.mailbox)
             .bind(mail.forwarder)
             .bind(mail.import)
+            .bind(mail.case)
             .execute(&w.root)
             .await
             .unwrap();
@@ -1386,6 +1444,7 @@ struct Caller<'a> {
     mailboxes: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
+    abuse_cases: BTreeSet<Uuid>,
     top_ups: BTreeSet<Uuid>,
     orders: BTreeSet<Uuid>,
     payments: BTreeSet<Uuid>,
@@ -1429,6 +1488,7 @@ impl Caller<'_> {
             Kind::Plan => &self.plans,
             Kind::Price => &self.prices,
             Kind::Subscription => &self.subscriptions,
+            Kind::AbuseCase => &self.abuse_cases,
         }
     }
 
@@ -1450,6 +1510,8 @@ const PLATFORM_WALLETS: &str = "wallets:manage on the platform";
 const PLATFORM_BRANDS: &str = "branding:manage on the platform";
 /// Permissions by role, as the plans of Phases 2 to 6 have them.
 const SUPER: &[&str] = &[
+    "abuse:read",
+    "abuse:manage",
     "users:read",
     "users:manage",
     "users:support",
@@ -1476,6 +1538,8 @@ const SUPER: &[&str] = &[
     SELLER,
 ];
 const MASTER: &[&str] = &[
+    "abuse:read",
+    "abuse:manage",
     "branding:manage",
     "users:read",
     "users:manage",
@@ -1497,6 +1561,8 @@ const MASTER: &[&str] = &[
 ];
 /// Who was given everything that staff of a master can get.
 const MASTER_STAFF: &[&str] = &[
+    "abuse:read",
+    "abuse:manage",
     "branding:manage",
     "users:read",
     "users:manage",
@@ -1515,6 +1581,8 @@ const MASTER_STAFF: &[&str] = &[
     SELLER,
 ];
 const RESELLER: &[&str] = &[
+    "abuse:read",
+    "abuse:manage",
     "branding:manage",
     "users:read",
     "users:manage",
@@ -1534,6 +1602,8 @@ const RESELLER: &[&str] = &[
 ];
 /// Who was given everything that staff of a reseller can get.
 const FULL_STAFF: &[&str] = &[
+    "abuse:read",
+    "abuse:manage",
     "branding:manage",
     "users:read",
     "users:manage",
@@ -1551,6 +1621,7 @@ const FULL_STAFF: &[&str] = &[
     SELLER,
 ];
 const SUPPORT: &[&str] = &[
+    "abuse:read",
     "users:read",
     "users:support",
     "audit:read",
@@ -1659,6 +1730,7 @@ impl Scene {
                     .collect(),
                 api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
+                abuse_cases: customers.iter().map(|id| self.mail_of[id].case).collect(),
                 top_ups: resellers.iter().map(|id| self.top_up_of[id]).collect(),
                 tenants: resellers.iter().chain(customers).copied().collect(),
                 // What a customer bought from the platform is not shown to its
@@ -1852,6 +1924,7 @@ async fn foreign_ids_do_not_exist() {
     let mailboxes = mail(|mail| mail.mailbox);
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
+    let abuse_cases = mail(|mail| mail.case);
     let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
     let mut orders = top_ups.clone();
     orders.extend(scene.order_of.values());
@@ -1904,6 +1977,7 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Plan => &plans,
                 Kind::Price => &prices,
                 Kind::Subscription => &subscriptions,
+                Kind::AbuseCase => &abuse_cases,
             };
             for id in everything {
                 // Without the permission even the caller's own IDs say nothing.
@@ -1999,6 +2073,7 @@ async fn lists_contain_exactly_the_scope() {
                 Kind::Forwarder,
                 None,
             ),
+            ("/api/v1/abuse-cases", "abuse:read", Kind::AbuseCase, None),
             ("/api/v1/invoices", "billing:read", Kind::Document, None),
             ("/api/v1/payments", "billing:read", Kind::Payment, None),
             (
@@ -2089,6 +2164,7 @@ async fn the_same_requests_work_inside_the_scope() {
                 Kind::Mailbox => fresh_mail().await.mailbox,
                 Kind::Forwarder => fresh_mail().await.forwarder,
                 Kind::Import => fresh_mail().await.import,
+                Kind::AbuseCase => fresh_mail().await.case,
                 Kind::User if route.ends_with("/permissions") => {
                     let home = Home::Reseller(a.reseller);
                     w.user(home, "RESELLER_STAFF").await.id
@@ -2163,6 +2239,10 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Mailbox, "restore") => Some(
                     "UPDATE mail.mailboxes SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",
+                ),
+                (Kind::Mailbox, "sending-block") if route.starts_with("DELETE") => Some(
+                    "UPDATE mail.mailboxes SET sending_blocked_at = now() - interval '1 hour',
+                         sending_block_rank = 60, password_changed_at = now() WHERE id = $1",
                 ),
                 (Kind::Domain, "restore") => Some(
                     "UPDATE mail.domains SET suspension_reason = 'abuse', suspension_rank = 0

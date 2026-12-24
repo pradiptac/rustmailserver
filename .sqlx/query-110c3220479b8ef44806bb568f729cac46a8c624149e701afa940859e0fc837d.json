@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.cases (id, customer_id, mailbox_id, kind, severity, state, signs)\n                 VALUES ($1, $2, $3, 'complaint', 'low', 'open', '{\"complaints\": 1}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "110c3220479b8ef44806bb568f729cac46a8c624149e701afa940859e0fc837d"
+}

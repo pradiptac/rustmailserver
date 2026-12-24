@@ -1,6 +1,7 @@
 //! Handlers. Each is registered through its OpenAPI description, so an
 //! endpoint that is missing from the contract cannot exist.
 
+mod abuse;
 mod account;
 mod aliases;
 mod api_keys;
@@ -113,6 +114,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(payments::refund))
         .routes(routes!(payments::requests))
         .routes(routes!(payments::request))
+        .merge(abuse::router())
         .merge(webhooks::router())
         .merge(brands::router())
         .routes(routes!(plans::list, plans::create))

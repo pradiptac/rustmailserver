@@ -238,6 +238,35 @@ pub struct ChangeUses {
     pub sending: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SendingBlock {
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+    /// It has a new password since then. Without one the block cannot be ended.
+    pub password_changed: bool,
+    /// What happened and what to do, for whoever manages the mailbox.
+    pub message: String,
+}
+
+impl SendingBlock {
+    fn new(since: OffsetDateTime, password_changed: bool) -> Self {
+        let next = if password_changed {
+            "It has a new password. Now ask your provider to allow sending again."
+        } else {
+            "Set a new password that is used nowhere else, then ask your provider to allow \
+             sending again."
+        };
+        Self {
+            since,
+            password_changed,
+            message: format!(
+                "Sending is stopped, because somebody else may be using this mailbox. Mail \
+                 still arrives and can be read. {next}"
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Mailbox {
     pub id: Uuid,
@@ -251,6 +280,9 @@ pub struct Mailbox {
     pub status: MailboxStatus,
     pub access: MailboxAccess,
     pub allowed: MailboxUses,
+    /// Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`
+    /// says, neither mail programs nor the webmail can send.
+    pub sending_block: Option<SendingBlock>,
     /// Signing in also needs a code from an app, as the owner has set up. Known
     /// from the last check, absent before the first.
     pub two_step: Option<bool>,

@@ -54,6 +54,8 @@ text_enum!(Permission {
     WalletsManage = "wallets:manage",
     ApiKeysManage = "api-keys:manage",
     BrandingManage = "branding:manage",
+    AbuseRead = "abuse:read",
+    AbuseManage = "abuse:manage",
 });
 
 text_enum!(TenantKind {
@@ -78,12 +80,15 @@ impl Permission {
             | Self::MailboxesRead
             | Self::MailboxesManage
             | Self::MailNodesRead
+            | Self::AbuseRead
             | Self::BillingRead => true,
             Self::UsersRead
             | Self::UsersManage
             | Self::UsersSupport
             | Self::MailNodesManage
             | Self::MailQueueManage
+            // A stolen key must not end the block of a stolen mailbox.
+            | Self::AbuseManage
             | Self::BillingManage
             | Self::PlansManage
             | Self::WalletsManage
@@ -109,6 +114,8 @@ impl Permission {
                     | Self::BillingRead
                     | Self::BillingManage
                     | Self::BrandingManage
+                    | Self::AbuseRead
+                    | Self::AbuseManage
             ),
             (Role::ResellerStaff, TenantKind::Reseller) => matches!(
                 self,
@@ -121,6 +128,8 @@ impl Permission {
                     | Self::BillingRead
                     | Self::BillingManage
                     | Self::BrandingManage
+                    | Self::AbuseRead
+                    | Self::AbuseManage
             ),
             (Role::CustomerStaff, TenantKind::Customer) => matches!(
                 self,

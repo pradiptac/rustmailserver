@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT q.queue_id, q.mailbox_id = $1 AS \"own!\" FROM abuse.queued q\n               JOIN infrastructure.mail_nodes n ON n.id = q.mail_node_id\n               WHERE n.name = $2 AND (q.mailbox_id = $1 OR q.queue_id = ANY($3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queue_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "abuse.queued",
+            "name": "queue_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "own!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "aab4cc80ea24ed605463ecf203ce0772e219e15215ed7e55b010d4edf66a4e70"
+}

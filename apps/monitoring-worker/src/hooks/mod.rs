@@ -3,6 +3,10 @@
 //!
 //! The port is never public. Still, nobody is believed without the secret of the hook.
 
+pub mod mail_events;
+
+use std::sync::Arc;
+
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -59,7 +63,7 @@ fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 /// repeat their report.
 ///
 /// An empty secret would let everybody in, so then there is no such route.
-pub fn hook<H, F>(path: &'static str, proof: Proof, max_body: usize, handle: H) -> Router
+pub fn hook<H, F>(path: &str, proof: Proof, max_body: usize, handle: H) -> Router
 where
     H: Fn(Bytes) -> F + Clone + Send + Sync + 'static,
     F: Future<Output = StatusCode> + Send + 'static,
@@ -68,7 +72,9 @@ where
         tracing::error!(path, "no secret, so nothing is taken here");
         return Router::new();
     }
+    let name: Arc<str> = path.into();
     let answer = async move |request: Request| {
+        let path = &*name;
         let (parts, body) = request.into_parts();
         let refused = || {
             tracing::warn!(path, "a report without the right secret");

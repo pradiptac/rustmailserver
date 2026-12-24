@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.span_id, m.id, m.customer_id FROM abuse.connections c\n         JOIN mail.mailboxes m ON m.id = c.mailbox_id\n         WHERE c.mail_node_id = $1 AND c.span_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "span_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "abuse.connections",
+            "name": "span_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "customer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1b942cd3dc27c57623aec17591d659af0bfd6b3dfc89843b5d50e1822bbbcd0c"
+}
