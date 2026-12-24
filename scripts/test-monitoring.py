@@ -117,6 +117,14 @@ def settings(**more):
     compose("kill", "-s", "HUP", "alertmanager")
 
 
+def sign_in_after(outage):
+    """The API notices only with its next request that Redis was away."""
+    try:
+        sign_in(f"monitoring-{outage}-{RUN}@platform.test")
+    except SystemExit:
+        sign_in(f"monitoring-{outage}-again-{RUN}@platform.test")
+
+
 def figures(domain_one, domain_two):
     """Something to count, and the charts and dashboards that show it."""
     for node, name in (("node01", domain_one), ("node02", domain_two)):
@@ -224,7 +232,7 @@ def once():
     history = call("GET", "/service-alerts?limit=200")
     for name in started:
         kept = [a for a in history if a["name"] == name and a["started_at"] >= BEGIN]
-        expect(f"{name} in the history", [bool(a["ended_at"]) for a in kept if not a["labels"].get("node") == "node02"].count(True) >= 1, True)
+        expect(f"{name} in the history", bool(kept) and all(a.get("resolved_at") for a in kept), True)
     ok("the history has all of them, also the outage of its own database")
     expect("calls of the watchdog", len(watchdog) >= (time.time() - START) / 60 - 2, True)
     ok(f"the watchdog called every minute ({len(watchdog)} times)")
@@ -275,7 +283,7 @@ try:
         figures(f"one{RUN}.example", f"two{RUN}.example")
     outages(reseller)
     # The first sign-in has ended.
-    sign_in(f"monitoring-later-{RUN}@platform.test")
+    sign_in_after("all")
     once()
     if len(NODES) == 2:
         charts()
@@ -284,7 +292,7 @@ finally:
     while undo:
         undo.pop()()
     settings()
-    sign_in(f"monitoring-end-{RUN}@platform.test")
+    sign_in_after("test")
     if customer:
         clean(customer)
     if reseller:
