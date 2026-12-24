@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT server FROM infrastructure.backup_servers\n             WHERE timeline IS NOT NULL AND reported_at < now() - interval '3 minutes'\n             ORDER BY server LIMIT 1",
+  "query": "SELECT server FROM infrastructure.backup_servers\n             WHERE timeline IS NOT NULL AND reported_at < now() - interval '3 minutes'\n               AND server NOT IN (SELECT name FROM infrastructure.mail_nodes WHERE status = 'removed')\n             ORDER BY server LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "7adf3a622c75e8d032a50ff30d5712b2b463f3961241377bad208a86d8570af1"
+  "hash": "863b0360b37c8ae32194ab9c3b4533aee8e145804ea23e668c1e019ff655b9be"
 }

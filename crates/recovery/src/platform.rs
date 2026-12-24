@@ -9,9 +9,16 @@ use crate::{
     after::{NoteKind, Run, Step},
 };
 
+/// Half of what a series can hold.
+const MOST_LEFT_OUT: i32 = 500_000;
+
 impl Run<'_> {
     pub async fn platform(&mut self, since: OffsetDateTime) -> Result<(), RecoveryError> {
-        let jump = self.options.series_jump;
+        // After an earlier restore, numbers were given that this moment does not know: more
+        // than one jump away.
+        let times = self.situation.times_back();
+        let jump = self.options.series_jump.saturating_mul(times);
+        let jump = jump.clamp(1, MOST_LEFT_OUT);
         self.step("documents", async |step| numbers(step, jump, since).await)
             .await?;
         self.step("money", async |step| money(step, since).await)

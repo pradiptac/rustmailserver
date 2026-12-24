@@ -123,6 +123,13 @@ impl Situation {
         let found = self.restored.iter().find(|r| r.server == server);
         found.map(|restored| restored.until)
     }
+    /// How often the platform went back until now. Every restore gives its database the next
+    /// timeline that its backups do not know, so this counts those after the moment, too.
+    pub fn times_back(&self) -> i32 {
+        let platform = self.restored.iter().find(|r| r.server == PLATFORM);
+        let timeline = platform.and_then(|r| i32::from_str_radix(&r.timeline, 16).ok());
+        timeline.map_or(1, |timeline| (timeline - 1).max(1))
+    }
     pub fn platform(&self) -> Option<OffsetDateTime> {
         self.until(PLATFORM)
     }
@@ -354,6 +361,7 @@ impl AfterRestore {
         let silent = sqlx::query_scalar!(
             "SELECT server FROM infrastructure.backup_servers
              WHERE timeline IS NOT NULL AND reported_at < now() - interval '3 minutes'
+               AND server NOT IN (SELECT name FROM infrastructure.mail_nodes WHERE status = 'removed')
              ORDER BY server LIMIT 1"
         )
         .fetch_optional(tx.conn())
@@ -524,5 +532,31 @@ impl Run<'_> {
         resellermail_audit::record(tx.conn(), event).await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_restore_of_the_platform_counts() {
+        for (timeline, times) in [
+            ("00000001", 1),
+            ("00000002", 1),
+            ("00000003", 2),
+            ("0000000B", 10),
+        ] {
+            let situation = Situation {
+                restored: vec![Restored {
+                    server: PLATFORM.into(),
+                    timeline: timeline.into(),
+                    restore_id: None,
+                    until: OffsetDateTime::UNIX_EPOCH,
+                }],
+                nodes: Vec::new(),
+            };
+            assert_eq!(situation.times_back(), times, "{timeline}");
+        }
     }
 }

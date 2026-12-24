@@ -23,6 +23,9 @@ use crate::{
     world::{Home, NODE, PASSWORD, Reply, World},
 };
 
+#[path = "recovery_review.rs"]
+mod recovery_review;
+
 // Going back in time --------------------------------------------------------------
 
 /// All that a mail server keeps.
@@ -1146,7 +1149,8 @@ async fn support_and_usage_after_the_platform_went_back() {
         ),
     )
     .await;
-    let usage = "SELECT string_agg(concat_ws(' ', billing.today() - day, domains, messages_sent), ', '
+    let usage =
+        "SELECT string_agg(concat_ws(' ', billing.today() - day, domains, messages_sent), ', '
                      ORDER BY day) FROM tenant.usage_daily WHERE customer_id = (SELECT id
                      FROM customer.customers ORDER BY id LIMIT 1)";
     let backup = PlatformThen::of(w).await;
@@ -1186,7 +1190,11 @@ async fn support_and_usage_after_the_platform_went_back() {
     }
     // The last days are gone altogether: they stay missing.
     let mut db = without_triggers(w).await;
-    run(&mut db, "DELETE FROM tenant.usage_daily WHERE day >= billing.today() - 1".into()).await;
+    run(
+        &mut db,
+        "DELETE FROM tenant.usage_daily WHERE day >= billing.today() - 1".into(),
+    )
+    .await;
     record_usage(w.auth.db()).await.unwrap();
     assert_eq!(lab.one::<String>(usage).await, "2 2 5, 0 1");
 }

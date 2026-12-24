@@ -842,12 +842,17 @@ impl Work<'_> {
         node: &str,
     ) -> Result<(), RecoveryError> {
         if domain.status == "active" {
+            let came = if domain.arrived_at.is_some() {
+                "moved to"
+            } else {
+                "was created on"
+            };
             step.changed(
                 "domain_created_again",
                 ("domain", domain.id),
                 &domain.name,
                 format!(
-                    "{} was created on {node} after that server's last backup. It is created again, \
+                    "{} {came} {node} after that server's last backup. It is created again, \
                      with new keys for signing: its customer has to change the DKIM records.",
                     domain.name
                 ),
@@ -940,7 +945,12 @@ pub(crate) async fn accounts(
         let known = left.iter().position(|m| m.local_part == name);
         let known = known.map(|index| left.swap_remove(index));
         match (known, server) {
-            (Some(mailbox), Server::Older(until)) if mailbox.created_at > until => {
+            // The same number: a mailbox that was taken over after an earlier restore, so
+            // its row is younger than it is.
+            (Some(mailbox), Server::Older(until))
+                if mailbox.created_at > until
+                    && mailbox.engine_id.as_ref() != Some(&account.account.id) =>
+            {
                 in_the_way(step, &mailbox, node, account).await?;
             }
             // The old one was destroyed on time, and somebody made a new one.
@@ -1392,8 +1402,8 @@ async fn not_there(
                 subject,
                 &address,
                 format!(
-                    "{address}: created after the last backup of {node}. It is created again, empty: \
-                     ITS MAIL IS LOST. {}",
+                    "{address}: {} {}",
+                    lost_with(domain, mailbox, node, until),
                     if mailbox.new_password {
                         "It gets the password that was set last."
                     } else {
@@ -1418,6 +1428,31 @@ async fn not_there(
         }
     }
     Ok(())
+}
+
+/// What is gone with a mailbox that its server does not have.
+fn lost_with(domain: &Domain, mailbox: &Mailbox, node: &str, until: OffsetDateTime) -> String {
+    match domain.arrived_at {
+        Some(at) if at > until && mailbox.created_at < at => {
+            let to = format!(
+                "{} {:02}:{:02}:{:02}",
+                at.date(),
+                at.hour(),
+                at.minute(),
+                at.second()
+            );
+            format!(
+                "came to {node} after its last backup. It is created again, empty. ITS MAIL SINCE \
+                 {to} IS LOST. What it had until then is in the backup of the server from which it \
+                 came, for a few days only. When the mailbox works again: \
+                 scripts/restore-mailbox.sh {}@{} --to \"{to}\"",
+                mailbox.local_part, domain.name
+            )
+        }
+        _ => format!(
+            "created after the last backup of {node}. It is created again, empty: ITS MAIL IS LOST."
+        ),
+    }
 }
 
 /// The mailbox is destroyed already; only the platform did not know.
