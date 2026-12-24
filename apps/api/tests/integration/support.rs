@@ -314,6 +314,11 @@ async fn a_reason_opens_one_customer_and_nothing_else() {
         read(&w, &opened, &path).await.expect(200).data()["id"],
         json!(a.customer)
     );
+    // How a team worked on single days is not even shown to the customer.
+    let path = format!("customers/{}/usage", a.customer);
+    for token in [&customer, &opened] {
+        read(&w, token, &path).await.expect_error(403, "FORBIDDEN");
+    }
     let path = format!("customers/{}", b.customer);
     read(&w, &opened, &path)
         .await
