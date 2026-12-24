@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { assert, menuEntries, open, settled, step } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
-import { caller, signs } from "./signs.mjs";
+import { caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
 // The scripts have no packages of their own; those of the portals are installed anyway.
 const packages = createRequire(path.join(import.meta.dirname, "../../frontend/package.json"));
@@ -299,11 +299,12 @@ async function person(name, portal) {
 
 /** The customer that support opens. Loading a page would close it, so everything is a click. */
 async function oneCustomer(page) {
+  forgetGrants();
   await go(page, `${ADMIN}/support`);
   await settled(page);
   await page.getByRole("button", { name: "Open customer Northwind Traders" }).click();
   const box = page.locator("dialog.modal[open]");
-  await box.getByLabel("Why do you open it?").fill("Test of the accessibility");
+  await box.getByLabel("Why do you open it?").fill(`${TICKET} accessibility`);
   await check(page, "support “Open customer”", "dialog.modal[open]");
   await box.getByRole("button", { name: "Open customer" }).click();
   const banner = page.getByRole("region", { name: "Support access" });
@@ -317,6 +318,8 @@ async function oneCustomer(page) {
     }
   } finally {
     await banner.getByRole("button", { name: "End now" }).click();
+    await banner.waitFor({ state: "detached" });
+    forgetGrants();
   }
 }
 

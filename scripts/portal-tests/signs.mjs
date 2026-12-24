@@ -56,6 +56,10 @@ const write = (box) => `
   SELECT c.id, billing.today() - ago, 2, 25 - ago / 20, (400 - ago) * 20000000::bigint, ${BOOKED}, CASE WHEN ago <> 5 THEN 30 + ago % 7 END
   FROM customer.customers c, generate_series(1, 380) ago WHERE c.name = '${CUSTOMER}' ON CONFLICT DO NOTHING;`;
 
+/** Support staff may open few customers in a day, so those of tests do not stay. */
+export const TICKET = "Test of the portals, ticket";
+export const forgetGrants = () => sql(`DELETE FROM identity.support_grants WHERE reason LIKE '${TICKET} %'`);
+
 /** As if the platform had kept the decision about a case, or gave it back. */
 export const decide = (id, platform) => sql(`UPDATE abuse.cases SET platform_only = ${platform} WHERE id = '${id}'`);
 
@@ -76,7 +80,7 @@ export async function signs(call) {
   sql(CLEAR);
   for (const box of old) if (box.status !== "purging") await call("DELETE", `/mailboxes/${box.id}?permanent=true`);
   const [domain] = await call("GET", `/domains?search=${DOMAIN}`);
-  const { mailbox } = await call("POST", "/mailboxes", {
+  const mailbox = await call("POST", "/mailboxes", {
     address: `signs-${unique()}@${DOMAIN}`, display_name: "Signs of abuse", password: `Aa1-${randomUUID()}`, quota_bytes: 1024 ** 3,
   });
   for (let i = 0; ; i++) {

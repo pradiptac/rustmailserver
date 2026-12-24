@@ -13,7 +13,7 @@ import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
 import { manyServers, setZone, sql, ZONE } from "./servers.mjs";
-import { BLOCKLIST, caller, signs } from "./signs.mjs";
+import { BLOCKLIST, caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
@@ -45,8 +45,8 @@ const confirm = async (opener, submit, fill = async () => undefined) => {
   await dialog.waitFor({ state: "detached" });
 };
 const fact = (name) => page.locator("dl > div", { has: page.locator("dt", { hasText: new RegExp(`^${name}$`) }) }).first().locator("dd");
-/** Buttons that a support agent may have: they change nothing. */
-const allowed = /^(Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
+/** Buttons that a support agent may have: they change nothing of a tenant. */
+const allowed = /^(Open customer|Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
 /** For what the portal of the reseller does, not this one. */
 const call = caller(context, PORTAL);
 
@@ -68,8 +68,8 @@ async function menus() {
 
 /** Follows a link of the menu. Loading the page anew would end the access to the customer. */
 const pick = async (on, name) => {
-  const link = on.locator("aside").getByRole("link", { name, exact: true });
-  if (!(await link.isVisible())) await on.locator("aside summary", { has: on.locator("xpath=..").getByRole("link", { name, exact: true }) }).click();
+  const link = on.locator("aside").getByRole("link", { name, exact: true, includeHidden: true });
+  if (!(await link.isVisible())) await on.locator("aside details", { has: on.getByRole("link", { name, exact: true, includeHidden: true }) }).locator("summary").click();
   await link.click();
   await settled(on);
 };
@@ -79,12 +79,15 @@ async function openCustomer(on, name, reason) {
   await on.goto(`${PORTAL}/support`);
   await settled(on);
   await on.getByRole("searchbox", { name: "Search customers" }).fill(name);
+  await on.waitForURL(/search=/);
+  await settled(on);
   await on.getByRole("row", { name }).getByRole("button", { name: `Open customer ${name}` }).click();
   const box = on.getByRole("dialog");
   await box.getByText("can read").first().waitFor();
   await box.getByLabel("Why do you open it?").fill(reason);
   await box.getByRole("button", { name: "Open customer", exact: true }).click();
   await on.getByRole("region", { name: "Support access" }).waitFor();
+  await on.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
   await settled(on);
 }
 
@@ -93,7 +96,8 @@ async function support() {
   const agent = await test.as("support");
   const on = agent.page;
   const banner = on.getByRole("region", { name: "Support access" });
-  const reason = `Cannot sign in, ticket ${id}`;
+  forgetGrants();
+  const reason = `${TICKET} ${id}`;
   const wrong = [];
   let expected = false;
   on.on("response", (response) => {
@@ -115,7 +119,6 @@ async function support() {
 
   await openCustomer(on, "Northwind Traders", reason);
   assert.match(await banner.innerText(), new RegExp(`Northwind Traders[\\s\\S]*(60|59) minutes left[\\s\\S]*${reason}`));
-  assert.match(new URL(on.url()).pathname, /^\/customers\/[0-9a-f-]{36}$/);
   await look();
   const inside = await menuEntries(on);
   for (const [name] of inside) {
@@ -149,7 +152,7 @@ async function support() {
   await banner.waitFor({ state: "detached" });
   await on.waitForURL(/\/support/);
   await settled(on);
-  await on.getByText("Your access to Northwind Traders has ended").first().waitFor();
+  assert.equal(await on.getByText("Your access to").count(), 0, "who ends it needs no explanation");
   assert.deepEqual((await menuEntries(on)).map(([name]) => name), ["Dashboard", "Mail servers", "Status", "Support access"]);
   step("support: “End now” leads back to the names");
 
@@ -162,7 +165,7 @@ async function support() {
   await dialog.getByRole("button", { name: "End access" }).click();
   await dialog.waitFor({ state: "detached" });
   expected = true;
-  await on.locator("aside").getByRole("link", { name: "Domains", exact: true }).click();
+  await pick(on, "Domains");
   await on.waitForURL(/\/support/);
   await on.getByText("Your access to Lotus Legal LLP has ended").first().waitFor();
   assert.equal(await banner.count(), 0);
@@ -184,7 +187,7 @@ async function support() {
   await on.reload();
   await settled(on);
   assert.equal(await banner.count(), 0);
-  await on.goto(`${PORTAL}/support?tab=grants`);
+  await on.goto(`${PORTAL}/support?tab=opened`);
   await settled(on);
   await on.getByRole("button", { name: "Go on with Lotus Legal LLP" }).first().click();
   await banner.waitFor();
@@ -194,8 +197,9 @@ async function support() {
   step("support: a loaded page forgets the customer, and “Go on” opens it again without a new reason");
 
   await go("/audit-log");
-  await page.getByText("Support opened the customer to look at it").first().waitFor();
+  await page.locator("#content tbody").getByText("Support opened the customer to look at it").first().waitFor();
   await page.getByText(`Reason: ${reason}`).first().waitFor();
+  forgetGrants();
   step("the audit log says it in words, with the reason");
 }
 
