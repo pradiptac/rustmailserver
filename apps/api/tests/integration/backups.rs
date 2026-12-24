@@ -76,12 +76,11 @@ async fn reporter(root: &PgPool, server: &str) -> PgPool {
     let sql = sql
         .replace("resellermail_platform", &name)
         .replace(":\"role\"", &role);
-    // Tests that run at the same time change the same role.
+    // Tests that run at the same time change the same role. A lock of PostgreSQL would hold
+    // for one database only, and each test has its own.
+    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _alone = ONE_AT_A_TIME.lock().await;
     let mut tx = root.begin().await.unwrap();
-    sqlx::raw_sql("SELECT pg_advisory_xact_lock(24)")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)")
             .bind(&role)
