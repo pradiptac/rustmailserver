@@ -138,10 +138,19 @@ fn read(alert: Value) -> Option<Option<Report>> {
     let mut alert: Alert = serde_json::from_value(alert).ok()?;
     let time = |text: &str| OffsetDateTime::parse(text, &Rfc3339).ok();
     let name = alert.labels.get("alertname")?;
-    let Some(severity) = alert.labels.get("severity").and_then(|s| Severity::parse(s)) else {
+    let Some(severity) = alert
+        .labels
+        .get("severity")
+        .and_then(|s| Severity::parse(s))
+    else {
         return Some(None);
     };
-    let text = |name| short(alert.annotations.get(name).map_or("", String::as_str), MAX_TEXT);
+    let text = |name| {
+        short(
+            alert.annotations.get(name).map_or("", String::as_str),
+            MAX_TEXT,
+        )
+    };
     let report = Report {
         fingerprint: short(&alert.fingerprint, MAX_NAME),
         name: short(name, MAX_NAME),

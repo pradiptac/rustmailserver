@@ -34,7 +34,9 @@ async fn main() -> anyhow::Result<()> {
         });
         match settings.monitoring.alerts_secret.clone() {
             Some(secret) => parts.routes = hooks::alerts::router(inbox, secret),
-            None => tracing::warn!("no secret of the Alertmanager, so there is no history of alarms"),
+            None => {
+                tracing::warn!("no secret of the Alertmanager, so there is no history of alarms")
+            }
         }
         Ok(parts)
     })

@@ -45,6 +45,14 @@ CREATE TABLE monitoring.findings (
 );
 REVOKE DELETE ON monitoring.findings FROM platform_app;
 
+-- What the alarms look for twice a minute. Nearly always empty.
+CREATE INDEX payment_webhooks_failed ON billing.payment_webhooks (processed_at)
+    WHERE last_error IS NOT NULL;
+CREATE INDEX mailboxes_missing ON mail.mailboxes (domain_id) WHERE missing_since IS NOT NULL;
+CREATE INDEX mailboxes_failing ON mail.mailboxes (domain_id) WHERE failures > 0;
+CREATE INDEX mail_forwarders_failing ON mail.mail_forwarders (domain_id) WHERE failures > 0;
+CREATE INDEX domains_failing ON mail.domains (id) WHERE failures > 0;
+
 ALTER TABLE monitoring.service_alerts ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY scope ON monitoring.service_alerts
     USING ((SELECT identity.sees_everything()))

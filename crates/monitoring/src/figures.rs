@@ -285,11 +285,14 @@ impl Prometheus {
         if read.is_empty() {
             return Figures::unavailable(range);
         }
-        let figures = FIGURES.iter().enumerate().map(|(index, definition)| Figure {
-            name: definition.name,
-            unit: definition.unit,
-            lines: read.remove(&index),
-        });
+        let figures = FIGURES
+            .iter()
+            .enumerate()
+            .map(|(index, definition)| Figure {
+                name: definition.name,
+                unit: definition.unit,
+                lines: read.remove(&index),
+            });
         Figures {
             from: times(range, now).0,
             ..Figures::new(range, figures.collect())
@@ -335,13 +338,7 @@ impl Prometheus {
 }
 
 /// Prometheus leaves out times without a value.
-fn line(
-    series: Series,
-    label: &str,
-    from: OffsetDateTime,
-    to: OffsetDateTime,
-    step: i64,
-) -> Line {
+fn line(series: Series, label: &str, from: OffsetDateTime, to: OffsetDateTime, step: i64) -> Line {
     let mut measured: BTreeMap<i64, f64> = BTreeMap::new();
     for (at, value) in series.values {
         // We ask for whole seconds.

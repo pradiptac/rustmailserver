@@ -1,13 +1,13 @@
 //! The job loops. A library, so that the integration tests can run them.
 
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
 use resellermail_billing::{BillingError, work::Worker};
 use resellermail_mail_moves::Watch;
 use resellermail_payments::Lane;
-use resellermail_runtime::repeat;
+use resellermail_runtime::{repeat, repeat_after};
 use tokio::{
     sync::Semaphore,
     task::{JoinSet, spawn_blocking},
@@ -17,7 +17,7 @@ use tokio::{
 const RENEWALS: usize = 2;
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
-const DAY: Duration = Duration::from_secs(24 * 3600);
+const KEY_CHECK: Duration = Duration::from_secs(600);
 /// For the largest document this takes a few seconds.
 const WRITING_TAKES_AT_MOST: Duration = Duration::from_secs(90);
 
@@ -49,6 +49,10 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
             async move { worker.run_once(lane).await }
         }));
     }
+    loops.spawn(repeat("payment_key", KEY_CHECK, move || {
+        let worker = worker.clone();
+        async move { worker.check_key().await.map(|()| false) }
+    }));
     first_end(loops).await
 }
 
@@ -151,24 +155,19 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
         async move { worker.forget_once().await }
     }));
     let invoices = worker.clone();
-    loops.spawn(repeat("monthly_invoices", HOUR, move || {
+    // Looks at all charges, so a fault waits an hour as well.
+    loops.spawn(repeat_after("monthly_invoices", HOUR, HOUR, move || {
         let worker = invoices.clone();
-        async move {
-            // Looks at all charges, so a fault waits an hour as well.
-            Ok::<_, Infallible>(worker.invoice_once().await.unwrap_or_else(|error| {
-                tracing::error!(%error, "cannot write the monthly invoices");
-                false
-            }))
-        }
+        async move { worker.invoice_once().await }
     }));
     let vouchers = worker.clone();
     loops.spawn(repeat("vouchers", HOUR, move || {
         let worker = vouchers.clone();
         async move { worker.write_missing_vouchers().await.map(|()| false) }
     }));
-    loops.spawn(repeat("wallet_ledger", DAY, move || {
+    loops.spawn(repeat("wallet_ledger", HOUR, move || {
         let worker = worker.clone();
-        // Nothing more to do today, whatever the result.
+        // Nothing more to do now, whatever the result.
         async move { worker.compare_books().await.map(|_| false) }
     }));
     first_end(loops).await

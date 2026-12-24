@@ -220,7 +220,11 @@ async fn open_alarms_come_first_on_every_page() {
     let inbox = inbox(&w);
     let start = |minute: u8| format!("2026-12-24T10:{minute:02}:00Z");
     for minute in 0..12 {
-        let severity = if minute % 2 == 0 { "urgent" } else { "important" };
+        let severity = if minute % 2 == 0 {
+            "urgent"
+        } else {
+            "important"
+        };
         let end = (minute % 3 != 0).then_some(END);
         let one = alarm(&format!("A{minute}"), severity, &start(minute), end);
         send(&inbox, message(&[one])).await;
@@ -234,7 +238,11 @@ async fn open_alarms_come_first_on_every_page() {
         loop {
             let path = format!("{PATH}?limit={size}{cursor}");
             let reply = w.get(&path).token(&token).send().await.expect(200);
-            found.extend(names(reply.data().as_array().unwrap()).into_iter().map(str::to_owned));
+            found.extend(
+                names(reply.data().as_array().unwrap())
+                    .into_iter()
+                    .map(str::to_owned),
+            );
             match reply.body["page"]["next_cursor"].as_str() {
                 Some(next) => cursor = format!("&cursor={next}"),
                 None => break,
@@ -312,16 +320,28 @@ async fn figures_come_from_prometheus_or_are_not_available() {
     );
     tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
     let db = Db::new(w.app.clone());
-    w.set_monitoring(Monitoring::new(db.clone(), Some(Prometheus::new(&url).unwrap())));
+    w.set_monitoring(Monitoring::new(
+        db.clone(),
+        Some(Prometheus::new(&url).unwrap()),
+    ));
     for (range, values) in [("24h", 96), ("7d", 84), ("30d", 90)] {
         let path = format!("/api/v1/monitoring/figures?range={range}");
         let reply = w.get(&path).token(&token).send().await.expect(200);
         let data = reply.data();
-        assert_eq!((&data["available"], &data["range"]), (&json!(true), &json!(range)));
+        assert_eq!(
+            (&data["available"], &data["range"]),
+            (&json!(true), &json!(range))
+        );
         let first = &data["figures"][0];
-        assert_eq!((&first["name"], &first["unit"]), (&json!("mail_queue"), &json!("messages")));
+        assert_eq!(
+            (&first["name"], &first["unit"]),
+            (&json!("mail_queue"), &json!("messages"))
+        );
         assert_eq!(first["lines"][0]["name"], "node01");
-        assert_eq!(first["lines"][0]["values"].as_array().unwrap().len(), values);
+        assert_eq!(
+            first["lines"][0]["values"].as_array().unwrap().len(),
+            values
+        );
     }
     for wrong in ["?range=1h", "?range="] {
         let path = format!("/api/v1/monitoring/figures{wrong}");
