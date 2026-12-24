@@ -181,7 +181,7 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 ### Access of the moving process
 
-It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
+It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if all permanent keys of the account have the same one. Otherwise the move stops with an error. And `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
 
 | Key | Can |
 |---|---|
