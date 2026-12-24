@@ -27,7 +27,7 @@ export const REQUEST_STATUS: Record<PaymentRequestStatus, readonly [Tone, string
 };
 export const OUTCOME: Record<PaymentOutcome, readonly [Tone, string]> = {
   applied: ["success", "Used"],
-  unapplied: ["warning", "Paid back"],
+  unapplied: ["warning", "Not used"],
   unmatched: ["error", "Not assigned"],
 };
 export const PURPOSE: Record<PaymentPurpose, string> = {
@@ -78,7 +78,7 @@ export const mailboxesOf = (subscription: Subscription) =>
   subscription.plan.mailboxes + subscription.extra_mailboxes;
 
 const typed = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
-const wrong = (name: string, message: string) => new ApiFailure(0, "INVALID", message, { [name]: message });
+export const wrong = (name: string, message: string) => new ApiFailure(0, "INVALID", message, { [name]: message });
 
 /** Paise from a field, or the error for it. */
 export function amount(data: FormData, name: string) {

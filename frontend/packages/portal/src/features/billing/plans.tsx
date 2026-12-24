@@ -175,7 +175,7 @@ export function Plans() {
           cell: (plan: Plan) => (
             <span className="flex flex-wrap justify-end gap-1">
               {plan.status === "active" && (
-                <button type="button" className="btn btn-sm" aria-label={`Set a price for ${plan.name}`} onClick={() => setOpen({ what: "price", plan })}>
+                <button type="button" className="btn btn-sm" aria-label={`Set price for ${plan.name}`} onClick={() => setOpen({ what: "price", plan })}>
                   Set price
                 </button>
               )}

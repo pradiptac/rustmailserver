@@ -121,6 +121,15 @@ fn cost(wanted: &Wanted, price: Option<&Price>, link: &Link) -> Result<i64, Bill
         .ok_or(BillingError::NoPrice(link.buyer))
 }
 
+/// The plan as it stands on invoices.
+fn with_further(plan: String, mailboxes: i32) -> String {
+    match mailboxes {
+        ..=0 => plan,
+        1 => format!("{plan} with 1 further mailbox"),
+        many => format!("{plan} with {many} further mailboxes"),
+    }
+}
+
 /// How the seller of this link calls the plan. The name stays inside the link:
 /// a reseller does not see how its seller buys it.
 async fn describe(
@@ -131,9 +140,7 @@ async fn describe(
     kind: ChargeKind,
 ) -> Result<String, BillingError> {
     let mut text = prices::name(conn, link, wanted.plan).await?;
-    if wanted.extra_mailboxes > 0 {
-        text = format!("{text} with {} further mailboxes", wanted.extra_mailboxes);
-    }
+    text = with_further(text, wanted.extra_mailboxes);
     if link.buyer != Buyer::Customer(customer) {
         let name = sqlx::query_scalar!(
             "SELECT name FROM customer.customers WHERE id = $1",
@@ -346,4 +353,17 @@ pub async fn owed_as(
         conn, customer, row.id, &used, &days, kind, &reference, share,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_further;
+
+    #[test]
+    fn invoices_count_further_mailboxes_properly() {
+        let text = |count| with_further("Starter".to_owned(), count);
+        assert_eq!(text(0), "Starter");
+        assert_eq!(text(1), "Starter with 1 further mailbox");
+        assert_eq!(text(2), "Starter with 2 further mailboxes");
+    }
 }

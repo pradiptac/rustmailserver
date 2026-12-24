@@ -108,7 +108,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         <>
           {money(row.amount_minor)}
           {row.refunds.map((refund) => (
-            <span key={refund.id} className="block text-sm text-base-content/75">
+            <span key={refund.id} className="block text-sm whitespace-nowrap text-base-content/75">
               {money(refund.amount_minor)} {REFUND[refund.status]}
             </span>
           ))}
@@ -122,7 +122,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
           actions: true,
           cell: (row: Payment) =>
             row.purpose === "top_up" && row.outcome === "applied" && left(row) > 0 ? (
-              <button type="button" className="btn btn-sm" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
+              <button type="button" className="btn btn-sm whitespace-nowrap" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
                 Pay back
               </button>
             ) : (
@@ -132,7 +132,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
       : []),
   ];
   return (
-    <Screen section={section} title={section ? "Online payments" : "Payments"} hint="Money that arrived online. Bank transfers are entered in the wallet of the reseller.">
+    <Screen section={section} title={section ? "Online payments" : "Payments"} hint={me.tenant.kind === "customer" ? "What you paid. Money that came too late is paid back." : "Money that arrived online. Bank transfers are entered in the wallet of the reseller."}>
       {!section && (
         <FilterBar>
           <SelectFilter filters={filters} name="outcome" label="Result" options={options(OUTCOME)} />
@@ -144,7 +144,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         list={list}
         label="Online payments"
         columns={columns}
-        empty={filtered ? "No payment matches these filters." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
+        empty={filtered ? "No payment matches these filters." : me.tenant.kind === "customer" ? "Nothing was paid online yet." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
       />
       {open && (
         <RefundDialog
@@ -177,7 +177,7 @@ export function PaymentRequests() {
       cell: (row) => (
         <>
           {row.description}
-          <span className="block text-sm text-base-content/75">{PURPOSE[row.purpose]}</span>
+          {row.description !== PURPOSE[row.purpose] && <span className="block text-sm text-base-content/75">{PURPOSE[row.purpose]}</span>}
         </>
       ),
     },

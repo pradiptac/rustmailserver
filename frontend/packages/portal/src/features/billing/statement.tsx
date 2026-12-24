@@ -61,7 +61,7 @@ export function Statement({ reseller, section }: { reseller?: string; section?: 
     { header: "GST", right: true, cell: (row) => money(row.cgst_minor + row.sgst_minor + row.igst_minor) },
     { header: "With tax", right: true, cell: (row) => <span className="font-medium">{money(row.total_minor)}</span> },
     ...(links.invoice
-      ? [{ header: "Invoice", cell: (row: Charge) => row.invoice && <LinkTo to="invoice" id={row.invoice}>Open</LinkTo> }]
+      ? [{ header: "Invoice", cell: (row: Charge) => row.invoice && <LinkTo to="invoice" id={row.invoice}>Show invoice</LinkTo> }]
       : []),
   ];
   return (

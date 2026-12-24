@@ -9,9 +9,11 @@ import { ago, bytes, date, number } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { BillingProfile } from "./billing-profile";
+import { useFocusHeading } from "./focus";
 import { OrderForm } from "./order";
 import { Hint } from "./parts";
-import { awaiting, PayBox } from "./pay";
+import { awaiting, missedText, PayBox, Preparing, useOwnRequests } from "./pay";
+import { Payments } from "./payments";
 import { SubscriptionActions, SubscriptionFacts } from "./subscriptions";
 
 function Bar({ label, used, limit, show = number, note }: {
@@ -78,6 +80,9 @@ const BEGINS: Record<PaymentPurpose, string> = {
   top_up: "The money is in your wallet",
 };
 
+/** An unpaid period gets a page to pay by itself, so it is worth looking for it. */
+const expecting = (current: Subscription | undefined) => awaiting(current?.payment) ?? (current?.status === "grace" ? 10_000 : null);
+
 /** Plan, period and payment, for those who buy from the platform and pay online. */
 function DirectSubscription({ current, reload }: {
   current: Subscription | undefined;
@@ -87,9 +92,11 @@ function DirectSubscription({ current, reload }: {
   const tenant = me.tenant.id ?? "";
   const manage = may(me, "billing:manage");
   const profile = useApi("/api/v1/billing-profiles/{id}", { path: { id: tenant } });
-  const asked = current?.payment?.id;
-  const request = useApi("/api/v1/payment-requests/{id}", asked ? { path: { id: asked } } : null);
+  const requests = useOwnRequests({ wanted: true, every: expecting(current), arrived: reload });
+  const { missed } = requests;
+  const purpose = requests.open.find((request) => request.id === current?.payment?.id)?.purpose;
   const [choosing, setChoosing] = useState(false);
+  const focusHeading = useFocusHeading();
   const notify = useNotice();
   const status = current?.status;
   const fresh = !current || status === "blocked";
@@ -99,7 +106,9 @@ function DirectSubscription({ current, reload }: {
       cancel={current && (() => setChoosing(false))}
       done={(next) => {
         setChoosing(false);
+        focusHeading();
         reload();
+        void requests.reload();
         notify(
           next.payment ? "Ordered. Pay now to begin." : next.next ? "The change begins with the next period." : "Done. Your subscription is up to date.",
         );
@@ -111,12 +120,17 @@ function DirectSubscription({ current, reload }: {
       {current?.payment && (
         <PayBox
           payment={current.payment}
-          what={request.data ? BEGINS[request.data.purpose] : "It begins"}
+          key={current.payment.id}
+          what={BEGINS[purpose ?? (status === "active" || status === "grace" ? "renewal" : "start")]}
         />
       )}
-      {status === "pending" && !current?.payment && (
+      {missed && !current?.payment && (status === "pending" || (status === "blocked" && missed.status === "failed") || (status === "active" && missed.purpose === "change")) && (
         <Hint tone="warning">
-          <p>The time to pay is over. Order again to get a new page to pay.</p>
+          <p>
+            {missedText(missed)}{" "}
+            {status === "active" ? "Your plan stays as it is. Choose the change again to go on with it." : "Order again to get a new page to pay."}
+            {missed.status === "failed" && " If this happens again, please contact support."}
+          </p>
         </Hint>
       )}
       {status === "grace" && current?.period_end && (
@@ -125,6 +139,7 @@ function DirectSubscription({ current, reload }: {
             The next period is not paid. Everything still works for 7 days after {date(current.period_end)}. Then your mail is blocked
             until it is paid.
           </p>
+          {!current.payment && <Preparing />}
         </Hint>
       )}
       {status === "blocked" && (
@@ -185,7 +200,7 @@ export function MySubscription() {
   const list = useList(
     "/api/v1/subscriptions",
     { limit: 20 },
-    { refresh: (rows) => awaiting(rows.find((row) => row.payment)?.payment) },
+    { refresh: (rows) => expecting(rows.find((row) => row.status !== "ended")) },
   );
   const current = list.rows.find((row) => row.status !== "ended");
   const before = list.rows.filter((row) => row.status === "ended");
@@ -218,6 +233,7 @@ export function MySubscription() {
         </>
       )}
       {may(me, "mailboxes:read") && current && <Usage section />}
+      {me.direct && list.rows.length > 0 && <Payments key={current?.period_end} customer={me.tenant.id ?? undefined} section />}
       {before.length > 0 && (
         <Card title="Earlier subscriptions">
           <ul className="space-y-2">

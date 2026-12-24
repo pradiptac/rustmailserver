@@ -14,10 +14,12 @@ import type { Wallet, WalletEntry } from "../../lib/api-types";
 import { dateTime, money, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
+import { ApiFailure } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
-import { amount, Hint, MoneyField, rupees } from "./parts";
-import { awaiting, PayBox } from "./pay";
+import { useFocusHeading } from "./focus";
+import { amount, Hint, MoneyField, rupees, wrong } from "./parts";
+import { missedText, PayBox, useOwnRequests } from "./pay";
 
 const KINDS: Record<string, string> = {
   top_up: "Online top-up",
@@ -30,6 +32,11 @@ const KINDS: Record<string, string> = {
   dispute: "Disputed payment",
   dispute_returned: "Dispute won",
 };
+
+/** Only what people entered has a reference that says something to them. */
+const ENTERED = new Set(["manual_payment", "manual_credit", "manual_debit"]);
+/** A credit note is a correction, too, but with an ID of ours. */
+const OWN_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const available = (wallet: Pick<Wallet, "balance_minor" | "credit_limit_minor">) =>
   wallet.balance_minor + wallet.credit_limit_minor;
@@ -63,8 +70,7 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
           <span className="block text-sm break-words text-base-content/75">
             {[
               row.description && row.description !== KINDS[row.kind] && (KINDS[row.kind] ?? words(row.kind)),
-              // The number of a charge says nothing to people.
-              row.kind !== "charge" && row.reference,
+              ENTERED.has(row.kind) && !OWN_ID.test(row.reference) && row.reference,
               row.reversed_by && "taken back later",
             ].filter(Boolean).join(" · ")}
           </span>
@@ -215,6 +221,7 @@ export function WalletDetails({ reseller }: { reseller: string }) {
   const [open, setOpen] = useState<"payment" | "correction" | "limit" | WalletEntry | null>(null);
   const notify = useNotice();
   const close = () => setOpen(null);
+  const focusHeading = useFocusHeading();
   const platform = me.tenant.kind === "platform";
   // Whoever is right above keeps the wallet, and nobody their own.
   const keeper =
@@ -257,7 +264,10 @@ export function WalletDetails({ reseller }: { reseller: string }) {
               <AdjustDialog wallet={wallet} what={open} close={close} done={() => changed(open === "payment" ? "The payment was entered." : "The correction was entered.")} />
             )}
             {open !== null && typeof open === "object" && (
-              <AdjustDialog wallet={wallet} what="correction" reverses={open} close={close} done={() => changed("The payment was taken back.")} />
+              <AdjustDialog wallet={wallet} what="correction" reverses={open} close={close} done={() => {
+                  changed("The payment was taken back.");
+                  focusHeading();
+                }} />
             )}
             {open === "limit" && (
               <FormDialog
@@ -325,7 +335,14 @@ function TopUpDialog({ id, close, done }: { id: string; close: () => void; done:
           return false;
         }
         const body = { amount_minor: value };
-        await api("post", "/api/v1/wallets/{id}/top-ups", { path: { id }, body, idempotencyKey: attempt.keyFor(body) });
+        try {
+          await api("post", "/api/v1/wallets/{id}/top-ups", { path: { id }, body, idempotencyKey: attempt.keyFor(body) });
+        } catch (error) {
+          if (!(error instanceof ApiFailure && error.fields.amount_minor)) throw error;
+          // Back to the field, or nobody would see what is wrong.
+          setValue(null);
+          throw wrong("amount_minor", `${money(value)} cannot be paid online. Enter at least ₹1, or a smaller amount if it is very large.`);
+        }
         attempt.done();
         done();
       }}
@@ -353,15 +370,8 @@ export function MyWallet({ company }: {
   const id = me.tenant.id ?? "";
   const path = { id };
   const online = Boolean(me.direct);
-  const requests = useList("/api/v1/payment-requests", online ? { limit: 20 } : null, {
-    refresh: (rows) => {
-      const open = rows.filter((row) => row.reseller === id && (row.status === "creating" || row.status === "open"));
-      return open.some((row) => !row.url) ? awaiting({ url: null }) : awaiting(open[0]);
-    },
-  });
-  const open = requests.rows.filter((row) => row.reseller === id && (row.status === "creating" || row.status === "open"));
-  // Each payment that arrived changes this, so the balance is read again.
-  const paid = requests.rows.filter((row) => row.status === "paid").length;
+  const requests = useOwnRequests({ wanted: online });
+  const { open, paid, missed } = requests;
   const profile = useApi("/api/v1/billing-profiles/{id}", online ? { path } : null);
   const [asking, setAsking] = useState(false);
   const notify = useNotice();
@@ -389,6 +399,15 @@ export function MyWallet({ company }: {
       {open.map((request) => (
         <PayBox key={request.id} payment={request} what="The money is in your wallet" />
       ))}
+      {missed && (
+        <Hint tone="warning">
+          <p>
+            {missedText(missed)} To add money, top up again.
+            {missed.status === "failed" && " If this happens again, please contact support."}
+          </p>
+        </Hint>
+      )}
+      {/* Each payment that arrived changes the balance, so it is read again. */}
       <WalletNow key={paid} id={id} />
       {asking && (
         <TopUpDialog
