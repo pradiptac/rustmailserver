@@ -1,0 +1,8 @@
+# Development with two mail servers: the DNS that they see. Knows only what
+# records.sh writes, and asks nobody else.
+. {
+  file /zone/all . {
+    reload 1s
+  }
+  health
+}

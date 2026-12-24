@@ -115,11 +115,33 @@ Known limits:
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
 - **To lift a ban early,** destroy the `x:BlockedIp` and run the action `ReloadBlockedIps`. None of our keys may do that; it needs the recovery administrator.
 
+## Several mail servers
+
+Each has its own database, queue, certificates and bans; Stalwart Community has no cluster for this. `stalwart_bootstrap.py peers` tells a server about the others:
+
+| Setting | Why |
+|---|---|
+| `x:MtaRoute` with the name of each other server | Where mail for a moved domain goes |
+| Lookup list `moved` (domain, name of the server), first rule in `x:MtaOutboundStrategy.route` and `x:MtaStageRcpt.allowRelaying` | A server that a domain has left accepts its mail and passes it on, and relays nothing else. A move adds one entry (`x:MemoryLookupKeyValue`) and runs `ReloadLookupStores`; no restart. Without entries nothing changes |
+| `x:MtaTlsStrategy` `nodes` for this mail | TLS with a valid certificate, or the mail waits. Stalwart's own strategy accepts any certificate, or none, on the second try |
+| `x:AllowedIp` for their addresses | Mail to unknown addresses, passed on, would ban the other server after 100 |
+| Lookup list `nodes`, "Sender IP throttle", `x:MtaStageRcpt.maxFailures` and `waitOnFail` | Otherwise 5 connections a second, 5 seconds for each unknown recipient, and the end of the connection after 5 of them. Honest mail in the same connection would wait |
+| Rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
+
+**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A forged header gains nothing: "spam" weighs more than "ham". An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
+
+An update of Stalwart's spam rules adds and changes rules by name and deletes none (`apply_upstream` in `spam_classifier.rs`), so ours stay. If they are ever missing, repeat `scripts/add-node.sh`.
+
+- **`waitOnFail` must be more than zero.** With `0s` the expression counts as failed, and Stalwart waits 30 seconds.
+- **A rule that cannot be evaluated** falls back to the route named `default`. In development that is Mailpit, so no mistake can send mail to the internet.
+
 ## Webmail
 
 [Bulwark](https://github.com/bulwarkmail/webmail) 1.25.1, unmodified, AGPL-3.0. It speaks JMAP; the browser signs in at the mail server with the address and password of the mailbox.
 
 The JMAP endpoint serves mail and management. All 140 `x:*` objects of this version were tried as a mail user: only things of the own mailbox answer (password, app passwords, rules, masked addresses, calendar settings and the like), everything else is `forbidden`. Other mailboxes are `accountNotFound`, and names of others cannot be searched. `scripts/test-webmail.mjs` keeps the important ones.
+
+People with two-step sign-in get OAuth tokens instead: `sw1.<random>.<address>`. The client for this, `resellermail-webmail`, may only reach mail, contacts, calendars and files.
 
 How it is set up and updated: [10](10-docker-deployment.md#webmail).
 
@@ -134,6 +156,10 @@ How it is set up and updated: [10](10-docker-deployment.md#webmail).
 | `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient | Monitoring worker |
 
 Stalwart only lets a caller manage accounts whose permissions the caller holds. As a result the first key **cannot create or change administrators, or read server settings**. It cannot open a mailbox directly either, but it can set a new password for one, so it must be guarded like a master key. That is why the API does not have it: what a user asks for goes through the database to the worker. A new mailbox password goes that way only as a hash.
+
+Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
+
+**The move worker** has two accounts of its own, `svc-move` and `svc-move-accounts`, each with one key: only then do the short-lived keys that it makes inherit the restriction to addresses. `create-move-keys` issues both, limited to given networks (`allowedIps`). The first reads every mailbox and switches `includeSecrets`, the second is for provisioning. They are in `.env.move` and in no other process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 
@@ -155,8 +181,7 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 ### Access of the moving process
 
-It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/move_engine_servers.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
-
+It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
 
 | Key | Can |
 |---|---|
@@ -165,15 +190,17 @@ It has a permanent key per server. The key belongs to **an administrator account
 | Reveal (either) | read password hashes and signing keys, for seconds |
 | Route (either) | read the queue and the list `moved`, and change that list |
 
-The domain, the mailboxes and the forwarding addresses are made with the normal provisioning key of the server.
+The domain, the mailboxes and the forwarding addresses are made with the provisioning key of the move worker.
 
 **Password hashes and signing keys** are masked, unless `includeSecrets` is on. That setting counts for the whole server, so it is on only while one request is answered. A task of its own switches it off, also after an error or a panic, and proves it: the password of the own account must read `****`. If that fails five times, the log has an error and the step fails. A killed process cannot do that; the next start does.
 
 ### What the servers need
 
+`peers` in `scripts/stalwart_bootstrap.py` sets all of this up, on real servers through `scripts/add-node.sh`.
+
 - A `Relay` route named like the other server, in both directions.
-- The first rule of `route` in `x:MtaOutboundStrategy` and of `allowRelaying` in `x:MtaStageRcpt` must use the lookup list `moved` (domain, name of the route). `prepare_domain` refuses a source without them. `scripts/move_engine_servers.py` shows both.
-- `x:Email.maxFlagsPerEmail` one higher at the target than at the source. A message with the full number of flags cannot take the mark, and the move stops with an error.
+- The first rule of `route` in `x:MtaOutboundStrategy` and of `allowRelaying` in `x:MtaStageRcpt` must use the lookup list `moved` (domain, name of the route). `prepare_domain` refuses a source without them.
+- `x:Email.maxFlagsPerEmail` of 101 instead of 100. A message with the full number of flags cannot take the mark, and the move stops with an error.
 
 ### What to know
 
@@ -181,6 +208,7 @@ The domain, the mailboxes and the forwarding addresses are made with the normal 
 - **Encryption at rest** is copied last, with the key. If the key cannot be read, `check_item` answers `encrypted_mailbox`.
 - **Folders more than 10 levels deep** cannot be created at the target. `check_item` answers `folders_too_deep`. Keep `x:Email.maxMailboxDepth` at its default of 10.
 - **A message with only unknown headers** can be stored over IMAP, but the target refuses it. The error names its ID; the owner has to delete it.
+- **The spam filter of the target learns** from copied messages in the junk folder and from messages marked as junk or not junk, as if the owner had put them there. Inboxes teach it nothing. Junk there includes what only the filter of the source judged, so its mistakes are learned too. Learning starts after 100 messages of each kind, and both kinds count equally. Samples are kept for 180 days, also when the message is deleted.
 - **Alarms by email and incoming invitations** are off at the target until `finish_item`.
 - **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
 - **Conversations** are formed by each server itself. A difference is only a warning in the log.

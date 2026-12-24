@@ -101,7 +101,7 @@ def main(customer):
         arrives(ben, f"team after {reason}")
     ok("suspension of the customer and back, with everything as before")
 
-    server = imaplib.IMAP4_SSL("127.0.0.1", IMAP, ssl_context=TLS, timeout=15)
+    server = imaplib.IMAP4_SSL("127.0.0.1", port("stalwart", 993), ssl_context=TLS, timeout=15)
     server.login(anna, PASSWORD)
     act(a, "password", {"password": OTHER}, 202)
     try:

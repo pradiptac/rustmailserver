@@ -20,7 +20,8 @@ def port(service, inside):
 
 
 API = f"http://127.0.0.1:{port('api', 8000)}/api/v1"
-SMTP, IMAP = port("stalwart", 465), port("stalwart", 993)
+# The second one exists after `dev-up.sh --nodes 2`.
+SERVERS = {"node01": "stalwart", "node02": "stalwart2"}
 # The certificate of the development environment names another host.
 TLS = ssl.create_default_context()
 TLS.check_hostname, TLS.verify_mode = False, ssl.CERT_NONE
@@ -87,15 +88,16 @@ def sign_in(email):
     token = call("POST", "/me/mfa/confirm", {"code": totp(secret)})["sign_in"]["access_token"]
 
 
-def inbox(address, password=PASSWORD):
+def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):
     """Subjects in the inbox, or None if the sign-in is refused."""
-    server = imaplib.IMAP4_SSL("127.0.0.1", IMAP, ssl_context=TLS, timeout=15)
+    imap = port(SERVERS[node], 993)
+    server = imaplib.IMAP4_SSL("127.0.0.1", imap, ssl_context=TLS, timeout=15)
     try:
         try:
             server.login(address, password)
         except imaplib.IMAP4.error:
             return None
-        server.select("INBOX", readonly=True)
+        server.select(f'"{folder}"', readonly=True)
         _, found = server.fetch("1:*", "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])")
         texts = [part[1].decode() for part in found if isinstance(part, tuple)]
         return sorted(text.split(":", 1)[1].strip() for text in texts)
@@ -104,11 +106,12 @@ def inbox(address, password=PASSWORD):
         server.shutdown()
 
 
-def send(sender, to, subject, password=PASSWORD, login=None, size=0):
+def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01"):
     """True if the server took the message for delivery."""
     text = f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\n" + "x" * 70 + "\r\n"
     text += ("y" * 70 + "\r\n") * (size // 72)
-    with smtplib.SMTP_SSL("127.0.0.1", SMTP, context=TLS, timeout=30) as server:
+    smtp = port(SERVERS[node], 465)
+    with smtplib.SMTP_SSL("127.0.0.1", smtp, context=TLS, timeout=30) as server:
         try:
             server.login(login or sender, password)
             server.sendmail(sender, [to], text)
@@ -129,14 +132,16 @@ def jmap(address, method, arguments, password=PASSWORD):
         return json.load(reply)["methodResponses"][0][1]
 
 
-def arrives(address, subject):
-    until(f"{subject} at {address}", lambda: subject in (inbox(address) or []))
+def arrives(address, subject, node="node01", folder="INBOX"):
+    found = lambda: subject in (inbox(address, node=node, folder=folder) or [])
+    until(f"{subject} at {address}", found)
 
 
-def make_domain(customer, name):
+def make_domain(customer, name, node="node01"):
     domain = call("POST", "/domains", {"customer": customer, "name": name}, 201)["id"]
     sql(f"""UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(),
-            leased_until = NULL, mail_node_id = (SELECT id FROM infrastructure.mail_nodes LIMIT 1)
+            leased_until = NULL,
+            mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = '{node}')
             WHERE id = '{domain}'""")
     until("domain", lambda: call("GET", f"/domains/{domain}")["status"] == "active")
     return domain

@@ -26,7 +26,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -r -u 10001 -s /usr/sbin/nologin -M resellermail
 # The usage worker writes to volumes here, which take over the owner.
-RUN install -d -o resellermail /var/lib/resellermail/webmail /var/lib/resellermail/proxy
+RUN install -d -o resellermail /var/lib/resellermail/webmail /var/lib/resellermail/proxy \
+    /var/lib/resellermail/domains
 COPY --from=builder /out/ /usr/local/bin/
 USER resellermail
 EXPOSE 8000
