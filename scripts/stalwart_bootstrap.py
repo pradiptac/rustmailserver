@@ -19,7 +19,7 @@ webmail     lets the webmail sign people in who use a second step
 create-keys creates the control-plane service account and its API keys, and
             prints them as NAME=secret lines; everything that gave access to
             the account before stops working
-create-move-keys creates the account of the move worker with its two keys, the
+create-move-keys creates the two accounts of the move worker, each with one key, the
             same way. They work only from the given addresses and networks
             and open every mailbox
 
@@ -369,6 +369,9 @@ def peers(*others):
         }
         provide("SpamRule", tag, rule, **{"@type": "Header"})
         provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+    # The default is 100. A move adds a flag to each message, and every server can
+    # become its target.
+    call("x:Email/set", {"update": {"singleton": {"maxFlagsPerEmail": 101}}})
     print("other mail servers:", " ".join(names) or "none")
 
 
@@ -490,50 +493,53 @@ def create_keys():
     replace_keys(service_account(SERVICE_ACCOUNT, ACCOUNT_DESCRIPTION), keys, prefix)
 
 
-ALL = ("Get", "Create", "Update", "Destroy")
-# Of the move worker: everything it reads at one server and writes at another. It
-# must hold each right that it gives to its short-lived keys.
-MOVING = {
-    **{
-        name: True
-        for name in (
-            "authenticate", "impersonate", "unlimitedRequests", "unlimitedUploads",
-            "jmapBlobGet", "jmapMailboxGet", "jmapMailboxCreate", "jmapMailboxUpdate",
-            "jmapMailboxDestroy", "jmapEmailGet", "jmapEmailQuery", "jmapEmailImport",
-            "jmapEmailUpdate", "jmapEmailDestroy", "jmapSieveScriptGet",
-            "jmapSieveScriptCreate", "jmapSieveScriptDestroy", "jmapVacationResponseGet",
-            "jmapVacationResponseUpdate", "jmapContactCardQuery", "jmapCalendarEventQuery",
-            "jmapFileNodeQuery",
-            # Hashes of passwords are visible only while a setting says so.
-            "actionReloadSettings", "actionReloadLookupStores",
-        )
-    },
-    **{
-        f"jmap{name}{operation}": True
-        for name in ("AddressBook", "ContactCard", "Calendar", "CalendarEvent", "FileNode", "Identity")
-        for operation in ALL
-    },
-    **permissions(("MailRule", "BlockedSender", "SafeSender", "PublicKey"), ("Get", "Create", "Destroy")),
-    **permissions(("CalendarSettings", "AccountSettings", "SystemSettings"), ("Get", "Update")),
-    **permissions(("Domain", "Account", "DkimSignature"), ("Get", "Query")),
-    # The list of moved domains, and its own short-lived keys.
-    **permissions(("MemoryLookupKeyValue",), ("Get", "Query", "Create", "Destroy")),
-    **permissions(("ApiKey",), ("Get", "Create", "Destroy")),
-    **permissions(("Action",), ("Create",)),
-}
+# What the permanent key of the moving process needs, on every server: what its
+# short-lived keys get (crates/mail-engine/src/moving/keys.rs), and these three.
+MOVE_KEY = """
+authenticate impersonate unlimitedRequests unlimitedUploads
+sysApiKeyGet sysApiKeyCreate sysApiKeyDestroy
+sysSystemSettingsUpdate sysActionCreate actionReloadSettings actionReloadLookupStores
+sysDomainGet sysAccountGet sysDkimSignatureGet sysDkimSignatureQuery
+sysMemoryLookupKeyValueGet sysMemoryLookupKeyValueQuery sysMemoryLookupKeyValueCreate
+sysMemoryLookupKeyValueDestroy
+sysQueuedMessageGet sysQueuedMessageQuery
+sysMtaRouteGet sysMtaOutboundStrategyGet sysMtaStageRcptGet
+sysMaskedEmailGet sysPublicKeyGet sysPublicKeyCreate
+sysAccountSettingsGet sysAccountSettingsUpdate
+jmapBlobGet jmapEmailGet jmapEmailQuery jmapEmailImport jmapEmailUpdate jmapEmailDestroy
+jmapMailboxGet jmapMailboxCreate jmapMailboxUpdate jmapMailboxDestroy
+jmapAddressBookGet jmapAddressBookCreate jmapAddressBookUpdate jmapAddressBookDestroy
+jmapContactCardGet jmapContactCardQuery jmapContactCardCreate jmapContactCardUpdate
+jmapContactCardDestroy
+jmapCalendarGet jmapCalendarCreate jmapCalendarUpdate jmapCalendarDestroy
+jmapCalendarEventGet jmapCalendarEventQuery jmapCalendarEventCreate jmapCalendarEventUpdate
+jmapCalendarEventDestroy
+jmapFileNodeGet jmapFileNodeQuery jmapFileNodeCreate jmapFileNodeUpdate jmapFileNodeDestroy
+jmapIdentityGet jmapIdentityCreate jmapIdentityUpdate jmapIdentityDestroy
+jmapSieveScriptGet jmapSieveScriptCreate jmapSieveScriptDestroy
+jmapVacationResponseGet jmapVacationResponseUpdate
+sysMailRuleGet sysMailRuleCreate sysMailRuleDestroy
+sysBlockedSenderGet sysBlockedSenderCreate sysBlockedSenderDestroy
+sysSafeSenderGet sysSafeSenderCreate sysSafeSenderDestroy
+sysCalendarSettingsGet sysCalendarSettingsUpdate
+""".split()
 
 
 def create_move_keys(*addresses):
     if not addresses:
         sys.exit("create-move-keys needs the addresses of the move worker")
-    keys = {
-        "API_KEY": ("ResellerMail moves", MOVING),
-        # Of its own, so that no two processes share a key.
-        "PROVISIONING_KEY": ("ResellerMail moves: provisioning", provisioning()),
-    }
-    # An account of its own: each has room for five keys.
-    account = service_account("svc-moves", "ResellerMail move worker")
-    replace_keys(account, keys, f"RM__MOVE_NODES__{NODE.upper()}__", addresses)
+    prefix = f"RM__MOVE_NODES__{NODE.upper()}__"
+    # Accounts of their own, each with one key: only then do the short-lived keys
+    # that the move worker makes inherit the restriction to addresses.
+    account = service_account("svc-move", "ResellerMail move worker")
+    # The default of 5 is not enough for several moves at a time.
+    quota = {"quotas": {"maxApiKeys": 50}}
+    call("x:Account/set", {"update": {account: quota}})
+    rights = dict.fromkeys(MOVE_KEY, True)
+    replace_keys(account, {"API_KEY": ("ResellerMail moves", rights)}, prefix, addresses)
+    account = service_account("svc-move-accounts", "ResellerMail move worker: provisioning")
+    keys = {"PROVISIONING_KEY": ("ResellerMail moves: provisioning", provisioning())}
+    replace_keys(account, keys, prefix, addresses)
 
 
 if __name__ == "__main__":

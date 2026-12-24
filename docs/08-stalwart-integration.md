@@ -159,7 +159,7 @@ Stalwart only lets a caller manage accounts whose permissions the caller holds. 
 
 Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
 
-**The move worker** has an account of its own, `svc-moves`, because an account has room for five keys and expired ones count. `create-move-keys` issues one key that reads every mailbox and switches `includeSecrets`, and one for provisioning, both limited to given networks (`allowedIps`). They are in `.env.move` and in no running process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
+**The move worker** has two accounts of its own, `svc-move` and `svc-move-accounts`, each with one key: only then do the short-lived keys that it makes inherit the restriction to addresses. `create-move-keys` issues both, limited to given networks (`allowedIps`). The first reads every mailbox and switches `includeSecrets`, the second is for provisioning. They are in `.env.move` and in no other process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 
@@ -181,8 +181,7 @@ After a Stalwart upgrade that adds User permissions, the key must be reissued, o
 
 ### Access of the moving process
 
-It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/move_engine_servers.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
-
+It has a permanent key per server. The key belongs to **an administrator account of its own, with no other key**: the restriction to IP addresses is passed on to the short-lived keys only if it is the only one, and `create-keys` deletes all keys of the normal service account. `MOVE_KEY` in `scripts/stalwart_bootstrap.py` lists its rights. It holds every right that it passes on, `impersonate` among them, so **whoever has it can read all mail of the server**. It is used only to create and destroy these keys, which live one hour. An account may have 5 keys, and a move needs up to 3 per server, so the account gets `quotas.maxApiKeys: 50`.
 
 | Key | Can |
 |---|---|
@@ -191,15 +190,17 @@ It has a permanent key per server. The key belongs to **an administrator account
 | Reveal (either) | read password hashes and signing keys, for seconds |
 | Route (either) | read the queue and the list `moved`, and change that list |
 
-The domain, the mailboxes and the forwarding addresses are made with the normal provisioning key of the server.
+The domain, the mailboxes and the forwarding addresses are made with the provisioning key of the move worker.
 
 **Password hashes and signing keys** are masked, unless `includeSecrets` is on. That setting counts for the whole server, so it is on only while one request is answered. A task of its own switches it off, also after an error or a panic, and proves it: the password of the own account must read `****`. If that fails five times, the log has an error and the step fails. A killed process cannot do that; the next start does.
 
 ### What the servers need
 
+`peers` in `scripts/stalwart_bootstrap.py` sets all of this up, on real servers through `scripts/add-node.sh`.
+
 - A `Relay` route named like the other server, in both directions.
-- The first rule of `route` in `x:MtaOutboundStrategy` and of `allowRelaying` in `x:MtaStageRcpt` must use the lookup list `moved` (domain, name of the route). `prepare_domain` refuses a source without them. `scripts/move_engine_servers.py` shows both.
-- `x:Email.maxFlagsPerEmail` one higher at the target than at the source. A message with the full number of flags cannot take the mark, and the move stops with an error.
+- The first rule of `route` in `x:MtaOutboundStrategy` and of `allowRelaying` in `x:MtaStageRcpt` must use the lookup list `moved` (domain, name of the route). `prepare_domain` refuses a source without them.
+- `x:Email.maxFlagsPerEmail` of 101 instead of 100. A message with the full number of flags cannot take the mark, and the move stops with an error.
 
 ### What to know
 
@@ -207,6 +208,7 @@ The domain, the mailboxes and the forwarding addresses are made with the normal 
 - **Encryption at rest** is copied last, with the key. If the key cannot be read, `check_item` answers `encrypted_mailbox`.
 - **Folders more than 10 levels deep** cannot be created at the target. `check_item` answers `folders_too_deep`. Keep `x:Email.maxMailboxDepth` at its default of 10.
 - **A message with only unknown headers** can be stored over IMAP, but the target refuses it. The error names its ID; the owner has to delete it.
+- **The spam filter of the target learns** from copied messages in the junk folder and from messages marked as junk or not junk, as if the owner had put them there. Inboxes teach it nothing. Junk there includes what only the filter of the source judged, so its mistakes are learned too. Learning starts after 100 messages of each kind, and both kinds count equally. Samples are kept for 180 days, also when the message is deleted.
 - **Alarms by email and incoming invitations** are off at the target until `finish_item`.
 - **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
 - **Conversations** are formed by each server itself. A difference is only a warning in the log.
