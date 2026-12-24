@@ -50,3 +50,216 @@ breaks the running development system on purpose and waits for the messages in a
 
 Grafana has dashboards for servers, databases, queues, delivery, sign-ins and jobs. It is internal: never publish it. The admin portal shows the most important figures itself and does not need Grafana.
 
+
+## Backup
+
+`scripts/dev-up.sh --backup` switches it on. Without it there is no backup, and nothing that is lost comes back.
+
+Everything is encrypted before it leaves the machine. It goes to a storage with the S3 interface, which must be with another company or at another place.
+
+| What | How often | Kept |
+|---|---|---|
+| Platform: customers, orders, wallets, invoices | Whole every 7 days, changes every day, log every minute | 35 days |
+| Each mail server: all mail, passwords, filters | Whole every 2 days, changes every day, log every minute | 14 days |
+| `.env`, `.env.move`, `.mail-nodes`, certificates, settings of the mail servers and of the webmail | Once a day | 16 days |
+
+With the log, a database can go back to any second within that time, not only to a backup.
+
+**Not in the backup:** Redis (everybody signs in again), the figures of Prometheus, emails of the platform that waited to be sent, and the programs themselves. Those come from Git and the image registry.
+
+**Our promise:** a mailbox is destroyed 30 days after its deletion, and is gone from the backups at most 21 days later: 14 days kept, 2 until the next whole backup, 1 to make it, 4 in which the storage keeps deleted files. The last 4 are a rule of the storage. Set it there yourself (remove older versions after 4 days). No script checks it.
+
+### How much is lost, how long it takes
+
+| | Lost at most | Back within |
+|---|---|---|
+| Platform | About a minute. The alarm comes at 15 | Not measured with real sizes |
+| Mail server | About a minute. The alarm comes at 15 | Not measured with real sizes |
+| Settings | One day | Under a minute |
+
+Measured in tests with databases of about 40 MB: a restore takes 40 to 50 seconds, `after-restore` 30 to 60, and a new machine with all three databases under 5 minutes. Real mail servers hold ten thousand times more, so the copy decides. **Measure it once with real sizes before you promise anything:** each weekly test restore writes its duration to `GET /backup-jobs`.
+
+### Checks
+
+Once a week every backup is restored in a separate place and read completely. A gap in the log is found every day; the container then makes a new whole backup by itself. Alarms are in the table at the top.
+
+By hand (`platform`, `node01` or `node02`):
+
+```bash
+compose="docker compose --env-file .env -f infrastructure/compose/dev.yml"
+$compose exec backup-node01 backup.sh full           # a whole backup now
+$compose exec backup-node01 backup.sh test_restore   # the test now
+$compose logs --tail 50 backup-node01                # what went wrong
+scripts/backup-secrets.sh list                       # copies of the settings
+```
+
+### Settings
+
+| Setting in `.env` | Meaning |
+|---|---|
+| `BACKUP_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_KEY_ID`, `_KEY_SECRET` | The storage. `_PATH` for a folder in it, `_CA_FILE` for a certificate of your own |
+| `BACKUP_CIPHER_PLATFORM`, `_NODE01`, `_NODE02` | Passphrases. **Never change them:** older backups cannot be opened with a new one |
+| `BACKUP_AGE_RECIPIENT` | Public half of the key for the settings |
+| `BACKUP_STORAGE_GB` | What you have bought, for the alarm at 80% |
+| `BACKUP_PLATFORM_AT`, `_NODE01_AT`, `_NODE02_AT`, `_FILES_AT` | Time of day in UTC (20:30, 21:00, 21:30, 20:00) |
+| `BACKUP_PLATFORM_KEEP_DAYS`, `BACKUP_MAIL_KEEP_DAYS`, `BACKUP_FILES_KEEP_DAYS` | 35, 14, 16. Longer for mail breaks the promise above |
+| `BACKUP_TEST_EVERY_DAYS` | 7 |
+
+**The storage** needs versions switched on, and a key that can neither delete older versions nor change its rules: `infrastructure/backup/storage-policy.json`. Then a thief with that key cannot destroy the backups.
+
+### The key that must not be on the machine
+
+The passphrases are in `.env`, and `.env` is in the backup, encrypted with a key of its own. Without the private half of that key a burnt machine means that **everything is lost for good**.
+
+1. On another computer: `age-keygen -o backup.key`. Put only the public half (`age1...`) into `BACKUP_AGE_RECIPIENT`.
+2. Print `backup.key` or put it on two USB sticks. **Two people** keep one each, at different places.
+3. Beside it, each keeps the address of the storage, the bucket and the key for it. Without those nobody finds the backups.
+4. Twice a year both try it: `scripts/backup-secrets.sh open backup.key /tmp/opened`, look, and delete the folder.
+
+In development the private half is in `.env.backup-key`, for tests only.
+
+## Recovery
+
+### First
+
+1. **Breathe.** The backups do not run away. A wrong command costs more than ten minutes of reading.
+2. **Do you need a restore at all?** If a database only does not start, look at its log and at the free disk space. If one mailbox lost mail, only that one comes back, see "One mailbox".
+3. **Which side is damaged?** The platform and each mail server have a database of their own. Restore only what is broken. The other side then keeps everything.
+4. **To which moment?** `--newest` if the machine or disk broke. With a mistake or an attack: `--to`, one minute before it. Always UTC, which is India time minus 5 hours 30 minutes.
+5. Tell the others that you are working on it.
+
+Both scripts show first what they will do, and ask. Both can be started again if something interrupts them. The old data is kept beside the new.
+
+### Only the platform is damaged
+
+Mail works on all the time, and no mail is lost. Lost is what people did in the portals after that moment.
+
+```bash
+scripts/restore.sh platform --newest
+# or: scripts/restore.sh platform --to "2026-12-24 14:05:00"
+scripts/after-restore.sh
+```
+
+Then the list "What is left for you" below.
+
+### Only one mail server is damaged
+
+The mail that it got after that moment is lost. The other mail servers and the money are not touched.
+
+```bash
+scripts/restore.sh node01 --newest
+scripts/after-restore.sh
+```
+
+Mail programs load all mailboxes of this server again. That is right, and can take them hours. Messages that waited to be sent at that moment can arrive twice.
+
+### Both are damaged
+
+Restore **all of them first**, to the same moment, and compare once:
+
+```bash
+scripts/restore.sh platform --to "2026-12-24 14:05:00"
+scripts/restore.sh node01 --to "2026-12-24 14:05:00"
+scripts/after-restore.sh
+```
+
+A suspension or deletion made after that moment is then forgotten on both sides. Nobody can know of it any more.
+
+### A new machine
+
+You need: this repository, Docker, the key from the safe, and the storage (address, bucket, key).
+
+```bash
+export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=... BACKUP_S3_KEY_SECRET=...
+scripts/build-images.sh                                # or load them from the registry
+scripts/backup-secrets.sh open backup.key opened       # decrypts the settings
+scripts/backup-secrets.sh place opened                 # puts them in place
+rm -r opened
+scripts/restore.sh platform --newest
+scripts/restore.sh node01 --newest                     # and every other mail server
+scripts/after-restore.sh
+scripts/dev-up.sh
+```
+
+If its public address changed: change the DNS and `.mail-nodes`, and take `backup.key` off the machine again.
+
+### What `after-restore` does
+
+From the restore until its end **the whole platform is locked**: every change is refused (`503`), no job runs, and a restored mail server can be reached by nobody. An alarm says so and hides those that follow from it.
+
+It first shows a report and asks. `change` means it does this now, `check` that you should look, `DECIDE` that only you can.
+
+| It finds | It does |
+|---|---|
+| Suspended or deleted on one side | Closed on both |
+| Stopped from sending, on one side | Stopped on both: mail still arrives. An old mail server is closed for sending before it can be reached, the mail that waited is cancelled, app passwords end. If the platform had forgotten it, there is a new case, which only the platform can close |
+| Mailbox made after the moment, platform went back | Taken over, with its mail |
+| Mailbox made after the moment, mail server went back | Made again, empty |
+| About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
+| Domain on two servers, or in a move | Held until you decide |
+| Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
+| Numbers of invoices | 1000 left out in each series, so that none is given twice |
+| Sessions, links for a new password, support access | Ended. Everybody signs in again |
+| Settings of a restored mail server: limits, events, reports, password for figures | Set to those of today, from `.env` |
+| Keys of a restored mail server | All new. Those from before stop working |
+
+### What is left for you
+
+Keep the report. After a restore of the **platform**:
+
+- **Payments that fit nothing** (`DECIDE`): the order was made after the moment. Ask the customer, then enter it by hand or pay it back at Razorpay.
+- **Bank transfers** entered after the moment: compare with the statement of the bank and enter them again.
+- **Invoice numbers** that are left out: tell the accountant. Customers may hold documents that we no longer have; ask them for a copy.
+- **Refunds and disputes** at Razorpay: compare with their dashboard.
+- **Users who were blocked** and passwords changed in the portals after the moment are as before. Block them again.
+- **Domains that only the mail server knows:** say whose they are.
+
+```bash
+scripts/after-restore.sh adopt example.com --on node01 --customer CUSTOMER-ID
+```
+
+After a restore of a **mail server**:
+
+- **Passwords changed after the moment:** the old one works again. The report names the mailboxes. Set new ones, and first those that were stolen.
+- **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost.
+- **Domains made again:** they have new keys for signing. The customer has to change the DKIM records.
+
+For a domain that is held:
+
+```bash
+scripts/after-restore.sh settle example.com --on node01   # it belongs there
+scripts/after-restore.sh settle example.com --go-on       # its move goes on
+```
+
+Write down what you did and when. If mail or personal data was lost, somebody has to decide whether customers and authorities must be told.
+
+### Never
+
+- **Never start a restored mail server or worker by hand.** It would send old mail again or destroy newer mail. `scripts/dev-up.sh` refuses it too.
+- **Never delete the backup storage, a volume or files of a database** to make room.
+- **Never copy a volume of a database** in place of a restore. The platform cannot always see that such a copy is old, and works on with it.
+- **Never end the lock by changing the database.** It is there because both sides do not fit together.
+- **Never change a passphrase** of the backups while you need the old ones.
+- **Never delete the old data** (`docker.before-...`) in the first week.
+
+### If something fails
+
+| It says | Do |
+|---|---|
+| `wrong passphrase` | The `.env` is not the one that belongs to these backups. Nothing was changed |
+| `cannot be restored`, `missing` | That moment is too old, or a piece of the log is gone. Choose another one |
+| The copy did not finish | The storage or the network. Start the same command again |
+| The backup container does not report | `docker compose ... logs backup-node01`. Without it nobody knows whether its server was restored |
+| `after-restore` ends without success | It says why. Everything stays locked. Start it again: what is done stays done |
+| The alarm comes although nobody restored anything | Somebody or something replaced a database. **Find out what before you run anything** |
+
+### Testing it
+
+```bash
+scripts/test-recovery.sh                 # everything, one after another
+scripts/test-recovery.sh platform node   # only these parts
+```
+
+starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both` and `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+
+**Practise once a year** with a real backup on another machine, by somebody who has not done it before, with only this page.
