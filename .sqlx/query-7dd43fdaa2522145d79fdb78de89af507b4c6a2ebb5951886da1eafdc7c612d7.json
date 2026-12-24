@@ -1,6 +1,10 @@
 {
   "db_name": "PostgreSQL",
+<<<<<<<< HEAD:.sqlx/query-7dd43fdaa2522145d79fdb78de89af507b4c6a2ebb5951886da1eafdc7c612d7.json
   "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  -- During a move only what blocks.\n                  AND (d.moving_since IS NULL OR (d.server_work AND d.status = 'active'))\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, node.id AS node, d.next_run_at,\n                d.leased_until AS \"leased_until!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+========
+  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.moving_since IS NULL AND d.next_run_at <= now()\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+>>>>>>>> c4d5ec6:.sqlx/query-7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2.json
   "describe": {
     "columns": [
       {
@@ -99,12 +103,12 @@
       },
       {
         "ordinal": 9,
-        "name": "node",
+        "name": "mail_node_id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "infrastructure.mail_nodes",
-            "name": "id"
+            "table": "mail.domains",
+            "name": "mail_node_id"
           }
         }
       },
@@ -121,6 +125,7 @@
       },
       {
         "ordinal": 11,
+<<<<<<<< HEAD:.sqlx/query-7dd43fdaa2522145d79fdb78de89af507b4c6a2ebb5951886da1eafdc7c612d7.json
         "name": "leased_until!",
         "type_info": "Timestamptz",
         "origin": {
@@ -129,6 +134,11 @@
             "name": "leased_until"
           }
         }
+========
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+>>>>>>>> c4d5ec6:.sqlx/query-7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2.json
       },
       {
         "ordinal": 12,
@@ -154,7 +164,8 @@
         "Text",
         "Float8",
         "Int4",
-        "Bool"
+        "Bool",
+        "Text"
       ]
     },
     "nullable": [
@@ -167,13 +178,22 @@
       true,
       false,
       false,
+      true,
       false,
+<<<<<<<< HEAD:.sqlx/query-7dd43fdaa2522145d79fdb78de89af507b4c6a2ebb5951886da1eafdc7c612d7.json
       false,
       true,
+========
+      null,
+>>>>>>>> c4d5ec6:.sqlx/query-7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2.json
       null,
       null,
       null
     ]
   },
+<<<<<<<< HEAD:.sqlx/query-7dd43fdaa2522145d79fdb78de89af507b4c6a2ebb5951886da1eafdc7c612d7.json
   "hash": "7dd43fdaa2522145d79fdb78de89af507b4c6a2ebb5951886da1eafdc7c612d7"
+========
+  "hash": "7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2"
+>>>>>>>> c4d5ec6:.sqlx/query-7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2.json
 }

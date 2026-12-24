@@ -64,6 +64,8 @@ pub const CANCEL_MOVE: Limit = Limit {
     fail_open: true,
     ..limit("cancel-move", 300, 3600)
 };
+/// Setting up mail servers, per user.
+pub const MAIL_NODE: Limit = limit("mail-node", 120, 3600);
 /// Entries, credit limits and top-ups of wallets, per user.
 pub const WALLET: Limit = limit("wallet", 120, 3600);
 /// Reading lists, per user. A page of a portal needs several.

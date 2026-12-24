@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO infrastructure.mail_nodes AS n (id, name, hostname, status)\n         SELECT $1, $2, $3, CASE WHEN EXISTS (SELECT FROM infrastructure.mail_nodes)\n                                 THEN 'new' ELSE 'active' END\n         ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname, updated_at = now()\n         WHERE n.hostname <> excluded.hostname AND n.status <> 'removed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29b316a6d2f3f196609e127802bc340bebcc70c3145ea5a2caa7fde0a45d4e8f"
+}

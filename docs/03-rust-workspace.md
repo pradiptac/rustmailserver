@@ -17,7 +17,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `auth` | 1 | Sign-in, sessions, second factor, links from emails |
 | `users` | 1 | User management, permissions of single staff members, server commands for administrators |
 | `tenants` | 2 | Resellers and customers: list, create, edit, suspend, restore, close, move. One crate, because both share status, scope and locking rules |
-| `nodes` | 3 | Mail nodes: registration, checks, state, mail queue with audit entries |
+| `nodes` | 3, 8 | Mail nodes: registration, checks, state, limits, choosing one for a domain, mail queue with audit entries |
 | `dns` | 4 | Looks records up at two resolvers, compares them by meaning, sets them at Cloudflare. Knows no tenants |
 | `domains` | 4 | Claim, proof, suspension, deletion for users; the steps of the provisioning worker |
 | `mailboxes` | 5 | Mailboxes, aliases, forwarding addresses and CSV import for users; the steps of the provisioning worker, comparison included. One crate, because all share the addresses and the locks |
@@ -26,7 +26,6 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `brands` | 7 | Names, addresses, colours and logos of the portals, support contacts |
 | `mail-moves` | 8 | Moves of domains between mail servers: planning for the platform, the steps of the move worker, emails to customers |
-| `mail-nodes` | 8 | Placement, migration; extends `nodes` |
 | `usage`, `monitoring`, `abuse` | 9 | Operations |
 
 ## Dependency direction

@@ -94,7 +94,8 @@ Paths are below `/api/v1`.
 |---|---|
 | `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
-| `GET /domains/{id}` | With `records`: what to publish, and what was found |
+| `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
+| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. With `records`: what to publish, and what was found |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
@@ -239,15 +240,20 @@ Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. 
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `GET /mail-nodes`, `GET /mail-nodes/{id}` | `status`, `region`, `ipv4`, `ipv6`, the limits `max_domains`, `max_mailboxes` and `storage_bytes`, what it holds (`domains`, `mailboxes`, `used_bytes`), `has_room`, `queue_available` (this API has a key for its queue), `state`, `down_since`, and `last_check` with time, response time, queue length or kind of failure |
+| `PATCH /mail-nodes/{id}` | Region, addresses, limits, `status`. Absent fields stay, `null` empties one. Status: `new` to `active`; between `active`, `maintenance` and `draining` one step at a time, otherwise `409`. In production only public addresses. `409` also for emptying the last address while there are domains, because their DNS entries point to it |
+| `DELETE /mail-nodes/{id}` | `204`. Only a `new` or `draining` server without domains and without an unfinished move from or to it, and, for a `draining` one, a latest check that is at most two minutes old, succeeded and found an empty mail queue; otherwise `409` says what is missing. The row stays, and the name cannot be used again |
 | `GET /mail-nodes/{id}/queue` | `address` finds part of a sender or recipient in any case; `limit` as usual. Returns `messages`, `total` and `complete`. No cursor: the messages whose next attempt comes first. A search looks at 1,000 messages at most; `complete` is `false` if there were more, and a domain (`@example.org`) narrows it. Never subject or content |
 | `POST /mail-nodes/{id}/queue/{message}/retry` | `204`. Next attempt now |
 | `DELETE /mail-nodes/{id}/queue/{message}` | `204`. Removes the message for good; its sender is not told |
 
 - **State:** `down` after three failed checks in a row, otherwise `up`. `unknown` without a check for two minutes, for example when the worker stopped, and until there is a success or a third failure after that. `down_since` reaches back 30 days at most.
+- **Alarms:** `mail_nodes` in `GET /summary` counts `up`, `down` and `unknown` only for `active` and `draining` servers. `maintenance` and `new` are counted apart.
+- **Limits of a server** count when a domain is placed. New mailboxes in domains that are there already are not refused. See [09](09-provisioning-workflow.md#choosing-a-mail-server).
 - **Errors of the queue:** `404` message gone, also when it is to be cancelled, because then it may have been delivered, `409` being delivered right now or a node this API is not connected to, `503` no answer from the mail server.
 - **Audit:** every request to the queue is recorded before the mail server is asked: `mail_queue.viewed` (with or without filter, not its text), `mail_queue.retry_requested`, `mail_queue.cancel_requested`. If a retry or cancellation fails, `mail_queue.request_failed` follows.
-- **Limit:** 60 requests to the queue a minute per user.
+- **Audit of servers:** `mail_node.changed` with the new values, `mail_node.removed`.
+- **Limit:** 60 requests to the queue a minute, 120 changes of servers an hour, per user.
 
 Who may call what is in [07](07-authorization.md). Creating tenants is limited to 200 an hour per user; their lists have the common limit of 300 a minute, 60 with a search text.
 
@@ -267,5 +273,4 @@ Who may call what is in [07](07-authorization.md). Creating tenants is limited t
 
 | Group | Phase | Main operations |
 |---|---|---|
-| `/mail-nodes` | 8 | register, maintenance |
 | `/usage`, `/monitoring`, `/abuse`, `/support` | 9 | reports, alerts, cases |

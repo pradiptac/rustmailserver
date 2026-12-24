@@ -1,0 +1,175 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.moving_since IS NULL AND d.next_run_at <= now()\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d SET leased_until = now() + make_interval(secs => $2)\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "suspended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "engine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "engine_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "engine_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "failures",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "name_taken",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name_taken"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "mail_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mail_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "next_run_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "next_run_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "seconds!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "customer_active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Int4",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7b748bce7ce6f2356e4cb44f5de70d7b3b8cf3a481a4f439130723eaf33887f2"
+}

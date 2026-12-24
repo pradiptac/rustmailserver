@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n                 SELECT f.id FROM mail.mail_forwarders f\n                 JOIN mail.domains d ON d.id = f.domain_id\n                 JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                 WHERE n.name = $1 AND d.moving_since IS NULL\n                   AND f.status <> 'deleted' AND f.next_run_at <= now()\n                   AND (f.leased_until IS NULL OR f.leased_until <= now())\n                 ORDER BY f.server_work DESC, f.next_run_at\n                 LIMIT 1 FOR UPDATE OF f SKIP LOCKED\n             )\n             UPDATE mail.mail_forwarders f SET leased_until = now() + make_interval(secs => $2)\n             FROM due WHERE f.id = due.id RETURNING f.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "82aa4500f8bb986a1c3a3ab79c0f4012524fa237f260281f09fc05227f68a4c4"
+}

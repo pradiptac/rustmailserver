@@ -7,7 +7,7 @@ stateDiagram-v2
   [*] --> pending: added
   pending --> verified: both resolvers see the proof
   pending --> deleted: deleted, or 30 days passed
-  verified --> active: on the mail server, both DKIM keys known
+  verified --> active: on its mail server, both DKIM keys known
   active --> deleting: deleted
   verified --> deleting: deleted
   deleting --> deleted: removed from the mail server
@@ -24,6 +24,23 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 - **Two resolvers** (Cloudflare and Google) must agree on a proof. They see the names of checked domains. If one fails, nothing is concluded and the last result stays. After 24 hours of failures `dns_ok` turns false.
 - **A proven claim to a name in use** does not expire while the proof is there.
 - **A suspended domain** is switched off on the mail server, also while its deletion waits. Before each call the state there is stored as unknown, so a lost answer leads to another call. See [08](08-stalwart-integration.md#behaviour-that-shapes-the-design).
+
+- **A result belongs to one server.** Every result is stored only if the domain is still on the same mail server with the same ID there. After a move, a late answer of the old server changes nothing; this also holds for mailboxes and forwarding addresses.
+
+### Choosing a mail server
+
+When the ownership is proven, any worker chooses the server in the same transaction that makes the domain `verified`. The worker of that server creates it there. The rows of all servers are locked meanwhile, so limits are exact with several workers.
+
+1. The server that an administrator chose (`PUT /domains/{id}/mail-node`), if it can take the domain.
+2. Otherwise, with a zone for permanent names, one with a public address: only there do domains get such a name.
+3. Otherwise the one that has most domains of this customer.
+4. Otherwise the one with the smallest load relative to its limits: domains, mailboxes or storage, whichever is closest to full.
+
+A server can take a domain if it is `active`, has room in all its limits, and its last three checks did not all fail. A server without limits always counts as empty, so set limits on all or none.
+
+- **No server has room:** the domain stays `pending` with `last_error` `no_server`, is tried again at least every 5 minutes, and does not expire while the proof is there. `domains.being_prepared` in the summary counts these. Their owners see `being_prepared` and nothing about servers.
+- **Limits count only here.** They do not stop new mailboxes in domains that are there already, because the customer has paid for them. Leave some room, and set a server to `maintenance` or `draining` to keep new domains away.
+- **A removed server** stays removed, even while it is still in the settings: it is not checked, gets no domain and is not shown.
 
 ## Permanent names (Phase 8)
 
@@ -82,6 +99,7 @@ A suspension is stored beside the status and survives a deletion that is taken b
 - **No job table.** Each change raises `revision`; the worker brings the mail server to the latest state and stores it as `applied_revision`. A job per change would need an order, and old jobs could undo newer decisions. PostgreSQL is the only record; the worker asks it for due rows.
 - **Lease, repetition and failures** are as for domains. After a failed call the worker waits 10 seconds, then ever longer, at most an hour, and never gives up. While the mail server is down, whoever has to be blocked is tried at least once a minute, so that nobody can send for an hour after an outage.
 - **Four loops:** one only for blocking, deleting and new passwords, two for all mailboxes, one for forwarding addresses and the comparison. So a suspension never waits behind an import. The other loops take rows in turn and do not prefer urgent ones: a customer that keeps asking for urgent work must not hold up everybody. The rows of an import start 0.2 seconds apart, so that single mailboxes of others get their turn.
+- **`password_missing`** in `last_error`: the mailbox is not on the mail server and there is no hash to create it with. That happens only after a repair by hand; a new password helps.
 - **Exchanging aliases:** if a new alias still belongs to another mailbox on the mail server, the worker first removes the ones that are no longer wanted. Two mailboxes that swap names thus do not wait for each other.
 - **A lost answer to a creation:** the account carries our marker until its first settings, so the next attempt finds it. If the mailbox was deleted meanwhile, the worker looks for such an account too and removes it.
 - **Passwords** are checked and hashed (Argon2id) by the API at once and never stored. The hash is removed from the platform database once the mail server has it. A mailbox opens only after a waiting new password is set; blocking does not wait for one.

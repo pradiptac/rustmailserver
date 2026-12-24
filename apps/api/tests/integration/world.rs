@@ -55,6 +55,20 @@ pub const WEBMAIL: &str = "https://webmail.brands.test";
 pub const BRANDS: &str = "brands.test";
 const TEMPLATE: &str = "resellermail_platform";
 
+/// Databases of tests that are over. The next test removes them, because all of
+/// them together would fill the memory of the test server.
+static FINISHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Database(String);
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        if let Ok(mut finished) = FINISHED.lock() {
+            finished.push(std::mem::take(&mut self.0));
+        }
+    }
+}
+
 /// Name of the mail node that the API of the tests is connected to.
 pub const NODE: &str = "node01";
 
@@ -270,6 +284,8 @@ pub struct World {
     pub signing_key: Vec<u8>,
     /// Address of this test's client. Random, so tests do not share limits.
     pub ip: IpAddr,
+    /// Last, so that the connections above are closed first.
+    _database: Database,
 }
 
 /// One tenant tree: a master, two resellers under it and their customers.
@@ -348,6 +364,15 @@ impl World {
         let admin = env("TEST_ADMIN_DATABASE_URL");
         let name = format!("test_{}", Uuid::new_v4().simple());
         let mut connection = sqlx::PgConnection::connect(&admin).await.unwrap();
+        let finished = std::mem::take(&mut *FINISHED.lock().unwrap());
+        for old in finished {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE {old} WITH (FORCE)"
+            )))
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        }
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "CREATE DATABASE {name} TEMPLATE {TEMPLATE}"
         )))
@@ -418,6 +443,7 @@ impl World {
             app,
             signing_key,
             ip: random_ip(),
+            _database: Database(name),
         }
     }
 
@@ -444,6 +470,7 @@ impl World {
             "subdomain",
             "move",
             "cancel-move",
+            "mail-node",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
