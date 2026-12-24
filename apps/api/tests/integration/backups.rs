@@ -583,7 +583,5 @@ async fn a_backup_from_the_future_is_refused() {
     }
     let state = json!({"timeline": "00000001", "log_archived_until": now,
         "next_backup_at": tomorrow});
-    says(&pool, state, job(&now, &now, &now))
-        .await
-        .unwrap();
+    says(&pool, state, job(&now, &now, &now)).await.unwrap();
 }
