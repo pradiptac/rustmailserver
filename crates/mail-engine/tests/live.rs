@@ -434,6 +434,59 @@ async fn domain_and_mailbox_lifecycle() {
     let mut listed = engine.list_accounts(&own).await.unwrap();
     listed.sort();
     assert_eq!(listed, [alice.clone(), bob.clone()]);
+    // What a comparison after a restore sees.
+    let all = engine.list_domains().await.unwrap();
+    assert!(all.contains(&domain), "{all:?}");
+    let new = engine.create_account(account("dora")).await.unwrap().value;
+    let various = AccountSettings {
+        display_name: None,
+        quota_bytes: 7 * MIB,
+        aliases: vec!["info".into(), "office".into()],
+        access: AccountAccess::Blocked,
+        allowed: AccountUses {
+            pop3: false,
+            sending: false,
+            ..AccountUses::ALL
+        },
+    };
+    for access in [
+        AccountAccess::Blocked,
+        AccountAccess::Refused,
+        AccountAccess::Full,
+    ] {
+        let wanted = AccountSettings {
+            access,
+            ..various.clone()
+        };
+        engine
+            .configure_account(&bob_account, &wanted)
+            .await
+            .unwrap();
+        let mut described = engine.describe_accounts(&own).await.unwrap();
+        described.sort_by(|a, b| a.account.address.cmp(&b.account.address));
+        let [first, second, third] = described.as_slice() else {
+            panic!("{described:?}");
+        };
+        let expected = EngineAccount {
+            account: alice_account.clone(),
+            owner_ref: None,
+            settings: settings.clone(),
+        };
+        assert_eq!(*first, expected);
+        let mut found = second.clone();
+        found.settings.aliases.sort();
+        assert_eq!((&found.account, found.owner_ref), (&bob_account, None));
+        assert_eq!(found.settings, wanted);
+        // One that never got its settings still says whom it was made for.
+        assert_eq!(third.account, new);
+        assert!(third.owner_ref.is_some());
+        assert_eq!(third.settings.access, AccountAccess::Refused);
+    }
+    engine.delete_account(&own, &new).await.unwrap();
+    engine
+        .configure_account(&bob_account, &settings)
+        .await
+        .unwrap();
     // An ID that now belongs to another address changes nothing.
     let reused = AccountRef {
         address: format!("carol@{domain_name}"),
@@ -756,6 +809,18 @@ async fn forwarding_address_lifecycle() {
         assert!(matches!(taken, Err(MailError::Conflict(_))), "{taken:?}");
     }
     engine.delete_forwarder(&id, Uuid::new_v4()).await.unwrap();
+    let all = engine.list_forwarders().await.unwrap();
+    let mut found = all.into_iter().find(|f| f.address == sales).unwrap();
+    found.destinations.sort();
+    let mut destinations = request.destinations.clone();
+    destinations.sort();
+    let expected = EngineForwarder {
+        id: id.clone(),
+        address: sales.clone(),
+        owner_ref: Some(request.owner_ref),
+        destinations,
+    };
+    assert_eq!(found, expected);
 
     // One message reaches both mailboxes and the outside address.
     send(&alice, PASSWORD, &sales, "forwarded".into()).unwrap();

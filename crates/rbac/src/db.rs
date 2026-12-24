@@ -118,6 +118,12 @@ impl Db {
         Ok(SystemTx(self.open("system", None, false).await?))
     }
 
+    /// See [`resellermail_database::recovery_needed`]. Without a scope: it names servers
+    /// only.
+    pub async fn recovery_needed(&self) -> Result<Vec<String>, sqlx::Error> {
+        resellermail_database::recovery_needed(&self.0).await
+    }
+
     /// The audit trail reads `app.api_key`, so no action with a key can forget
     /// to mention it.
     async fn open(

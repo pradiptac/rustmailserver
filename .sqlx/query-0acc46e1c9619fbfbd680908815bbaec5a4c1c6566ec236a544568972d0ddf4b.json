@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id,\n                 engine_id, engine_enabled, suspension_reason, suspension_rank)\n             SELECT $1, $2, $3, 'verified', now(), n.id, $5, $6,\n                 CASE WHEN NOT $6 THEN 'admin' END, CASE WHEN NOT $6 THEN 100::smallint END\n             FROM infrastructure.mail_nodes n WHERE n.name = $4 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0acc46e1c9619fbfbd680908815bbaec5a4c1c6566ec236a544568972d0ddf4b"
+}

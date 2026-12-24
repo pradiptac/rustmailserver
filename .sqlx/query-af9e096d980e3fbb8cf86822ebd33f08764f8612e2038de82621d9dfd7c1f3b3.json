@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM reseller.reseller_wallets w\n           WHERE balance_minor <> (SELECT coalesce(sum(credit_minor - debit_minor), 0)\n                                   FROM reseller.wallet_ledger l WHERE l.reseller_id = w.reseller_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "af9e096d980e3fbb8cf86822ebd33f08764f8612e2038de82621d9dfd7c1f3b3"
+}

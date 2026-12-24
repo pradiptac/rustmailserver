@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m SET\n                 engine_id = coalesce(a.id, m.engine_id),\n                 missing_since = CASE WHEN a.id IS NULL AND m.engine_id IS NOT NULL\n                                      THEN coalesce(m.missing_since, now()) END,\n                 revision = m.revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,\n                 failures = 0, last_error = NULL\n             FROM mail.mailboxes o JOIN mail.domains d ON d.id = o.domain_id\n             LEFT JOIN unnest($2::text[], $3::text[]) a(address, id)\n                 ON a.address = o.local_part || '@' || d.name\n             WHERE m.id = o.id AND o.domain_id = $1 AND o.status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83573b6719f3dfb406bed4891e515e2a2c0636a2ba45d13a93ca59b89aebfb1e"
+}

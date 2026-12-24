@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET\n                 mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),\n                 engine_id = $3, engine_enabled = $4, moving_since = NULL, next_run_at = now(),\n                 leased_until = NULL, failures = 0, last_error = NULL, mailboxes_compared_at = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83f77f76c166301c5613e3e3c6ef66e96add08a9e0fd117d4bcf919260a5fa63"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET purge_at = greatest(purge_at, now() + make_interval(days => $2)),\n             status = CASE WHEN status = 'purging' THEN 'active' ELSE status END\n         WHERE id = $1\n           AND (status = 'purging' OR purge_at < now() + make_interval(days => $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dc70d49747fc6035d6a525877be9cc31b5b1460017be0d5db09bd219aa0339a"
+}

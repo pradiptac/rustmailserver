@@ -4,6 +4,7 @@ pub mod app;
 mod error;
 mod extract;
 mod limits;
+mod recovery;
 mod routes;
 mod support;
 

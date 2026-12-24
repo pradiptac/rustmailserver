@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.server AS \"server!\", b.log_files_waiting AS \"waiting?\",\n                   coalesce(extract(epoch FROM b.log_archived_until), 0)::float8 AS \"log!\",\n                   coalesce(extract(epoch FROM (\n                       SELECT max(j.finished_at) FROM infrastructure.backup_jobs j\n                       WHERE j.server = e.server AND j.result = 'ok'\n                         AND j.kind IN ('full', 'differential', 'files'))), 0)::float8 AS \"backup!\",\n                   coalesce(extract(epoch FROM (\n                       SELECT max(j.finished_at) FROM infrastructure.backup_jobs j\n                       WHERE j.server = e.server AND j.result = 'ok'\n                         AND j.kind = 'test_restore')), 0)::float8 AS \"test_restore!\"\n               FROM (SELECT 'platform' AS server\n                     UNION ALL SELECT 'files'\n                     UNION ALL SELECT n.name FROM infrastructure.mail_nodes n\n                     WHERE n.status <> 'removed') e\n               LEFT JOIN infrastructure.backup_servers b USING (server)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "waiting?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "log_files_waiting"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "log!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "backup!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "test_restore!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "db8ba7b820010b8c2c3faba40d1bd74b09f2a2db37ab2c8ea59135c8f0ab1e5e"
+}

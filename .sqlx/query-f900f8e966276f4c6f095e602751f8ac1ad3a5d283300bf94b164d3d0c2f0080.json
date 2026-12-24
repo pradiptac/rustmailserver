@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves SET status = $2,\n                     ended_at = coalesce(ended_at, now()), held_since = NULL,\n                     opened_at = CASE WHEN $2 = 'finished' THEN coalesce(opened_at, now())\n                                      ELSE opened_at END,\n                     clean_at = CASE WHEN $2 = 'finished' THEN coalesce(clean_at, now()) END,\n                     cancel_reason = CASE WHEN $2 = 'cancelled'\n                                          THEN coalesce(cancel_reason, 'restored') END\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f900f8e966276f4c6f095e602751f8ac1ad3a5d283300bf94b164d3d0c2f0080"
+}

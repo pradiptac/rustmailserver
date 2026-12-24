@@ -35,6 +35,7 @@ resellermail-payments = { path = "crates/payments" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-mail-moves = { path = "crates/mail-moves" }
 resellermail-abuse = { path = "crates/abuse" }
+resellermail-recovery = { path = "crates/recovery" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 resellermail-move-worker = { path = "apps/move-worker" }

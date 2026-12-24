@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part, v.access AS \"access!\", v.state AS \"state!\"\n               FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id\n               WHERE m.domain_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "access!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "access"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4bd3351996129bd5bac9c5712a12ca51c74872e4aad8c3875d9b3efd79612e30"
+}

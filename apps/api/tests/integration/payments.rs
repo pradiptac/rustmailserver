@@ -10,7 +10,7 @@ use resellermail_billing::{
     requests::{ForSubscription, Purpose, ask, withdraw},
     wallet::{Entry, EntryKind, post},
 };
-use resellermail_payments::Lane;
+use resellermail_payments::{Difference, Lane, Missing};
 use resellermail_rbac::Db;
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime};
@@ -1601,4 +1601,82 @@ async fn notifications_are_erased_after_90_days() {
             .await
             .unwrap();
     assert_eq!(left, [None, Some(json!({"event": "x", "n": 1}))]);
+}
+
+// After a restore ------------------------------------------------------------------
+
+/// The platform has forgotten a day, Razorpay has not.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn payments_that_were_forgotten_are_found_and_credited_once() {
+    let s = shop().await;
+    let razorpay = &s.w.razorpay;
+    // Before: paid and known, and one of them is paid back later.
+    let (known, _) = s.paid(1_000_00).await;
+    let request = s.top_up(500_00).await;
+    let withdrawn = s.top_up(70_00).await;
+    let since = OffsetDateTime::now_utc();
+    // Forgotten: a payment, one with the wrong amount, one for nothing we know, and a
+    // refund. Many that failed are on the list too.
+    let paid = razorpay.pay(request);
+    let short = razorpay.pay_with(withdrawn, 1_00, "INR");
+    let refund = razorpay.refund_by_hand(&known, 200_00);
+    let foreign = "pay_somebodyelses1";
+    {
+        let mut books = razorpay.books.lock().unwrap();
+        let mut other = books.payments[&paid].clone();
+        other.order = "order_notours".into();
+        books.payments.insert(foreign.into(), other.clone());
+        other.status = "failed";
+        for number in 0..230 {
+            books
+                .payments
+                .insert(format!("pay_failed{number:08}"), other.clone());
+        }
+    }
+    let before = s.balance().await;
+    let worker = s.w.payment_worker();
+    let looked = worker.compare(since, false).await.unwrap();
+    assert_eq!(s.balance().await, before);
+    assert_eq!(stored(&s.w).await, 1);
+    let kinds = |found: &[Difference]| {
+        let mut all: Vec<(String, Missing)> =
+            found.iter().map(|d| (d.payment.clone(), d.what)).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let mut expected = vec![
+        (known.clone(), Missing::Refund),
+        (paid.clone(), Missing::Payment),
+        (short.clone(), Missing::Unknown),
+        (foreign.to_owned(), Missing::Unknown),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(kinds(&looked), expected, "{looked:#?}");
+
+    // The provider wants fewer calls; that is no reason to give up.
+    razorpay.next(
+        "GET /payments",
+        Fault::Status(StatusCode::TOO_MANY_REQUESTS),
+    );
+    let settled = worker.compare(since, true).await.unwrap();
+    assert_eq!(kinds(&settled), expected, "{settled:#?}");
+    s.w.work_on_payments().await;
+    assert_eq!(s.balance().await, before + 500_00 - 200_00);
+    assert_eq!(s.payment(&paid).await["outcome"], "applied");
+    let known_refund: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM billing.refunds WHERE provider_refund_id = $1")
+            .bind(&refund)
+            .fetch_one(&s.w.root)
+            .await
+            .unwrap();
+    assert_eq!(known_refund, 1);
+
+    // Again, and with the notification that comes late.
+    let event = razorpay.link_paid(request, &paid);
+    notify(&s.w, &event).await;
+    s.w.work_on_payments().await;
+    assert_eq!(worker.compare(since, true).await.unwrap(), []);
+    assert_eq!(s.balance().await, before + 500_00 - 200_00);
+    books_are_right(&s.w).await;
 }

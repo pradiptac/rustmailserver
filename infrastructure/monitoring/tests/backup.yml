@@ -1,0 +1,110 @@
+# promtool test rules infrastructure/monitoring/tests/backup.yml
+rule_files: [../rules/backup.yml]
+evaluation_interval: 1m
+# The clock of a test starts at 0, so everything old has a negative time here.
+tests:
+  - name: everything is fine
+    interval: 1m
+    input_series:
+      - { series: 'resellermail_backup_last_success_timestamp_seconds{server="platform"}', values: '0+0x2880' }
+      - { series: 'resellermail_backup_log_archived_timestamp_seconds{server="platform"}', values: '-60+60x2880' }
+      - { series: 'resellermail_backup_test_restore_timestamp_seconds{server="platform"}', values: '0+0x2880' }
+      - { series: 'resellermail_backup_failed{server="platform",kind="log_check"}', values: '0x2880' }
+      - { series: 'resellermail_backup_failed{server="platform",kind="test_restore"}', values: '0x2880' }
+      - { series: 'resellermail_backup_failed{server="platform",kind="full"}', values: '1x2880' }
+      - { series: 'resellermail_backup_log_files_waiting{server="platform"}', values: '3x2880' }
+      - { series: 'resellermail_backup_storage_used_ratio', values: '0.79x2880' }
+      - { series: 'resellermail_recovery_needed{job="billing-worker"}', values: '0x2880' }
+      - { series: 'resellermail_moves_held', values: '0x2880' }
+    alert_rule_test:
+      - { eval_time: 26h, alertname: BackupMissing }
+      - { eval_time: 26h, alertname: BackupLogLate }
+      - { eval_time: 26h, alertname: BackupLogPilesUp }
+      - { eval_time: 26h, alertname: BackupLogGap }
+      - { eval_time: 26h, alertname: BackupTestRestoreFailed }
+      - { eval_time: 47h, alertname: BackupTestRestoreMissing }
+      - { eval_time: 47h, alertname: BackupStorageFillsUp }
+      - { eval_time: 47h, alertname: RecoveryNotFinished }
+      - { eval_time: 47h, alertname: MovesHeld }
+  - name: a mail server without any backup, and one whose backups stopped
+    interval: 1m
+    input_series:
+      # Never: the real clock is far from 0, that of the test is not.
+      - { series: 'resellermail_backup_last_success_timestamp_seconds{server="node02"}', values: '-1700000000x60' }
+      - { series: 'resellermail_backup_test_restore_timestamp_seconds{server="node02"}', values: '-1700000000x3000' }
+      - { series: 'resellermail_backup_log_archived_timestamp_seconds{server="node02"}', values: '-1700000000x60' }
+      - { series: 'resellermail_backup_log_files_waiting{server="node01"}', values: '200x60' }
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: { severity: urgent, server: node02 }
+            exp_annotations:
+              summary: There is no good backup of node02 from the last 26 hours.
+              action: Look at the last lines of the log of its backup container, and whether the storage can be reached.
+      - eval_time: 3m
+        alertname: BackupLogLate
+        exp_alerts:
+          - exp_labels: { severity: urgent, server: node02 }
+            exp_annotations:
+              summary: The newest changes of node02 are not in the backup storage.
+              action: Check whether its backup container runs and can reach the storage. The database keeps the log until then and needs disk space for it.
+      - eval_time: 25h
+        alertname: BackupTestRestoreMissing
+        exp_alerts:
+          - exp_labels: { severity: important, server: node02 }
+            exp_annotations:
+              summary: "Nobody knows whether the backup of node02 works: the last good test restore is more than eight days old."
+              action: Start one by hand (see docs/09-backup-and-recovery.md) and look at why the weekly one does not run.
+      - eval_time: 3m
+        alertname: BackupLogPilesUp
+        exp_alerts:
+          - exp_labels: { severity: urgent, server: node01 }
+            exp_annotations:
+              summary: More than 2 GB of changes of node01 wait for the backup storage and fill the disk.
+              action: "Bring the storage back or make room on the disk. Never delete files of the database: it stops when the disk is full, and it stops for good when the log is gone."
+  - name: what a check found, and a restore
+    interval: 1m
+    input_series:
+      - { series: 'resellermail_backup_failed{server="node01",kind="log_check"}', values: '1x3000' }
+      - { series: 'resellermail_backup_failed{server="node01",kind="test_restore"}', values: '1x3000' }
+      - { series: 'resellermail_backup_storage_used_ratio', values: '0.85x3000' }
+      - { series: 'resellermail_recovery_needed{job="billing-worker"}', values: '1x3000' }
+      - { series: 'resellermail_recovery_needed{job="usage-worker"}', values: '0x3000' }
+      - { series: 'resellermail_moves_held', values: '2x3000' }
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: BackupLogGap
+        exp_alerts:
+          - exp_labels: { severity: urgent, server: node01, kind: log_check }
+            exp_annotations:
+              summary: A piece of the log of node01 is missing or could not be checked, so not every moment can be restored.
+              action: Make a full backup now (see docs/09-backup-and-recovery.md). Moments before it, after the gap, are lost.
+      - eval_time: 1m
+        alertname: BackupTestRestoreFailed
+        exp_alerts:
+          - exp_labels: { severity: urgent, server: node01, kind: test_restore }
+            exp_annotations:
+              summary: "The test restore of node01 failed: its backup may be useless."
+              action: Read the log of its backup container, then make a full backup and repeat the test.
+      - eval_time: 1m
+        alertname: RecoveryNotFinished
+        exp_alerts:
+          - exp_labels: { severity: urgent }
+            exp_annotations:
+              summary: A database went back in time, so the whole platform stands still.
+              action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
+      - eval_time: 61m
+        alertname: BackupStorageFillsUp
+        exp_alerts:
+          - exp_labels: { severity: important }
+            exp_annotations:
+              summary: The backup storage is 85% full.
+              action: Buy more storage. Older copies that the storage still keeps come on top of this figure.
+      - eval_time: 25h
+        alertname: MovesHeld
+        exp_alerts:
+          - exp_labels: { severity: important }
+            exp_annotations:
+              summary: Since a restore, 2 moves between mail servers wait for a decision, and nothing in these domains can be changed.
+              action: Decide for each with scripts/after-restore.sh, as its report says.

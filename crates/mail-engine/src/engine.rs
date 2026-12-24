@@ -158,6 +158,27 @@ pub struct ForwarderRequest {
     pub destinations: Vec<String>,
 }
 
+/// An account as the server has it. Only for the comparison after a restore.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineAccount {
+    pub account: AccountRef,
+    /// As long as the account was never configured.
+    pub owner_ref: Option<Uuid>,
+    /// The access is never [`AccountAccess::NoSending`]: that looks the same as a
+    /// forbidden [`AccountUses::sending`]. While the access is closed, `sending` is
+    /// always off. Masked addresses are left out of the aliases.
+    pub settings: AccountSettings,
+}
+
+/// A forwarding address as the server has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineForwarder {
+    pub id: EngineForwarderId,
+    pub address: String,
+    pub owner_ref: Option<Uuid>,
+    pub destinations: Vec<String>,
+}
+
 /// Operations the platform needs from a mail server.
 ///
 /// Every method is idempotent: repeating a call that already took effect
@@ -180,6 +201,8 @@ pub trait MailEngine: Send + Sync {
         request: CreateDomainRequest,
     ) -> Result<Provisioned<EngineDomain>, MailError>;
     async fn find_domain(&self, name: &str) -> Result<Option<EngineDomain>, MailError>;
+    /// All of them, also those that are not ours.
+    async fn list_domains(&self) -> Result<Vec<EngineDomain>, MailError>;
     /// Records the customer must publish, DKIM public keys included. Keys are
     /// generated shortly after creation, one after the other (Ed25519, then
     /// RSA), so the list is incomplete at first. Wait for both before showing
@@ -243,6 +266,8 @@ pub trait MailEngine: Send + Sync {
     ) -> Result<(), MailError>;
     /// Addresses of all accounts in a domain, without aliases.
     async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError>;
+    /// The same with everything that the platform decides about.
+    async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError>;
 
     /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside
@@ -251,6 +276,8 @@ pub trait MailEngine: Send + Sync {
         &self,
         request: ForwarderRequest,
     ) -> Result<EngineForwarderId, MailError>;
+    /// Those of all domains: the server cannot search by domain.
+    async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError>;
     /// Does nothing if the ID belongs to another owner by now.
     async fn delete_forwarder(
         &self,

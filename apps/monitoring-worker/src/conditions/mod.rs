@@ -2,6 +2,7 @@
 //! platform has a module here and an entry in [`all`].
 
 mod abuse;
+mod backups;
 mod billing;
 mod emails;
 mod mailboxes;
@@ -38,6 +39,7 @@ pub trait Conditions: Send + Sync {
 pub fn all() -> Vec<Box<dyn Conditions>> {
     vec![
         Box::new(abuse::Abuse),
+        Box::new(backups::Backups),
         Box::new(emails::Emails),
         Box::new(servers::Servers),
         Box::new(mailboxes::Mailboxes),

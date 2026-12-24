@@ -6,6 +6,7 @@
 
 mod abuse;
 mod api_keys;
+mod backups;
 mod brands;
 mod charging;
 mod conditions;
@@ -26,6 +27,7 @@ mod own_data;
 mod payments;
 mod plans;
 mod razorpay;
+mod recovery;
 mod renewals;
 mod sending;
 mod servers;

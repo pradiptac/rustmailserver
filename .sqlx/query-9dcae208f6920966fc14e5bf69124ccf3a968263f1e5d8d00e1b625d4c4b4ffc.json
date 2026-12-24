@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT server AS \"server!\", timeline AS \"timeline!\", restore_id, restored_to FROM (\n                   SELECT 'platform' AS server, infrastructure.own_timeline() AS timeline,\n                       infrastructure.own_restore_id() AS restore_id,\n                       nullif(current_setting('resellermail.restored_to', true), '')::timestamptz\n                           AS restored_to\n                   UNION ALL\n                   SELECT server, timeline, restore_id, restored_to\n                   FROM infrastructure.backup_servers WHERE server <> 'platform') s\n               WHERE server = ANY($1) ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "timeline!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "restore_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "restored_to",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9dcae208f6920966fc14e5bf69124ccf3a968263f1e5d8d00e1b625d4c4b4ffc"
+}

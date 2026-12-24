@@ -307,7 +307,8 @@ impl Worker {
         let idle = sqlx::query_scalar!(
             r#"SELECT NOT EXISTS (
                    SELECT 1 FROM infrastructure.mail_moves
-                   WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))
+                   WHERE held_since IS NULL
+                     AND (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))
                      AND (next_run_at <= now() + interval '10 minutes' OR failures > 0
                           OR status IN ('closing', 'redirecting'))) AS "idle!""#
         )
@@ -356,7 +357,7 @@ impl Worker {
             "UPDATE infrastructure.mail_moves m SET clean_at = now(), next_run_at = now()
              FROM mail.domains d
              WHERE d.id = m.domain_id AND m.status = 'opened' AND d.status = 'deleted'
-               AND m.clean_at > now()"
+               AND m.clean_at > now() AND m.held_since IS NULL"
         )
         .execute(tx.conn())
         .await?;
@@ -365,7 +366,8 @@ impl Worker {
             r#"
             WITH due AS (
                 SELECT id FROM infrastructure.mail_moves
-                WHERE (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))
+                WHERE held_since IS NULL
+                  AND (ended_at IS NULL OR (status = 'cancelled' AND clean_at IS NOT NULL))
                   AND next_run_at <= now() AND (leased_until IS NULL OR leased_until <= now())
                 -- First where people wait.
                 ORDER BY status IN ('closing', 'redirecting') DESC,

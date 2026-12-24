@@ -285,6 +285,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the backup containers did, newest first. */
+        get: operations["get_backup_jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The backups of every database, and since when and until when each could be
+         *     restored. Always one page. A server that never had a backup is here as well.
+         */
+        get: operations["get_backups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing-profiles/{id}": {
         parameters: {
             query?: never;
@@ -3934,6 +3971,75 @@ export interface components {
             /** @description The address it would be. */
             url?: string | null;
         };
+        BackupJob: {
+            /** @description Why it failed, in one word. */
+            error?: string | null;
+            /** Format: date-time */
+            finished_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["BackupKind"];
+            /** Format: date-time */
+            newest_restorable?: string | null;
+            /** Format: date-time */
+            oldest_restorable?: string | null;
+            result: components["schemas"]["BackupResult"];
+            server: string;
+            /** Format: date-time */
+            started_at: string;
+            /**
+             * Format: int64
+             * @description What it added to the storage.
+             */
+            stored_bytes?: number | null;
+        };
+        /** @enum {string} */
+        BackupKind: "full" | "differential" | "log_check" | "test_restore" | "files";
+        /** @enum {string} */
+        BackupResult: "ok" | "failed";
+        /** @description The database of the platform or of one mail server, and what could be restored of it. */
+        BackupServer: {
+            /** Format: date-time */
+            last_backup_at?: string | null;
+            /** @description The latest of each kind that has run. */
+            last_jobs: components["schemas"]["LastJob"][];
+            /**
+             * Format: date-time
+             * @description Everything up to here is in the storage. Never set for `files`.
+             */
+            log_archived_until?: string | null;
+            /** Format: int32 */
+            log_files_waiting?: number | null;
+            /** Format: date-time */
+            newest_restorable?: string | null;
+            /** Format: date-time */
+            next_backup_at?: string | null;
+            /** Format: date-time */
+            oldest_restorable?: string | null;
+            /**
+             * @description The database went back in time, and `after-restore` has not finished. Until then
+             *     nothing in the platform can be changed.
+             */
+            recovery_needed: boolean;
+            /**
+             * Format: date-time
+             * @description The last sign of life of its backup container. Empty: there has never been one,
+             *     so there is no backup.
+             */
+            reported_at?: string | null;
+            /**
+             * @description `platform`, the name of a mail server, or `files` for settings, certificates and
+             *     the data of the webmail.
+             */
+            server: string;
+            /**
+             * Format: int64
+             * @description Size of the storage that all servers share, if it is limited.
+             */
+            storage_bytes?: number | null;
+            /** Format: int64 */
+            stored_bytes?: number | null;
+        };
         BeginMfaSetup: {
             /** @description Needed to replace an existing second factor. */
             code?: string | null;
@@ -4796,6 +4902,14 @@ export interface components {
             /** @description Printed on the credit note. */
             reason: string;
         };
+        LastJob: {
+            /** @description Why it failed, in one word. */
+            error?: string | null;
+            /** Format: date-time */
+            finished_at: string;
+            kind: components["schemas"]["BackupKind"];
+            result: components["schemas"]["BackupResult"];
+        };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_AbuseCase: {
             data: {
@@ -4911,6 +5025,78 @@ export interface components {
                 /** Format: uuid */
                 resource_id: string;
                 resource_type: string;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_BackupJob: {
+            data: {
+                /** @description Why it failed, in one word. */
+                error?: string | null;
+                /** Format: date-time */
+                finished_at: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["BackupKind"];
+                /** Format: date-time */
+                newest_restorable?: string | null;
+                /** Format: date-time */
+                oldest_restorable?: string | null;
+                result: components["schemas"]["BackupResult"];
+                server: string;
+                /** Format: date-time */
+                started_at: string;
+                /**
+                 * Format: int64
+                 * @description What it added to the storage.
+                 */
+                stored_bytes?: number | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_BackupServer: {
+            data: {
+                /** Format: date-time */
+                last_backup_at?: string | null;
+                /** @description The latest of each kind that has run. */
+                last_jobs: components["schemas"]["LastJob"][];
+                /**
+                 * Format: date-time
+                 * @description Everything up to here is in the storage. Never set for `files`.
+                 */
+                log_archived_until?: string | null;
+                /** Format: int32 */
+                log_files_waiting?: number | null;
+                /** Format: date-time */
+                newest_restorable?: string | null;
+                /** Format: date-time */
+                next_backup_at?: string | null;
+                /** Format: date-time */
+                oldest_restorable?: string | null;
+                /**
+                 * @description The database went back in time, and `after-restore` has not finished. Until then
+                 *     nothing in the platform can be changed.
+                 */
+                recovery_needed: boolean;
+                /**
+                 * Format: date-time
+                 * @description The last sign of life of its backup container. Empty: there has never been one,
+                 *     so there is no backup.
+                 */
+                reported_at?: string | null;
+                /**
+                 * @description `platform`, the name of a mail server, or `files` for settings, certificates and
+                 *     the data of the webmail.
+                 */
+                server: string;
+                /**
+                 * Format: int64
+                 * @description Size of the storage that all servers share, if it is limited.
+                 */
+                storage_bytes?: number | null;
+                /** Format: int64 */
+                stored_bytes?: number | null;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -6591,7 +6777,7 @@ export interface components {
             count: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access" | "backups:read";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -7513,6 +7699,10 @@ export type AppPasswords = components['schemas']['AppPasswords'];
 export type AuditCategory = components['schemas']['AuditCategory'];
 export type AuditEntry = components['schemas']['AuditEntry'];
 export type Availability = components['schemas']['Availability'];
+export type BackupJob = components['schemas']['BackupJob'];
+export type BackupKind = components['schemas']['BackupKind'];
+export type BackupResult = components['schemas']['BackupResult'];
+export type BackupServer = components['schemas']['BackupServer'];
 export type BeginMfaSetup = components['schemas']['BeginMfaSetup'];
 export type BillingState = components['schemas']['BillingState'];
 export type BlocklistEntry = components['schemas']['BlocklistEntry'];
@@ -7596,10 +7786,13 @@ export type ImportResult = components['schemas']['ImportResult'];
 export type Interval = components['schemas']['Interval'];
 export type InviteUser = components['schemas']['InviteUser'];
 export type IssueCreditNote = components['schemas']['IssueCreditNote'];
+export type LastJob = components['schemas']['LastJob'];
 export type ListResponseAbuseCase = components['schemas']['ListResponse_AbuseCase'];
 export type ListResponseAlias = components['schemas']['ListResponse_Alias'];
 export type ListResponseApiKey = components['schemas']['ListResponse_ApiKey'];
 export type ListResponseAuditEntry = components['schemas']['ListResponse_AuditEntry'];
+export type ListResponseBackupJob = components['schemas']['ListResponse_BackupJob'];
+export type ListResponseBackupServer = components['schemas']['ListResponse_BackupServer'];
 export type ListResponseBlocklistEntry = components['schemas']['ListResponse_BlocklistEntry'];
 export type ListResponseCustomer = components['schemas']['ListResponse_Customer'];
 export type ListResponseDmarcDay = components['schemas']['ListResponse_DmarcDay'];
@@ -8460,6 +8653,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_SignIn"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_backup_jobs: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                kind?: components["schemas"]["BackupKind"];
+                limit?: number;
+                result?: components["schemas"]["BackupResult"];
+                /** @description `platform`, `files` or the name of a mail server. */
+                server?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_BackupJob"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_BackupServer"];
                 };
             };
             401: {

@@ -31,7 +31,7 @@ impl Watch {
         let mut tx = self.db.begin_system().await?;
         let overdue = sqlx::query_scalar!(
             "SELECT id FROM infrastructure.mail_moves
-             WHERE status = 'closing' AND closed_at < now() - make_interval(mins => $1)
+             WHERE status = 'closing' AND held_since IS NULL AND closed_at < now() - make_interval(mins => $1)
              ORDER BY closed_at LIMIT 1",
             CLOSED_MINUTES
         )
@@ -62,7 +62,7 @@ impl Watch {
         let stuck = sqlx::query!(
             r#"SELECT m.id, d.name FROM infrastructure.mail_moves m
                JOIN mail.domains d ON d.id = m.domain_id
-               WHERE m.status = 'redirecting' AND NOT EXISTS (
+               WHERE m.status = 'redirecting' AND m.held_since IS NULL AND NOT EXISTS (
                    SELECT 1 FROM infrastructure.move_worker w
                    WHERE w.instance IS NOT NULL
                      AND w.seen_at > now() - make_interval(secs => $1))

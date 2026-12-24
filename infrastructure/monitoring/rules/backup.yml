@@ -1,0 +1,66 @@
+# Backups, and the lock after a restore. A server that has never had a backup has the
+# time 0 and is found by the same rules.
+groups:
+  - name: backup
+    rules:
+      - alert: RecoveryNotFinished
+        expr: max(resellermail_recovery_needed) == 1
+        labels: { severity: urgent }
+        annotations:
+          summary: A database went back in time, so the whole platform stands still.
+          action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
+      - alert: BackupMissing
+        expr: time() - resellermail_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels: { severity: urgent }
+        annotations:
+          summary: "There is no good backup of {{ $labels.server }} from the last 26 hours."
+          action: "Look at the last lines of the log of its backup container, and whether the storage can be reached."
+      - alert: BackupLogLate
+        expr: time() - resellermail_backup_log_archived_timestamp_seconds > 15 * 60
+        for: 2m
+        labels: { severity: urgent }
+        annotations:
+          summary: "The newest changes of {{ $labels.server }} are not in the backup storage."
+          action: "Check whether its backup container runs and can reach the storage. The database keeps the log until then and needs disk space for it."
+      - alert: BackupLogPilesUp
+        # 16 MB each.
+        expr: resellermail_backup_log_files_waiting > 128
+        for: 2m
+        labels: { severity: urgent }
+        annotations:
+          summary: "More than 2 GB of changes of {{ $labels.server }} wait for the backup storage and fill the disk."
+          action: "Bring the storage back or make room on the disk. Never delete files of the database: it stops when the disk is full, and it stops for good when the log is gone."
+      - alert: BackupLogGap
+        expr: resellermail_backup_failed{kind="log_check"} == 1
+        labels: { severity: urgent }
+        annotations:
+          summary: "A piece of the log of {{ $labels.server }} is missing or could not be checked, so not every moment can be restored."
+          action: "Make a full backup now (see docs/09-backup-and-recovery.md). Moments before it, after the gap, are lost."
+      - alert: BackupTestRestoreFailed
+        expr: resellermail_backup_failed{kind="test_restore"} == 1
+        labels: { severity: urgent }
+        annotations:
+          summary: "The test restore of {{ $labels.server }} failed: its backup may be useless."
+          action: "Read the log of its backup container, then make a full backup and repeat the test."
+      - alert: BackupTestRestoreMissing
+        expr: time() - resellermail_backup_test_restore_timestamp_seconds > 8 * 24 * 3600
+        for: 1d
+        labels: { severity: important }
+        annotations:
+          summary: "Nobody knows whether the backup of {{ $labels.server }} works: the last good test restore is more than eight days old."
+          action: "Start one by hand (see docs/09-backup-and-recovery.md) and look at why the weekly one does not run."
+      - alert: BackupStorageFillsUp
+        expr: resellermail_backup_storage_used_ratio > 0.8
+        for: 1h
+        labels: { severity: important }
+        annotations:
+          summary: "The backup storage is {{ $value | humanizePercentage }} full."
+          action: "Buy more storage. Older copies that the storage still keeps come on top of this figure."
+      - alert: MovesHeld
+        expr: resellermail_moves_held > 0
+        for: 1d
+        labels: { severity: important }
+        annotations:
+          summary: "Since a restore, {{ $value }} moves between mail servers wait for a decision, and nothing in these domains can be changed."
+          action: "Decide for each with scripts/after-restore.sh, as its report says."

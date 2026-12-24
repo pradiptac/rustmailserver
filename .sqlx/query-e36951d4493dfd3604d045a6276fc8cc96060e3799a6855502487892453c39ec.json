@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET engine_id = $2, engine_enabled = $3,\n                 suspension_reason = CASE WHEN $4 THEN 'admin' ELSE suspension_reason END,\n                 suspension_rank = CASE WHEN $4 THEN $5 ELSE suspension_rank END,\n                 next_run_at = CASE WHEN status = 'deleting'\n                     THEN greatest(next_run_at, now() + make_interval(days => $6)) ELSE now() END,\n                 leased_until = NULL, failures = 0, last_error = NULL, mailboxes_compared_at = NULL\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "Bool",
+        "Int2",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e36951d4493dfd3604d045a6276fc8cc96060e3799a6855502487892453c39ec"
+}

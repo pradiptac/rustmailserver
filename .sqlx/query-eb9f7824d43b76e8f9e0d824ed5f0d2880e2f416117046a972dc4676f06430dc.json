@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains\n             SET moving_since = CASE WHEN status IN ('active', 'deleting')\n                                     THEN coalesce(moving_since, now()) END,\n                 -- No worker creates it anew where it is not.\n                 next_run_at = CASE WHEN status = 'verified' THEN now() + interval '100 years'\n                                    ELSE next_run_at END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb9f7824d43b76e8f9e0d824ed5f0d2880e2f416117046a972dc4676f06430dc"
+}

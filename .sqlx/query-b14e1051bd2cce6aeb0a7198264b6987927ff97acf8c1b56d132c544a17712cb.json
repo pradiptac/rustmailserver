@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, d.name FROM infrastructure.mail_moves m\n               JOIN mail.domains d ON d.id = m.domain_id\n               WHERE m.status = 'redirecting' AND NOT EXISTS (\n                   SELECT 1 FROM infrastructure.move_worker w\n                   WHERE w.instance IS NOT NULL\n                     AND w.seen_at > now() - make_interval(secs => $1))\n               ORDER BY m.id",
+  "query": "SELECT m.id, d.name FROM infrastructure.mail_moves m\n               JOIN mail.domains d ON d.id = m.domain_id\n               WHERE m.status = 'redirecting' AND m.held_since IS NULL AND NOT EXISTS (\n                   SELECT 1 FROM infrastructure.move_worker w\n                   WHERE w.instance IS NOT NULL\n                     AND w.seen_at > now() - make_interval(secs => $1))\n               ORDER BY m.id",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "9b030c0405b5752b674ad60122f06809f1c50d91b6056c02b075a5759b3600d9"
+  "hash": "b14e1051bd2cce6aeb0a7198264b6987927ff97acf8c1b56d132c544a17712cb"
 }

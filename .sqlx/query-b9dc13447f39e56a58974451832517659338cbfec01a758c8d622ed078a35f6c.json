@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH years AS (\n               SELECT DISTINCT extract(year FROM day - interval '3 months')::smallint AS year\n               FROM unnest(ARRAY[billing.today(), ($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date]) day\n           )\n           INSERT INTO billing.number_series AS s (kind, fiscal_year, last_number)\n           SELECT k.kind, y.year, $1\n           FROM unnest(ARRAY['invoice', 'credit_note', 'receipt_voucher', 'refund_voucher']) k(kind),\n                years y\n           ORDER BY 1, 2\n           ON CONFLICT (kind, fiscal_year) DO UPDATE SET last_number = s.last_number + $1\n           RETURNING kind, fiscal_year, last_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.number_series",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fiscal_year",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "billing.number_series",
+            "name": "fiscal_year"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.number_series",
+            "name": "last_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b9dc13447f39e56a58974451832517659338cbfec01a758c8d622ed078a35f6c"
+}

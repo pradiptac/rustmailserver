@@ -11,6 +11,7 @@ use reqwest::{RequestBuilder, StatusCode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use url::Url;
 use uuid::Uuid;
 
@@ -27,6 +28,10 @@ pub const RAZORPAY_API: &str = "https://api.razorpay.com/v1";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const REFUNDS_PER_PAGE: usize = 100;
 const MAX_PAGES: usize = 10;
+/// The documented maximum of both lists.
+const PER_PAGE: usize = 100;
+/// Of the payments since a restore: a million would take days.
+const MAX_LIST_PAGES: usize = 1_000;
 const MAX_MESSAGE: usize = 200;
 
 pub struct Razorpay {
@@ -100,6 +105,16 @@ struct RefundAnswer {
 #[derive(Deserialize)]
 struct Refunds {
     items: Vec<RefundAnswer>,
+}
+
+#[derive(Deserialize)]
+struct Page<T> {
+    items: Vec<T>,
+}
+
+#[derive(Deserialize)]
+struct RefundOf {
+    payment_id: String,
 }
 
 /// `null`, `[]` or a list, depending on the call.
@@ -288,6 +303,36 @@ impl Razorpay {
             .map_err(|_| ProviderError::Unclear("not the documented answer"))
     }
 
+    /// Everything of a list with a time. The order is not documented, so nothing relies
+    /// on it: `to` is fixed, and what comes twice does no harm.
+    async fn between<T: DeserializeOwned>(
+        &self,
+        list: &str,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<T>, ProviderError> {
+        let mut all = Vec::new();
+        for page in 0..MAX_LIST_PAGES {
+            let query = [
+                ("from", from.unix_timestamp().to_string()),
+                ("to", to.unix_timestamp().to_string()),
+                ("count", PER_PAGE.to_string()),
+                ("skip", (page * PER_PAGE).to_string()),
+            ];
+            let query = query
+                .each_ref()
+                .map(|(name, value)| (*name, value.as_str()));
+            let url = self.url(&[list], &query)?;
+            let answer: Page<T> = self.call(self.http.get(url)).await?;
+            let full = answer.items.len() >= PER_PAGE;
+            all.extend(answer.items);
+            if !full {
+                return Ok(all);
+            }
+        }
+        Err(ProviderError::Unclear("too many payments in this time"))
+    }
+
     async fn links(&self, filter: (&str, &str)) -> Result<Vec<Link>, ProviderError> {
         let url = self.url(&["payment_links", ""], &[filter])?;
         let links: Links = self.call(self.http.get(url)).await?;
@@ -377,6 +422,27 @@ impl PaymentProvider for Razorpay {
             return Err(ProviderError::Unclear("another payment than asked for"));
         }
         payment.try_into()
+    }
+
+    async fn payments_between(
+        &self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<Payment>, ProviderError> {
+        let found: Vec<PaymentAnswer> = self.between("payments", from, to).await?;
+        found.into_iter().map(Payment::try_from).collect()
+    }
+
+    async fn refunded_between(
+        &self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> Result<Vec<String>, ProviderError> {
+        let found: Vec<RefundOf> = self.between("refunds", from, to).await?;
+        found
+            .into_iter()
+            .map(|refund| known_id(refund.payment_id))
+            .collect()
     }
 
     async fn refund(&self, payment: &str, amount: i64, id: Uuid) -> Result<Refund, ProviderError> {

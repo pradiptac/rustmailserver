@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders SET on_server = NULL, engine_id = NULL,\n                 revision = revision + 1, next_run_at = now(), leased_until = NULL, failures = 0,\n                 last_error = NULL\n             WHERE domain_id = $1 AND status <> 'deleted'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8630fac31acf76a0629382bd1c2cdb3af52f31b507cfb82cdaf6a2dd47204450"
+}

@@ -143,6 +143,9 @@ actions! {
     MailMoveClosed = "mail_move.closed", "admin";
     MailMoveOpened = "mail_move.opened", "admin";
     MailMoveFinished = "mail_move.finished", "admin";
+    // After a database was restored. One entry for each thing that was set right.
+    RecoveryChanged = "recovery.changed", "admin";
+    RecoveryFinished = "recovery.finished", "admin";
 }
 
 pub struct Event<'a> {

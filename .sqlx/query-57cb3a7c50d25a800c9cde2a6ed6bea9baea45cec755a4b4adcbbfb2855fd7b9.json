@@ -1,0 +1,133 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.server AS \"server!\", b.reported_at AS \"reported_at?\", b.next_backup_at,\n                   b.log_archived_until, b.log_files_waiting, b.oldest_restorable,\n                   b.newest_restorable, b.stored_bytes, b.storage_bytes,\n                   (SELECT max(j.finished_at) FROM infrastructure.backup_jobs j\n                    WHERE j.server = e.server AND j.result = 'ok'\n                      AND j.kind IN ('full', 'differential', 'files')) AS last_backup_at,\n                   e.server = ANY (infrastructure.recovery_needed()) AS \"recovery_needed!\"\n               FROM (SELECT 1 AS place, 'platform' AS server\n                     UNION ALL SELECT 2, n.name FROM infrastructure.mail_nodes n\n                     WHERE n.status <> 'removed'\n                     UNION ALL SELECT 3, 'files') e\n               LEFT JOIN infrastructure.backup_servers b USING (server)\n               WHERE $1 ORDER BY e.place, e.server",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "reported_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "reported_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "next_backup_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "next_backup_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "log_archived_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "log_archived_until"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "log_files_waiting",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "log_files_waiting"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "oldest_restorable",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "oldest_restorable"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "newest_restorable",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "newest_restorable"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "stored_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "stored_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "storage_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.backup_servers",
+            "name": "storage_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_backup_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "recovery_needed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "57cb3a7c50d25a800c9cde2a6ed6bea9baea45cec755a4b4adcbbfb2855fd7b9"
+}

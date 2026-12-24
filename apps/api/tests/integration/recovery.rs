@@ -1,0 +1,1125 @@
+//! What `after-restore` does once the platform, a mail server or both have gone back in
+//! time. The changes in between are real: made through the API and by the workers.
+
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+use resellermail_mail_engine::{AccountAccess, EngineDomain, MailEngine, MailError};
+use resellermail_recovery::{
+    AfterRestore, Note, NoteKind, Options, Outcome, Place, Report, payments_due, store_payments,
+};
+use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    backups::report,
+    charging::books_are_right,
+    domains::{active, add, admin_of, id_of, platform, read, world},
+    internet::{Account, FakeEngine},
+    world::{Home, NODE, PASSWORD, Reply, World},
+};
+
+// Going back in time --------------------------------------------------------------
+
+/// All that a mail server keeps.
+struct ServerThen {
+    domains: BTreeMap<String, EngineDomain>,
+    accounts: BTreeMap<String, Account>,
+    forwarders: BTreeMap<String, (Uuid, Vec<String>)>,
+}
+
+impl ServerThen {
+    fn of(engine: &FakeEngine) -> Self {
+        Self {
+            domains: engine.domains.lock().unwrap().clone(),
+            accounts: engine.accounts.lock().unwrap().clone(),
+            forwarders: engine.forwarders.lock().unwrap().clone(),
+        }
+    }
+    fn text(&self) -> String {
+        format!(
+            "{:?} {:?} {:?}",
+            self.domains, self.accounts, self.forwarders
+        )
+    }
+    fn comes_back(self, engine: &FakeEngine) {
+        *engine.domains.lock().unwrap() = self.domains;
+        *engine.accounts.lock().unwrap() = self.accounts;
+        *engine.forwarders.lock().unwrap() = self.forwarders;
+    }
+}
+
+/// A copy of all tables, in the same database.
+struct PlatformThen {
+    tables: Vec<(String, String)>,
+}
+
+/// What belongs to the machine and not to the past.
+const OUTSIDE: &str = "('recovery_state', 'recoveries', 'recovery_steps', 'backup_servers', 'backup_jobs', '_sqlx_migrations')";
+
+async fn without_triggers(w: &World) -> PgConnection {
+    let mut connection = PgConnection::connect_with(&w.root.connect_options())
+        .await
+        .unwrap();
+    sqlx::raw_sql("SET session_replication_role = replica")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection
+}
+
+impl PlatformThen {
+    async fn of(w: &World) -> Self {
+        let sql = format!(
+            "SELECT format('%I.%I', n.nspname, c.relname),
+                 string_agg(quote_ident(a.attname), ', ') FILTER (WHERE a.attgenerated = '')
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+             WHERE c.relkind = 'r' AND NOT c.relispartition
+               AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'past')
+               AND c.relname NOT IN {OUTSIDE} GROUP BY 1"
+        );
+        let tables: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&w.root)
+            .await
+            .unwrap();
+        let mut db = without_triggers(w).await;
+        run(
+            &mut db,
+            "DROP SCHEMA IF EXISTS past CASCADE; CREATE SCHEMA past".into(),
+        )
+        .await;
+        for (table, columns) in &tables {
+            let copy = table.replace('.', "__");
+            run(
+                &mut db,
+                format!("CREATE TABLE past.{copy} AS SELECT {columns} FROM {table}"),
+            )
+            .await;
+        }
+        Self { tables }
+    }
+
+    async fn comes_back(&self, w: &World) {
+        let mut db = without_triggers(w).await;
+        for (table, columns) in &self.tables {
+            let copy = table.replace('.', "__");
+            run(
+                &mut db,
+                format!(
+                    "DELETE FROM {table}; INSERT INTO {table} ({columns})
+                     OVERRIDING SYSTEM VALUE SELECT {columns} FROM past.{copy}"
+                ),
+            )
+            .await;
+        }
+    }
+}
+
+async fn run(db: &mut PgConnection, sql: String) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone()))
+        .execute(db)
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error}"));
+}
+
+/// The backup container of a server speaks: all is well, or it was restored.
+async fn node_reports(w: &World, node: &str, restored: Option<OffsetDateTime>) {
+    let state = match restored {
+        None => json!({"timeline": "00000001"}),
+        Some(to) => json!({"timeline": "00000002", "restore_id": Uuid::now_v7(),
+            "restored_to": to.format(&time::format_description::well_known::Rfc3339).unwrap()}),
+    };
+    report(&w.root, node, state, Value::Null).await.unwrap();
+}
+
+async fn platform_was_restored(w: &World) {
+    w.sql(
+        "UPDATE infrastructure.recovery_state SET timeline = '0000000A' WHERE server = 'platform'",
+    )
+    .await;
+}
+
+// The routine ----------------------------------------------------------------------
+
+struct Went {
+    /// The last moment that came back.
+    since: OffsetDateTime,
+    engines: BTreeMap<String, Arc<dyn MailEngine>>,
+}
+
+impl Went {
+    fn back(w: &World, since: OffsetDateTime) -> Self {
+        let engine = Arc::clone(&w.engine) as Arc<dyn MailEngine>;
+        Self {
+            since,
+            engines: [(NODE.to_owned(), engine)].into(),
+        }
+    }
+
+    fn all(&self, w: &World) -> AfterRestore {
+        AfterRestore::new(w.auth.db().clone(), self.engines.clone())
+    }
+
+    fn options(&self, apply: bool) -> Options {
+        Options {
+            apply,
+            since: [("platform".to_owned(), self.since)].into(),
+            redirected: Some(BTreeMap::new()),
+            renumbered: self.engines.keys().cloned().collect(),
+            series_jump: 1000,
+        }
+    }
+
+    async fn run(&self, w: &World, apply: bool) -> (Outcome, Told) {
+        let mut told = Vec::new();
+        let outcome = self
+            .all(w)
+            .run(&self.options(apply), &mut |report: &Report| {
+                told.extend(report.notes.clone());
+            })
+            .await
+            .unwrap();
+        (outcome, Told(told))
+    }
+
+    /// To the end, with nothing to compare at the payment provider.
+    async fn finish(&self, w: &World) -> Told {
+        let (outcome, told) = self.run(w, true).await;
+        if let Outcome::Waits(missing) = outcome {
+            assert_eq!(missing, ["the comparison of the payments"]);
+            assert!(!w.auth.db().recovery_needed().await.unwrap().is_empty());
+            assert!(store_payments(w.auth.db(), &[]).await.unwrap());
+            assert_eq!(self.run(w, true).await.0, Outcome::Finished);
+        }
+        assert!(w.auth.db().recovery_needed().await.unwrap().is_empty());
+        assert_eq!(self.run(w, true).await.0, Outcome::Nothing);
+        told
+    }
+}
+
+#[derive(Debug)]
+struct Told(Vec<Note>);
+
+impl Told {
+    /// What was said about something.
+    #[track_caller]
+    fn about(&self, subject: &str, words: &str) -> NoteKind {
+        let found = self
+            .0
+            .iter()
+            .find(|note| note.text.contains(subject) && note.text.contains(words));
+        match found {
+            Some(note) => note.kind,
+            None => panic!("nothing about {subject} with `{words}` in {self:#?}"),
+        }
+    }
+}
+
+// The platform and its mail --------------------------------------------------------
+
+struct Lab {
+    w: World,
+    customer: Uuid,
+    /// Of the platform: the customer's session does not outlive a restore.
+    boss: String,
+    domain: String,
+}
+
+impl Lab {
+    /// A customer with example.com, ready to send.
+    async fn new() -> Self {
+        let (w, customer, token) = world().await;
+        node_reports(&w, NODE, None).await;
+        let boss = platform(&w).await;
+        let domain = active(&w, &token, "example.com").await;
+        for record in read(&w, &token, &domain).await["records"]
+            .as_array()
+            .unwrap()
+        {
+            w.internet.publish(record);
+        }
+        w.provision_later().await;
+        w.provision().await;
+        Self {
+            w,
+            customer,
+            boss,
+            domain,
+        }
+    }
+
+    async fn send(&self, method: &str, path: &str, body: Value) -> Reply {
+        let mut call = self
+            .w
+            .call(method, &format!("/api/v1{path}"))
+            .token(&self.boss);
+        if !body.is_null() {
+            call = call.json(body);
+        }
+        let reply = call.send().await;
+        assert!(reply.status.is_success(), "{method} {path}: {}", reply.body);
+        reply
+    }
+
+    async fn create(&self, name: &str) -> String {
+        let body = json!({"address": format!("{name}@example.com"), "password": PASSWORD});
+        id_of(self.send("POST", "/mailboxes", body).await.data())
+    }
+
+    async fn forward(&self, name: &str, to: &str) -> String {
+        let body = json!({"address": format!("{name}@example.com"), "destinations": [to]});
+        id_of(self.send("POST", "/forwarders", body).await.data())
+    }
+
+    async fn suspend(&self, id: &str) {
+        let path = format!("/mailboxes/{id}/suspend");
+        self.send("POST", &path, json!({"reason": "admin"})).await;
+    }
+    async fn lift(&self, id: &str) {
+        let path = format!("/mailboxes/{id}/restore");
+        self.send("POST", &path, Value::Null).await;
+    }
+    async fn delete(&self, id: &str) {
+        self.send("DELETE", &format!("/mailboxes/{id}"), Value::Null)
+            .await;
+    }
+    async fn destroy(&self, id: &str) {
+        self.send(
+            "DELETE",
+            &format!("/mailboxes/{id}?permanent=true"),
+            Value::Null,
+        )
+        .await;
+    }
+    async fn password(&self, id: &str, password: &str) {
+        let path = format!("/mailboxes/{id}/password");
+        self.send("POST", &path, json!({"password": password}))
+            .await;
+    }
+
+    async fn one<T>(&self, sql: &str) -> T
+    where
+        T: Send + Unpin + for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres>,
+    {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
+            .fetch_one(&self.w.root)
+            .await
+            .unwrap_or_else(|error| panic!("{sql}: {error}"))
+    }
+
+    /// Status, suspension and time until it is destroyed, as `active admin 7`.
+    async fn row(&self, name: &str) -> String {
+        self.one(&format!(
+            "SELECT concat_ws(' ', status, suspension_reason,
+                 CASE WHEN status <> 'deleted'
+                      THEN round(extract(epoch FROM purge_at - now()) / 86400) END)
+             FROM mail.mailboxes WHERE local_part = '{name}' ORDER BY status = 'deleted', id DESC
+             LIMIT 1"
+        ))
+        .await
+    }
+
+    fn access(&self, name: &str) -> Option<AccountAccess> {
+        self.w.engine.access(&format!("{name}@example.com"))
+    }
+    fn secret(&self, name: &str) -> String {
+        let found = self.w.engine.account(&format!("{name}@example.com"));
+        found.unwrap().password
+    }
+    fn forgets(&self) {
+        self.w.engine.calls.lock().unwrap().clear();
+    }
+    fn calls(&self, start: &str) -> Vec<String> {
+        let calls = self.w.engine.calls.lock().unwrap();
+        calls
+            .iter()
+            .filter(|call| call.starts_with(start))
+            .cloned()
+            .collect()
+    }
+    /// A server with these is not the same any more.
+    fn on_server(&self) -> String {
+        let then = ServerThen::of(&self.w.engine);
+        format!(
+            "{:?} {:?} {:?}",
+            then.domains, then.accounts, then.forwarders
+        )
+    }
+    async fn on_platform(&self) -> String {
+        self.one(
+            "SELECT concat(
+                 (SELECT string_agg(d::text, '|' ORDER BY id) FROM mail.domains d),
+                 (SELECT string_agg(m::text, '|' ORDER BY id) FROM mail.mailboxes m),
+                 (SELECT string_agg(f::text, '|' ORDER BY id) FROM mail.mail_forwarders f),
+                 (SELECT string_agg(a::text, '|' ORDER BY a::text) FROM mail.addresses a),
+                 (SELECT string_agg(s::text, '|' ORDER BY s::text) FROM billing.number_series s),
+                 (SELECT count(*) FROM identity.user_sessions WHERE revoked_at IS NULL),
+                 (SELECT count(*) FROM audit.audit_logs),
+                 (SELECT count(*) FROM infrastructure.recoveries))",
+        )
+        .await
+    }
+
+    /// The workers do all they want, also what is due within the week.
+    async fn work(&self) {
+        self.w.provision().await;
+        self.w.provision_later().await;
+        self.w
+            .sql("UPDATE mail.domains SET mailboxes_compared_at = NULL")
+            .await;
+        self.w.provision_later().await;
+    }
+}
+
+async fn now(w: &World) -> OffsetDateTime {
+    let now = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    now
+}
+
+/// The platform forgets a day in which much happened. The mail servers do not.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_platform_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in [
+        "anna", "ben", "carl", "dora", "eva", "gina", "hans", "ida", "jan", "kim",
+    ] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let sales = lab.forward("sales", "x@example.org").await;
+    let old = lab.forward("old", "x@example.org").await;
+    w.provision().await;
+    for name in ["gina", "ida"] {
+        lab.suspend(&ids[name]).await;
+    }
+    for name in ["carl", "hans", "jan"] {
+        lab.delete(&ids[name]).await;
+    }
+    w.provision().await;
+    let token = admin_of(w, lab.customer).await;
+    let claim = add(w, &token, "second.com")
+        .await
+        .expect(201)
+        .data()
+        .clone();
+    let gone = active(w, &token, "gone.com").await;
+    let closed = active(w, &token, "closed.com").await;
+    // Changes on their way to the server when the backup was made.
+    lab.password(&ids["eva"], "the password in the backup 1")
+        .await;
+    w.sql(
+        "UPDATE mail.mailboxes SET purge_at = now() + interval '1 hour' WHERE local_part = 'jan'",
+    )
+    .await;
+    let backup = PlatformThen::of(w).await;
+    let since = now(w).await;
+
+    // The day that will be lost.
+    w.provision().await;
+    lab.password(&ids["eva"], "a newer password, much newer")
+        .await;
+    lab.password(&ids["anna"], "another password of anna 2")
+        .await;
+    lab.send(
+        "PATCH",
+        &format!("/mailboxes/{}", ids["anna"]),
+        json!({"display_name": "Anna B."}),
+    )
+    .await;
+    lab.send(
+        "PUT",
+        &format!("/mailboxes/{}/aliases", ids["anna"]),
+        json!({"aliases": ["info"]}),
+    )
+    .await;
+    lab.suspend(&ids["ben"]).await;
+    lab.lift(&ids["carl"]).await;
+    lab.delete(&ids["dora"]).await;
+    lab.lift(&ids["ida"]).await;
+    lab.destroy(&ids["hans"]).await;
+    lab.destroy(&ids["kim"]).await;
+    lab.create("fred").await;
+    lab.forward("help", "h@example.org").await;
+    lab.send(
+        "PATCH",
+        &format!("/forwarders/{sales}"),
+        json!({"destinations": ["y@example.org"]}),
+    )
+    .await;
+    lab.send("DELETE", &format!("/forwarders/{old}"), Value::Null)
+        .await;
+    w.internet.publish(&claim["records"][0]);
+    let third = active(w, &token, "third.com").await;
+    lab.send("DELETE", &format!("/domains/{gone}"), Value::Null)
+        .await;
+    lab.send(
+        "POST",
+        &format!("/domains/{closed}/suspend"),
+        json!({"reason": "admin"}),
+    )
+    .await;
+    lab.work().await;
+    assert_eq!(lab.access("kim"), None);
+    // The platform suspended ida, and the server had her open; a suspension that never
+    // reached the server is not lost.
+    assert_eq!(lab.access("ida"), Some(AccountAccess::Full));
+
+    backup.comes_back(w).await;
+    platform_was_restored(w).await;
+    lab.forgets();
+    let went = Went::back(w, since);
+
+    // The report changes nothing.
+    let (before, server) = (lab.on_platform().await, lab.on_server());
+    let (outcome, said) = went.run(w, false).await;
+    assert_eq!(outcome, Outcome::Looked);
+    assert_eq!(lab.on_platform().await, before);
+    assert_eq!(lab.on_server(), server);
+    assert!(lab.calls("configure").is_empty());
+
+    let told = went.finish(w).await;
+    for note in &said.0 {
+        // The same, before and after.
+        let same = told.0.iter().any(|t| t.kind == note.kind);
+        assert!(same, "{note}");
+    }
+    assert_eq!(said.0.len(), told.0.len(), "{said:#?}\n{told:#?}");
+
+    // Suspended on either side: closed at once, before any worker.
+    for name in ["ben", "gina", "ida", "dora"] {
+        assert_ne!(lab.access(name), Some(AccountAccess::Full), "{name}");
+    }
+    assert_eq!(lab.row("ben").await, "active admin");
+    assert_eq!(told.about("ben@", "closed on node01"), NoteKind::Changed);
+    assert_eq!(told.about("ida@", "open on node01"), NoteKind::Changed);
+    // Taken back: it lives.
+    assert_eq!(lab.row("carl").await, "active");
+    told.about("carl@", "taken back");
+    // Destroyed: gone here too. Not yet: a week more.
+    assert_eq!(lab.row("hans").await, "deleted");
+    assert_eq!(lab.row("jan").await, "active 7");
+    // Permanently destroyed without a trace here: a person looks.
+    told.about("kim@", "is not on node01");
+    assert_eq!(lab.row("anna").await, "active");
+    told.about("anna@", "further name info");
+    told.about("eva@", "it is not sent");
+    told.about("fred@", "created on node01");
+    told.about("help@", "created on node01");
+    told.about("sales@", "y@example.org");
+    told.about("old@", "no longer on node01");
+    told.about("second.com", "proven after");
+    assert_eq!(told.about("third.com", "adopt third.com"), NoteKind::Decide);
+    told.about("gone.com", "no longer on node01");
+    told.about("closed.com", "switched off on node01");
+    // Nobody gets two notes for nothing.
+    let alone = |n: &&Note| n.text.starts_with("example.com");
+    assert_eq!(told.0.iter().filter(alone).count(), 0, "{told:#?}");
+
+    lab.forgets();
+    let mut server = ServerThen::of(&w.engine);
+    lab.work().await;
+    assert_eq!(lab.calls("delete"), Vec::<String>::new());
+    assert_eq!(lab.calls("password"), Vec::<String>::new());
+    // Finds the one that is there.
+    assert_eq!(lab.calls("create"), ["create second.com"]);
+    // Passwords as well. Only dora takes mail again: that she was to be deleted is lost.
+    let dora = server.accounts.get_mut("dora@example.com").unwrap();
+    dora.settings.access = AccountAccess::Blocked;
+    let server = server.text();
+    assert_eq!(lab.on_server(), server, "the workers changed the server");
+    let state: String = lab
+        .one("SELECT status FROM mail.domains WHERE name = 'second.com'")
+        .await;
+    assert_eq!(state, "active");
+    assert_eq!(w.engine.has("closed.com"), Some(false));
+    assert_eq!(
+        w.engine.forwarders.lock().unwrap()["sales@example.com"].1,
+        ["y@example.org"]
+    );
+    // Somebody lifts what was only in doubt.
+    let ben: String = lab
+        .one("SELECT id::text FROM mail.mailboxes WHERE local_part = 'ben'")
+        .await;
+    let boss = platform(w).await;
+    let path = format!("/api/v1/mailboxes/{ben}/restore");
+    w.call("POST", &path).token(&boss).send().await.expect(200);
+    w.provision().await;
+    assert_eq!(lab.access("ben"), Some(AccountAccess::Full));
+
+    // The lost domain goes back to its customer.
+    let server = lab.on_server();
+    let adopted = went
+        .all(w)
+        .adopt_domain("third.com", NODE, lab.customer)
+        .await
+        .unwrap();
+    assert_eq!((adopted.mailboxes, adopted.forwarders), (0, 0));
+    let same: String = lab
+        .one("SELECT id::text FROM mail.domains WHERE name = 'third.com'")
+        .await;
+    assert_eq!(same, third);
+    lab.forgets();
+    lab.work().await;
+    assert_eq!(lab.calls("create"), ["create third.com"]);
+    assert_eq!(lab.calls("delete"), Vec::<String>::new());
+    assert_eq!(lab.on_server(), server);
+    let entries: i64 = lab
+        .one("SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'recovery.%'")
+        .await;
+    assert!(entries > 15, "{entries}");
+}
+
+/// A mail server forgets a day. The platform does not.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mail_server_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl", "dora", "eva", "hans"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let old = lab.forward("old", "x@example.org").await;
+    w.provision().await;
+    lab.suspend(&ids["eva"]).await;
+    lab.delete(&ids["carl"]).await;
+    let token = admin_of(w, lab.customer).await;
+    let gone = active(w, &token, "gone.com").await;
+    let body = json!({"address": "zoe@gone.com", "password": PASSWORD});
+    let zoe = id_of(lab.send("POST", "/mailboxes", body).await.data());
+    w.provision().await;
+    let backup = ServerThen::of(&w.engine);
+    let since = now(w).await;
+
+    lab.password(&ids["anna"], "another password of anna 2")
+        .await;
+    lab.suspend(&ids["ben"]).await;
+    lab.lift(&ids["carl"]).await;
+    lab.lift(&ids["eva"]).await;
+    lab.destroy(&ids["dora"]).await;
+    lab.destroy(&ids["hans"]).await;
+    lab.create("fred").await;
+    let help = lab.forward("help", "h@example.org").await;
+    lab.send("DELETE", &format!("/forwarders/{old}"), Value::Null)
+        .await;
+    active(w, &token, "third.com").await;
+    lab.destroy(&zoe).await;
+    w.provision().await;
+    lab.send("DELETE", &format!("/domains/{gone}"), Value::Null)
+        .await;
+    lab.work().await;
+    // Somebody new has the address of hans.
+    lab.create("hans").await;
+    w.provision().await;
+    assert_eq!(w.engine.has("gone.com"), None);
+
+    let old_password = backup.accounts["anna@example.com"].password.clone();
+    backup.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let went = Went::back(w, since);
+    let (before, server) = (lab.on_platform().await, lab.on_server());
+    assert_eq!(went.run(w, false).await.0, Outcome::Looked);
+    assert_eq!(lab.on_platform().await, before);
+    assert_eq!(lab.on_server(), server);
+
+    // Without new numbers for IMAP nobody gets in.
+    let mut options = went.options(true);
+    options.renumbered.clear();
+    let outcome = went.all(w).run(&options, &mut |_| ()).await.unwrap();
+    assert_eq!(
+        outcome,
+        Outcome::Waits(vec!["new numbers for IMAP on node01".into()])
+    );
+    let told = went.finish(w).await;
+
+    // Suspended after the backup: closed at once.
+    assert_ne!(lab.access("ben"), Some(AccountAccess::Full));
+    told.about("ben@", "suspended, so closed");
+    assert_eq!(lab.secret("anna"), old_password);
+    assert_eq!(told.about("anna@", "the old one works"), NoteKind::Decide);
+    // Destroyed mailboxes that came back are closed, and go again in a week.
+    assert_eq!(lab.access("dora"), Some(AccountAccess::Refused));
+    assert_eq!(lab.row("dora").await, "active 7");
+    told.about("dora@", "came back");
+    told.about("fred@", "ITS MAIL IS LOST");
+    assert_eq!(told.about("hans@", "older mailbox"), NoteKind::Decide);
+    told.about("third.com", "new keys");
+    told.about("gone.com", "deleted again");
+    assert_eq!(w.engine.has("gone.com"), Some(false));
+    told.about("old@", "Deleted again");
+    told.about("zoe@gone.com", "came back");
+
+    lab.forgets();
+    // As the real one answers while the domain has a mailbox.
+    *w.engine.in_use.lock().unwrap() = true;
+    lab.work().await;
+    // Not a mailbox.
+    assert_eq!(lab.calls("delete "), ["delete old@example.com"]);
+    assert_eq!(lab.access("carl"), Some(AccountAccess::Full));
+    assert_eq!(lab.access("eva"), Some(AccountAccess::Full));
+    assert_eq!(lab.access("fred"), Some(AccountAccess::Full));
+    assert!(w.engine.account("dora@example.com").is_some());
+    // The one from before is still closed: nobody reads the mail of somebody else.
+    assert_ne!(lab.access("hans"), Some(AccountAccess::Full));
+    assert_eq!(w.engine.has("third.com"), Some(true));
+    assert_eq!(w.engine.has("gone.com"), Some(false));
+    let forwarders = w.engine.forwarders.lock().unwrap().clone();
+    assert!(
+        !forwarders.contains_key("old@example.com"),
+        "{forwarders:?}"
+    );
+    assert_eq!(forwarders["help@example.com"].0.to_string(), help);
+
+    // After the week they are gone for good.
+    assert!(w.engine.account("zoe@gone.com").is_some());
+    *w.engine.in_use.lock().unwrap() = false;
+    w.sql(
+        "UPDATE mail.mailboxes SET purge_at = now() WHERE purge_at IS NOT NULL AND status <> 'deleted'",
+    )
+    .await;
+    lab.work().await;
+    lab.work().await;
+    for address in ["dora@example.com", "zoe@gone.com"] {
+        assert!(w.engine.account(address).is_none(), "{address}");
+    }
+    assert_eq!(w.engine.has("gone.com"), None);
+    assert_eq!(lab.row("dora").await, "deleted");
+}
+
+/// Both forget, the server more than the platform, and the other way round.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn both_went_back_to_different_times() {
+    for server_first in [true, false] {
+        let lab = Lab::new().await;
+        let w = &lab.w;
+        let (anna, ben) = (lab.create("anna").await, lab.create("ben").await);
+        w.provision().await;
+        let mut platform_then = None;
+        let mut server_then = None;
+        let mut times = Vec::new();
+        for turn in [true, false] {
+            if turn == server_first {
+                server_then = Some(ServerThen::of(&w.engine));
+            } else {
+                platform_then = Some(PlatformThen::of(w).await);
+            }
+            times.push(now(w).await);
+            if turn {
+                lab.suspend(&ben).await;
+                lab.create("fred").await;
+                w.provision().await;
+            }
+        }
+        lab.delete(&anna).await;
+        w.provision().await;
+        platform_then.unwrap().comes_back(w).await;
+        server_then.unwrap().comes_back(&w.engine);
+        platform_was_restored(w).await;
+        let (server_time, platform_time) = if server_first {
+            (times[0], times[1])
+        } else {
+            (times[1], times[0])
+        };
+        node_reports(w, NODE, Some(server_time)).await;
+        let went = Went::back(w, platform_time);
+        let told = went.finish(w).await;
+        // Whoever knew about the suspension wins.
+        assert_ne!(lab.access("ben"), Some(AccountAccess::Full));
+        if server_first {
+            told.about("fred@", "ITS MAIL IS LOST");
+        } else {
+            told.about("fred@", "Taken over");
+        }
+        lab.forgets();
+        lab.work().await;
+        assert!(lab.calls("delete ").is_empty());
+        assert_eq!(lab.access("anna"), Some(AccountAccess::Full));
+        assert_eq!(lab.access("fred"), Some(AccountAccess::Full));
+        assert_ne!(lab.access("ben"), Some(AccountAccess::Full));
+        assert!(!lab.row("ben").await.ends_with("active"));
+    }
+}
+
+/// Killed at every call to the mail server, and begun again each time.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn killed_in_the_middle_it_goes_on() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = Vec::new();
+    for name in ["anna", "ben", "carl"] {
+        ids.push(lab.create(name).await);
+    }
+    let token = admin_of(w, lab.customer).await;
+    let gone = active(w, &token, "gone.com").await;
+    w.provision().await;
+    let backup = ServerThen::of(&w.engine);
+    let since = now(w).await;
+    for id in &ids[..2] {
+        lab.suspend(id).await;
+    }
+    lab.destroy(&ids[2]).await;
+    lab.send("DELETE", &format!("/domains/{gone}"), Value::Null)
+        .await;
+    lab.work().await;
+    backup.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let went = Went::back(w, since);
+    // Each change takes effect, and then the process dies.
+    let mut deaths = 0;
+    *w.engine.hangs.lock().unwrap() = true;
+    loop {
+        let run = tokio::time::timeout(Duration::from_millis(1500), went.run(w, true)).await;
+        if run.is_ok() {
+            break;
+        }
+        deaths += 1;
+        assert!(deaths < 10);
+        assert_eq!(w.auth.db().recovery_needed().await.unwrap(), [NODE]);
+    }
+    *w.engine.hangs.lock().unwrap() = false;
+    // Two suspended mailboxes, a destroyed one and a deleted domain are closed.
+    assert_eq!(deaths, 4);
+    assert!(w.auth.db().recovery_needed().await.unwrap().is_empty());
+    *w.engine.stale.lock().unwrap() = false;
+    assert_ne!(lab.access("anna"), Some(AccountAccess::Full));
+    assert_ne!(lab.access("ben"), Some(AccountAccess::Full));
+    assert_eq!(lab.row("carl").await, "active 7");
+    assert_eq!(w.engine.has("gone.com"), Some(false));
+    // Each step was stored once, and the state came last.
+    let steps: i64 = lab
+        .one("SELECT count(*) FROM infrastructure.recovery_steps")
+        .await;
+    let open: i64 = lab
+        .one("SELECT count(*) FROM infrastructure.recoveries WHERE finished_at IS NULL")
+        .await;
+    assert_eq!((steps, open), (5, 0));
+}
+
+/// A mail server that does not answer: nothing is known, so nothing is finished.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_is_away_keeps_everything_locked() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    lab.create("anna").await;
+    w.provision().await;
+    let since = now(w).await;
+    node_reports(w, NODE, Some(since)).await;
+    let went = Went::back(w, since);
+    *w.engine.fails.lock().unwrap() = Some(MailError::Unavailable("connection refused".into()));
+    assert!(
+        went.all(w)
+            .run(&went.options(true), &mut |_| ())
+            .await
+            .is_err()
+    );
+    assert_eq!(w.auth.db().recovery_needed().await.unwrap(), [NODE]);
+    *w.engine.fails.lock().unwrap() = None;
+    // An old report could hide another restore.
+    w.sql("UPDATE infrastructure.backup_servers SET reported_at = now() - interval '1 hour'")
+        .await;
+    let silent = went.all(w).run(&went.options(true), &mut |_| ()).await;
+    assert!(silent.unwrap_err().to_string().contains(NODE));
+    node_reports(w, NODE, Some(since)).await;
+    went.finish(w).await;
+}
+
+// The rest of the platform -----------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn numbers_sessions_and_emails_after_a_restore() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let token = w.sign_in(&admin).await;
+    w.sql(
+        "INSERT INTO billing.number_series (kind, fiscal_year, last_number)
+         SELECT 'invoice', extract(year FROM billing.today() - interval '3 months'), 41",
+    )
+    .await;
+    // Asks for a new password; the email waits.
+    w.post(
+        "/api/v1/auth/password/forgot",
+        json!({"email": admin.email}),
+    )
+    .send()
+    .await;
+    let since = now(w).await;
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("invoice", "42 to 1041");
+    let series: Vec<(String, i32)> =
+        sqlx::query_as("SELECT kind, last_number FROM billing.number_series ORDER BY 1")
+            .fetch_all(&w.root)
+            .await
+            .unwrap();
+    let expected = [
+        ("credit_note", 1000),
+        ("invoice", 1041),
+        ("receipt_voucher", 1000),
+        ("refund_voucher", 1000),
+    ];
+    assert_eq!(series, expected.map(|(kind, n)| (kind.to_owned(), n)));
+    w.get("/api/v1/backups")
+        .token(&token)
+        .send()
+        .await
+        .expect(401);
+    assert!(w.deliver().await.is_empty(), "an email went out again");
+    let kept: String = lab
+        .one("SELECT coalesce(string_agg(DISTINCT last_error, ','), 'none') FROM identity.outgoing_emails WHERE status = 'failed'")
+        .await;
+    assert_eq!(kept, "not_sent_after_restore");
+    let open: i64 = lab
+        .one("SELECT count(*) FROM identity.user_tokens WHERE used_at IS NULL AND purpose = 'password_reset'")
+        .await;
+    assert_eq!(open, 0);
+    told.about("disputes", "Razorpay");
+    w.login(&admin.email, PASSWORD).await.expect(200);
+    books_are_right(w).await;
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn payments_are_compared_only_after_the_routine_was_begun() {
+    let lab = Lab::new().await;
+    let db = lab.w.auth.db();
+    assert_eq!(payments_due(db).await.unwrap(), None);
+    let since = now(&lab.w).await;
+    platform_was_restored(&lab.w).await;
+    // Nobody has said how far it went back.
+    assert!(payments_due(db).await.is_err());
+    let went = Went::back(&lab.w, since);
+    let (outcome, _) = went.run(&lab.w, true).await;
+    assert!(matches!(outcome, Outcome::Waits(_)));
+    let due = payments_due(db).await.unwrap().unwrap();
+    assert!(due.begun && !due.done && due.since == since);
+    let note = Note {
+        kind: NoteKind::Check,
+        text: "one payment".into(),
+    };
+    assert!(
+        store_payments(db, std::slice::from_ref(&note))
+            .await
+            .unwrap()
+    );
+    // Once.
+    assert!(!store_payments(db, &[]).await.unwrap());
+    let (outcome, told) = went.run(&lab.w, true).await;
+    assert_eq!(outcome, Outcome::Finished);
+    assert!(told.0.contains(&note));
+}
+
+// Domains on two servers -------------------------------------------------------------
+
+const TARGET: &str = "node02";
+
+/// example.com with two mailboxes, and a second mail server that has its copy.
+async fn on_two() -> (Lab, Arc<FakeEngine>, Went) {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    lab.create("anna").await;
+    let ben = lab.create("ben").await;
+    lab.suspend(&ben).await;
+    lab.forward("sales", "x@example.org").await;
+    w.provision().await;
+    w.sql(
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname, status, ipv4)
+         VALUES (gen_random_uuid(), 'node02', 'mail2.test', 'active', '192.0.2.2')",
+    )
+    .await;
+    node_reports(w, TARGET, None).await;
+    let target: Arc<FakeEngine> = Arc::default();
+    ServerThen::of(&w.engine).comes_back(&target);
+    for account in target.accounts.lock().unwrap().values_mut() {
+        account.id = format!("t-{}", account.id);
+        account.settings.access = AccountAccess::Full;
+    }
+    let since = now(w).await;
+    let mut went = Went::back(w, since);
+    let engine = Arc::clone(&target) as Arc<dyn MailEngine>;
+    went.engines.insert(TARGET.into(), engine);
+    (lab, target, went)
+}
+
+async fn moving(lab: &Lab, status: &str) {
+    let sql = format!(
+        "INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id,
+             target_node_id, source_engine_id, target_engine_id, close_at, next_run_at, status,
+             closed_at, redirected_at, opened_at, clean_at)
+         SELECT gen_random_uuid(), d.id, d.customer_id, s.id, t.id, d.engine_id, d.engine_id,
+             now(), now(), '{status}',
+             CASE WHEN '{status}' <> 'copying' THEN now() END,
+             CASE WHEN '{status}' IN ('redirecting', 'opened') THEN now() END,
+             CASE WHEN '{status}' = 'opened' THEN now() END,
+             CASE WHEN '{status}' = 'opened' THEN now() - interval '1 day' END
+         FROM mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t
+         WHERE d.name = 'example.com' AND s.name = 'node01' AND t.name = 'node02'"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&lab.w.root)
+        .await
+        .unwrap();
+}
+
+/// The platform forgot that the domain moved. Its worker would create at the source what
+/// is missing there, and the move worker delete the copy at the target.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_domain_on_two_servers_waits_for_a_person() {
+    let (lab, target, went) = on_two().await;
+    let w = &lab.w;
+    // It works at the target; the source has only the old copy.
+    w.engine
+        .domains
+        .lock()
+        .unwrap()
+        .get_mut("example.com")
+        .unwrap()
+        .enabled = false;
+    platform_was_restored(w).await;
+    let told = went.finish(w).await;
+    assert_eq!(told.about("example.com", "settle"), NoteKind::Decide);
+    told.about("example.com", "node02 has the newer mail");
+    // Suspended is closed on both.
+    let closed = target.access("ben@example.com");
+    assert_ne!(closed, Some(AccountAccess::Full));
+
+    lab.forgets();
+    let (source, other) = (lab.on_server(), ServerThen::of(&target).accounts.len());
+    lab.work().await;
+    w.provision_on(TARGET, &target).await;
+    assert_eq!(lab.on_server(), source);
+    assert_eq!(target.accounts.lock().unwrap().len(), other);
+    let boss = platform(w).await;
+    let body = json!({"address": "new@example.com", "password": PASSWORD});
+    w.post("/api/v1/mailboxes", body.clone())
+        .token(&boss)
+        .send()
+        .await
+        .expect(409);
+
+    let all = went.all(w);
+    assert!(all.settle("example.com", Place::GoOn).await.is_err());
+    assert!(all.settle("other.com", Place::On(TARGET)).await.is_err());
+    all.settle("example.com", Place::On(TARGET)).await.unwrap();
+    assert!(all.settle("example.com", Place::On(NODE)).await.is_err());
+    let node: String = lab
+        .one("SELECT n.name FROM mail.domains d JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id")
+        .await;
+    assert_eq!(node, TARGET);
+    lab.forgets();
+    target.calls.lock().unwrap().clear();
+    lab.work().await;
+    w.provision_on(TARGET, &target).await;
+    assert!(lab.calls("delete").is_empty() && lab.calls("create").is_empty());
+    let calls = target.calls.lock().unwrap().clone();
+    assert!(!calls.iter().any(|c| c.starts_with("delete")), "{calls:?}");
+    assert!(target.account("anna@example.com").is_some());
+    assert_eq!(target.has("example.com"), Some(true));
+    // Works again.
+    w.post("/api/v1/mailboxes", body)
+        .token(&boss)
+        .send()
+        .await
+        .expect(202);
+    w.provision_on(TARGET, &target).await;
+    assert!(target.account("new@example.com").is_some());
+}
+
+/// Whatever state a move was in, nothing deletes a copy.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_open_move_is_held() {
+    for (status, on) in [
+        ("copying", NODE),
+        ("closing", NODE),
+        ("redirecting", TARGET),
+        ("opened", TARGET),
+    ] {
+        let (lab, target, went) = on_two().await;
+        let w = &lab.w;
+        if status == "opened" {
+            w.sql("UPDATE mail.domains SET mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02')").await;
+        }
+        moving(&lab, status).await;
+        if ["closing", "redirecting"].contains(&status) {
+            w.sql("UPDATE mail.domains SET moving_since = now()").await;
+        }
+        platform_was_restored(w).await;
+        let told = went.finish(w).await;
+        told.about("example.com", "is held");
+        // No worker finds anything to do.
+        let servers = crate::two_servers::Servers::new(Arc::clone(&w.engine));
+        let pace = resellermail_mail_moves::Pace {
+            slice: Duration::from_secs(60),
+            heartbeat: Duration::from_secs(45),
+            mailboxes: 1,
+        };
+        w.sql("UPDATE infrastructure.mail_moves SET next_run_at = now(), closed_at = closed_at - interval '1 day', leased_until = NULL").await;
+        let worker = w.move_worker(&servers, pace);
+        assert!(!worker.run_once().await.unwrap(), "{status}");
+        assert!(worker.is_idle().await.unwrap(), "{status}");
+        assert!(!w.move_watch().cancel_once().await.unwrap(), "{status}");
+        let boss = platform(w).await;
+        let id: String = lab
+            .one("SELECT id::text FROM infrastructure.mail_moves")
+            .await;
+        let path = format!("/api/v1/mail-moves/{id}/cancel");
+        w.call("POST", &path).token(&boss).send().await.expect(409);
+
+        went.all(w)
+            .settle("example.com", Place::On(on))
+            .await
+            .unwrap();
+        let after: String = lab
+            .one("SELECT status FROM infrastructure.mail_moves")
+            .await;
+        let expected = if on == TARGET {
+            "finished"
+        } else {
+            "cancelled"
+        };
+        assert_eq!(after, expected, "{status}");
+        lab.work().await;
+        w.provision_on(TARGET, &target).await;
+        assert!(!worker.run_once().await.unwrap(), "{status}");
+        for engine in [&w.engine, &target] {
+            assert_eq!(engine.accounts.lock().unwrap().len(), 2, "{status}");
+        }
+        // Only one of them takes mail.
+        let takes = |engine: &FakeEngine| engine.has("example.com") == Some(true);
+        assert_eq!(
+            (takes(&w.engine), takes(&target)),
+            (on == NODE, on == TARGET),
+            "{status}"
+        );
+    }
+}
+
+/// Neither of its servers went back: the move goes on.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_held_move_can_go_on() {
+    let (lab, _, went) = on_two().await;
+    moving(&lab, "copying").await;
+    platform_was_restored(&lab.w).await;
+    went.finish(&lab.w).await;
+    let held = "SELECT held_since IS NOT NULL FROM infrastructure.mail_moves";
+    assert!(lab.one::<bool>(held).await);
+    let all = went.all(&lab.w);
+    // The domain is on both servers, so it is not only the move that waits.
+    all.settle("example.com", Place::GoOn).await.unwrap_err();
+    assert!(lab.one::<bool>(held).await);
+}

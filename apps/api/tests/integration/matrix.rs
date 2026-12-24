@@ -233,6 +233,8 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/mail-names", Permission),
         ("GET /api/v1/service-alerts", Permission),
         ("GET /api/v1/monitoring/figures", Permission),
+        ("GET /api/v1/backups", Permission),
+        ("GET /api/v1/backup-jobs", Permission),
         ("GET /api/v1/mail-nodes", Permission),
         (
             "GET /api/v1/mail-nodes/{id}",
@@ -1737,6 +1739,7 @@ const PLATFORM_BRANDS: &str = "branding:manage on the platform";
 const SUPER: &[&str] = &[
     "abuse:read",
     "abuse:manage",
+    "backups:read",
     "users:read",
     "users:manage",
     "users:support",

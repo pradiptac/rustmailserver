@@ -1,10 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT status, close_at, customer_id FROM infrastructure.mail_moves\n         WHERE id = $1 AND $2 FOR UPDATE",
+  "query": "SELECT held_since IS NOT NULL AS \"held!\", status, close_at, customer_id\n         FROM infrastructure.mail_moves WHERE id = $1 AND $2 FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -15,7 +21,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "close_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -26,7 +32,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "customer_id",
         "type_info": "Uuid",
         "origin": {
@@ -44,10 +50,11 @@
       ]
     },
     "nullable": [
+      null,
       false,
       false,
       false
     ]
   },
-  "hash": "cfa71888f99c25054c73f3219ae070229239fb3c081c71d946b694a3146952ff"
+  "hash": "3b4c543b6791fd2cfb76cc80827d9106f25b981abf5895fa66e565e5fe51784b"
 }

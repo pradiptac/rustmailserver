@@ -1,6 +1,8 @@
 //! Process lifecycle shared by the API and the workers: logging, dependency
 //! health checks, graceful shutdown.
 
+mod recovery;
+
 use std::{
     collections::BTreeMap,
     fmt::Display,
@@ -13,12 +15,15 @@ use std::{
 use anyhow::Context;
 use axum::{Router, extract::State, routing::get};
 use resellermail_api_common::health::{self, Checks, HealthCheck, HealthStatus};
-use resellermail_config::{Environment, MailSettings, Settings};
-use resellermail_database::PgPool;
+pub use resellermail_config::Settings;
+use resellermail_config::{Environment, MailSettings};
+pub use resellermail_database::PgPool;
 use resellermail_metrics::{Gauges, Job};
 use secrecy::ExposeSecret;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
+
+pub use recovery::{Recovery, guarded};
 
 pub fn init_logging(environment: Environment) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
@@ -163,6 +168,8 @@ pub async fn serve(settings: &Settings, router: Router, checks: Checks) -> anyho
     Ok(())
 }
 
+/// Cheap, and a mail server that went back in time is noticed soon.
+const COMPARE_EVERY: Duration = Duration::from_secs(5);
 const AFTER_ERROR: Duration = Duration::from_secs(10);
 
 /// A job loop: repeats `step` while it finds something to do. Never ends. `name` stands
@@ -230,8 +237,20 @@ impl<F> Parts<F> {
     }
 }
 
+/// Entry point of a command that a person runs and that ends. It works also while the
+/// workers are locked after a restore.
+pub async fn run_command(
+    work: impl AsyncFnOnce(&Settings, PgPool) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let settings = Settings::load()?;
+    init_logging(settings.environment);
+    let pool = resellermail_database::connect_lazy(&settings.database.url, 4)?;
+    work(&settings, pool).await
+}
+
 /// Entry point of a background worker. `start` builds the job loop, which is
-/// dropped at an await point on shutdown: jobs must survive that.
+/// dropped at an await point on shutdown: jobs must survive that. It does not run
+/// after a database was restored, until `after-restore` has finished.
 pub async fn run_worker<F>(
     name: &'static str,
     start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<Parts<F>>,
@@ -267,15 +286,22 @@ where
     let settings = Settings::load()?;
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
-    let pool = database_pool(&settings)?;
-    let parts = start(&settings, pool.clone())?;
-    let mut checks = base_checks(pool, redis_client(&settings)?);
+    // The checks and the comparison must work while the jobs get no connection.
+    let own_pool = resellermail_database::connect_lazy(&settings.database.url, 2)?;
+    let recovery = Recovery::default();
+    let pool = resellermail_database::connect_lazy_for_jobs(
+        &settings.database.url,
+        settings.database.max_connections,
+    )?;
+    let parts = start(&settings, pool)?;
+    let mut checks = base_checks(own_pool.clone(), redis_client(&settings)?);
+    checks.push(Box::new(recovery.clone()));
     checks.extend(parts.checks);
     let checks = Arc::new(checks);
     let router = health::router(Arc::clone(&checks)).merge(parts.routes);
     tokio::select! {
         served = serve(&settings, router, checks) => served,
-        stopped = parts.jobs => stopped,
+        stopped = guarded(&recovery, &own_pool, COMPARE_EVERY, parts.jobs) => stopped,
     }
 }
 

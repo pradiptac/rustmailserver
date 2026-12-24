@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_moves SET held_since = NULL, next_run_at = now()\n                     WHERE domain_id = $1 AND held_since IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d9d32a8ec313cb43daed6bf8957d260d43cededc9ddcded1303753ee2a38546"
+}

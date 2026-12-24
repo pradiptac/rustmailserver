@@ -33,6 +33,7 @@ resellermail-monitoring.workspace = true
 resellermail-nodes.workspace = true
 resellermail-payments.workspace = true
 resellermail-rbac.workspace = true
+resellermail-recovery.workspace = true
 resellermail-runtime.workspace = true
 resellermail-tenants.workspace = true
 resellermail-users.workspace = true

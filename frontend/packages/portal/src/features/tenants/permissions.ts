@@ -17,6 +17,7 @@ export const PERMISSIONS: Record<Permission, string> = {
   "mail-nodes:read": "See mail servers and their state",
   "mail-nodes:manage": "Set up mail servers and move domains between them",
   "mail-queue:manage": "See and manage waiting messages",
+  "backups:read": "See backups and what can be restored",
   "billing:read": "See prices, subscriptions, payments and invoices",
   "billing:manage": "Order and change subscriptions",
   "plans:manage": "Set prices",

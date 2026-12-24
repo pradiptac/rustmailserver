@@ -58,6 +58,7 @@ text_enum!(Permission {
     AbuseRead = "abuse:read",
     AbuseManage = "abuse:manage",
     SupportAccess = "support:access",
+    BackupsRead = "backups:read",
 });
 
 /// Where someone who only looks may use a permission.
@@ -108,7 +109,8 @@ impl Permission {
             | Self::ApiKeysManage
             // Also names the address in emails to customers.
             | Self::BrandingManage
-            | Self::SupportAccess => false,
+            | Self::SupportAccess
+            | Self::BackupsRead => false,
         }
     }
 
@@ -139,7 +141,8 @@ impl Permission {
             | Self::BrandingManage
             // Cases name what a reseller found out. The state of a mailbox says enough.
             | Self::AbuseRead
-            | Self::AbuseManage => ForSupport::Never,
+            | Self::AbuseManage
+            | Self::BackupsRead => ForSupport::Never,
         }
     }
 
