@@ -3431,6 +3431,7 @@ dependencies = [
  "resellermail-billing",
  "resellermail-crypto",
  "resellermail-documents-pdf",
+ "resellermail-mail-moves",
  "resellermail-payments",
  "resellermail-rbac",
  "resellermail-runtime",

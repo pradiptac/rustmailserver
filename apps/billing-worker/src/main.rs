@@ -1,13 +1,15 @@
 //! Billing worker: renews subscriptions, blocks those that stay unpaid,
 //! writes the PDF files of documents, compares the wallets with their ledgers,
-//! and collects and returns money online.
+//! and collects and returns money online. Because it always runs, it also opens
+//! domains again whose move has died.
 
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use resellermail_billing::{emails::Emails, work::Worker};
-use resellermail_billing_worker::{BooksCheck, collect, work};
+use resellermail_billing_worker::{BooksCheck, collect, watch_moves, work};
 use resellermail_crypto::Sealer;
+use resellermail_mail_moves::Watch;
 use resellermail_payments::Razorpay;
 use resellermail_rbac::Db;
 
@@ -42,12 +44,14 @@ async fn main() -> anyhow::Result<()> {
                 None => std::future::pending().await,
             }
         };
+        let watch = Watch::new(Db::new(pool.clone()), sealer()?, settings.portals()?);
         let worker = Worker::new(Db::new(pool), Emails::new(sealer()?, settings.portals()?));
         let check = Box::new(BooksCheck(worker.clone()));
         let jobs = async move {
             tokio::select! {
                 ended = work(worker, IDLE) => ended,
                 ended = payments => ended,
+                ended = watch_moves(watch) => ended,
             }
         };
         Ok((jobs, vec![check as _]))

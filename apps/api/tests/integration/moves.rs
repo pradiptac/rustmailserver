@@ -1415,6 +1415,49 @@ async fn after_the_redirection_it_only_goes_forward() {
     lab.check().await;
 }
 
+/// The move worker dies while people are locked out, and nobody starts it again.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_domain_opens_again_although_the_worker_is_gone() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "closing").await;
+    lab.provision().await;
+    let open = || lab.servers.people(SOURCE, ANNA, |_| {}).is_some();
+    assert!(!open());
+    drop(worker);
+    let watch = lab.w.move_watch();
+    assert!(!watch.cancel_once().await.unwrap(), "not yet");
+    lab.w
+        .sql(
+            "UPDATE infrastructure.mail_moves SET closed_at = now() - interval '61 minutes',
+                 leased_until = now() + interval '3 minutes'",
+        )
+        .await;
+    assert!(watch.cancel_once().await.unwrap());
+    assert!(!watch.cancel_once().await.unwrap());
+    assert_eq!(lab.reason().await.as_deref(), Some("took_too_long"));
+    lab.provision().await;
+    assert!(open());
+    let told = lab.told().await;
+    assert!(told.last().unwrap().0.contains("example.com"), "{told:?}");
+    // Its next start removes the copy.
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "removed").await;
+    lab.all_is_on(SOURCE).await;
+
+    // After the redirection nobody else can help, and nothing is cancelled.
+    lab.plan().await;
+    lab.until(&worker, "redirecting").await;
+    lab.w
+        .sql("UPDATE infrastructure.mail_moves SET closed_at = now() - interval '9 hours'")
+        .await;
+    assert!(!watch.cancel_once().await.unwrap());
+    watch.report().await.unwrap();
+    assert_eq!(lab.status().await, "redirecting");
+}
+
 /// A worker of the old server that began before the move and answers after it.
 #[tokio::test]
 #[ignore = "needs services"]

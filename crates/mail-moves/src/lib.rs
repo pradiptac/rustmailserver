@@ -9,10 +9,12 @@ mod change;
 mod emails;
 mod plan;
 mod view;
+mod watch;
 mod work;
 
 pub use plan::{Drain, Drained, Left, NewMove};
 pub use view::{Compared, ItemKind, Move, MoveDetail, MoveFilter, MoveItemView, MoveStatus};
+pub use watch::Watch;
 pub use work::{Pace, Worker};
 
 use std::sync::Arc;

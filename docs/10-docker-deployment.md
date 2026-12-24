@@ -23,7 +23,7 @@
 docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves up move-worker
 ```
 
-It ends by itself when no move needs it within the next ten minutes. With `--wait` it keeps running, for example while a server is emptied. A move shows `waits_for_worker` if it is needed and does not run. Start it once after its settings changed: the API plans moves only between servers that it has reported.
+It ends by itself when no move needs it within the next ten minutes. With `--wait` it keeps running, for example while a server is emptied. A move shows `waits_for_worker` if it is needed and does not run. If it dies while a domain is closed, start it again at once. The billing worker opens the domain after an hour, but not once the domain was redirected: then "nobody can sign in to this domain until the move worker is started" is in its log. Start it once after its settings changed: the API plans moves only between servers that it has reported.
 
 | Setting | Meaning |
 |---|---|

@@ -16,6 +16,7 @@ resellermail-api-common.workspace = true
 resellermail-billing.workspace = true
 resellermail-crypto.workspace = true
 resellermail-documents-pdf.workspace = true
+resellermail-mail-moves.workspace = true
 resellermail-payments.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
