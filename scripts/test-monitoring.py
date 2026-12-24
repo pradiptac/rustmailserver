@@ -118,7 +118,8 @@ def settings(**more):
 
 
 def sign_in_after(outage):
-    """The API notices only with its next request that Redis was away."""
+    """The API notices only with its next request that Redis was away, also by another
+    test before this one."""
     try:
         sign_in(f"monitoring-{outage}-{RUN}@platform.test")
     except SystemExit:
@@ -272,9 +273,9 @@ if before:
 settings(ALERT_EMAIL_TO=TO, ALERT_EMAIL_FROM="monitoring@platform.test", ALERT_EMAIL_HOST="mailpit:1025",
          ALERT_EMAIL_TLS="none", ALERT_TELEGRAM_TOKEN=TOKEN, ALERT_TELEGRAM_CHAT=CHAT, ALERT_TELEGRAM_API=outside,
          ALERT_WATCHDOG_URL=f"{outside}/watchdog-{RUN}", ALERT_GROUP_WAIT="10s", ALERT_GROUP_INTERVAL="15s")
-sign_in(f"monitoring-{RUN}@platform.test")
 customer = reseller = None
 try:
+    sign_in_after("tests")
     until("the watchdog calls", lambda: watchdog, 90)
     reseller = call("POST", "/resellers", {"kind": "reseller", "name": f"Monitoring {RUN}"}, 201)["id"]
     if len(NODES) == 2:
@@ -292,7 +293,7 @@ finally:
     while undo:
         undo.pop()()
     settings()
-    sign_in_after("test")
+    sign_in_after("end")
     if customer:
         clean(customer)
     if reseller:
