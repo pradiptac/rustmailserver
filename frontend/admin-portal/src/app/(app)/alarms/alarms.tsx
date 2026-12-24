@@ -29,7 +29,7 @@ function History() {
   const severity = filters.choice("severity", SEVERITY);
   const list = useList("/api/v1/service-alerts", { state: "over", severity, name }, { refresh: () => 60_000 });
   return (
-    <Screen title="Over" section>
+    <Screen title="Past alarms" section>
       <FilterBar>
         <SelectFilter filters={filters} name="severity" label="Severity" options={SEVERITY.map((value) => [value, SEVERITIES[value][1]])} />
         <div>

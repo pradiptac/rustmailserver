@@ -12,7 +12,7 @@ import path from "node:path";
 import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
-import { manyServers, setZone, sql, ZONE } from "./servers.mjs";
+import { FIGURES, manyServers, setZone, sql, ZONE } from "./servers.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
@@ -669,24 +669,6 @@ async function several({ nodes, domains, moves }) {
     ["48-queue-without-key", `/mail-queue?node=${nodes.testold}`], ["49-status", "/status"],
   ] : []) await shots(name, address);
 }
-
-/** Values as Prometheus would give them: a gap in the first line, one figure that failed, one that was not measured. */
-const FIGURES = {
-  available: true, range: "24h", from: new Date(Math.floor(Date.now() / 900_000 - 95) * 900_000).toISOString(), step_seconds: 900,
-  figures: [
-    ["mail_queue", "messages", ["node01", "testold"]], ["mail_delivered", "messages_per_hour", ["node01", "testold"]],
-    ["mail_refused", "messages_per_hour", ["node01"]], ["mail_sign_ins_failed", "attempts_per_hour", []], ["cpu", "percent", ["dev"]],
-    ["memory", "percent", ["dev"]], ["disk", "percent", ["dev"]], ["database_connections", "percent", ["platform", "node01", "testold"]],
-    ["api_requests", "requests_per_minute", [null]], ["api_errors", "requests_per_minute", null],
-  ].map(([name, unit, lines], place) => ({
-    name, unit,
-    lines: lines?.map((line, index) => ({
-      name: line,
-      values: Array.from({ length: 96 }, (_, at) =>
-        place === 0 && index === 0 && at > 40 && at < 52 ? null : Math.round(200 + 120 * Math.sin(at / 9 + place) + 40 * Math.cos(at / 2)) / 8 + index * 9 + 7),
-    })) ?? null,
-  })),
-};
 
 async function watching() {
   const world = manyServers();

@@ -79,7 +79,7 @@ export function Monitoring() {
   return (
     <>
       <PageHeader title="Monitoring" hint="How the platform and its servers are doing. All times are those of your browser.">
-        <Period />
+        {figures.data?.available !== false && <Period />}
       </PageHeader>
       {figures.data?.available === false && <MonitoringOff />}
       <Screen title="Out of order now" section actions={<Link href="/alarms" className="link text-sm">All alarms</Link>}>

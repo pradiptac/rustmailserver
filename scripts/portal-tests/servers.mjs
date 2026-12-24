@@ -227,3 +227,21 @@ export function manyServers() {
     moves: rows(`SELECT split_part(d.name, '.', 1), m.id FROM infrastructure.mail_moves m JOIN mail.domains d ON d.id = m.domain_id WHERE m.id IN (${moves})`),
   };
 }
+
+/** Values as Prometheus would give them: a gap in the first line, one figure that failed, one that was not measured. */
+export const FIGURES = {
+  available: true, range: "24h", from: new Date(Math.floor(Date.now() / 900_000 - 95) * 900_000).toISOString(), step_seconds: 900,
+  figures: [
+    ["mail_queue", "messages", ["node01", "testold"]], ["mail_delivered", "messages_per_hour", ["node01", "testold"]],
+    ["mail_refused", "messages_per_hour", ["node01"]], ["mail_sign_ins_failed", "attempts_per_hour", []], ["cpu", "percent", ["dev"]],
+    ["memory", "percent", ["dev"]], ["disk", "percent", ["dev"]], ["database_connections", "percent", ["platform", "node01", "testold"]],
+    ["api_requests", "requests_per_minute", [null]], ["api_errors", "requests_per_minute", null],
+  ].map(([name, unit, lines], place) => ({
+    name, unit,
+    lines: lines?.map((line, index) => ({
+      name: line,
+      values: Array.from({ length: 96 }, (_, at) =>
+        place === 0 && index === 0 && at > 40 && at < 52 ? null : Math.round(200 + 120 * Math.sin(at / 9 + place) + 40 * Math.cos(at / 2)) / 8 + index * 9 + 7),
+    })) ?? null,
+  })),
+};

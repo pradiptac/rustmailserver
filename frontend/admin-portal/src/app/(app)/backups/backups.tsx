@@ -145,14 +145,14 @@ function Jobs({ servers }: { servers: string[] }) {
 }
 function took(from: string, to: string) {
   const seconds = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
-  return seconds < 120 ? `${number(seconds)} s` : `${number(Math.round(seconds / 60))} min`;
+  return seconds < 120 ? `${number(seconds)}\u00a0s` : `${number(Math.round(seconds / 60))}\u00a0min`;
 }
 
 export function Backups() {
   const read = useApi("/api/v1/backups", {}, () => 60_000);
   return (
     <>
-      <PageHeader title="Backups" hint="Whether the databases can be brought back, and to which moment. The backups are in a storage outside of the machines." />
+      <PageHeader title="Backups" hint="Whether the databases can be brought back, and to which moment." />
       <Loaded from={read}>
         {(servers) => {
           const databases = servers.filter(({ server }) => server !== FILES).map(({ server }) => server);
