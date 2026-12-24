@@ -279,18 +279,15 @@ impl StalwartMover {
         if domain.enable == enabled {
             return Ok(());
         }
-        if !enabled && self.redirected().await? {
-            return Err(conflict("the source already passes mail on to the target"));
-        }
         self.target
             .engine
             .set_domain_enabled(&self.owned(&domain), enabled)
             .await
     }
 
-    pub(super) async fn redirect_(&self) -> Result<(), MailError> {
+    pub(super) async fn redirect_(&self, refused: bool) -> Result<(), MailError> {
         let target = self.target_domain().await?.ok_or(MailError::NotFound)?;
-        if !target.enable {
+        if !target.enable && !refused {
             return Err(conflict("the target does not accept the domain yet"));
         }
         self.check_routes().await?;

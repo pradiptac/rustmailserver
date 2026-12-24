@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(domain_id)\n                   AS \"changed!\"\n               FROM infrastructure.mail_moves WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "changed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ecc4a547426b8cc85d7f358e3828afd1657d652e17ee47b983f0ba2125214477"
+}

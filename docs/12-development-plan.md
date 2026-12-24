@@ -16,7 +16,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 7 are approved. Phase 8 is being planned.
+**Status:** Phases 0 to 7 are approved. Phase 8 is in its final check.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -25,6 +25,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 6:** `python3 scripts/test-billing.py` shows on the running environment that an unpaid customer keeps its mail for 7 days, is then blocked, and after payment finds the mail of the time in between; that a payment lifts no suspension for abuse; and that a killed worker charges once. Money under parallel requests and repeated notifications are covered by the integration tests, with a simulated Razorpay. **Still unproven:** everything against the real Razorpay, which needs test keys.
 
 **Phase 7:** the tests of the portals open every menu entry for every kind of person and walk through the main actions, see [14](14-portals.md). Online payment is shown in the browser with a simulated Razorpay only.
+
+**Phase 8:** `python3 scripts/test-nodes.py` lets domains on two servers write to each other with valid SPF and DKIM. `scripts/test-moves.sh` moves domains between two servers with the real move worker, which it kills at every kind of call, and compares every message afterwards. **Still unproven:** the zone of the permanent names at the real Cloudflare, real certificates and addresses, large mailboxes, and how long a move takes over a real network.
 
 ## Notes for later phases
 
@@ -37,7 +39,9 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 6 | **Open:** an accountant confirms vouchers for wallet money, service code and rounding, before the first real invoice |
 | 9 | Limit forwarded mail, which the sending limits do not cover, and decide whether to rewrite its sender |
 | 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
-| 8 | Each mail node needs its own public name in "Set up a mail program", which now has one for all |
+| 8 | **Open:** choose the neutral domain for the permanent names before the first customer. It can practically never be changed. Check how many DNS entries the plan at Cloudflare allows: one or two per domain |
+| 8 | **Open:** the first real move with a mailbox of several GB: note its time, and look at the junk folder of the new server afterwards |
+| 9 | Processor, memory and disk of the mail servers. Until then storage is what the mailboxes use, against the capacity that was entered |
 | 9 | Audit entries name the kind of thing they are about, not always its name; lists of resellers with tens of thousands of customers may be slow |
 | 10 | Wildcard certificate, Traefik and the addresses of the brands on a real server |
 | 9 | Alerts for the readiness check `wallet_ledger` and for a Razorpay key that is refused |

@@ -7,7 +7,7 @@
       "name": "UNLICENSED",
       "identifier": "UNLICENSED"
     },
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "paths": {
     "/api/v1/aliases": {
@@ -11529,6 +11529,13 @@
                 ],
                 "description": "Where it stands, for people."
               },
+              "shows_secrets": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "`true`: two checks in a row saw the password hash of our own account, so\nevery key that may read accounts reads all hashes. Critical: a move was cut\noff, and starting the move worker once ends it. Absent: not known, for\nexample because our key lacks the right to look."
+              },
               "state": {
                 "$ref": "#/components/schemas/MailNodeState"
               },
@@ -16694,6 +16701,13 @@
                   ],
                   "description": "Where it stands, for people."
                 },
+                "shows_secrets": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "`true`: two checks in a row saw the password hash of our own account, so\nevery key that may read accounts reads all hashes. Critical: a move was cut\noff, and starting the move worker once ends it. Absent: not known, for\nexample because our key lacks the right to look."
+                },
                 "state": {
                   "$ref": "#/components/schemas/MailNodeState"
                 },
@@ -18588,6 +18602,13 @@
             ],
             "description": "Where it stands, for people."
           },
+          "shows_secrets": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: two checks in a row saw the password hash of our own account, so\nevery key that may read accounts reads all hashes. Critical: a move was cut\noff, and starting the move worker once ends it. Absent: not known, for\nexample because our key lacks the right to look."
+          },
           "state": {
             "$ref": "#/components/schemas/MailNodeState"
           },
@@ -18659,7 +18680,8 @@
           "down",
           "unknown",
           "maintenance",
-          "new"
+          "new",
+          "shows_secrets"
         ],
         "properties": {
           "down": {
@@ -18674,6 +18696,11 @@
           "new": {
             "type": "integer",
             "description": "Wait for a person to put them to use.",
+            "minimum": 0
+          },
+          "shows_secrets": {
+            "type": "integer",
+            "description": "Show password hashes, whatever their status is: critical, see\n`shows_secrets` of `/mail-nodes`.",
             "minimum": 0
           },
           "unknown": {

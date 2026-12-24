@@ -714,3 +714,73 @@ async fn a_further_mail_server_waits_for_a_person() {
         assert_eq!(found, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
     }
 }
+
+/// Of the alarm about password hashes, the oldest first.
+async fn alarms(w: &World) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT action || ' ' || (detail->>'name') || ' ' || category FROM audit.audit_logs
+         WHERE action LIKE 'mail_node.%_secrets' AND reseller_id IS NULL AND customer_id IS NULL
+         ORDER BY id",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_that_goes_on_showing_password_hashes_is_an_alarm() {
+    let w = World::new().await;
+    let token = admin(&w).await;
+    let id = w.check_node().await;
+    let count = async || {
+        let reply = w.get("/api/v1/summary").token(&token).send().await;
+        reply.expect(200).data()["mail_nodes"]["shows_secrets"].clone()
+    };
+    let answers = |answers: Vec<Result<bool, MailError>>| {
+        *w.queue.secrets.lock().unwrap() = answers;
+    };
+    let next = async || {
+        age(&w, 30).await;
+        w.check_node().await;
+        shown(&w, &token, id).await["shows_secrets"].clone()
+    };
+    assert_eq!(shown(&w, &token, id).await["shows_secrets"], false);
+
+    // A move reads hashes at the moment of the check: masked at the next look.
+    answers(vec![Ok(true), Ok(true), Ok(false)]);
+    assert_eq!(next().await, false);
+    assert_eq!(next().await, false);
+    // Once is no alarm yet, also if it happens again later.
+    answers(vec![Ok(true)]);
+    assert_eq!(next().await, false);
+    answers(vec![]);
+    assert_eq!(next().await, false);
+    answers(vec![Ok(true)]);
+    assert_eq!(next().await, false);
+    assert_eq!((count().await, alarms(&w).await), (json!(0), vec![]));
+
+    assert_eq!(next().await, true);
+    assert_eq!(next().await, true);
+    assert_eq!(count().await, 1);
+    // It does not end because nobody can look.
+    *w.queue.fails.lock().unwrap() = Some(unavailable());
+    assert_eq!(next().await, true);
+    *w.queue.fails.lock().unwrap() = None;
+    answers(vec![Err(MailError::Forbidden("no".into()))]);
+    assert_eq!(next().await, true);
+    let on = "mail_node.shows_secrets node01 security";
+    assert_eq!(alarms(&w).await, [on]);
+
+    answers(vec![]);
+    assert_eq!(next().await, false);
+    assert_eq!(count().await, 0);
+    let off = "mail_node.masks_secrets node01 security";
+    assert_eq!(alarms(&w).await, [on, off]);
+
+    // A key without the right: unknown, and the server is up all the same.
+    answers(vec![Err(MailError::Forbidden("no".into()))]);
+    assert_eq!(next().await, Value::Null);
+    assert_eq!(shown(&w, &token, id).await["state"], "up");
+    assert_eq!(alarms(&w).await.len(), 2);
+}

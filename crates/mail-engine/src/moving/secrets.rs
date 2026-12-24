@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{MailError, client::JmapClient};
 
-pub(super) const MASK: &str = "****";
+pub(crate) const MASK: &str = "****";
 
 const ATTEMPTS: u32 = 5;
 const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 1000 });

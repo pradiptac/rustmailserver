@@ -2737,6 +2737,13 @@ export interface components {
                 queue_available: boolean;
                 /** @description Where it stands, for people. */
                 region?: string | null;
+                /**
+                 * @description `true`: two checks in a row saw the password hash of our own account, so
+                 *     every key that may read accounts reads all hashes. Critical: a move was cut
+                 *     off, and starting the move worker once ends it. Absent: not known, for
+                 *     example because our key lacks the right to look.
+                 */
+                shows_secrets?: boolean | null;
                 state: components["schemas"]["MailNodeState"];
                 status: components["schemas"]["MailNodeStatus"];
                 /**
@@ -4652,6 +4659,13 @@ export interface components {
                 queue_available: boolean;
                 /** @description Where it stands, for people. */
                 region?: string | null;
+                /**
+                 * @description `true`: two checks in a row saw the password hash of our own account, so
+                 *     every key that may read accounts reads all hashes. Critical: a move was cut
+                 *     off, and starting the move worker once ends it. Absent: not known, for
+                 *     example because our key lacks the right to look.
+                 */
+                shows_secrets?: boolean | null;
                 state: components["schemas"]["MailNodeState"];
                 status: components["schemas"]["MailNodeStatus"];
                 /**
@@ -5437,6 +5451,13 @@ export interface components {
             queue_available: boolean;
             /** @description Where it stands, for people. */
             region?: string | null;
+            /**
+             * @description `true`: two checks in a row saw the password hash of our own account, so
+             *     every key that may read accounts reads all hashes. Critical: a move was cut
+             *     off, and starting the move worker once ends it. Absent: not known, for
+             *     example because our key lacks the right to look.
+             */
+            shows_secrets?: boolean | null;
             state: components["schemas"]["MailNodeState"];
             status: components["schemas"]["MailNodeStatus"];
             /**
@@ -5477,6 +5498,11 @@ export interface components {
             maintenance: number;
             /** @description Wait for a person to put them to use. */
             new: number;
+            /**
+             * @description Show password hashes, whatever their status is: critical, see
+             *     `shows_secrets` of `/mail-nodes`.
+             */
+            shows_secrets: number;
             /** @description Not checked lately. */
             unknown: number;
             up: number;

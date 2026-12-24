@@ -16,8 +16,11 @@ flowchart LR
   API -->|customer's token, one request| CF[Cloudflare]
   W -->|billing worker only| RP[Razorpay]
   RP -->|signed notifications| API
+  W -->|own DNS zone| CF
   W -->|JMAP, private network| S1[Stalwart node 01]
   W -->|JMAP, private network| S2[Stalwart node 02]
+  M[Move worker, normally off] -->|moves a domain| S1 & S2
+  B[Webmail] --> G[Gateway: HAProxy] --> S1 & S2
   S1 --> D1[(stalwart_mail_node01)]
   S2 --> D2[(stalwart_mail_node02)]
   U[Mail users] -->|SMTP, IMAP, JMAP| S1 & S2
@@ -27,19 +30,22 @@ flowchart LR
 
 | Decision | Reason |
 |---|---|
-| Modular monolith plus five worker binaries | One schema and one deployable image. Workers are separate processes so a stuck job cannot slow the API. |
+| Modular monolith plus worker binaries | One schema and one deployable image. Workers are separate processes so a stuck job cannot slow the API. |
 | Mail changes go through workers, not API requests | A mail node may be slow or down. The API records intent and answers at once. Exceptions are the mail queue and Cloudflare, where someone waits for the answer. |
 | PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox. |
 | `MailEngine` trait between platform and Stalwart | Business code never sees Stalwart types, so upgrades are contained in one crate. |
 | Payment behind a `PaymentProvider` trait, asked by the worker | A notification is only a hint, so nobody can credit money by forging one. See [13](13-billing.md#online-payment-razorpay) |
 | One Stalwart database per node | Independent Stalwart servers cannot share one database. This refines the blueprint's single `stalwart_mail`. |
+| Every domain has a permanent mail name, `<code>.<zone>` | Customers and mail programs know only this name, so a domain can move to another server without anybody changing DNS or settings. See [09](09-provisioning-workflow.md#permanent-names-phase-8) |
+| Moves in a process of their own, normally off | Copying mail needs keys that open every mailbox. No process that always runs has them |
+| HAProxy between webmail and mail servers | The webmail knows one server only, or shows its list of domains to every visitor. The gateway chooses the server by domain and never by what the browser asks for |
 | Stalwart built from source without `enterprise` | No proprietary code in our image. See [08](08-stalwart-integration.md). |
 | daisyUI for every portal | Product decision of 2026-12-22, replacing shadcn/ui. Its themes are CSS variables, which is what reseller branding needs. |
 
 ## Trust boundaries
 
 1. **Browser to API.** Nothing from the client is trusted, tenant IDs included. The portal forwards `/api/v1`, so the browser sees one origin; it adds no rights of its own.
-2. **Control plane to mail node.** Each process holds one key with only the rights it needs. The key that can change domains and mailboxes is with the provisioning worker, not with the API, which faces the internet. Portals and customers never receive one.
+2. **Control plane to mail node.** Each process holds one key with only the rights it needs. The key that can change domains and mailboxes is with the provisioning worker, not with the API, which faces the internet. Portals and customers never receive one. The keys of the move worker open mailboxes, so they lie in a file that only this process gets.
 3. **Control plane to the outside.** DNS answers are written by strangers: bounded, cleaned. Only configured hosts are contacted, never one that a customer names.
 4. **Platform to Stalwart data.** Separate database roles that cannot connect to each other's database. The platform never reads or writes Stalwart tables.
 

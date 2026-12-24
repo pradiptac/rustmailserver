@@ -518,7 +518,8 @@ async fn only_servers_with_mail_alarm_the_overview() {
         let reply = w.get("/api/v1/summary").token(&token).send().await;
         assert_eq!(
             reply.expect(200).data()["mail_nodes"],
-            json!({"up": 0, "down": down, "unknown": 0, "maintenance": maintenance, "new": new}),
+            json!({"up": 0, "down": down, "unknown": 0, "maintenance": maintenance, "new": new,
+                "shows_secrets": 0}),
             "{status}"
         );
     }

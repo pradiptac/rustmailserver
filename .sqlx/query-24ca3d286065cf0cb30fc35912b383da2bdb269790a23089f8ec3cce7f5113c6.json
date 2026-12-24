@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id FROM infrastructure.mail_moves m\n             JOIN infrastructure.mail_nodes n ON n.id = m.target_node_id\n             WHERE n.name = $1 AND m.status = 'redirecting' AND m.target_engine_id IS NOT NULL\n               AND m.target_enabled IS NOT FALSE AND mail.domain_refuses_mail(m.domain_id)\n             ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "24ca3d286065cf0cb30fc35912b383da2bdb269790a23089f8ec3cce7f5113c6"
+}

@@ -603,11 +603,9 @@ impl Worker {
         mover: &Arc<dyn Mover>,
     ) -> Result<Next, StepError> {
         if claimed.redirected_at.is_none() {
-            // Also for a suspended domain. Nobody can sign in, because all its
-            // mailboxes are closed; the old server refuses its mail.
-            within(mover.switch_target(true)).await?;
-            within(mover.redirect()).await?;
-            within(mover.leave_source()).await?;
+            // Nobody can sign in, because all mailboxes are closed.
+            let accepts = self.switch_target(claimed, &**mover).await?;
+            within(mover.redirect(!accepts)).await?;
             let mut tx = self.begin(claimed).await?;
             sqlx::query!(
                 "UPDATE infrastructure.mail_moves SET redirected_at = now() WHERE id = $1",
@@ -617,22 +615,107 @@ impl Worker {
             .await?;
             tx.commit().await?;
         }
+        // Again each time: somebody may have suspended the domain since, or lifted
+        // that, which also switches it on at the old server.
+        self.switch_target(claimed, &**mover).await?;
+        within(mover.leave_source()).await?;
         if !within(mover.settled()).await? {
             return Ok(Next::In(SOON));
         }
-        match self.round(claimed, mover, Round::Last).await? {
+        let round = self.round(claimed, mover, Round::Last);
+        tokio::pin!(round);
+        let part = loop {
+            tokio::select! {
+                part = &mut round => break part?,
+                () = tokio::time::sleep(SOON) => {
+                    // A long round must not keep a suspension waiting.
+                    if let Err(error) = self.follow_suspension(claimed, &**mover).await {
+                        tracing::warn!(move_id = %claimed.id, %error,
+                            "cannot see whether the domain is suspended");
+                    }
+                }
+            }
+        };
+        match part {
             Part::Never(_) | Part::More => return Ok(Next::Now),
             Part::Done => {}
         }
+        self.follow_suspension(claimed, &**mover).await?;
         self.open(claimed).await
+    }
+
+    /// Lets the new server accept mail for the domain, or refuse it if the domain or
+    /// its customer is suspended. `true`: it accepts. What the old server passes on
+    /// meanwhile goes back to its sender.
+    async fn switch_target(&self, claimed: &Claimed, mover: &dyn Mover) -> Result<bool, StepError> {
+        // Unknown until the server confirms it, also for the provisioning worker.
+        let mut tx = self.begin(claimed).await?;
+        sqlx::query!(
+            "UPDATE infrastructure.mail_moves SET target_enabled = NULL WHERE id = $1",
+            claimed.id
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!("SELECT infrastructure.lock_target($1)", claimed.id)
+            .execute(tx.conn())
+            .await?;
+        let accepts = sqlx::query_scalar!(
+            r#"SELECT NOT mail.domain_refuses_mail(domain_id) AS "accepts!"
+               FROM infrastructure.mail_moves WHERE id = $1 AND lease_id = $2"#,
+            claimed.id,
+            claimed.lease
+        )
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(StepError::Lost)?;
+        within(mover.switch_target(accepts)).await?;
+        sqlx::query!(
+            "UPDATE infrastructure.mail_moves SET target_enabled = $2 WHERE id = $1",
+            claimed.id,
+            accepts
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(accepts)
+    }
+
+    /// [`Self::switch_target`], if anything has changed.
+    async fn follow_suspension(
+        &self,
+        claimed: &Claimed,
+        mover: &dyn Mover,
+    ) -> Result<(), StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let changed = sqlx::query_scalar!(
+            r#"SELECT target_enabled IS DISTINCT FROM NOT mail.domain_refuses_mail(domain_id)
+                   AS "changed!"
+               FROM infrastructure.mail_moves WHERE id = $1"#,
+            claimed.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        if changed {
+            self.switch_target(claimed, mover).await?;
+        }
+        Ok(())
     }
 
     async fn open(&self, claimed: &Claimed) -> Result<Next, StepError> {
         let mut tx = self.db.begin_system().await?;
+        // Nobody switches the domain at the new server until this is stored.
+        sqlx::query!("SELECT infrastructure.lock_target($1)", claimed.id)
+            .execute(tx.conn())
+            .await?;
         change::lock(tx.conn(), claimed.id).await?;
         own(&mut tx, claimed).await?;
         match change::open(tx.conn(), claimed.id).await? {
             Opening::Done => {}
+            Opening::Changed => return Ok(Next::Now),
             Opening::Busy => return Ok(Next::In(SOON)),
             Opening::Incomplete => return Err(StepError::Why("incomplete")),
         }

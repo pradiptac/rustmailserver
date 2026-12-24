@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.domain_refuses_mail($1) AND EXISTS (\n                   SELECT 1 FROM mail.mailboxes\n                   WHERE domain_id = $1 AND status = 'active' AND server_work\n                   UNION ALL\n                   SELECT 1 FROM mail.mail_forwarders\n                   WHERE domain_id = $1 AND status = 'active' AND server_work) AS \"waits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "434943b3d46909c7f1a13cd731ffd476aef489acd37f62012e31ba60d6d5aa1f"
+}

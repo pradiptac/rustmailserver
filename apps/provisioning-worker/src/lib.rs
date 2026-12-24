@@ -62,6 +62,11 @@ fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
             async move { worker.run_once().await }
         }));
     }
+    let worker = node.domains.clone();
+    loops.spawn(repeat(idle, move || {
+        let worker = worker.clone();
+        async move { worker.block_moving_once().await }
+    }));
     for lane in MAILBOXES {
         let worker = node.mailboxes.clone();
         loops.spawn(repeat(idle, move || {

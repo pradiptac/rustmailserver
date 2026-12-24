@@ -1,9 +1,11 @@
 use std::time::{Duration, Instant};
 
+use resellermail_audit::{Action, Event};
 use resellermail_core::MailNodeId;
 use resellermail_mail_engine::{MailError, MailQueue};
-use resellermail_rbac::{Db, Identity, Permission, ScopedTx};
+use resellermail_rbac::{Db, Identity, Permission, ScopedTx, SystemTx, Tenant};
 use serde::Serialize;
+use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -16,6 +18,10 @@ pub(crate) const STALE_SECONDS: f64 = 120.0;
 /// As many failed checks in a row make a node `down`.
 const FAILURES: i64 = 3;
 const KEEP_DAYS: i32 = 30;
+/// While a domain moves, a server shows hashes for a fraction of a second at a time.
+/// So one check asks so many times before it believes it.
+const LOOKS: u32 = 4;
+const LOOK_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 500 });
 
 /// A node as the settings describe it.
 #[derive(Clone, Debug)]
@@ -139,6 +145,11 @@ pub struct MailNode {
     /// most 30 days back, because older checks are deleted.
     #[serde(with = "time::serde::rfc3339::option")]
     pub down_since: Option<OffsetDateTime>,
+    /// `true`: two checks in a row saw the password hash of our own account, so
+    /// every key that may read accounts reads all hashes. Critical: a move was cut
+    /// off, and starting the move worker once ends it. Absent: not known, for
+    /// example because our key lacks the right to look.
+    pub shows_secrets: Option<bool>,
     /// Absent until the first check.
     pub last_check: Option<LastCheck>,
 }
@@ -172,6 +183,7 @@ struct Row {
     mailboxes: i64,
     used_bytes: i64,
     has_room: bool,
+    shows_secrets: Option<bool>,
     checked_at: Option<OffsetDateTime>,
     reachable: Option<bool>,
     response_ms: Option<i32>,
@@ -223,6 +235,7 @@ impl TryFrom<Row> for MailNode {
             // Only the caller knows its keys.
             queue_available: false,
             state,
+            shows_secrets: row.shows_secrets,
             down_since: row.failing_since.filter(|_| state == NodeState::Down),
             last_check,
         })
@@ -240,6 +253,7 @@ async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, No
                n.max_domains, n.max_mailboxes, n.storage_bytes,
                usage.domains AS "domains!", usage.mailboxes AS "mailboxes!",
                usage.used_bytes AS "used_bytes!", usage.has_room AS "has_room!",
+               monitoring.shows_secrets(n.id) AS shows_secrets,
                latest.checked_at AS "checked_at?", latest.reachable AS "reachable?",
                latest.response_ms, latest.queue_length, latest.error,
                coalesce(latest.checked_at > now() - make_interval(secs => $3), false) AS "fresh!",
@@ -330,6 +344,10 @@ pub async fn check(
     if let Err(error) = &answer {
         tracing::warn!(node = node.name, %error, "mail server check failed");
     }
+    let shows = match &answer {
+        Ok(_) => shows_secrets(queue, node, timeout).await,
+        Err(_) => None,
+    };
     let length = answer
         .as_ref()
         .ok()
@@ -350,21 +368,89 @@ pub async fn check(
     )
     .execute(tx.conn())
     .await?;
+    let known = sqlx::query!(
+        "SELECT id, monitoring.shows_secrets(id) FROM infrastructure.mail_nodes
+         WHERE name = $1 AND status <> 'removed'",
+        node.name
+    )
+    .fetch_optional(tx.conn())
+    .await?;
     sqlx::query!(
         "INSERT INTO monitoring.mail_node_checks
-             (mail_node_id, reachable, response_ms, queue_length, error)
-         SELECT id, $2, $3, $4, $5 FROM infrastructure.mail_nodes
+             (mail_node_id, reachable, response_ms, queue_length, error, shows_secrets)
+         SELECT id, $2, $3, $4, $5, $6 FROM infrastructure.mail_nodes
          WHERE name = $1 AND status <> 'removed'",
         node.name,
         length.is_some(),
         length.map(|_| response_ms),
         length,
         answer.as_ref().err().map(|e| Failure::from(e).as_str()),
+        shows,
     )
     .execute(tx.conn())
     .await?;
+    if let Some(known) = known {
+        report(&mut tx, node, known.id, known.shows_secrets).await?;
+    }
     tx.commit().await?;
     Ok(())
+}
+
+/// None: the server did not say.
+async fn shows_secrets(queue: &dyn MailQueue, node: &Node, timeout: Duration) -> Option<bool> {
+    let mut shows = false;
+    for look in 0..LOOKS {
+        if look > 0 {
+            tokio::time::sleep(LOOK_PAUSE).await;
+        }
+        shows = match within(timeout, queue.shows_secrets()).await {
+            Ok(shows) => shows,
+            Err(error) => {
+                tracing::warn!(node = node.name, %error,
+                    "cannot see whether the mail server masks password hashes");
+                return None;
+            }
+        };
+        if !shows {
+            break;
+        }
+    }
+    Some(shows)
+}
+
+/// Writes down when the alarm begins and when it ends. `before`: it was on.
+async fn report(
+    tx: &mut SystemTx,
+    node: &Node,
+    id: Uuid,
+    before: Option<bool>,
+) -> Result<(), sqlx::Error> {
+    let now = sqlx::query_scalar!("SELECT monitoring.shows_secrets($1)", id)
+        .fetch_one(tx.conn())
+        .await?;
+    let on = now == Some(true);
+    if on {
+        tracing::error!(
+            node = node.name,
+            "the mail server shows password hashes; start the move worker once"
+        );
+    }
+    if on == (before == Some(true)) {
+        return Ok(());
+    }
+    let event = Event {
+        action: if on {
+            Action::MailNodeShowsSecrets
+        } else {
+            Action::MailNodeMasksSecrets
+        },
+        actor: None,
+        resource: ("mail_node", id),
+        tenant: Tenant::Platform,
+        client: None,
+        detail: json!({"name": node.name}),
+    };
+    resellermail_audit::record(tx.conn(), event).await
 }
 
 /// Deletes checks older than 30 days and returns their number.
