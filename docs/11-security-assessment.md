@@ -99,6 +99,18 @@ The same work showed a flaw from Phase 1, which is fixed: of several sign-in att
 
 Limits that remain: disputes are believed as reported, because Razorpay offers no confirmed way to ask. Someone with the webhook secret could take from a wallet what one payment brought in, but never add money.
 
+## Review of Phase 7
+
+An independent review attacked the running system: every new endpoint from foreign tenants, the row policies alone, changes of the email address, logos, brand names, forwarding by the portals, the webmail behind Traefik, and `x:*` calls of a signed-in mailbox. It found no way into another tenant's data, past the sign-in, or to spend money twice. Fixed, with a test each:
+
+- **Names that look alike:** an Indian digit such as `०` in a Latin word passed as an o. A word now has one script, and Indian digits count like ours in the comparison.
+- **Logo of a brand that was switched off:** browsers and caches could keep it for a year; now for an hour.
+- **Name of the platform:** customers of a brand still read it in two emails, in the app for sign-in codes and in PDF files.
+
+Accepted: the description of the API can be read without signing in; it holds no data. All visitors would share the limits of one address if the portals run without `BEHIND_PROXY` or the API without `RM__HTTP__TRUSTED_PROXIES`, see [10](10-docker-deployment.md).
+
+A second review looked at use and accessibility. Its test is in `scripts/portal-tests/accessibility.mjs`. Not covered by either: the real payment page of Razorpay, a person with a real screen reader, browsers other than Chromium.
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.

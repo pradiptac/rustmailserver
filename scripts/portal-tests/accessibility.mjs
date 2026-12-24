@@ -289,6 +289,8 @@ async function guest() {
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
 
     await page.getByRole("link", { name: "Forgot your password?" }).click();
+    // The page before has a field "Email" as well.
+    await page.getByRole("button", { name: "Send link" }).waitFor();
     // The form shows no errors next to its field, so it has to say them itself.
     await page.route("**/password/forgot", (route) =>
       route.fulfill({ status: 422, json: { error: { code: "VALIDATION_FAILED", message: "Check the fields.", fields: { email: "This address is too odd." } } } }));

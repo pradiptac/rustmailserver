@@ -778,7 +778,7 @@ journeys.admin = async () => {
   person(`Agent-${id}`, "SUPPORT_AGENT", "platform");
   const agent = await as("admin", `Agent-${id}`);
   await go(agent.page, "/subscriptions/new");
-  await sees(agent.page, "Your account may not order");
+  await sees(agent.page, "This page is not a part of your role");
   await agent.close();
   step("administrator: figure of the online payments, missing address of a customer, support agents cannot order");
 

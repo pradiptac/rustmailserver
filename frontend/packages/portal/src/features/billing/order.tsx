@@ -12,7 +12,6 @@ import { api } from "../../lib/api";
 import type { Choice, Interval, Offer, Plan, Quote, Subscription } from "../../lib/api-types";
 import { date, money } from "../../lib/format";
 import { useLinks } from "../../lib/links";
-import { may } from "../../lib/roles";
 import { useApi, useAttempt } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { CustomerSelect } from "../tenants/customer-select";
@@ -292,16 +291,6 @@ export function OrderSubscription({ customer }: { customer?: string }) {
     if (!place) return;
     announceArrival();
     router.push(place);
-  }
-  if (!may(me, "billing:manage")) {
-    return (
-      <>
-        <PageHeader title="New subscription" />
-        <Hint>
-          <p>Your account may not order. Please ask an administrator of your company.</p>
-        </Hint>
-      </>
-    );
   }
   return (
     <>
