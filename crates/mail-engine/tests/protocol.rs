@@ -77,11 +77,22 @@ async fn lost_create_response_is_recovered_by_rereading() {
             reply("x:Domain/query", json!({"ids": ["c"]})),
         ),
         ("x:Domain/get", found(owner)),
+        // It may have stored the domain and still think that there is none.
+        (
+            "x:Action/set",
+            reply("x:Action/set", json!({"created": {"new": {"id": "a"}}})),
+        ),
     ])
     .await;
     let result = engine(&server).create_domain(domain(owner)).await.unwrap();
     assert_eq!(result.value.id.0, "c");
     assert!(!result.created);
+    let last = server.received_requests().await.unwrap().pop().unwrap();
+    let last: Value = last.body_json().unwrap();
+    assert_eq!(
+        last["methodCalls"][0][1]["create"]["new"],
+        json!({"@type": "InvalidateCaches"})
+    );
 }
 
 #[tokio::test]
