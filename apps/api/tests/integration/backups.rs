@@ -13,6 +13,7 @@ use resellermail_rbac::Db;
 use resellermail_runtime::{Recovery, guarded};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool, postgres::PgPoolOptions};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
     domains::{admin_of, platform},
@@ -453,4 +454,50 @@ async fn a_new_database_needs_no_recovery() {
         .await
         .unwrap();
     assert_eq!(needed, ["platform"]);
+}
+
+/// One stolen backup container, or a clock that is wrong, must not hide for years that
+/// there is no backup. The platform cannot delete a job.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_backup_from_the_future_is_refused() {
+    let w = World::new().await;
+    w.check_node().await;
+    let pool = reporter(&w).await;
+    let in_days = |days| {
+        let time = OffsetDateTime::now_utc() + time::Duration::days(days);
+        time.format(&Rfc3339).unwrap()
+    };
+    let now = in_days(0);
+    let job = |started: &str, finished: &str, newest: &str| {
+        json!({"kind": "full", "result": "ok", "started_at": started, "finished_at": finished,
+            "newest_restorable": newest})
+    };
+    let tomorrow = in_days(1);
+    for job in [
+        job(&now, &tomorrow, &now),
+        job(&now, "infinity", &now),
+        job("-infinity", &now, &now),
+        job(&now, &now, &tomorrow),
+    ] {
+        let refused = report(&pool, "node01", Value::Null, job.clone()).await;
+        assert!(refused.is_err(), "{job}");
+    }
+    for (name, value) in [
+        ("log_archived_until", &*tomorrow),
+        ("oldest_restorable", "-infinity"),
+        ("newest_restorable", "infinity"),
+        ("restored_to", &tomorrow),
+        ("next_backup_at", "infinity"),
+        ("next_backup_at", &in_days(60)),
+    ] {
+        let state = json!({"timeline": "00000001", name: value});
+        let refused = report(&pool, "node01", state, Value::Null).await;
+        assert!(refused.is_err(), "{name} {value}");
+    }
+    let state = json!({"timeline": "00000001", "log_archived_until": now,
+        "next_backup_at": tomorrow});
+    report(&pool, "node01", state, job(&now, &now, &now))
+        .await
+        .unwrap();
 }
