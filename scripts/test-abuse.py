@@ -57,14 +57,22 @@ def smtp_session(address):
 
 def spam(login, sender, count, subject, name="victim"):
     """One message for each recipient, ten in a session, which is all that the server
-    allows. Returns the last session, still open and with room for more."""
+    allows. Returns the last session, still open and with room for more, and how many
+    messages were taken: a block can come in between."""
+    server = None
     for number in range(count):
         if number % 9 == 0:
-            server = smtp_session(login)
+            try:
+                server = smtp_session(login)
+            except smtplib.SMTPException:
+                return server, number
         to = f"{name}{number}@{OUTSIDE}"
         text = f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\nBuy now.\r\n"
-        server.sendmail(sender, [to], text)
-    return server
+        try:
+            server.sendmail(sender, [to], text)
+        except smtplib.SMTPException:
+            return server, number
+    return server, count
 
 
 def takes(server, sender):
@@ -188,7 +196,7 @@ def main(customer):
     for address in (anna, friend):
         expect("delayed message", jmap_send(address, f"later@{OUTSIDE}", f"held {address}", 170), True)
     held = time.time()
-    spam(busy, busy, 90, f"news {RUN}", "reader")
+    expect("a newsletter", spam(busy, busy, 90, f"news {RUN}", "reader")[1], 90)
     # Refused by the server itself, as with an old list.
     server = smtp_session(anna)
     for number in range(3):
@@ -203,15 +211,17 @@ def main(customer):
     start = time.time()
     try:
         # The session stays open, as with a program that sends all day.
-        server = spam(anna, office, 40, f"spam {RUN}")
-        for number in range(30):
-            expect("spam by JMAP", jmap_send(bert, f"victim{number}@{OUTSIDE}", f"spam {RUN}"), True)
+        server, by_smtp = spam(anna, office, 40, f"spam {RUN}")
+        by_jmap = 0
+        while by_jmap < 30 and jmap_send(bert, f"victim{by_jmap}@{OUTSIDE}", f"spam {RUN}"):
+            by_jmap += 1
         case = blocked(ids[anna])
         other = blocked(ids[bert])
     finally:
         refuse(0)
         compose("start", "notification-worker")
-    ok(f"both thieves were stopped {time.time() - start:.0f} s after their first message")
+    ok(f"both thieves were stopped {time.time() - start:.0f} s after their first message, "
+       f"with {by_smtp} and {by_jmap} messages")
     print("      signs:", json.dumps(case["signs"]), json.dumps(other["signs"]))
 
     expect("more in the open session", takes(server, office), False)
@@ -225,9 +235,9 @@ def main(customer):
     ok("SMTP and JMAP are closed, mail still arrives, and the busy mailbox goes on")
 
     figures = call("GET", f"/mailboxes/{ids[anna]}/sending")["days"][-1]
-    expect("messages of the thief", figures["messages"], 41)
+    expect("messages of the thief", figures["messages"], by_smtp + 1)
     expect("unknown colleagues", counted(ids[anna], "unknown"), 3)
-    expect("messages in the webmail", counted(ids[bert]), 30)
+    expect("messages in the webmail", counted(ids[bert]), by_jmap)
     expect("messages of the busy mailbox", until("count", lambda: counted(ids[busy]) == 91 and 91), 91)
     find = lambda: mailpit("GET", f"/search?query=to:owner-{RUN}@platform.test")["messages"]
     until("emails about blocks", lambda: sum("Sending stopped" in e["Subject"] for e in find()) == 2, 90)
