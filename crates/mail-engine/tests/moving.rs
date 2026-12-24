@@ -427,6 +427,12 @@ struct World {
 
 impl World {
     async fn new(mailboxes: &[&str]) -> Self {
+        // A failed test leaves servers that are stopped or hold mail back, and keys.
+        for node in [Source, Target] {
+            node.docker("start");
+            node.ready().await;
+        }
+        Source.act("ResumeMtaQueue").await;
         let tag = Uuid::new_v4().simple().to_string();
         let domain = format!("m{}.test", &tag[..10]);
         let engine = Source.engine();
@@ -449,7 +455,6 @@ impl World {
             },
             items: Vec::new(),
         };
-        // What a failed test has left.
         world.movers.tidy().await.unwrap();
         for mailbox in mailboxes {
             world.add(mailbox, &[]).await;
@@ -461,7 +466,7 @@ impl World {
         let id = Uuid::new_v4();
         let engine = Source.engine();
         let request = CreateAccountRequest {
-            domain_id: self.job.source_domain.clone(),
+            domain: self.domain(Source),
             local_part: local_part.into(),
             owner_ref: id,
             password: PASSWORD.into(),
@@ -480,6 +485,17 @@ impl World {
             target_id: None,
             what: MoveWhat::Mailbox(settings(aliases)),
         });
+    }
+
+    fn domain(&self, node: Node) -> DomainRef {
+        let id = match node {
+            Source => Some(self.job.source_domain.clone()),
+            Target => self.job.target_domain.clone(),
+        };
+        DomainRef {
+            id: id.unwrap(),
+            owner_ref: self.job.domain_id,
+        }
     }
 
     async fn open(&self) -> Box<dyn Mover> {
@@ -537,7 +553,10 @@ impl World {
                             id,
                             address: item.address.clone(),
                         };
-                        engine.delete_account(&account).await.unwrap();
+                        engine
+                            .delete_account(&self.domain(node), &account)
+                            .await
+                            .unwrap();
                     }
                     MoveWhat::Forwarder(_) => {
                         engine
@@ -824,6 +843,14 @@ async fn a_folder_with_others_inside_moves_deep_down() {
     Source
         .update("Mailbox", &a, &drafts, json!({"parentId": deep[7]}))
         .await;
+    // Eleven levels, which only moving can make.
+    let patch = json!({"parentId": drafts});
+    Source.update("Mailbox", &a, &inside[2], patch).await;
+    let reason = mover.check_item(&item).await.unwrap();
+    assert_eq!(reason, Some("folders_too_deep"));
+    let patch = json!({"parentId": null});
+    Source.update("Mailbox", &a, &inside[2], patch).await;
+    assert_eq!(mover.check_item(&item).await.unwrap(), None);
     copy(&*mover, &item).await;
     let wanted = inventory(Source, &a).await;
     assert_same(&wanted, &inventory(Target, world.t(0)).await);
@@ -844,6 +871,23 @@ impl Dice {
             .wrapping_add(1);
         (self.0 >> 33) as usize % limit
     }
+}
+
+/// Levels above a folder, and levels from it down to the deepest one inside.
+fn levels(folders: &[Value], id: &str) -> (usize, usize) {
+    let of = |id: &str| folders.iter().find(|f| f["id"] == id).unwrap();
+    let above = |id: &str| {
+        let mut above = vec![id.to_owned()];
+        while let Some(parent) = of(above.last().unwrap())["parentId"].as_str() {
+            above.push(parent.to_owned());
+        }
+        above
+    };
+    let inside = folders.iter().filter_map(|folder| {
+        let above = above(folder["id"].as_str().unwrap());
+        Some(above.iter().position(|a| a == id)? + 1)
+    });
+    (above(id).len() - 1, inside.max().unwrap())
 }
 
 /// Somebody who does everything at once with a mailbox, for some seconds.
@@ -911,7 +955,16 @@ async fn work_wildly(a: String, address: String, seconds: u64) -> usize {
                     .await,
                 ),
                 8 => {
-                    let patch = json!({"name": name, "parentId": pick(&mut dice, &folders)});
+                    // As they are now, because others have just been moved.
+                    let folders = Source.get("Mailbox", &a).await;
+                    if !folders.iter().any(|f| f["id"] == folder) {
+                        continue;
+                    }
+                    let parent = pick(&mut dice, &folders);
+                    if levels(&folders, &parent).0 + 1 + levels(&folders, &folder).1 > 10 {
+                        continue;
+                    }
+                    let patch = json!({"name": name, "parentId": parent});
                     set("Mailbox", json!({"update": {folder: patch}})).await;
                 }
                 _ => {
@@ -1525,19 +1578,6 @@ async fn signing_keys(node: Node, domain: &EngineDomainId) -> Vec<String> {
     keys
 }
 
-/// Sets the time of the next attempt for all that waits.
-async fn retry_queue(node: Node, at: &str) {
-    let waiting = node
-        .admin("x:QueuedMessage/get", json!({"ids": null}))
-        .await;
-    for message in waiting["list"].as_array().unwrap() {
-        let id = message["id"].as_str().unwrap();
-        let patch = json!({"update": {id: {"nextRetry": at}}});
-        let done = node.admin("x:QueuedMessage/set", patch).await;
-        assert!(done.get("notUpdated").is_none(), "{done}");
-    }
-}
-
 fn message(subject: &str) -> String {
     format!(
         "From: someone@outside.test\r\nTo: you@example.test\r\nSubject: {subject}\r\n\
@@ -1570,7 +1610,7 @@ async fn a_domain_moves_with_everything() {
     );
     let forwarder = Uuid::new_v4();
     let request = ForwarderRequest {
-        domain_id: world.job.source_domain.clone(),
+        domain: world.domain(Source),
         local_part: "team".into(),
         owner_ref: forwarder,
         destinations: vec![anna.clone(), "x@outside.test".into()],
@@ -1801,18 +1841,13 @@ async fn a_domain_moves_with_everything() {
     let content = String::from_utf8_lossy(&content);
     assert!(content.contains("application/pkcs7-mime") && !content.contains("Hello"));
 
-    // Something waits at the source while the target is away.
-    Target.docker("stop");
+    // Something waits at the source.
+    Source.act("PauseMtaQueue").await;
     assert_eq!(
         Source.deliver("x@outside.test", &anna, &message("waiting")),
         "250"
     );
     assert!(!mover.drained().await.unwrap());
-    // The first attempt must be over, or it would set the time itself.
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    retry_queue(Source, "2050-01-01T00:00:00Z").await;
-    Target.docker("start");
-    Target.ready().await;
     for item in &world.items {
         let expected = inventory(Source, &item.source_id);
         if item.id != forwarder {
@@ -1827,8 +1862,8 @@ async fn a_domain_moves_with_everything() {
     }
     let refused = mover.clean_source().await;
     assert!(matches!(refused, Err(MailError::Busy)), "{refused:?}");
+    Source.act("ResumeMtaQueue").await;
     eventually("the end of the queue", || async {
-        retry_queue(Source, "2020-01-01T00:00:00Z").await;
         mover.drained().await.unwrap()
     })
     .await;
@@ -1924,7 +1959,7 @@ async fn remove_target(world: &World) {
             MoveWhat::Mailbox(_) => {
                 let address = item.address.clone();
                 engine
-                    .delete_account(&AccountRef { id, address })
+                    .delete_account(&world.domain(Target), &AccountRef { id, address })
                     .await
                     .unwrap();
             }
@@ -2087,7 +2122,7 @@ async fn what_belongs_to_others_is_never_touched() {
     let mover = world.open().await;
     // A mailbox with this address that another owner has made.
     let request = CreateAccountRequest {
-        domain_id: id,
+        domain: world.domain(Target),
         local_part: "mine".into(),
         owner_ref: Uuid::new_v4(),
         password: PASSWORD.into(),
@@ -2105,7 +2140,10 @@ async fn what_belongs_to_others_is_never_touched() {
             "{refused:?}"
         );
     }
-    target.delete_account(&account).await.unwrap();
+    target
+        .delete_account(&world.domain(Target), &account)
+        .await
+        .unwrap();
     // The source gives a number of a deleted mailbox to somebody else.
     let mut gone = item.clone();
     gone.address = format!("gone@{}", world.job.domain);
