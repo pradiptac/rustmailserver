@@ -265,4 +265,21 @@ mod tests {
         node.tidy().await.unwrap();
         assert_eq!(*state.0.keys.lock().unwrap(), [permanent]);
     }
+
+    #[tokio::test]
+    async fn no_key_is_made_without_the_restriction_of_the_permanent_one() {
+        let (state, _server, node) = Server::start().await;
+        let key = |id: &str, ips: Value| json!({"id": id, "description": id, "allowedIps": ips});
+        let here = json!({"10.0.0.1": true});
+        // The key was replaced, and the former one is still there.
+        *state.0.keys.lock().unwrap() = vec![key("a", here.clone()), key("b", here.clone())];
+        node.create_key("t", Purpose::Read).await.unwrap();
+        assert_eq!(state.0.keys.lock().unwrap()[2]["allowedIps"], here);
+
+        // Which of them is ours cannot be said.
+        *state.0.keys.lock().unwrap() = vec![key("a", here), key("b", json!({}))];
+        let refused = node.create_key("t", Purpose::Read).await;
+        assert!(matches!(refused, Err(MailError::Conflict(_))));
+        assert_eq!(state.0.keys.lock().unwrap().len(), 2);
+    }
 }
