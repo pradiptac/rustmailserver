@@ -117,7 +117,7 @@ try {
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(FIRST);
   await page.keyboard.press("Enter");
-  await heading("Set up two-step verification");
+  await heading("Set up two-step sign-in");
   await page.getByLabel("Code from the app").waitFor();
   await shot("mfa-setup");
   const secret = await page.locator("details code").textContent();
@@ -134,7 +134,7 @@ try {
   await heading("System status");
   await page.getByText("All services are running").waitFor();
   await shot("status");
-  step("sign-in with password and setup of two-step verification, keyboard only");
+  step("sign-in with password and setup of two-step sign-in, keyboard only");
 
   const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie]));
   assert.equal(stored, '[{},{},""]', "a token is readable by scripts");
@@ -162,7 +162,7 @@ try {
     await target.getByLabel("Email").fill(email);
     await target.getByLabel("Password").fill(password);
     await button("Sign in", target).click();
-    await heading("Two-step verification", target);
+    await heading("Two-step sign-in", target);
     if (code.includes("-")) await button("Use a recovery code", target).click();
     await target.getByLabel(/code/i).fill(code);
     await button("Continue", target).click();

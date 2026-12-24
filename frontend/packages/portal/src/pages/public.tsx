@@ -26,6 +26,7 @@ export const ResetPasswordPage = () => (
       endpoint="/api/v1/auth/password/reset"
       action="Change password"
       done="Your password was changed."
+      help="If you have chosen a new password already, sign in with it. Otherwise ask for a new link."
     />
   </>
 );
@@ -39,6 +40,7 @@ export const AcceptInvitationPage = () => (
       endpoint="/api/v1/auth/invitation/accept"
       action="Create account"
       done="Your account is ready."
+      help="If you have chosen a password already, sign in with it. Otherwise ask whoever invited you for a new invitation."
     />
   </>
 );

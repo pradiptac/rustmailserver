@@ -104,6 +104,10 @@ const PORTAL: Portal = {
       ],
     },
   ],
+  inner: [
+    { label: "Import mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
+    { label: "New subscription", href: "/subscriptions/new", needs: ["billing:manage"] },
+  ],
 };
 
 export function PortalShell({ children }: { children: ReactNode }) {

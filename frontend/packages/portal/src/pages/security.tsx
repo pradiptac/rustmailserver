@@ -34,7 +34,7 @@ function Password() {
           A new password ends all other sessions and revokes your API keys.
         </p>
         <ErrorAlert>{message}</ErrorAlert>
-        <Field label="Present password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />
+        <Field label="Current password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />
         <Field label="New password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Several unrelated words work well." error={fields.password} minLength={12} maxLength={128} required />
         <Field label="Repeat the new password" name="repeat" type="password" autoComplete="new-password" error={fields.repeat} required />
         <SubmitButton pending={pending} small>Change password</SubmitButton>
@@ -47,7 +47,7 @@ function Password() {
 function Confirmation({ code }: { code: boolean }) {
   return (
     <>
-      <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+      <Field label="Current password" name="password" type="password" autoComplete="current-password" required />
       {code && (
         <Field label="Code from your app, or a recovery code" name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required />
       )}
@@ -76,7 +76,7 @@ function TwoStep() {
             done={(result?: SignIn | null) => {
               if (result) signedIn(result);
               setSetup(null);
-              notify("Two-step verification is on.");
+              notify("Two-step sign-in is on.");
               void refresh();
             }}
             expired={() => setSetup(null)}
@@ -87,7 +87,7 @@ function TwoStep() {
     );
   }
   return (
-    <Card title="Two-step verification" action={me.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}>
+    <Card title="Two-step sign-in" action={me.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}>
       <p className="max-w-prose">
         After the password you also enter a code from an app on your phone. A stolen password alone is then useless.
       </p>
@@ -105,7 +105,7 @@ function TwoStep() {
         )}
       </div>
       {open === "set up" && (
-        <FormDialog title="Set up two-step verification" submit="Continue" close={close} action={async (data) => {
+        <FormDialog title="Set up two-step sign-in" submit="Continue" close={close} action={async (data) => {
           const body = { password: text(data, "password"), ...(me.mfa_enabled ? { code: text(data, "code") } : {}) };
           setSetup(await api("post", "/api/v1/me/mfa/setup", { body }));
         }}>
@@ -122,11 +122,11 @@ function TwoStep() {
         </FormDialog>
       )}
       {open === "turn off" && (
-        <FormDialog title="Turn off two-step verification?" submit="Turn off" danger close={close} action={async (data) => {
+        <FormDialog title="Turn off two-step sign-in?" submit="Turn off" danger close={close} action={async (data) => {
           const body = { password: text(data, "password"), code: text(data, "code") };
           await api("post", "/api/v1/me/mfa/disable", { body });
           await refresh();
-          notify("Two-step verification is off.");
+          notify("Two-step sign-in is off.");
         }}>
           <p>Your account is then protected by the password alone.</p>
           <Confirmation code />

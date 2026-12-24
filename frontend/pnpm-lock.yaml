@@ -45,7 +45,11 @@ catalogs:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
 
   admin-portal:
     dependencies:
@@ -85,7 +89,7 @@ importers:
         version: 10.17.0(jiti@2.7.0)
       eslint-config-next:
         specifier: 'catalog:'
-        version: 16.5.3(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
+        version: 16.5.3(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5
@@ -177,7 +181,7 @@ importers:
         version: 10.17.0(jiti@2.7.0)
       eslint-config-next:
         specifier: 'catalog:'
-        version: 16.5.3(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
+        version: 16.5.3(@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0))(typescript@6.0.3)
       openapi-typescript:
         specifier: 7.13.0
         version: 7.13.0(typescript@6.0.3)

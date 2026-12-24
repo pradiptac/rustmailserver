@@ -18,6 +18,8 @@ Portals for the platform, resellers and customers.
 - A CSV import reports everything that is wrong with a file at once.
 - Dashboards, search, list of wallets, and names instead of IDs in all lists.
 - Billing screens say when a payment is awaited, has arrived, came too late or could not be made, and what is missing before an order.
+- The portals can be used with a keyboard and a screen reader; a test checks every page against WCAG 2.2 AA.
+- New resellers see their first steps on the dashboard.
 - One version number for everything, shown in the footer of every page.
 - The API describes every operation with a unique name. `resellermail-api openapi` prints the description.
 - Lists have a request limit of their own (300 a minute). Searching stays at 60.

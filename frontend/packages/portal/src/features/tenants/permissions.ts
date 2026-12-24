@@ -4,7 +4,7 @@ import type { Permission } from "../../lib/api-types";
 export const PERMISSIONS: Record<Permission, string> = {
   "users:read": "See staff",
   "users:manage": "Invite, change and block users of customers",
-  "users:support": "Help users who cannot sign in: reset two-step verification, end sessions",
+  "users:support": "Help users who cannot sign in: reset two-step sign-in, end sessions",
   "audit:read": "See the audit log",
   "resellers:read": "See resellers",
   "resellers:manage": "Create, change and suspend resellers",

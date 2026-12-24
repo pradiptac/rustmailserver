@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import type { Subscription } from "../../lib/api-types";
 import { date, dateTime, money, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
+import { usePageTitle } from "../../lib/page-title";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
@@ -265,9 +266,11 @@ export function SubscriptionDetails({ id }: { id: string }) {
   const payer = usePayer(customer.data);
   const focusHeading = useFocusHeading();
   useArrival();
+  const title = row ? `Subscription of ${row.customer_name}` : "Subscription";
+  usePageTitle(title);
   return (
     <>
-      <PageHeader title={row ? `Subscription of ${row.customer_name}` : "Subscription"} back={links.subscriptions ? { href: links.subscriptions, label: "Subscriptions" } : undefined}>
+      <PageHeader title={title} back={links.subscriptions ? { href: links.subscriptions, label: "Subscriptions" } : undefined}>
         {row && manage && !changing && (
           <SubscriptionActions subscription={row} changed={found.set} change={() => setChanging(true)} />
         )}

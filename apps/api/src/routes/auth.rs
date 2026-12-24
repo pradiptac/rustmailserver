@@ -26,7 +26,7 @@ const COOKIE_PATH: &str = "/api/v1/auth";
 pub enum SignInStage {
     /// Send a code to `/auth/mfa/verify`.
     MfaPending,
-    /// Set up two-step verification at `/me/mfa/setup`.
+    /// Set up two-step sign-in at `/me/mfa/setup`.
     MfaSetup,
     Active,
 }

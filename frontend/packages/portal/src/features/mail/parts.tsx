@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Checkbox, text } from "../../components/form";
 import { useHome, useMe } from "../../components/shell";
 import { CopyButton } from "../../components/ui";
@@ -41,7 +41,7 @@ export function CopyValue({ label, value, hint }: { label: string; value: string
         <code className="min-w-0 flex-1 font-mono text-sm break-all">{value}</code>
         <CopyButton value={value} label={label.toLowerCase()} />
       </div>
-      {hint && <p className="mt-1 text-sm text-base-content/75">{hint}</p>}
+      {hint && <p className="mt-1 text-sm break-words text-base-content/75">{hint}</p>}
     </div>
   );
 }
@@ -132,16 +132,19 @@ export function AddressField({ label, domains, fixed, error }: {
 }) {
   const rows = fixed ? domains.rows.filter((row) => row.id === fixed) : domains.rows;
   const [first] = rows;
+  const id = useId();
+  const wrong = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? id : undefined };
   const whole = !first || (domains.tooMany && !fixed);
   const look = `input ${error ? "input-error" : ""}`;
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {whole ? (
-        <input name="address" type="email" aria-label={label} placeholder="name@example.com" required autoFocus className={`${look} w-full`} />
+        <input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required autoFocus className={`${look} w-full`} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <input
+            {...wrong}
             name="local"
             aria-label="Name before the @"
             placeholder="name"
@@ -167,7 +170,7 @@ export function AddressField({ label, domains, fixed, error }: {
           )}
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      {error && <p id={id} className="text-sm text-error">{error}</p>}
     </fieldset>
   );
 }

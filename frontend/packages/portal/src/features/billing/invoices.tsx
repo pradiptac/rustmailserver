@@ -12,6 +12,7 @@ import { api } from "../../lib/api";
 import type { Document, DocumentDetail, DocumentItem, DocumentKind } from "../../lib/api-types";
 import { date, money } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
+import { usePageTitle } from "../../lib/page-title";
 import { may } from "../../lib/roles";
 import { ApiFailure, download, errorText } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
@@ -212,9 +213,11 @@ export function InvoiceDetails({ id }: { id: string }) {
         }]
       : []),
   ];
+  const title = row ? `${KINDS[row.kind]} ${row.number}` : "Invoice";
+  usePageTitle(title);
   return (
     <>
-      <PageHeader title={row ? `${KINDS[row.kind]} ${row.number}` : "Invoice"} back={links.invoices ? { href: links.invoices, label: "Invoices" } : undefined}>{row && <PdfButton document={row} />}</PageHeader>
+      <PageHeader title={title} back={links.invoices ? { href: links.invoices, label: "Invoices" } : undefined}>{row && <PdfButton document={row} />}</PageHeader>
       {issued && (
         <Hint>
           <p>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { Card, DetailHeader, DetailPage, Facts, gone, Loaded } from "../../components/ui";
 import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -33,21 +33,14 @@ export function CustomerDetails({ id }: { id: string }) {
   const manage = may(me, "customers:manage");
   // A reseller cannot give a customer away: there is nobody in its reach.
   const move = manage && (me.tenant.kind === "platform" || me.tenant.kind === "master");
-  if (!customer.data) {
-    return (
-      <>
-        <PageHeader title="Customer" back={back} />
-        <Loaded from={customer}>{() => null}</Loaded>
-      </>
-    );
-  }
+  if (!customer.data || gone(customer.error)) return <DetailPage kind="Customer" back={back} from={customer}>{() => null}</DetailPage>;
   const data = customer.data;
   const of = { kind: "customer", data } as const;
   const seller = data.reseller ? data.reseller === me.tenant.id : me.tenant.kind === "platform";
   const billing = may(me, "billing:read");
   return (
     <>
-      <PageHeader title={data.name} back={back}>
+      <DetailHeader name={data.name} back={back}>
         {manage && (
           <>
             <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
@@ -60,7 +53,7 @@ export function CustomerDetails({ id }: { id: string }) {
             {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
           </>
         )}
-      </PageHeader>
+      </DetailHeader>
       <Loaded from={customer}>{() => null}</Loaded>
       <Tabs label={data.name} tabs={[
         {

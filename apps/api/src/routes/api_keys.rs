@@ -60,7 +60,7 @@ pub struct CreateApiKey {
     /// Your own password.
     #[schema(value_type = String, format = Password)]
     password: SecretString,
-    /// Needed if you use two-step verification.
+    /// Needed if you use two-step sign-in.
     code: Option<String>,
 }
 
@@ -77,7 +77,7 @@ pub struct CreatedApiKey {
 /// It can do what you choose here and what you may do yourself at the time. It
 /// never works for your own account, passwords of existing mailboxes, users,
 /// other API keys or money. All your keys are revoked when your password changes
-/// or your two-step verification is reset. Customers need a plan with API access.
+/// or your two-step sign-in is reset. Customers need a plan with API access.
 #[utoipa::path(post, path = "/api/v1/api-keys", tag = "api keys", request_body = CreateApiKey,
     security(("access_token" = [])),
     responses((status = 201, body = ApiResponse<CreatedApiKey>), (status = 401, body = ApiError),

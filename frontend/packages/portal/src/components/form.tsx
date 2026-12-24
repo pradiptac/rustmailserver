@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { ApiFailure, errorText } from "../lib/session";
 
 type Around = { label: string; hint?: ReactNode; error?: string };
@@ -92,19 +93,31 @@ export function Checkbox({ label, hint, toggle, ...input }: Omit<ComponentProps<
   );
 }
 
-/** Runs one submission at a time and keeps the error it ended with. */
+/**
+ * Runs one submission at a time and keeps the error it ended with. The first
+ * wrong field gets the focus, and its error is then read aloud with it. Errors
+ * of fields that the form does not show become a part of the message.
+ */
 export function useSubmit(action: (data: FormData) => Promise<unknown>) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [homeless, setHomeless] = useState<string | null>(null);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    const form = event.currentTarget;
     setPending(true);
     setError(null);
+    setHomeless(null);
     try {
-      await action(new FormData(event.currentTarget));
+      await action(new FormData(form));
     } catch (failure) {
-      setError(failure);
+      // On the page at once, so that the form can be searched for it.
+      flushSync(() => setError(failure));
+      if (!(failure instanceof ApiFailure)) return;
+      const missing = Object.values(failure.fields).filter((text) => !form.textContent.includes(text));
+      setHomeless(missing.join(" ") || null);
+      form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
     } finally {
       setPending(false);
     }
@@ -115,7 +128,7 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
     pending,
     fields,
     // A message next to its field needs no second one above the form.
-    message: error && Object.keys(fields).length === 0 ? errorText(error) : null,
+    message: homeless ?? (error && Object.keys(fields).length === 0 ? errorText(error) : null),
   };
 }
 

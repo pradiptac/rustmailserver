@@ -93,7 +93,7 @@ pub struct NewApiKey {
     pub networks: Vec<String>,
     pub expires_at: OffsetDateTime,
     pub password: SecretString,
-    /// Needed if two-step verification is on.
+    /// Needed if two-step sign-in is on.
     pub code: Option<String>,
 }
 

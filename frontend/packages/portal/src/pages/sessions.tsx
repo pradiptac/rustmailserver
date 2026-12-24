@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert } from "../components/form";
-import { PageHeader } from "../components/ui";
+import { Loading, PageHeader } from "../components/ui";
 import type { SessionInfo } from "../lib/api-types";
 import { dateTime } from "../lib/format";
 import { call, errorText, signedIn, type SignIn } from "../lib/session";
@@ -81,6 +81,7 @@ export function Sessions() {
         <div role="status" className={done ? "alert alert-soft alert-success" : "sr-only"}>
           {done}
         </div>
+        {!sessions && !error && <Loading />}
         {sessions && (
           <ul className="list rounded-box border border-base-300 bg-base-100">
             {sessions.map((session) => {

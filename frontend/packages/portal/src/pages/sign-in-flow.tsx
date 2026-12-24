@@ -21,7 +21,7 @@ import { MfaSetup, MfaSetupInSession } from "./mfa-setup";
 const postInSession = <T,>(path: string, body: unknown) => call<T>("POST", path, body);
 
 /**
- * Password, then a code or the setup of two-step verification if needed. The
+ * Password, then a code or the setup of two-step sign-in if needed. The
  * setup alone if it became necessary in a session that was already open.
  */
 export function SignInFlow() {
@@ -133,7 +133,7 @@ function CodeStep(props: {
   });
   return (
     <>
-      <h1 className="text-2xl font-semibold">Two-step verification</h1>
+      <h1 className="text-2xl font-semibold">Two-step sign-in</h1>
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         {recovery ? (

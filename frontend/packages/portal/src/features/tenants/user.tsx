@@ -7,7 +7,7 @@ import { Checkbox, ErrorAlert, Field, Select, SubmitButton, text, useSubmit } fr
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Badge, Card, Facts, Loaded, PageHeader, StatusBadge } from "../../components/ui";
+import { Badge, Card, DetailHeader, DetailPage, Facts, gone, Loaded, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Permission, Role, User } from "../../lib/api-types";
 import { date } from "../../lib/format";
@@ -18,7 +18,7 @@ import { ApiKeys } from "../security/api-keys";
 import { AuditLog } from "../security/audit-log";
 import { USER_STATUS } from "./labels";
 import { PERMISSIONS } from "./permissions";
-import { ROLE_HINTS } from "./staff";
+import { roleHint } from "./staff";
 
 type Action = "rename" | "role" | "block" | "restore" | "again" | "cancel" | "mfa" | "sessions";
 
@@ -66,7 +66,7 @@ function UserDialog({ open, user, close, done }: { open: Action; user: User; clo
       );
     case "cancel":
       return (
-        <FormDialog {...common} title={`Cancel the invitation of ${name}?`} submit="Cancel invitation" danger action={async () => {
+        <FormDialog {...common} title={`Cancel the invitation of ${name}?`} submit="Cancel invitation" cancel="Keep it" danger action={async () => {
           await api("delete", "/api/v1/users/{id}", where);
           notify(`The invitation of ${user.email} was cancelled.`);
           router.replace(links.users ?? "/");
@@ -76,7 +76,7 @@ function UserDialog({ open, user, close, done }: { open: Action; user: User; clo
       );
     case "mfa":
       return (
-        <FormDialog {...common} title={`Reset two-step verification of ${name}?`} submit="Reset" danger action={run(() => api("post", "/api/v1/users/{id}/mfa/reset", where), "Two-step verification was reset.")}>
+        <FormDialog {...common} title={`Reset two-step sign-in of ${name}?`} submit="Reset" danger action={run(() => api("post", "/api/v1/users/{id}/mfa/reset", where), "Two-step sign-in was reset.")}>
           <p>Do this only if you are sure who is asking, for example after a call back: until it is set up again, the password alone protects the account.</p>
           <p>All sessions end, API keys are revoked, and {user.email} is told by email.</p>
         </FormDialog>
@@ -94,6 +94,7 @@ function UserDialog({ open, user, close, done }: { open: Action; user: User; clo
 }
 
 function ChangeRole({ user, close, done }: { user: User; close: () => void; done: () => unknown }) {
+  const me = useMe();
   const notify = useNotice();
   const { kind, id } = user.tenant;
   const query = kind === "customer" ? { customer: id ?? undefined } : kind === "platform" ? {} : { reseller: id ?? undefined };
@@ -111,7 +112,7 @@ function ChangeRole({ user, close, done }: { user: User; close: () => void; done
         <Loaded from={roles}>
           {(all) => (
             <>
-              <Select label="Role" value={role} error={fields.role} hint={ROLE_HINTS[role]} onChange={(event) => setRole(event.target.value as Role)}>
+              <Select label="Role" value={role} error={fields.role} hint={roleHint(role, me)} onChange={(event) => setRole(event.target.value as Role)}>
                 {all.map((entry) => <option key={entry.role} value={entry.role}>{ROLES[entry.role]}</option>)}
               </Select>
               <p>All sessions of this person end, and permissions given one by one are removed.</p>
@@ -125,6 +126,7 @@ function ChangeRole({ user, close, done }: { user: User; close: () => void; done
 
 /** What a member of staff may do besides the role. */
 function Permissions({ user, done }: { user: User; done: () => unknown }) {
+  const me = useMe();
   const permissions = useApi("/api/v1/users/{id}/permissions", { path: { id: user.id } });
   return (
     <Loaded from={permissions}>
@@ -132,7 +134,7 @@ function Permissions({ user, done }: { user: User; done: () => unknown }) {
         grantable.length === 0 && granted.length === 0 ? null : (
           <Card title="Permissions">
             <p className="mb-4 max-w-prose text-base-content/75">
-              {grantable.length > 0 ? ROLE_HINTS[user.role] : "Besides what the role includes, this person may:"}
+              {grantable.length > 0 ? roleHint(user.role, me) : "Besides what the role includes, this person may:"}
             </p>
             {grantable.length === 0 ? (
               <ul className="list-disc space-y-1 pl-5">
@@ -164,13 +166,13 @@ function PermissionForm({ user, granted, grantable, done }: {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message ?? fields.permissions}</ErrorAlert>
-      <fieldset className="space-y-3">
-        <legend className="mb-3 font-medium">{user.display_name} may also</legend>
+      <fieldset className="min-w-0 space-y-3">
+        <legend className="mb-3 max-w-full font-medium break-words">{user.display_name} may also</legend>
         {grantable.map((permission) => (
           <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} defaultChecked={granted.includes(permission)} />
         ))}
       </fieldset>
-      <p className="text-sm text-base-content/75">Whoever has at least one of them needs two-step verification.</p>
+      <p className="text-sm text-base-content/75">Whoever has at least one of them needs two-step sign-in.</p>
       <SubmitButton pending={pending} small>Save permissions</SubmitButton>
     </form>
   );
@@ -182,14 +184,7 @@ export function UserDetails({ id }: { id: string }) {
   const user = useApi("/api/v1/users/{id}", { path: { id } });
   const [open, setOpen] = useState<Action | null>(null);
   const back = links.users ? { href: links.users, label: "Staff" } : undefined;
-  if (!user.data) {
-    return (
-      <>
-        <PageHeader title="Staff" back={back} />
-        <Loaded from={user}>{() => null}</Loaded>
-      </>
-    );
-  }
+  if (!user.data || gone(user.error)) return <DetailPage kind="Person" back={back} from={user}>{() => null}</DetailPage>;
   const data = user.data;
   const above = outranks(me, data);
   const manage = above && may(me, "users:manage");
@@ -201,7 +196,7 @@ export function UserDetails({ id }: { id: string }) {
   const history = may(me, "audit:read") && data.status !== "invited";
   return (
     <>
-      <PageHeader title={data.display_name} back={back}>
+      <DetailHeader name={data.display_name} back={back}>
         {manage && (
           <>
             {button("rename", "Change name")}
@@ -211,10 +206,10 @@ export function UserDetails({ id }: { id: string }) {
           </>
         )}
         {support && data.status === "active" && button("sessions", "End sessions")}
-        {support && data.mfa_enabled && button("mfa", "Reset two-step")}
+        {support && data.mfa_enabled && button("mfa", "Reset two-step sign-in")}
         {manage && data.status === "active" && button("block", "Block", "btn-outline btn-error")}
         {manage && data.status === "blocked" && button("restore", "Lift block", "btn-primary")}
-      </PageHeader>
+      </DetailHeader>
       <Loaded from={user}>{() => null}</Loaded>
       <Card>
         <Facts items={[
@@ -226,7 +221,7 @@ export function UserDetails({ id }: { id: string }) {
               {data.tenant_name ?? "Platform"}
             </LinkTo>
           )],
-          ["Two-step verification", data.mfa_enabled ? <Badge key="mfa" tone="success">On</Badge> : <Badge key="mfa">Off</Badge>],
+          ["Two-step sign-in", data.mfa_enabled ? <Badge key="mfa" tone="success">On</Badge> : <Badge key="mfa">Off</Badge>],
           ["Invited", date(data.created_at)],
         ]} />
       </Card>

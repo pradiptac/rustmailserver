@@ -66,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
         Some("reset-admin-mfa") => {
             let email = argument.context("usage: reset-admin-mfa <email>")?;
             resellermail_users::reset_admin_mfa(&auth(&settings)?, &email).await?;
-            tracing::info!("two-step verification removed; all sessions of this user ended");
+            tracing::info!("two-step sign-in removed; all sessions of this user ended");
             Ok(())
         }
         Some(other) => bail!(

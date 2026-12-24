@@ -39,7 +39,7 @@ export interface paths {
          * @description It can do what you choose here and what you may do yourself at the time. It
          *     never works for your own account, passwords of existing mailboxes, users,
          *     other API keys or money. All your keys are revoked when your password changes
-         *     or your two-step verification is reset. Customers need a plan with API access.
+         *     or your two-step sign-in is reset. Customers need a plan with API access.
          */
         post: operations["post_api_keys"];
         delete?: never;
@@ -1178,7 +1178,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Turn two-step verification off, unless the role or a personal permission
+         * Turn two-step sign-in off, unless the role or a personal permission
          *     requires it.
          */
         post: operations["post_me_mfa_disable"];
@@ -2586,7 +2586,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 mfa_enabled: boolean;
-                /** @description Whether the role or a personal permission requires two-step verification. */
+                /** @description Whether the role or a personal permission requires two-step sign-in. */
                 mfa_required: boolean;
                 permissions: components["schemas"]["Permission"][];
                 role: components["schemas"]["Role"];
@@ -3433,7 +3433,7 @@ export interface components {
             storage_bytes: number;
         };
         CreateApiKey: {
-            /** @description Needed if you use two-step verification. */
+            /** @description Needed if you use two-step sign-in. */
             code?: string | null;
             /**
              * Format: date-time
@@ -4796,7 +4796,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             mfa_enabled: boolean;
-            /** @description Whether the role or a personal permission requires two-step verification. */
+            /** @description Whether the role or a personal permission requires two-step sign-in. */
             mfa_required: boolean;
             permissions: components["schemas"]["Permission"][];
             role: components["schemas"]["Role"];

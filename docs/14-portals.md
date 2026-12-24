@@ -21,7 +21,23 @@ Portals contain no rules. They show what the API allows and explain what it refu
 6. **Dangerous actions** open a dialog that names what they affect. The button says what happens ("Close customer"), not "OK".
 7. **Secrets** such as new passwords and API keys are shown once, in a `SecretDialog`, and are kept nowhere.
 8. **Colours** come from the daisyUI theme only, because a brand replaces them. Status is never shown by colour alone.
-9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again"), done (`useNotice`).
+9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again" if that can help), done (`useNotice`).
+10. **One word for one thing:** "Two-step sign-in", "Current password", "Your provider" for whoever is above a tenant. Fields that may stay empty end with "(optional)".
+
+## Keyboard and screen readers
+
+The shared parts do this; a new screen gets it by using them.
+
+- **Focus is always visible,** in the menu too, where the current entry has a colour of its own (`styles.css`).
+- **Focus is never lost.** If the focused element disappears, `useKeptFocus()` moves the focus to the heading of the section or page. "Show more" moves it to the first new row.
+- **Errors of forms:** `useSubmit()` moves the focus to the first wrong field, in dialogs and on pages. An error that no field shows becomes the message of the form.
+- **Notices** wait until the dialog is closed, because screen readers hear nothing behind an open one.
+- **Loading** is announced after a second, and then its end.
+- **Pages of one thing** use `DetailPage` and `DetailHeader`: heading, way back and the name in the window title, also while loading and after an error.
+- **Pages without permission** say who can allow it, and offer nothing that cannot work. A page that is not in the menu but needs more than its entry is listed under `inner` in `portal.tsx`.
+- **Unknown addresses** show `pages/not-found.tsx` in all portals, with or without a sign-in.
+- **Long lists** keep their rows in memory for the way back and for a refresh, until the sign-out or a reload of the page.
+- **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
 
 ## Frame
 
@@ -44,7 +60,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 
 ## Admin portal
 
-- **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step verification.
+- **Two kinds of people**: administrators, and support agents, who read everything they may and change nothing, except that they end the sessions of a user and reset its two-step sign-in.
 - **Dashboard:** what needs attention comes first: domains with DNS problems, unpaid subscriptions, mail nodes that are down.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.
 - **What is new** (`/changes`) is made from `CHANGELOG.md` when the portal is built. The version in the footer leads there.
@@ -54,6 +70,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 ## Reseller portal
 
 - **Three kinds of people**: a master (resellers below it, invoices, online top-up), a reseller below a master (its wallet is kept by the master, so it sees whom to pay instead of a button), and staff, who only see what their role allows.
+- **First steps:** the dashboard of a new reseller names what is still missing (billing address, wallet, brand, first customer), and only what the person may do.
 - **Prices:** "Plans" shows what a plan costs the reseller, "My prices" what it takes, with the margin. A reseller never sees what its master pays.
 - **Dashboard:** the API counts the renewals of the next 7 days but does not say what they cost. So the portal only warns when the wallet is empty.
 - **Preview of the brand colour:** `lib/brand-colors.ts` repeats the calculation of `crates/brands/src/color.rs`. The browser test compares both.

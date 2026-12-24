@@ -716,7 +716,7 @@ impl World {
         }
     }
 
-    /// A signed-in user turns on two-step verification. Returns the new access
+    /// A signed-in user turns on two-step sign-in. Returns the new access
     /// token and the secret.
     pub async fn enable_mfa(&self, token: &str) -> (String, String) {
         let secret = self.begin_mfa(token, json!({"password": PASSWORD})).await;

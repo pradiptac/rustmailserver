@@ -31,7 +31,7 @@ pub struct Me {
     /// Absent for the platform.
     direct: Option<bool>,
     mfa_enabled: bool,
-    /// Whether the role or a personal permission requires two-step verification.
+    /// Whether the role or a personal permission requires two-step sign-in.
     mfa_required: bool,
     stage: SignInStage,
 }
@@ -385,7 +385,7 @@ pub struct PasswordAndCode {
     code: String,
 }
 
-/// Turn two-step verification off, unless the role or a personal permission
+/// Turn two-step sign-in off, unless the role or a personal permission
 /// requires it.
 #[utoipa::path(post, path = "/api/v1/me/mfa/disable", tag = "account",
     request_body = PasswordAndCode, security(("access_token" = [])),

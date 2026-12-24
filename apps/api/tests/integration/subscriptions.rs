@@ -1371,7 +1371,11 @@ async fn the_plan_limits_everything() {
         .mailbox("dora", json!({}))
         .await
         .expect_error(409, "CONFLICT");
-    assert!(full.body.to_string().contains("does not include that many mailboxes"));
+    assert!(
+        full.body
+            .to_string()
+            .contains("does not include that many mailboxes")
+    );
 
     let path = format!("/mailboxes/{id}");
     let patch = async |body| send(&m.s.w, &m.token, "PATCH", &path, body).await;

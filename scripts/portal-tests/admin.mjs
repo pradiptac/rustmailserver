@@ -69,7 +69,7 @@ async function menus() {
   const less = await walkMenu(support.page, PORTAL);
   assert.deepEqual(all.filter((name) => !less.includes(name)), ["Mail queue", "API keys", "Brand of the platform", "Support contact"]);
   // Nothing that changes something: only what a support agent may do is there.
-  const allowed = /^(Look again|Check again|Search|Details|Show more|Status|Download|Copy|Try again)/;
+  const allowed = /^(Look again|Check again|Search|Details|Show more|Status|Download|PDF|Copy|Try again)/;
   const pages = (await menuEntries(support.page)).map(([, address]) => address);
   const [reseller] = await call("GET", "/resellers?search=BlueWave");
   const [customer] = await call("GET", "/customers?search=Northwind");
@@ -143,7 +143,7 @@ async function tenants() {
     second = (await latestEmail(PERSON)).match(/#token=(\S+)/)?.[1] ?? first;
   }
   assert.equal((await accept(second)).status(), 204);
-  // The person signs in and turns on two-step verification, without the browser.
+  // The person signs in and turns on two-step sign-in, without the browser.
   const person = async (route, data, bearer) => {
     const answer = await fetch(`${API}/api/v1${route}`, {
       method: "POST",
@@ -164,10 +164,10 @@ async function tenants() {
   await confirm("End sessions", "End all sessions");
   assert.equal(await works(), 401, "the session goes on");
   assert.equal((await signIn()).stage, "mfa_pending");
-  await confirm("Reset two-step", "Reset");
-  await notice("Two-step verification was reset.");
+  await confirm("Reset two-step sign-in", "Reset");
+  await notice("Two-step sign-in was reset.");
   assert.notEqual((await signIn()).stage, "mfa_pending");
-  step("sessions end at once, and two-step verification is reset");
+  step("sessions end at once, and two-step sign-in is reset");
   await confirm("Block", "Block user");
   await notice("Portal Boss is blocked.");
   assert.equal(await fact("Status").innerText(), "Blocked");
@@ -266,8 +266,11 @@ async function refusals() {
   await dialog.getByRole("button", { name: "Cancel" }).click();
   assert.equal(await fact("Status").innerText(), "Active");
   await page.goto(`${PORTAL}/customers/${reseller.id}`);
-  await page.locator("#content .alert-error").waitFor();
-  step("a refusal is explained in the dialog, and an unknown customer on its page");
+  await page.getByText("There is nothing at this address.").waitFor();
+  await page.locator("#content h1", { hasText: "Customer" }).waitFor();
+  await page.locator("#content").getByRole("link", { name: "Customers" }).waitFor();
+  assert.equal(await button("Try again").count(), 0);
+  step("a refusal is explained in the dialog, and an unknown customer on its page, with the way back");
 }
 
 async function keys() {
@@ -275,7 +278,7 @@ async function keys() {
   await button("New API key").click();
   await dialog.getByLabel("Name").fill(`Portal test ${id}`);
   await dialog.getByLabel("See customers").check();
-  await dialog.getByLabel("Your password").fill(accounts().admin.password);
+  await dialog.getByLabel("Current password").fill(accounts().admin.password);
   const shown = page.getByRole("dialog", { name: /^Your key/ });
   const refused = dialog.locator(".alert-error, .text-error");
   for (let attempt = 0; attempt < 4 && !(await shown.isVisible()); attempt++) {

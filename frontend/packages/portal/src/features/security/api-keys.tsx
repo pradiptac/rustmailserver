@@ -63,7 +63,7 @@ function CreateKey({ close, created }: { close: () => void; created: (key: Creat
             {VALID.map(([days, label]) => <option key={days} value={days}>{label}</option>)}
           </Select>
           <TextArea label="Only from these addresses" name="networks" rows={2} hint="IP addresses or networks, such as 192.0.2.7 or 192.0.2.0/24. Empty: from everywhere." error={fields.networks} />
-          <Field label="Your password" name="password" type="password" autoComplete="current-password" error={fields.password} required />
+          <Field label="Current password" name="password" type="password" autoComplete="current-password" error={fields.password} required />
           {me.mfa_enabled && (
             <Field label="Code from your app" name="code" autoComplete="one-time-code" inputMode="numeric" error={fields.code} required />
           )}
@@ -81,13 +81,15 @@ export function ApiKeys({ user }: { user?: string }) {
   const [made, setMade] = useState<CreatedApiKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [now] = useState(() => Date.now());
+  const me = useMe();
+  const possible = FOR_KEYS.some((permission) => me.permissions.includes(permission));
   const usable = (key: ApiKey) => !key.revoked_at && new Date(key.expires_at).getTime() > now;
   return (
     <Screen
       title="API keys"
       section={user !== undefined}
       hint="For programs that work on your behalf, such as your own shop. A key can never do more than you."
-      actions={!user && (
+      actions={!user && possible && (
         <button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
           <Plus className="size-4" aria-hidden />
           New API key
@@ -97,7 +99,7 @@ export function ApiKeys({ user }: { user?: string }) {
       <DataTable
         list={list}
         label="API keys"
-        empty={user ? "This person has no API keys." : "No API keys yet. Create one if a program should use the API for you."}
+        empty={user ? "This person has no API keys." : !possible ? "You cannot create a key: you have no permission that a key could use. An administrator decides under “Staff” what you may do." : "No API keys yet. Create one if a program should use the API for you."}
         columns={[
           { header: "Name", cell: (row) => row.name },
           { header: "Begins with", cell: (row) => <code className="font-mono text-sm">{row.prefix}…</code> },

@@ -37,7 +37,7 @@ impl Credential {
     }
 }
 
-/// Two-step verification is mandatory for some roles, and for everyone who was
+/// Two-step sign-in is mandatory for some roles, and for everyone who was
 /// given permissions of their own.
 pub const fn mfa_required(role: Role, personal_permissions: bool) -> bool {
     role.mfa_required() || personal_permissions

@@ -6,7 +6,7 @@ import { FormDialog } from "../../components/dialog";
 import { Checkbox, ErrorAlert, Field, SubmitButton, optional, text, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
-import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { Card, DetailHeader, DetailPage, Facts, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Mailbox } from "../../lib/api-types";
 import { bytes, date, dateTime, words } from "../../lib/format";
@@ -26,7 +26,12 @@ type Open = "edit" | "password" | "suspend" | "restore" | "delete" | null;
 /** Everything about one mailbox. */
 export function MailboxDetails({ id }: { id: string }) {
   const box = useApi("/api/v1/mailboxes/{id}", { path: { id } }, (data) => (data.pending ? 2000 : null));
-  return <Loaded from={box}>{(data) => <Details box={data} changed={box.set} />}</Loaded>;
+  const links = useLinks();
+  return (
+    <DetailPage kind="Mailbox" back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined} from={box}>
+      {(data) => <Details box={data} changed={box.set} />}
+    </DetailPage>
+  );
 }
 
 function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => void }) {
@@ -45,8 +50,8 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
 
   return (
     <>
-      <PageHeader
-        title={box.address}
+      <DetailHeader
+        name={box.address}
         hint={<span className="flex flex-wrap items-center gap-2">{box.display_name}<MailboxBadge box={box} /></span>}
         back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
       >
@@ -58,7 +63,7 @@ function Details({ box, changed }: { box: Mailbox; changed: (box: Mailbox) => vo
             {button("delete", deleted ? "Destroy now" : "Delete", true)}
           </>
         )}
-      </PageHeader>
+      </DetailHeader>
 
       <Situation box={box} />
       {box.pending && (

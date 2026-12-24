@@ -218,7 +218,7 @@
           "api keys"
         ],
         "summary": "Create an API key that acts for you.",
-        "description": "It can do what you choose here and what you may do yourself at the time. It\nnever works for your own account, passwords of existing mailboxes, users,\nother API keys or money. All your keys are revoked when your password changes\nor your two-step verification is reset. Customers need a plan with API access.",
+        "description": "It can do what you choose here and what you may do yourself at the time. It\nnever works for your own account, passwords of existing mailboxes, users,\nother API keys or money. All your keys are revoked when your password changes\nor your two-step sign-in is reset. Customers need a plan with API access.",
         "operationId": "post_api_keys",
         "requestBody": {
           "content": {
@@ -5292,7 +5292,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Turn two-step verification off, unless the role or a personal permission\nrequires it.",
+        "summary": "Turn two-step sign-in off, unless the role or a personal permission\nrequires it.",
         "operationId": "post_me_mfa_disable",
         "requestBody": {
           "content": {
@@ -10745,7 +10745,7 @@
               },
               "mfa_required": {
                 "type": "boolean",
-                "description": "Whether the role or a personal permission requires two-step verification."
+                "description": "Whether the role or a personal permission requires two-step sign-in."
               },
               "permissions": {
                 "type": "array",
@@ -13158,7 +13158,7 @@
               "string",
               "null"
             ],
-            "description": "Needed if you use two-step verification."
+            "description": "Needed if you use two-step sign-in."
           },
           "expires_at": {
             "type": "string",
@@ -16865,7 +16865,7 @@
           },
           "mfa_required": {
             "type": "boolean",
-            "description": "Whether the role or a personal permission requires two-step verification."
+            "description": "Whether the role or a personal permission requires two-step sign-in."
           },
           "permissions": {
             "type": "array",

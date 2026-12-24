@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { paths } from "./api-types";
 import { address, type Data, type Options, type PathOf, type Query, type Row } from "./api";
-import { answerOf } from "./session";
+import { answerOf, ApiFailure, shownLists } from "./session";
 
 type Reading<P extends keyof paths> = Pick<Options<P, "get">, "path" | "query">;
 type State<T> = { key: string; value?: T; error?: unknown };
@@ -69,7 +69,8 @@ export function useApi<P extends PathOf<"get">>(
 
   const current = state.key === key ? state : null;
   const data = current?.value;
-  useTimer(data !== undefined && refresh ? refresh(data) : null, Boolean(refresh), () => void load());
+  const gone = current?.error instanceof ApiFailure && current.error.status === 404;
+  useTimer(data !== undefined && refresh && !gone ? refresh(data) : null, Boolean(refresh), () => void load());
   return {
     data,
     error: current?.error ?? null,
@@ -81,10 +82,28 @@ export function useApi<P extends PathOf<"get">>(
   };
 }
 
-/** Rows of a page if no limit is given. */
+/** Rows of a page if no limit is given, and the most that the API gives at once. */
 const PAGE = 50;
+const MOST = 200;
 
 type ListState<R> = { key: string; rows: R[]; next: string | null; error?: unknown };
+
+/**
+ * A list at its place in the history of the browser, so that "back" finds the
+ * rows that were there and the browser its place among them. Everywhere else
+ * a list begins anew.
+ */
+const placeOf = (key: string) =>
+  typeof window !== "undefined" && "navigation" in window ? `${window.navigation.currentEntry?.key} ${key}` : null;
+const shownBefore = <R,>(key: string | null) =>
+  ((key !== null && shownLists.get(placeOf(key) ?? "")) || null) as ListState<R> | null;
+function keep(state: ListState<unknown>) {
+  const place = placeOf(state.key);
+  if (!place) return;
+  shownLists.delete(place);
+  if (shownLists.size >= 20) shownLists.delete(shownLists.keys().next().value ?? "");
+  shownLists.set(place, state);
+}
 
 /** Reads a list page by page: `more()` adds the next page below. */
 export function useList<P extends PathOf<"get">>(
@@ -93,7 +112,7 @@ export function useList<P extends PathOf<"get">>(
   options: { path?: object; refresh?: (rows: Row<P>[]) => number | null } = {},
 ) {
   const key = query && address(path, { path: options.path, query });
-  const [state, setState] = useState<ListState<Row<P>> | null>(null);
+  const [state, setState] = useState(() => shownBefore<Row<P>>(key));
   const [busy, setBusy] = useState(false);
   const running = useRef<AbortController | null>(null);
 
@@ -107,14 +126,18 @@ export function useList<P extends PathOf<"get">>(
       running.current?.abort();
       const control = new AbortController();
       running.current = control;
-      const extra = new URLSearchParams();
-      if (cursor) extra.set("cursor", cursor);
-      if (known > PAGE) extra.set("limit", String(Math.min(known, 100)));
-      const url = extra.size > 0 ? `${key}${key.includes("?") ? "&" : "?"}${extra}` : key;
       try {
-        const answer = await answerOf("GET", url, undefined, { signal: control.signal });
-        const rows = (answer.data ?? []) as Row<P>[];
-        const next = answer.page?.next_cursor ?? null;
+        const rows: Row<P>[] = [];
+        let next = cursor;
+        do {
+          const [where, asked] = key.split("?");
+          const query = new URLSearchParams(asked);
+          if (next) query.set("cursor", next);
+          if (known > Number(query.get("limit") ?? PAGE)) query.set("limit", String(Math.min(known - rows.length, MOST)));
+          const answer = await answerOf("GET", query.size > 0 ? `${where}?${query}` : key, undefined, { signal: control.signal });
+          rows.push(...((answer.data ?? []) as Row<P>[]));
+          next = answer.page?.next_cursor ?? null;
+        } while (next && known > rows.length);
         setState((old) => ({
           key,
           next,
@@ -130,11 +153,14 @@ export function useList<P extends PathOf<"get">>(
     [key],
   );
   useEffect(() => {
-    void read(null, 0);
+    void read(null, shownBefore(key)?.rows.length ?? 0);
     return () => running.current?.abort();
-  }, [read]);
+  }, [key, read]);
 
-  const current = state?.key === key ? state : null;
+  const current = state?.key === key ? state : shownBefore<Row<P>>(key);
+  useEffect(() => {
+    if (state && !state.error) keep(state);
+  }, [state]);
   const rows = current?.rows ?? [];
   const reload = useCallback(() => read(null, rows.length), [read, rows.length]);
   useTimer(current && options.refresh ? options.refresh(rows) : null, Boolean(options.refresh), () => void reload());

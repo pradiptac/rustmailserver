@@ -22,12 +22,13 @@ function Ways({ contact }: { contact: Contact }) {
   return (
     <dl className="space-y-4">
       {ways.map(([Icon, label, value]) => (
-        <div key={label} className="flex items-start gap-3">
-          <Icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
-          <div className="min-w-0">
-            <dt className="text-sm text-base-content/75">{label}</dt>
-            <dd className="break-words">{value}</dd>
-          </div>
+        // Only one element may stand between the list and its entries.
+        <div key={label} className="relative pl-8">
+          <dt className="text-sm text-base-content/75">
+            <Icon className="absolute top-0.5 left-0 size-5 text-primary" aria-hidden />
+            {label}
+          </dt>
+          <dd className="break-words">{value}</dd>
         </div>
       ))}
     </dl>

@@ -14,7 +14,7 @@ use crate::{Auth, AuthError, Notice, Tokens, UserRow, delay, record_own, session
 const SETUP_MINUTES: i32 = 15;
 const RECOVERY_CODES: usize = 10;
 const PERMISSIONS_REQUIRE_MFA: &str =
-    "You were given extra permissions, which require two-step verification.";
+    "You were given extra permissions, which require two-step sign-in.";
 
 pub struct MfaSetup {
     /// For typing into the app by hand.
@@ -171,7 +171,7 @@ impl Auth {
         Ok(true)
     }
 
-    /// Password, and a code if two-step verification is on.
+    /// Password, and a code if two-step sign-in is on.
     pub(crate) async fn confirm_user(
         &self,
         identity: &Identity,
@@ -237,7 +237,7 @@ impl Auth {
         })
     }
 
-    /// Turns two-step verification on. Ends all sessions and returns
+    /// Turns two-step sign-in on. Ends all sessions and returns
     /// the recovery codes and the tokens of the session that goes on.
     pub async fn confirm_mfa_setup(
         &self,
@@ -320,13 +320,11 @@ impl Auth {
         client: &Client,
     ) -> Result<(), AuthError> {
         if !identity.mfa_enabled {
-            return Err(AuthError::NotAllowed(
-                "Two-step verification is already off.",
-            ));
+            return Err(AuthError::NotAllowed("Two-step sign-in is already off."));
         }
         if identity.mfa_required() {
             return Err(AuthError::NotAllowed(if identity.role.mfa_required() {
-                "Your role requires two-step verification."
+                "Your role requires two-step sign-in."
             } else {
                 PERMISSIONS_REQUIRE_MFA
             }));
@@ -371,7 +369,7 @@ impl Auth {
         client: &Client,
     ) -> Result<Vec<String>, AuthError> {
         if !identity.mfa_enabled {
-            return Err(AuthError::NotAllowed("Two-step verification is off."));
+            return Err(AuthError::NotAllowed("Two-step sign-in is off."));
         }
         let verified = self
             .confirm_user(identity, Some(password), Some(code), client)

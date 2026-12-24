@@ -1,5 +1,6 @@
 "use client";
 
+import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { useHome, useMe } from "@resellermail/portal/components/shell";
 import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
@@ -11,9 +12,8 @@ import { bytes, date, number } from "@resellermail/portal/lib/format";
 import { may } from "@resellermail/portal/lib/roles";
 import { errorText } from "@resellermail/portal/lib/session";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
-import { Check, ExternalLink, Globe, HardDrive, Inbox, Repeat } from "lucide-react";
+import { ExternalLink, Globe, HardDrive, Inbox, Repeat } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 
 type Figures = Data<"/api/v1/summary">;
 
@@ -40,7 +40,7 @@ export function Dashboard() {
             <SubscriptionNote subscription={data.subscription} />
             {/* Only for those who can do all of it. */}
             {may(me, "billing:read", "domains:manage", "mailboxes:manage") && !domains.loading && !domains.error && (
-              <FirstSteps figures={data} domains={domains.rows} />
+              <Begin figures={data} domains={domains.rows} />
             )}
             <Stats figures={data} domains={sees && !domains.loading ? domains.rows : null} />
             <Attention domains={domains.rows} />
@@ -138,15 +138,13 @@ function Attention({ domains }: { domains: Domain[] }) {
   );
 }
 
-type Step = { title: string; done: boolean; text: string; link: ReactNode };
-
 /** The way of a new customer to the first email. Gone once everything works. */
-function FirstSteps({ figures, domains }: { figures: Figures; domains: Domain[] }) {
+function Begin({ figures, domains }: { figures: Figures; domains: Domain[] }) {
   const { direct } = useMe();
   const { webmail_url } = useHome();
   const { subscription, usage } = figures;
   const first = domains.find((domain) => domain.status !== "deleting");
-  const next = (href: string, label: string) => <Link href={href} className="btn btn-primary btn-sm">{label}</Link>;
+  const next = (href: string, label: string) => ({ href, label });
   const steps: Step[] = [
     {
       title: "Get a subscription",
@@ -176,31 +174,9 @@ function FirstSteps({ figures, domains }: { figures: Figures; domains: Domain[] 
       title: "Open webmail",
       done: false,
       text: "Every person signs in there with the new address and its password.",
-      link: <a href={webmail_url} target="_blank" rel="noopener" className="btn btn-primary btn-sm">Open webmail</a>,
+      link: { href: webmail_url, label: "Open webmail", external: true },
     },
   ];
-  const current = steps.findIndex((step) => !step.done);
-  if (current === steps.length - 1) return null;
-  return (
-    <Card title="First steps">
-      <ol className="space-y-5">
-        {steps.map((step, index) => (
-          <li key={step.title} className="flex gap-4" aria-current={index === current ? "step" : undefined}>
-            <span
-              className={`flex size-8 shrink-0 items-center justify-center rounded-full font-medium ${
-                step.done ? "bg-success text-success-content" : index === current ? "bg-primary text-primary-content" : "bg-base-300"
-              }`}
-            >
-              {step.done ? <Check className="size-4" aria-label="Done" /> : index + 1}
-            </span>
-            <div className="min-w-0 space-y-2 self-center">
-              <p className="font-medium">{step.title}</p>
-              {!step.done && <p className="text-base-content/75">{step.text}</p>}
-              {index === current && step.link}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </Card>
-  );
+  // The last one leaves no trace, so it is only there together with others.
+  return steps.slice(0, -1).every((step) => step.done) ? null : <FirstSteps steps={steps} />;
 }

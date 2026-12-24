@@ -66,16 +66,16 @@ impl Notice<'_> {
                 ),
             ),
             Self::MfaEnabled => (
-                "Two-step verification is on",
-                format!("Two-step verification was set up for your account.\n\n{NOT_YOU}"),
+                "Two-step sign-in is on",
+                format!("Two-step sign-in was set up for your account.\n\n{NOT_YOU}"),
             ),
             Self::MfaDisabled => (
-                "Two-step verification is off",
-                format!("Two-step verification was turned off for your account.\n\n{NOT_YOU}"),
+                "Two-step sign-in is off",
+                format!("Two-step sign-in was turned off for your account.\n\n{NOT_YOU}"),
             ),
             Self::MfaReset => (
-                "Two-step verification was reset",
-                "An administrator removed two-step verification from your account, ended your \
+                "Two-step sign-in was reset",
+                "An administrator removed two-step sign-in from your account, ended your \
                  sessions and revoked your API keys. You can set it up again after signing in.\n\nIf you did not ask for \
                  this, tell your administrator."
                     .to_owned(),

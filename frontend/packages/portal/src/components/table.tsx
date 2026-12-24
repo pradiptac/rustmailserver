@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { useFilters } from "../lib/use-filters";
 import { LoadError, Loading } from "./ui";
 
@@ -35,6 +35,18 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
   empty: ReactNode;
 }) {
   const columns = wanted.filter((column) => column !== false);
+  const body = useRef<HTMLTableSectionElement>(null);
+  /** The button moves down or disappears, so the first new row gets the focus. */
+  const showMore = async () => {
+    const before = list.rows.length;
+    await list.more?.();
+    requestAnimationFrame(() => {
+      const row = body.current?.rows[before];
+      if (!row) return;
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+    });
+  };
   if (list.loading) return <Loading />;
   if (list.error && list.rows.length === 0) return <LoadError error={list.error} retry={list.reload} />;
   if (list.rows.length === 0) {
@@ -63,7 +75,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
               ))}
             </tr>
           </thead>
-          <tbody role="rowgroup" className="max-sm:block">
+          <tbody ref={body} role="rowgroup" className="max-sm:block">
             {list.rows.map((row) => (
               <tr key={row.id} role="row" className="max-sm:block max-sm:border-b max-sm:border-base-300 max-sm:px-1 max-sm:py-3 max-sm:last:border-0">
                 {columns.map((column, index) => (
@@ -87,7 +99,7 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
       </div>
       {list.more && (
         <p className="text-center">
-          <button type="button" className="btn btn-sm" aria-disabled={list.loadingMore} onClick={() => !list.loadingMore && void list.more?.()}>
+          <button type="button" className="btn btn-sm" aria-disabled={list.loadingMore} onClick={() => !list.loadingMore && void showMore()}>
             {list.loadingMore && <span className="loading loading-spinner loading-xs" aria-hidden />}
             Show more
           </button>
@@ -145,7 +157,7 @@ export function SelectFilter({ filters, name, label, options }: {
 export function DateFilter({ filters, name, label }: { filters: Filters; name: string; label: string }) {
   return (
     <label className="input input-sm w-auto">
-      <span className="label">{label}</span>
+      <span className="label text-base-content/75">{label}</span>
       <input type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
     </label>
   );

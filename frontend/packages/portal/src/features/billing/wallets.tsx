@@ -13,6 +13,7 @@ import { api } from "../../lib/api";
 import type { Wallet, WalletEntry } from "../../lib/api-types";
 import { dateTime, money, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
+import { usePageTitle } from "../../lib/page-title";
 import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
@@ -231,9 +232,11 @@ export function WalletDetails({ reseller }: { reseller: string }) {
     void list.reload();
     notify(message);
   };
+  const title = found.data ? `Wallet of ${found.data.reseller_name}` : "Wallet";
+  usePageTitle(title);
   return (
     <>
-      <PageHeader title={found.data ? `Wallet of ${found.data.reseller_name}` : "Wallet"} back={links.wallets ? { href: links.wallets, label: "Wallets" } : undefined}>
+      <PageHeader title={title} back={links.wallets ? { href: links.wallets, label: "Wallets" } : undefined}>
         {keeper && found.data && (
           <>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen("payment")}>

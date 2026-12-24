@@ -5,11 +5,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { MyBrand } from "../lib/api-types";
-import { menuFor, searchFor, type Portal } from "../lib/portal";
+import { closedPage, menuFor, searchFor, type Portal } from "../lib/portal";
 import { ROLES } from "../lib/roles";
 import { call, errorText, mfaSetupNeeded, restore, signOut, useSessionState, type Me } from "../lib/session";
+import { AuthLayout } from "./auth-layout";
 import { BrandMark } from "./brand";
+import { useKeptFocus } from "./focus";
 import { Footer } from "./footer";
+import { Forbidden } from "./forbidden";
 import { ErrorAlert } from "./form";
 import { Menu } from "./menu";
 import { Notices } from "./notice";
@@ -111,6 +114,7 @@ export function Shell({
   const [home, setHome] = useState<MyBrand | null>(null);
   const [error, setError] = useState<string | null>(null);
   const drawer = useRef<HTMLDialogElement>(null);
+  useKeptFocus();
 
   useEffect(() => {
     drawer.current?.close();
@@ -150,7 +154,10 @@ export function Shell({
             </button>
           </>
         ) : (
-          <span className="loading loading-spinner" role="status" aria-label="Loading" />
+          <p role="status">
+            <span className="loading loading-spinner" aria-hidden />
+            <span className="sr-only">Loading…</span>
+          </p>
         )}
       </main>
     );
@@ -160,14 +167,14 @@ export function Shell({
     new URL(home.portal_url).origin !== window.location.origin
   ) {
     return (
-      <main className="mx-auto max-w-md space-y-4 px-4 py-24 text-center">
+      <AuthLayout badge={portal.badge}>
         <h1 className="text-2xl font-semibold">Your account is in another portal</h1>
-        <p>
+        <p className="break-words">
           You are signed in as {me.email}. The portal for this account is{" "}
           {new URL(home.portal_url).host}.
         </p>
         {error && <ErrorAlert>{error}</ErrorAlert>}
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="flex flex-wrap gap-2">
           <a href={home.portal_url} className="btn btn-primary">
             Go to your portal
           </a>
@@ -175,12 +182,13 @@ export function Shell({
             Sign out
           </button>
         </div>
-      </main>
+      </AuthLayout>
     );
   }
 
   const entries = menuFor(portal, me, home);
   const places = searchFor(portal, me);
+  const closed = closedPage(portal, me, pathname);
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
@@ -223,7 +231,7 @@ export function Shell({
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">
             {error && <ErrorAlert>{error}</ErrorAlert>}
-            <Notices>{children}</Notices>
+            <Notices>{closed ? <Forbidden page={closed} me={me} /> : children}</Notices>
           </main>
           <Footer changes={portal.changes} />
         </div>

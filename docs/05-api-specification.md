@@ -10,7 +10,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names those that do not (without PostgreSQL that includes the mail engine when both share a server, as in development) |
 | `GET /api/v1/openapi.json` | Contract |
 | `/api/v1/auth/...` | Login, second factor, refresh, logout, forgotten password, invitation, new email address |
-| `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, email address, two-step verification; contact of the own tenant |
+| `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, email address, two-step sign-in; contact of the own tenant |
 | `GET /api/v1/summary`, `/search` | Figures for the first page, and the search at the top |
 | `/api/v1/users/...` | List, invite, rename, role, permissions, block, restore, reset MFA, end sessions, cancel an invitation |
 | `/api/v1/resellers/...` | List, create, read, edit, suspend, restore, close |
