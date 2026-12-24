@@ -5,6 +5,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use anyhow::Context;
 use resellermail_api_common::health::HealthCheck;
 use resellermail_billing::{BillingError, work::Worker};
+use resellermail_mail_moves::Watch;
 use resellermail_payments::Lane;
 use resellermail_runtime::repeat;
 use tokio::{
@@ -49,6 +50,24 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
         }));
     }
     first_end(loops).await
+}
+
+/// Looks after domains that are closed for a move. The move worker is off most of
+/// the time, and nobody would open them again if it dies. Can be dropped like
+/// [`work`].
+pub async fn watch_moves(watch: Watch) -> anyhow::Result<()> {
+    let watch = Arc::new(watch);
+    repeat(MINUTE, move || {
+        let watch = watch.clone();
+        async move {
+            if watch.cancel_once().await? {
+                return Ok(true);
+            }
+            watch.report().await?;
+            Ok::<_, anyhow::Error>(false)
+        }
+    })
+    .await
 }
 
 /// Writes the PDF files of documents, one at a time.

@@ -129,7 +129,7 @@ impl StalwartMover {
         Ok(None)
     }
 
-    async fn redirected(&self) -> Result<bool, MailError> {
+    pub(super) async fn redirected(&self) -> Result<bool, MailError> {
         let route = self.client(&self.source, Purpose::Route).await?;
         match self.moved_to(&route).await? {
             Some(entry) if entry.value == self.target.name => Ok(true),

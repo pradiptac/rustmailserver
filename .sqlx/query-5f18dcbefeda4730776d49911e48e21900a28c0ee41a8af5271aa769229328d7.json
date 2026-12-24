@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                 EXISTS (SELECT FROM infrastructure.mail_moves\n                         WHERE (status NOT IN ('finished', 'cancelled')\n                                OR status = 'cancelled' AND clean_at IS NOT NULL)\n                           AND $1 IN (source_node_id, target_node_id)) AS \"moves!\",\n                 (SELECT queue_length FROM (\n                      SELECT checked_at, queue_length FROM monitoring.mail_node_checks\n                      WHERE mail_node_id = $1 ORDER BY checked_at DESC LIMIT 1) c\n                  WHERE c.checked_at > now() - make_interval(secs => $2)) AS waiting",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "moves!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "waiting",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "5f18dcbefeda4730776d49911e48e21900a28c0ee41a8af5271aa769229328d7"
+}

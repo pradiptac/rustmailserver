@@ -574,6 +574,12 @@ impl World {
         )
     }
 
+    /// Runs in the billing worker.
+    pub fn move_watch(&self) -> resellermail_mail_moves::Watch {
+        let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
+        resellermail_mail_moves::Watch::new(self.auth.db().clone(), sealer, portals())
+    }
+
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
         let sealer = resellermail_crypto::Sealer::new(&encryption_keys()).unwrap();
         let emails = resellermail_billing::emails::Emails::new(sealer, portals());

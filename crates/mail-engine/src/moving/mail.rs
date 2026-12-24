@@ -78,6 +78,8 @@ struct Listing {
     messages: BTreeMap<u32, Message>,
     /// Nothing has changed while the list was read.
     stable: bool,
+    /// Every message was there to be read. New ones may have come meanwhile.
+    complete: bool,
 }
 
 /// Something at the target that answers "not found" or "in use" has changed
@@ -224,8 +226,10 @@ impl Side {
             }
         }
         states.insert(self.query(json!({"limit": 1})).await?.query_state);
+        let complete = messages.len() == ids.len();
         Ok(Listing {
-            stable: states.len() == 1 && messages.len() == ids.len(),
+            stable: states.len() == 1 && complete,
+            complete,
             messages,
         })
     }
@@ -398,7 +402,8 @@ pub(super) async fn remove_marks(side: &Side, mark: &str) -> Result<(), MailErro
                 (!marks.is_empty()).then(|| (message.id.clone(), Value::Object(marks)))
             })
             .collect();
-        if updates.is_empty() && listing.stable {
+        // Whatever arrives has no mark, and may do so all the time.
+        if updates.is_empty() && listing.complete {
             return Ok(());
         }
         update(side, &updates).await?;
@@ -791,6 +796,9 @@ impl StalwartMover {
         }
         let (source, target) = self.sides(item).await?;
         let mark = self.mark();
+        // From then on nobody can change the source, and whatever else is at the
+        // target was made by the filters of the owner, for mail that arrives.
+        let redirected = self.redirected().await?;
         let mut end = None;
         loop {
             let mut changes = Changes::default();
@@ -820,7 +828,9 @@ impl StalwartMover {
             }
             let mut complete = missing.is_empty();
             if complete {
-                remove_folders(&target, &folders, &mut changes).await?;
+                if !redirected {
+                    remove_folders(&target, &folders, &mut changes).await?;
+                }
                 let pairs = pairs(&from, &to, &plan.present);
                 match self.verify(item, &source, &target, pairs, end).await? {
                     None => complete = false,
@@ -831,8 +841,13 @@ impl StalwartMover {
                     }
                 }
             }
-            step.done =
-                complete && changes.count == 0 && from.stable && to.stable && !plan.unknown_folder;
+            // Only this process changes copies at the target. Mail that arrives there
+            // all the time must not keep the domain closed.
+            step.done = complete
+                && changes.count == 0
+                && from.stable
+                && to.complete
+                && !plan.unknown_folder;
             if step.done || Instant::now() > end {
                 return Ok(step);
             }
@@ -913,9 +928,13 @@ impl StalwartMover {
         let mark = self.mark();
         let mut result = Comparison::default();
         let folders = compare_folders(&source, &target, &mut result).await?;
+        if self.redirected().await? {
+            // As in `copy_mail`.
+            result.extra = 0;
+        }
         let from = source.list().await?;
         let to = target.list().await?;
-        if !(from.stable && to.stable) {
+        if !(from.stable && to.complete) {
             return Err(MailError::Busy);
         }
         result.messages = from.messages.len() as u64;
@@ -1103,6 +1122,7 @@ mod tests {
         Listing {
             messages: messages.into_iter().collect(),
             stable,
+            complete: true,
         }
     }
 

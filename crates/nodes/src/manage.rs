@@ -284,7 +284,8 @@ impl Nodes {
         let state = sqlx::query!(
             r#"SELECT
                  EXISTS (SELECT FROM infrastructure.mail_moves
-                         WHERE status NOT IN ('finished', 'cancelled')
+                         WHERE (status NOT IN ('finished', 'cancelled')
+                                OR status = 'cancelled' AND clean_at IS NOT NULL)
                            AND $1 IN (source_node_id, target_node_id)) AS "moves!",
                  (SELECT queue_length FROM (
                       SELECT checked_at, queue_length FROM monitoring.mail_node_checks
@@ -298,7 +299,8 @@ impl Nodes {
         if state.moves {
             return Err(NodeError::Conflict(
                 "A move of a domain from or to this server is not finished. The old copy is \
-                 deleted some days after the move.",
+                 deleted some days after the move, and that of a cancelled move when the move \
+                 worker runs next.",
             ));
         }
         // Mail to other servers can wait here long after the mailboxes are gone. A new

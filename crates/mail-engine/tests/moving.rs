@@ -12,6 +12,10 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::TcpStream,
     process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -1016,6 +1020,140 @@ async fn nothing_is_lost_while_people_go_on_working() {
     mover.copy_rest(&item).await.unwrap();
     world.check(&*mover).await;
     mover.end().await.unwrap();
+    world.remove().await;
+}
+
+/// After the redirection there is no way back, so a mailbox must come to its end
+/// however much arrives there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn mail_that_goes_on_arriving_keeps_no_mailbox_closed() {
+    let mut world = World::new(&["info"]).await;
+    let a = world.s(0).to_owned();
+    let inbox = Source.folder(&a, "inbox").await;
+    let mails: Vec<Mail> = (0..3000)
+        .map(|i| mail(&format!("old {i}"), &inbox))
+        .collect();
+    for mails in mails.chunks(500) {
+        Source.store(&a, mails).await;
+    }
+    let mover = world.prepare().await;
+    let item = world.items[0].clone();
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    let wanted = inventory(Source, &a).await;
+    mover.switch_target(true).await.unwrap();
+    mover.redirect().await.unwrap();
+
+    let t = world.t(0).to_owned();
+    let inbox = Target.folder(&t, "inbox").await;
+    let blobs = Target.upload_all(&t, &[mail("arrives", &inbox)]).await;
+    let stop = Arc::new(AtomicBool::new(false));
+    // As much for this small mailbox as a letter every few seconds for a large one.
+    let mut arriving = tokio::task::JoinSet::new();
+    for _ in 0..3 {
+        let (stop, t, inbox, blob) = (stop.clone(), t.clone(), inbox.clone(), blobs[0].clone());
+        arriving.spawn(async move {
+            let mut count = 0;
+            while !stop.load(Ordering::SeqCst) {
+                let new = json!({"blobId": blob, "mailboxIds": {inbox.clone(): true}});
+                let new = json!({"accountId": t, "emails": {"n": new}});
+                Target.call("Email/import", new).await;
+                count += 1;
+            }
+            count
+        });
+    }
+    let begun = Instant::now();
+    let last_round = async {
+        let mut progress = Progress::default();
+        loop {
+            let step = mover.copy(&item, &progress).await.unwrap();
+            if step.done {
+                break;
+            }
+            progress = step.progress;
+        }
+        mover.copy_rest(&item).await.unwrap();
+        let compared = loop {
+            match mover.compare(&item).await {
+                Err(MailError::Busy) => tokio::time::sleep(Duration::from_millis(100)).await,
+                result => break result.unwrap(),
+            }
+        };
+        assert!(compared.agrees(), "{compared:?}");
+        while let Err(error) = mover.finish_item(&item).await {
+            assert_eq!(error, MailError::Busy);
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(60), last_round).await;
+    stop.store(true, Ordering::SeqCst);
+    let arrived: usize = arriving.join_all().await.into_iter().sum();
+    println!("{arrived} arrived in {:?}", begun.elapsed());
+    ended.expect("the mailbox stays closed as long as mail arrives");
+
+    let found = inventory(Target, &t).await;
+    let (new, old): (Vec<_>, Vec<_>) = found.into_iter().partition(|line| line.contains("arrives"));
+    assert_same(&wanted, &old);
+    assert_eq!(new.len(), arrived);
+    assert!(!json!(Target.emails(&t).await).to_string().contains("rmv-"));
+    mover.end().await.unwrap();
+    give_up(world).await;
+}
+
+/// A filter of the owner makes a folder for mail that arrives after the redirection.
+#[tokio::test]
+#[ignore = "needs two running servers; use scripts/test-move-engine.sh"]
+async fn a_folder_that_a_filter_makes_later_is_no_difference() {
+    let mut world = World::new(&["lists"]).await;
+    let a = world.s(0).to_owned();
+    let script = "require [\"fileinto\", \"mailbox\"];\r\n\
+                  fileinto :create \"Lists/News\";\r\n";
+    let blob = Source.upload(&a, script.into()).await;
+    let script = json!({"name": "lists", "blobId": blob});
+    let script = Source.create("SieveScript", &a, script).await;
+    let activate = json!({"accountId": a, "onSuccessActivateScript": script});
+    Source.call("SieveScript/set", activate).await;
+    let mover = world.prepare().await;
+    let item = world.items[0].clone();
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    mover.switch_target(true).await.unwrap();
+    mover.redirect().await.unwrap();
+    Source.deliver("x@outside.test", &item.address, &message("news"));
+    eventually("passing on", || async {
+        has(Target, world.t(0), "news").await == 1
+    })
+    .await;
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    let news = Target.folder(world.t(0), "News").await;
+    let emails = Target.emails(world.t(0)).await;
+    assert_eq!(emails[0]["mailboxIds"], json!({news: true}));
+    // The filter makes the folder first. Nobody may take it away before its mail
+    // is in it.
+    let more = json!({"name": "More"});
+    Target.create("Mailbox", world.t(0), more).await;
+    world.copy(&*mover).await;
+    world.check(&*mover).await;
+    Target.folder(world.t(0), "More").await;
+    mover.end().await.unwrap();
+    give_up(world).await;
+}
+
+/// Removes everything of a move that was redirected.
+async fn give_up(world: World) {
+    let known = Source
+        .admin("x:MemoryLookupKeyValue/get", json!({"ids": null}))
+        .await;
+    let entry = known["list"].as_array().unwrap().iter();
+    let ids: Vec<&Value> = entry
+        .filter(|entry| entry["key"] == *world.job.domain)
+        .map(|entry| &entry["id"])
+        .collect();
+    let gone = json!({"destroy": ids});
+    Source.admin("x:MemoryLookupKeyValue/set", gone).await;
+    Source.act("ReloadLookupStores").await;
     world.remove().await;
 }
 

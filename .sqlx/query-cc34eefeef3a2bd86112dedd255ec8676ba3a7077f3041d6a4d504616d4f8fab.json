@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM infrastructure.mail_moves\n             WHERE status = 'closing' AND closed_at < now() - make_interval(mins => $1)\n             ORDER BY closed_at LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cc34eefeef3a2bd86112dedd255ec8676ba3a7077f3041d6a4d504616d4f8fab"
+}
