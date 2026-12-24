@@ -6,7 +6,9 @@
 #   do first. Never a name of a customer, domain or person.
 # - An alarm that explains others has `causes: <word>`. Alarms that follow from it name
 #   the word in `hidden_by`, several with spaces, and nobody is told about them meanwhile.
-#   The words are in scripts/render-monitoring.py. `node` must be equal in both.
+#   The words are in scripts/render-monitoring.py. `node` must be equal in both. It also
+#   has `keep_firing_for: 2m`, so that it ends after them: what is noticed late would
+#   be told otherwise as soon as all is well again.
 # - Nothing about a mail server that is new or in maintenance:
 #   `unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0`.
 # - Each rule has a test in ../tests, for the alarm and for silence.
@@ -32,6 +34,7 @@ groups:
       - alert: MonitoringWorkerDown
         expr: up{job="platform", service="monitoring-worker"} == 0
         for: 2m
+        keep_firing_for: 2m
         labels: { severity: urgent, causes: monitoring_worker }
         annotations:
           summary: The monitoring worker does not answer, so most problems of mail servers, moves and payments go unseen.
@@ -46,21 +49,24 @@ groups:
           action: "Look at the state and the log of the container {{ $labels.service }}, then start it again."
 
       - alert: MeasuringFails
-        expr: up{job=~"databases|hosts|monitoring|move-worker"} == 0
+        expr: up{job=~"databases|hosts|monitoring|move-worker"} == 0 or pg_up == 0
         for: 5m
-        labels: { severity: important }
+        labels: { severity: important, hidden_by: database mail_database }
         annotations:
           summary: "Nothing is measured at {{ $labels.instance }}, so alarms about it cannot come."
-          action: Look at the state and the log of this container, then start it again.
+          action: Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh.
 
   - name: databases
     rules:
-      # The exporter knows it at once. Without it, all processes together do.
+      # All processes together say so. The exporter alone may just have a wrong password,
+      # and counts when there is no process to ask.
       - alert: DatabaseDown
         expr: >
-          max(pg_up{database="platform"}) == 0
-          or max(resellermail_component_up{component="postgres"}) == 0
+          max(resellermail_component_up{component="postgres"}) == 0
+          or max(pg_up{database="platform"}) == 0
+          unless max(resellermail_component_up{component="postgres"}) > 0
         for: 1m
+        keep_firing_for: 2m
         labels: { severity: urgent, causes: database }
         annotations:
           summary: The database of the platform is down. Mail still works, but no portal does.
@@ -69,14 +75,16 @@ groups:
       - alert: MailDatabaseDown
         expr: pg_up{node!=""} == 0 unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
         for: 1m
+        keep_firing_for: 2m
         labels: { severity: urgent, causes: mail_database }
         annotations:
           summary: "The database of the mail server {{ $labels.node }} is down, so its customers have no mail."
-          action: Look at the state and the log of this PostgreSQL, and at the free disk space.
+          action: Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter.
 
       - alert: RedisDown
         expr: max(resellermail_component_up{component="redis"}) == 0
         for: 1m
+        keep_firing_for: 2m
         labels: { severity: urgent, causes: redis }
         annotations:
           summary: Redis is down, so nobody can sign in to the portals.

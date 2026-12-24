@@ -24,7 +24,7 @@ fn alarm(name: &str, severity: &str, start: &str, end: Option<&str>) -> Value {
     json!({
         "status": if end.is_some() { "resolved" } else { "firing" },
         "labels": {"alertname": name, "severity": severity, "node": "node01",
-                   "hidden_by": "database"},
+                   "hidden_by": "database", "causes": "mail_server"},
         "annotations": {"summary": format!("{name} is wrong."), "action": "Look."},
         "startsAt": start, "endsAt": end.unwrap_or("0001-01-01T00:00:00Z"),
         "generatorURL": "http://prometheus:9090/graph?g0.expr=x",

@@ -554,12 +554,14 @@ services:
   # One for each PostgreSQL, with a role that sees statistics only.
   postgres-exporter: &postgres-exporter
     <<: *monitoring
-    command: &postgres-exporter-command
+    command:
       - postgres_exporter
       - --datasource.uri=postgres:5432/postgres?sslmode=disable
       - --datasource.user-file=/etc/metrics/user
       - --datasource.pass-file=/etc/metrics/password
       - --web.disable-exporter-metrics
+      # It has none, and would complain.
+      - --config.file=/dev/null
     volumes: ["../../.monitoring/databases/platform:/etc/metrics:ro"]
     networks: [data, monitoring]
     healthcheck:

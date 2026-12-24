@@ -75,16 +75,16 @@ tests:
       - eval_time: 6m
         alertname: MeasuringFails
         exp_alerts:
-          - exp_labels: { severity: important, job: databases, instance: "postgres-exporter:9187", database: platform }
+          - exp_labels: { severity: important, hidden_by: database mail_database, job: databases, instance: "postgres-exporter:9187", database: platform }
             exp_annotations:
               summary: "Nothing is measured at postgres-exporter:9187, so alarms about it cannot come."
-              action: "Look at the state and the log of this container, then start it again."
+              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh."
   - name: the database of the platform is down
     interval: 15s
     input_series:
       - { series: 'pg_up{database="platform"}', values: "1x8 0x20" }
       - { series: 'pg_up{database="node01",node="node01"}', values: "1x30" }
-      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x30" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x8 0x20" }
     alert_rule_test:
       - { eval_time: 2m45s, alertname: DatabaseDown, exp_alerts: [] }
       - eval_time: 4m
@@ -95,6 +95,33 @@ tests:
               summary: "The database of the platform is down. Mail still works, but no portal does."
               action: "Look at the state and the log of the container postgres, and at the free disk space."
       - { eval_time: 4m, alertname: MailDatabaseDown, exp_alerts: [] }
+  - name: the database is down, and all processes with it
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="platform"}', values: "0x30" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "stale" }
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: database }
+            exp_annotations:
+              summary: "The database of the platform is down. Mail still works, but no portal does."
+              action: "Look at the state and the log of the container postgres, and at the free disk space."
+  - name: an exporter has a wrong password
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{instance="postgres-exporter:9187",job="databases",database="platform"}', values: "0x60" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: DatabaseDown, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: MeasuringFails
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database mail_database, job: databases, instance: "postgres-exporter:9187", database: platform }
+            exp_annotations:
+              summary: "Nothing is measured at postgres-exporter:9187, so alarms about it cannot come."
+              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh."
   - name: the database is down, and its exporter as well
     interval: 15s
     input_series:
@@ -142,7 +169,7 @@ tests:
           - exp_labels: { severity: urgent, causes: mail_database, database: node01, node: node01 }
             exp_annotations:
               summary: "The database of the mail server node01 is down, so its customers have no mail."
-              action: "Look at the state and the log of this PostgreSQL, and at the free disk space."
+              action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
   - name: Redis is down
     interval: 15s
     input_series:
@@ -209,7 +236,7 @@ tests:
   - name: jobs that failed because the database was down
     interval: 15s
     input_series:
-      - { series: 'pg_up{database="platform"}', values: "1x4 0x20 1x100" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x4 0x20 1x100" }
       - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x4 1+1x19 20x100" }
       - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "10x130" }
     alert_rule_test:
@@ -220,8 +247,15 @@ tests:
             exp_annotations:
               summary: "The database of the platform is down. Mail still works, but no portal does."
               action: "Look at the state and the log of the container postgres, and at the free disk space."
-      - { eval_time: 8m, alertname: DatabaseDown, exp_alerts: [] }
-      - { eval_time: 8m, alertname: JobFails, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: database }
+            exp_annotations:
+              summary: "The database of the platform is down. Mail still works, but no portal does."
+              action: "Look at the state and the log of the container postgres, and at the free disk space."
+      - { eval_time: 9m, alertname: DatabaseDown, exp_alerts: [] }
+      - { eval_time: 9m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 15m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 30m, alertname: JobFails, exp_alerts: [] }
   - name: a job hangs
@@ -410,3 +444,24 @@ tests:
             exp_annotations:
               summary: "Prometheus cannot evaluate a rule, so an alarm may be missing."
               action: "Read the log of the container prometheus."
+  - name: a database of a mail server that comes back, and its mail server that is seen again a little later
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="node01",node="node01"}', values: "0x12 1x40" }
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "0x16 1x40" }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MailDatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_database, database: node01, node: node01 }
+            exp_annotations:
+              summary: "The database of the mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
+      - eval_time: 4m45s
+        alertname: MailDatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_database, database: node01, node: node01 }
+            exp_annotations:
+              summary: "The database of the mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of this PostgreSQL, and at the free disk space. If both are well, at the log of its exporter."
+      - { eval_time: 6m, alertname: MailDatabaseDown, exp_alerts: [] }

@@ -593,6 +593,7 @@ if __name__ == "__main__":
         "peers": (peers, None),
         "certificate": (certificate, 2),
         "webmail": (webmail, 0),
+        "metrics": (metrics, 0),
         "create-keys": (create_keys, 0),
         "create-move-keys": (create_move_keys, None),
     }

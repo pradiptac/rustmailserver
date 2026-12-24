@@ -59,6 +59,7 @@ for rules in sorted((folder / "rules").glob("*.yml")):
         severity = re.search(r"severity: (\w+)", rule)
         need(severity and severity[1] in ("urgent", "important") or name == "Watchdog", "has no severity urgent or important")
         need("summary: " in rule and "action: " in rule, "needs summary and action")
+        need("causes: " not in rule or "keep_firing_for: 2m" in rule, "ends before the alarms that it hides")
         for label in re.findall(r"(?:causes|hidden_by): ([\w ]+?) *[,}\n]", rule):
             need(set(label.split()) <= words, f"has an unknown word in '{label}'")
         need(re.search(rf"alertname: {name}\n +exp_alerts:\n", tested), "has no test that it comes")

@@ -181,7 +181,7 @@ tests:
       - { series: 'node_filesystem_readonly{host="platform",device="/dev/a",mountpoint="/"}', values: "0x60" }
       - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/a",mountpoint="/data"}', values: "19x60" }
       - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/a",mountpoint="/data"}', values: "100x60" }
-      - { series: 'node_filesystem_readonly{host="platform",device="/dev/a",mountpoint="/data"}', values: "0x60" }
+      - { series: 'node_filesystem_readonly{host="platform",device="/dev/a",mountpoint="/data"}', values: "1x60" }
       - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/b",mountpoint="/b"}', values: "20x60" }
       - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/b",mountpoint="/b"}', values: "100x60" }
       - { series: 'node_filesystem_readonly{host="platform",device="/dev/b",mountpoint="/b"}', values: "0x60" }

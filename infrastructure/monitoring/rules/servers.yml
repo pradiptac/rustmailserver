@@ -9,6 +9,7 @@ groups:
           min by (node) (resellermail_mail_server_up or on (node) up{job="mail_servers"}) == 0
           unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
         for: 1m
+        keep_firing_for: 2m
         labels: { severity: urgent, causes: mail_server, hidden_by: mail_database }
         annotations:
           summary: "The mail server {{ $labels.node }} is down, so its customers have no mail."
@@ -77,7 +78,7 @@ groups:
       - alert: DiskFilling
         expr: >
           max by (host, device) (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 0.8
-          and on (host, device) max by (host, device) (node_filesystem_readonly) == 0
+          and on (host, device) min by (host, device) (node_filesystem_readonly) == 0
         for: 10m
         labels: { severity: important }
         annotations:

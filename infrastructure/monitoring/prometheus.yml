@@ -45,11 +45,12 @@ scrape_configs:
       - { source_labels: [__name__], regex: "(go|process|promhttp)_.*", action: drop }
       - { source_labels: [__name__], regex: "pg_settings_(max_connections|max_wal_size_bytes)", target_label: __tmp_keep, replacement: "yes" }
       - { source_labels: [__name__, __tmp_keep], regex: "pg_settings_.*;", action: drop }
+      - { regex: __tmp_keep, action: labeldrop }
 
   # The machines. `host` is their name.
   - job_name: hosts
     file_sd_configs: [{ files: [/etc/generated/hosts.yml] }]
 
   - job_name: monitoring
-    static_configs: [{ targets: [localhost:9090, alertmanager:9093] }]
+    static_configs: [{ targets: [prometheus:9090, alertmanager:9093] }]
     relabel_configs: *service

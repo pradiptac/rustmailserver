@@ -204,6 +204,15 @@ fi
 if [[ -n "$monitoring" ]]; then
   echo "==> Settings of the monitoring"
   scripts/render-monitoring.py
+  metrics_role() { # service password
+    compose up -d --wait "$1"
+    METRICS_PASSWORD="$(setting "$2" '')" compose exec -T -e METRICS_PASSWORD "$1" \
+      psql -U postgres -q < infrastructure/postgres/monitoring.sql
+  }
+  # Before the exporters: they would report a database that is down.
+  metrics_role postgres METRICS_DB_PASSWORD
+  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
+  [[ "${#nodes[@]}" == 1 ]] || metrics_role mail-postgres2 MAIL2_METRICS_DB_PASSWORD
 fi
 echo "==> Starting services"
 # `migrate` runs as a dependency of the others. Naming it here would make
@@ -212,13 +221,6 @@ mapfile -t services < <(compose config --services | grep -vx migrate)
 compose up -d --wait --remove-orphans "${services[@]}"
 
 if [[ -n "$monitoring" ]]; then
-  metrics_role() { # service password
-    METRICS_PASSWORD="$(setting "$2" '')" compose exec -T -e METRICS_PASSWORD "$1" \
-      psql -U postgres -q < infrastructure/postgres/monitoring.sql
-  }
-  metrics_role postgres METRICS_DB_PASSWORD
-  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
-  [[ "${#nodes[@]}" == 1 ]] || metrics_role mail-postgres2 MAIL2_METRICS_DB_PASSWORD
   # They read their settings again. A mistake there is only in their log.
   compose kill -s HUP prometheus alertmanager
 fi

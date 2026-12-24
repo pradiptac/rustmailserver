@@ -132,7 +132,7 @@ for name in "$@"; do
   password="$(sed -n "s/^$variable=//p" .env)"
   if [[ -z "$password" ]]; then
     password="$(openssl rand -hex 24)"
-    store .env <<<"$variable=$password"
+    echo "$variable=$password" | store .env
   fi
   STALWART_METRICS_PASSWORD="$password" stalwart "$name" metrics
 done

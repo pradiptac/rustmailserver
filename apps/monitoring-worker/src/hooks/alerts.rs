@@ -22,7 +22,7 @@ const EVERY: Duration = Duration::from_secs(60);
 const MAX_NAME: usize = 100;
 const MAX_TEXT: usize = 1000;
 /// Say nothing about what the alarm is about.
-const OWN_LABELS: [&str; 3] = ["alertname", "severity", "hidden_by"];
+const OWN_LABELS: [&str; 4] = ["alertname", "severity", "hidden_by", "causes"];
 
 #[derive(Deserialize)]
 struct Message {
