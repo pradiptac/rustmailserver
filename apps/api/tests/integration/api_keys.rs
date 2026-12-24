@@ -222,6 +222,7 @@ fn money_users_and_keys_are_never_for_keys() {
         "mail-nodes:manage",
         "mail-queue:manage",
         "branding:manage",
+        "support:access",
     ];
     assert_eq!(refused, expected.into());
 }

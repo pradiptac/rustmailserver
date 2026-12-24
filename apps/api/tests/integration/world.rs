@@ -224,8 +224,17 @@ pub struct Call<'a> {
 }
 
 impl Call<'_> {
+    /// What follows a `#` is support access to a customer, see [`World::opened`].
     pub fn token(self, token: &str) -> Self {
-        self.header("authorization", &format!("Bearer {token}"))
+        let (token, grant) = match token.split_once('#') {
+            Some((token, grant)) => (token, Some(grant)),
+            None => (token, None),
+        };
+        let call = self.header("authorization", &format!("Bearer {token}"));
+        match grant {
+            Some(grant) => call.header("x-support-grant", grant),
+            None => call,
+        }
     }
     pub fn header(mut self, name: &'static str, value: &str) -> Self {
         self.headers.insert(name, value.parse().unwrap());
@@ -281,6 +290,7 @@ impl Call<'_> {
 
 pub struct World {
     pub router: Router,
+    pub state: AppState,
     /// The same API without the settings of Razorpay.
     offline: Router,
     pub auth: Arc<Auth>,
@@ -445,7 +455,8 @@ impl World {
         });
         Self {
             auth: Arc::clone(&state.auth),
-            router: router(state, Arc::default()),
+            router: router(state.clone(), Arc::default()),
+            state,
             offline: router(offline, Arc::default()),
             queue,
             engine: Arc::default(),
@@ -484,6 +495,9 @@ impl World {
             "cancel-move",
             "mail-node",
             "abuse",
+            "support",
+            "summary",
+            "export",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -865,6 +879,14 @@ impl World {
 
     pub async fn sign_in(&self, user: &User) -> String {
         self.sign_in_reply(user).await.token()
+    }
+
+    /// Opens a customer with a reason. The result works like a token.
+    pub async fn opened(&self, token: &str, customer: Uuid) -> String {
+        let body = json!({"customer_id": customer, "reason": "A question about mail"});
+        let reply = self.post("/api/v1/support-grants", body).token(token);
+        let reply = reply.send().await.expect(201);
+        format!("{token}#{}", reply.data()["id"].as_str().unwrap())
     }
 
     /// Starts the setup and returns the secret.

@@ -42,6 +42,11 @@ const ACTIONS = {
     "customer.closed": "Closed a customer",
     "customer.moved": "Moved a customer here",
     "customer.moved_away": "Moved a customer away",
+    "usage.exported": "Downloaded the usage of all",
+  },
+  Support: {
+    "support.opened": "Looked at the customer for support",
+    "support.ended": "Support access ended",
   },
   Domains: {
     "domain.added": "Added a domain",
@@ -133,7 +138,7 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Brand", "Mail servers", "Mail queue"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched"],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage."],
   },
   reseller: { groups: ["Mail servers", "Mail queue"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
 };

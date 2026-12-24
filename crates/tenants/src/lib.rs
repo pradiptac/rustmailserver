@@ -12,6 +12,8 @@ mod own;
 mod resellers;
 mod search;
 mod summary;
+mod support;
+mod usage;
 
 use std::sync::Arc;
 
@@ -21,6 +23,11 @@ pub use own::{BillingState, OwnTenant};
 pub use resellers::{NewReseller, Reseller, ResellerFilter, ResellerKind};
 pub use search::{DomainHit, MailboxHit, Named, SearchHits};
 pub use summary::Summary;
+pub use support::{NameFilter, SupportGrant, SupportName};
+pub use usage::{
+    MOST_ON_A_PAGE, TenantUsage, UsageFilter, UsageOf, UsagePage, UsagePeriod, UsagePoint,
+    record_usage,
+};
 
 use resellermail_auth::{Auth, normalize_email};
 use resellermail_core::{Client, CustomerId, Page, ResellerId};

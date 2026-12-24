@@ -2679,6 +2679,113 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "Domains, mailboxes and storage of one customer in the past, also of a closed one.",
+        "operationId": "get_customers_id_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, in Indian time. 30 days or 12 months before the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TenantUsage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains": {
       "get": {
         "tags": [
@@ -9610,6 +9717,402 @@
         ]
       }
     },
+    "/api/v1/support-grants": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "Support access that was opened, newest first: your own, or all for administrators of\nthe platform.",
+        "operationId": "get_support_grants",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportGrant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "support"
+        ],
+        "summary": "Look at one customer for an hour, without changing anything.",
+        "description": "Send the `id` as `X-Support-Grant` with each request about this customer. The answers\nare then those that a person of the customer gets. It ends with your session, with a\nnew password, and when the customer is closed.",
+        "operationId": "post_support_grants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSupport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SupportGrant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Closed, or enough for today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support-grants/{id}": {
+      "delete": {
+        "tags": [
+          "support"
+        ],
+        "summary": "End support access before the hour is over: your own, or as an administrator of the\nplatform that of anybody.",
+        "operationId": "delete_support_grants_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/customers": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "The names of all customers, newest first, for support staff.",
+        "operationId": "get_support_customers",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only those directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportName"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/resellers": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "The names of all resellers, newest first, for support staff.",
+        "operationId": "get_support_resellers",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only those directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_SupportName"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/tax-settings": {
       "get": {
         "tags": [
@@ -9692,6 +10195,278 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "Domains, mailboxes and storage in the past, tenants newest first.",
+        "description": "The figures of a month are those of its last recorded day. The platform also gets an\nentry without an `id` on the first page: the customers directly under it.",
+        "operationId": "get_usage",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, for example `2027-01-31`, in Indian time. 30 days or 12 months\nbefore the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "description": "One entry for each day, which is the default, or each month.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "description": "Resellers with the sum of the customers directly under each, or customers. The\ndefault is resellers for the platform and customers for resellers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resellers",
+                "customers"
+              ]
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only this reseller, or the customers directly under it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_TenantUsage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/usage/export": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "The same for all tenants as a CSV file of at most 100,000 lines.",
+        "description": "A name that a spreadsheet would run as a formula gets an apostrophe in front.",
+        "operationId": "get_usage_export",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first day, in Indian time. 30 days or 12 months before the end if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last day, today if absent. At most 400 days with the first one.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resellers",
+                "customers"
+              ]
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only this reseller, or the customers directly under it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -13983,6 +14758,77 @@
           }
         }
       },
+      "ApiResponse_SupportGrant": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "One customer, opened for support.",
+            "required": [
+              "id",
+              "customer",
+              "customer_name",
+              "reason",
+              "user",
+              "open",
+              "created_at",
+              "expires_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When it was ended earlier."
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Send it as `X-Support-Grant` with every request about this customer."
+              },
+              "open": {
+                "type": "boolean",
+                "description": "Still works, for the session that opened it."
+              },
+              "reason": {
+                "type": "string"
+              },
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "user_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absent for your own, because support staff see no other users."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_TaxSettings": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -14047,6 +14893,58 @@
                 "type": "string",
                 "format": "date",
                 "description": "First day in India on which they apply."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_TenantUsage": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "usage"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Reseller or customer. Absent for the customers directly under the platform."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reseller": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The reseller above, if it is in your scope."
+              },
+              "reseller_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "usage": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UsagePoint"
+                },
+                "description": "Oldest first. Periods without a record are missing."
               }
             }
           }
@@ -14527,7 +15425,7 @@
               "string",
               "null"
             ],
-            "description": "Like `actor_email`."
+            "description": "Like `actor_email`. \"Support\" for support access of somebody outside."
           },
           "actor_user_id": {
             "type": [
@@ -17081,7 +17979,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "Like `actor_email`."
+                  "description": "Like `actor_email`. \"Support\" for support access of somebody outside."
                 },
                 "actor_user_id": {
                   "type": [
@@ -18954,6 +19852,135 @@
           }
         }
       },
+      "ListResponse_SupportGrant": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One customer, opened for support.",
+              "required": [
+                "id",
+                "customer",
+                "customer_name",
+                "reason",
+                "user",
+                "open",
+                "created_at",
+                "expires_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "ended_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When it was ended earlier."
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Send it as `X-Support-Grant` with every request about this customer."
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "Still works, for the session that opened it."
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "user_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Absent for your own, because support staff see no other users."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_SupportName": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A reseller or customer, and nothing but its name.",
+              "required": [
+                "id",
+                "name",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "reseller": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The reseller above. Absent below the platform."
+                },
+                "reseller_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/TenantStatus"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
       "ListResponse_TaxSettings": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -19021,6 +20048,65 @@
                   "type": "string",
                   "format": "date",
                   "description": "First day in India on which they apply."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_TenantUsage": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "usage"
+              ],
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Reseller or customer. Absent for the customers directly under the platform."
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reseller": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "The reseller above, if it is in your scope."
+                },
+                "reseller_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "usage": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UsagePoint"
+                  },
+                  "description": "Oldest first. Periods without a record are missing."
                 }
               }
             }
@@ -20757,6 +21843,23 @@
           }
         }
       },
+      "OpenSupport": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "reason"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "description": "10 to 500 characters. The customer and its resellers can read it."
+          }
+        }
+      },
       "Order": {
         "allOf": [
           {
@@ -21178,7 +22281,8 @@
           "api-keys:manage",
           "branding:manage",
           "abuse:read",
-          "abuse:manage"
+          "abuse:manage",
+          "support:access"
         ]
       },
       "Plan": {
@@ -22587,6 +23691,103 @@
           }
         }
       },
+      "SupportGrant": {
+        "type": "object",
+        "description": "One customer, opened for support.",
+        "required": [
+          "id",
+          "customer",
+          "customer_name",
+          "reason",
+          "user",
+          "open",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was ended earlier."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Send it as `X-Support-Grant` with every request about this customer."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Still works, for the session that opened it."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for your own, because support staff see no other users."
+          }
+        }
+      },
+      "SupportName": {
+        "type": "object",
+        "description": "A reseller or customer, and nothing but its name.",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reseller above. Absent below the platform."
+          },
+          "reseller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TenantStatus"
+          }
+        }
+      },
       "SupportSeller": {
         "type": "object",
         "description": "Whom somebody can ask.",
@@ -22743,6 +23944,49 @@
           "closed"
         ]
       },
+      "TenantUsage": {
+        "type": "object",
+        "required": [
+          "usage"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Reseller or customer. Absent for the customers directly under the platform."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reseller": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reseller above, if it is in your scope."
+          },
+          "reseller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsagePoint"
+            },
+            "description": "Oldest first. Periods without a record are missing."
+          }
+        }
+      },
       "TopUp": {
         "type": "object",
         "required": [
@@ -22874,6 +24118,54 @@
             ],
             "format": "date-time",
             "description": "Oldest check among the mailboxes: the used storage is at least as new."
+          },
+          "storage_used_bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UsagePoint": {
+        "type": "object",
+        "required": [
+          "period",
+          "day",
+          "domains",
+          "mailboxes",
+          "storage_used_bytes",
+          "storage_booked_bytes"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The day that the figures are from: of a month the last one that was recorded."
+          },
+          "domains": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages_sent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In the whole period, counted when a day is over. Absent if nobody counted."
+          },
+          "period": {
+            "type": "string",
+            "format": "date",
+            "description": "The day, or the first day of the month."
+          },
+          "storage_booked_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of what the mailboxes may use."
           },
           "storage_used_bytes": {
             "type": "integer",

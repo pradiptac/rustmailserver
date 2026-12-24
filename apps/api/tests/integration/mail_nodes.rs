@@ -468,7 +468,12 @@ async fn the_queue_is_shown_and_the_look_is_recorded() {
             ("list None 50".into(), 3)
         ]
     );
-    let viewed = |filtered: bool| ("mail_queue.viewed".into(), json!({"filtered": filtered}));
+    let viewed = |filtered: bool| {
+        (
+            "mail_queue.viewed".into(),
+            json!({"filtered": filtered, "name": NODE}),
+        )
+    };
     assert_eq!(
         entries(&w, id).await,
         [viewed(false), viewed(true), viewed(false)]
@@ -508,7 +513,7 @@ async fn retry_and_cancel_are_recorded_before_they_happen() {
         w.call(method, &path).token(&token).send().await.expect(204);
         expected.push((
             format!("mail_queue.{what}_requested"),
-            json!({"message": "a1"}),
+            json!({"message": "a1", "name": NODE}),
         ));
         assert_eq!(entries(&w, id).await, expected);
         assert_eq!(calls(&w), [(format!("{what} a1"), expected.len() as i64)]);
@@ -565,7 +570,7 @@ async fn errors_of_the_mail_server_are_recorded_and_not_revealed() {
                 entries(&w, id).await.last().unwrap(),
                 &(
                     "mail_queue.request_failed".into(),
-                    json!({"request": what, "message": "a1", "error": class})
+                    json!({"request": what, "message": "a1", "error": class, "name": NODE})
                 )
             );
         }

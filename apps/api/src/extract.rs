@@ -15,7 +15,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use crate::{
     app::AppState,
     error::{Failure, not_found},
-    limits,
+    limits, support,
 };
 
 /// Address, browser and request ID of the caller.
@@ -101,7 +101,7 @@ async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failu
         .ok_or_else(unauthenticated)?;
     if !token.starts_with(API_KEY_PREFIX) {
         let identity = state.auth.authenticate(token).await?;
-        return identity.ok_or_else(unauthenticated);
+        return support::admit(identity.ok_or_else(unauthenticated)?, parts, state).await;
     }
     let limits = &state.limits;
     limits.check_reached(limits::UNKNOWN_KEY, client.ip).await?;
@@ -116,14 +116,14 @@ async fn identify(parts: &mut Parts, state: &AppState) -> Result<Identity, Failu
         None
     };
     // The same answer for every reason, so that a stolen key tells nothing.
-    identity.ok_or_else(|| {
+    let identity = identity.ok_or_else(|| {
         ApiError::new(
             ErrorCode::Unauthenticated,
             "This API key cannot be used. It may be wrong, expired or revoked, or limited to \
              other networks.",
         )
-        .into()
-    })
+    })?;
+    support::admit(identity, parts, state).await
 }
 
 fn complete(identity: Identity) -> Result<Identity, Failure> {

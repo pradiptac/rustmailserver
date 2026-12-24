@@ -19,7 +19,7 @@ import { known, options, scopeQuery, USER_STATUS, type Scope } from "./labels";
 
 const ROLE_HINTS: Record<Exclude<Role, "CUSTOMER_ADMIN">, string> = {
   SUPER_ADMIN: "Can do everything on the platform.",
-  SUPPORT_AGENT: "Sees everything and helps people who cannot sign in. Changes nothing else.",
+  SUPPORT_AGENT: "Sees names, and one customer for an hour after giving a reason. Changes nothing.",
   MASTER_RESELLER: "Manages the customers, resellers, staff, prices and brand.",
   RESELLER_ADMIN: "Manages the customers, staff, prices and brand.",
   RESELLER_STAFF: "Sees customers, domains and mailboxes. You choose what else.",

@@ -562,10 +562,10 @@ async fn the_domains_of_a_server_are_listed_only_for_the_platform() {
     };
     // Also through the other query, which reads the domains of one tenant.
     for filter in ["", &format!("&customer={customer}"), "&status=active"] {
-        for token in [&boss, &support] {
-            assert_eq!(ids(token, filter).await, [there.to_string()], "{filter}");
-        }
+        assert_eq!(ids(&boss, filter).await, [there.to_string()], "{filter}");
     }
+    // Support looks at a customer as the customer does, which knows no servers.
+    let opened = w.opened(&support, customer).await;
     assert!(ids(&boss, "&status=pending").await.is_empty());
     let all = names(&w, &boss, "").await;
     assert_eq!(all.len(), 3, "{elsewhere} is still in the whole list");
@@ -574,7 +574,7 @@ async fn the_domains_of_a_server_are_listed_only_for_the_platform() {
     let master = w.reseller(None).await;
     let reseller = w.user(Home::Master(master), "MASTER_RESELLER").await;
     let reseller = w.sign_in(&reseller).await;
-    for token in [&token, &reseller] {
+    for token in [&token, &reseller, &opened] {
         let mut answers = Vec::new();
         for node in [second, Uuid::new_v4()] {
             let path = format!("/api/v1/domains?mail_node={node}");

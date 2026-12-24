@@ -246,7 +246,6 @@ INSERT INTO identity.permissions (code, description) VALUES
     ('abuse:manage', 'Block and allow sending, and close cases of abuse');
 INSERT INTO identity.role_permissions (role, permission) VALUES
     ('SUPER_ADMIN', 'abuse:read'), ('SUPER_ADMIN', 'abuse:manage'),
-    ('SUPPORT_AGENT', 'abuse:read'),
     ('MASTER_RESELLER', 'abuse:read'), ('MASTER_RESELLER', 'abuse:manage'),
     ('RESELLER_ADMIN', 'abuse:read'), ('RESELLER_ADMIN', 'abuse:manage');
 INSERT INTO identity.grantable_permissions (role, tenant_kind, permission) VALUES

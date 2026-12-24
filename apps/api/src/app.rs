@@ -35,7 +35,7 @@ use utoipa::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{limits::Limits, routes};
+use crate::{limits::Limits, routes, support::GRANTS_PER_DAY};
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -56,6 +56,7 @@ pub struct AppState {
     pub abuse: Abuse,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
+    pub support_grants_per_day: u32,
 }
 
 impl AppState {
@@ -85,7 +86,15 @@ impl AppState {
             auth,
             limits,
             trusted_proxies: trusted_proxies.into(),
+            support_grants_per_day: GRANTS_PER_DAY,
         }
+    }
+
+    /// For how many customers a day a support agent gives a reason.
+    #[must_use]
+    pub const fn with_support_grants_per_day(mut self, most: u32) -> Self {
+        self.support_grants_per_day = most;
+        self
     }
 
     /// Lets people pay online. The secrets check what Razorpay reports.

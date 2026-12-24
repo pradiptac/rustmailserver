@@ -593,6 +593,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Domains, mailboxes and storage of one customer in the past, also of a closed one. */
+        get: operations["get_customers_id_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/domains": {
         parameters: {
             query?: never;
@@ -2080,6 +2097,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/support-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Support access that was opened, newest first: your own, or all for administrators of
+         *     the platform.
+         */
+        get: operations["get_support_grants"];
+        put?: never;
+        /**
+         * Look at one customer for an hour, without changing anything.
+         * @description Send the `id` as `X-Support-Grant` with each request about this customer. The answers
+         *     are then those that a person of the customer gets. It ends with your session, with a
+         *     new password, and when the customer is closed.
+         */
+        post: operations["post_support_grants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support-grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End support access before the hour is over: your own, or as an administrator of the
+         *     platform that of anybody.
+         */
+        delete: operations["delete_support_grants_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names of all customers, newest first, for support staff. */
+        get: operations["get_support_customers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/resellers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The names of all resellers, newest first, for support staff. */
+        get: operations["get_support_resellers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tax-settings": {
         parameters: {
             query?: never;
@@ -2099,6 +2196,47 @@ export interface paths {
          *     one day the last one counts. Existing charges and documents stay as they are.
          */
         post: operations["post_tax_settings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Domains, mailboxes and storage in the past, tenants newest first.
+         * @description The figures of a month are those of its last recorded day. The platform also gets an
+         *     entry without an `id` on the first page: the customers directly under it.
+         */
+        get: operations["get_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/usage/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The same for all tenants as a CSV file of at most 100,000 lines.
+         * @description A name that a spreadsheet would run as a formula gets an apostrophe in front.
+         */
+        get: operations["get_usage_export"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3444,6 +3582,36 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_SupportGrant: {
+            /** @description One customer, opened for support. */
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description When it was ended earlier.
+                 */
+                ended_at?: string | null;
+                /** Format: date-time */
+                expires_at: string;
+                /**
+                 * Format: uuid
+                 * @description Send it as `X-Support-Grant` with every request about this customer.
+                 */
+                id: string;
+                /** @description Still works, for the session that opened it. */
+                open: boolean;
+                reason: string;
+                /** Format: uuid */
+                user: string;
+                /** @description Absent for your own, because support staff see no other users. */
+                user_name?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_TaxSettings: {
             /** @description Never changed: a correction is a new entry, for the same day or a later one. */
             data: {
@@ -3471,6 +3639,25 @@ export interface components {
                  * @description First day in India on which they apply.
                  */
                 valid_from: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_TenantUsage: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description Reseller or customer. Absent for the customers directly under the platform.
+                 */
+                id?: string | null;
+                name?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The reseller above, if it is in your scope.
+                 */
+                reseller?: string | null;
+                reseller_name?: string | null;
+                /** @description Oldest first. Periods without a record are missing. */
+                usage: components["schemas"]["UsagePoint"][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -3652,7 +3839,7 @@ export interface components {
              *     reader's scope.
              */
             actor_email?: string | null;
-            /** @description Like `actor_email`. */
+            /** @description Like `actor_email`. "Support" for support access of somebody outside. */
             actor_name?: string | null;
             /**
              * Format: uuid
@@ -4602,7 +4789,7 @@ export interface components {
                  *     reader's scope.
                  */
                 actor_email?: string | null;
-                /** @description Like `actor_email`. */
+                /** @description Like `actor_email`. "Support" for support access of somebody outside. */
                 actor_name?: string | null;
                 /**
                  * Format: uuid
@@ -5311,6 +5498,52 @@ export interface components {
             page: components["schemas"]["PageInfo"];
         };
         /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_SupportGrant: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description When it was ended earlier.
+                 */
+                ended_at?: string | null;
+                /** Format: date-time */
+                expires_at: string;
+                /**
+                 * Format: uuid
+                 * @description Send it as `X-Support-Grant` with every request about this customer.
+                 */
+                id: string;
+                /** @description Still works, for the session that opened it. */
+                open: boolean;
+                reason: string;
+                /** Format: uuid */
+                user: string;
+                /** @description Absent for your own, because support staff see no other users. */
+                user_name?: string | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_SupportName: {
+            data: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description The reseller above. Absent below the platform.
+                 */
+                reseller?: string | null;
+                reseller_name?: string | null;
+                status: components["schemas"]["TenantStatus"];
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
         ListResponse_TaxSettings: {
             data: {
                 address: string;
@@ -5337,6 +5570,26 @@ export interface components {
                  * @description First day in India on which they apply.
                  */
                 valid_from: string;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_TenantUsage: {
+            data: {
+                /**
+                 * Format: uuid
+                 * @description Reseller or customer. Absent for the customers directly under the platform.
+                 */
+                id?: string | null;
+                name?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The reseller above, if it is in your scope.
+                 */
+                reseller?: string | null;
+                reseller_name?: string | null;
+                /** @description Oldest first. Periods without a record are missing. */
+                usage: components["schemas"]["UsagePoint"][];
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -6067,6 +6320,12 @@ export interface components {
             /** @description Absent for a few seconds, until the payment provider has answered. */
             url?: string | null;
         };
+        OpenSupport: {
+            /** Format: uuid */
+            customer_id: string;
+            /** @description 10 to 500 characters. The customer and its resellers can read it. */
+            reason: string;
+        };
         Order: components["schemas"]["Choice"] & {
             /**
              * Format: int64
@@ -6204,7 +6463,7 @@ export interface components {
             count: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -6704,6 +6963,46 @@ export interface components {
             opening_hours?: string | null;
             phone?: string | null;
         };
+        /** @description One customer, opened for support. */
+        SupportGrant: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /**
+             * Format: date-time
+             * @description When it was ended earlier.
+             */
+            ended_at?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /**
+             * Format: uuid
+             * @description Send it as `X-Support-Grant` with every request about this customer.
+             */
+            id: string;
+            /** @description Still works, for the session that opened it. */
+            open: boolean;
+            reason: string;
+            /** Format: uuid */
+            user: string;
+            /** @description Absent for your own, because support staff see no other users. */
+            user_name?: string | null;
+        };
+        /** @description A reseller or customer, and nothing but its name. */
+        SupportName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * Format: uuid
+             * @description The reseller above. Absent below the platform.
+             */
+            reseller?: string | null;
+            reseller_name?: string | null;
+            status: components["schemas"]["TenantStatus"];
+        };
         /** @description Whom somebody can ask. */
         SupportSeller: {
             contact?: components["schemas"]["SupportContact"] | null;
@@ -6763,6 +7062,22 @@ export interface components {
         };
         /** @enum {string} */
         TenantStatus: "active" | "suspended" | "closed";
+        TenantUsage: {
+            /**
+             * Format: uuid
+             * @description Reseller or customer. Absent for the customers directly under the platform.
+             */
+            id?: string | null;
+            name?: string | null;
+            /**
+             * Format: uuid
+             * @description The reseller above, if it is in your scope.
+             */
+            reseller?: string | null;
+            reseller_name?: string | null;
+            /** @description Oldest first. Periods without a record are missing. */
+            usage: components["schemas"]["UsagePoint"][];
+        };
         TopUp: {
             /** Format: int64 */
             amount_minor: number;
@@ -6829,6 +7144,34 @@ export interface components {
              * @description Oldest check among the mailboxes: the used storage is at least as new.
              */
             storage_checked_at?: string | null;
+            /** Format: int64 */
+            storage_used_bytes: number;
+        };
+        UsagePoint: {
+            /**
+             * Format: date
+             * @description The day that the figures are from: of a month the last one that was recorded.
+             */
+            day: string;
+            /** Format: int64 */
+            domains: number;
+            /** Format: int64 */
+            mailboxes: number;
+            /**
+             * Format: int64
+             * @description In the whole period, counted when a day is over. Absent if nobody counted.
+             */
+            messages_sent?: number | null;
+            /**
+             * Format: date
+             * @description The day, or the first day of the month.
+             */
+            period: string;
+            /**
+             * Format: int64
+             * @description Sum of what the mailboxes may use.
+             */
+            storage_booked_bytes: number;
             /** Format: int64 */
             storage_used_bytes: number;
         };
@@ -7000,7 +7343,9 @@ export type ApiResponseSending = components['schemas']['ApiResponse_Sending'];
 export type ApiResponseSignIn = components['schemas']['ApiResponse_SignIn'];
 export type ApiResponseSubscription = components['schemas']['ApiResponse_Subscription'];
 export type ApiResponseSupportContact = components['schemas']['ApiResponse_SupportContact'];
+export type ApiResponseSupportGrant = components['schemas']['ApiResponse_SupportGrant'];
 export type ApiResponseTaxSettings = components['schemas']['ApiResponse_TaxSettings'];
+export type ApiResponseTenantUsage = components['schemas']['ApiResponse_TenantUsage'];
 export type ApiResponseTopUp = components['schemas']['ApiResponse_TopUp'];
 export type ApiResponseUser = components['schemas']['ApiResponse_User'];
 export type ApiResponseUserPermissions = components['schemas']['ApiResponse_UserPermissions'];
@@ -7113,7 +7458,10 @@ export type ListResponsePlanPrice = components['schemas']['ListResponse_PlanPric
 export type ListResponseReseller = components['schemas']['ListResponse_Reseller'];
 export type ListResponseStatement = components['schemas']['ListResponse_Statement'];
 export type ListResponseSubscription = components['schemas']['ListResponse_Subscription'];
+export type ListResponseSupportGrant = components['schemas']['ListResponse_SupportGrant'];
+export type ListResponseSupportName = components['schemas']['ListResponse_SupportName'];
 export type ListResponseTaxSettings = components['schemas']['ListResponse_TaxSettings'];
+export type ListResponseTenantUsage = components['schemas']['ListResponse_TenantUsage'];
 export type ListResponseUser = components['schemas']['ListResponse_User'];
 export type ListResponseWallet = components['schemas']['ListResponse_Wallet'];
 export type ListResponseWalletEntry = components['schemas']['ListResponse_WalletEntry'];
@@ -7161,6 +7509,7 @@ export type NewPassword = components['schemas']['NewPassword'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
 export type OpenPayment = components['schemas']['OpenPayment'];
+export type OpenSupport = components['schemas']['OpenSupport'];
 export type Order = components['schemas']['Order'];
 export type OwnSubscription = components['schemas']['OwnSubscription'];
 export type OwnTenant = components['schemas']['OwnTenant'];
@@ -7221,6 +7570,8 @@ export type SubscriptionState = components['schemas']['SubscriptionState'];
 export type SubscriptionStatus = components['schemas']['SubscriptionStatus'];
 export type Summary = components['schemas']['Summary'];
 export type SupportContact = components['schemas']['SupportContact'];
+export type SupportGrant = components['schemas']['SupportGrant'];
+export type SupportName = components['schemas']['SupportName'];
 export type SupportSeller = components['schemas']['SupportSeller'];
 export type Suspend = components['schemas']['Suspend'];
 export type SuspensionReason = components['schemas']['SuspensionReason'];
@@ -7229,9 +7580,11 @@ export type TenantHit = components['schemas']['TenantHit'];
 export type TenantKind = components['schemas']['TenantKind'];
 export type TenantRef = components['schemas']['TenantRef'];
 export type TenantStatus = components['schemas']['TenantStatus'];
+export type TenantUsage = components['schemas']['TenantUsage'];
 export type TopUp = components['schemas']['TopUp'];
 export type TopUpWallet = components['schemas']['TopUpWallet'];
 export type Usage = components['schemas']['Usage'];
+export type UsagePoint = components['schemas']['UsagePoint'];
 export type UsedAdvance = components['schemas']['UsedAdvance'];
 export type User = components['schemas']['User'];
 export type UserPermissions = components['schemas']['UserPermissions'];
@@ -9005,6 +9358,65 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_customers_id_usage: {
+        parameters: {
+            query?: {
+                by?: "day" | "month";
+                /** @description The first day, in Indian time. 30 days or 12 months before the end if absent. */
+                from?: string;
+                /** @description The last day, today if absent. At most 400 days with the first one. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TenantUsage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13568,6 +13980,246 @@ export interface operations {
             };
         };
     };
+    get_support_grants: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                customer?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_SupportGrant"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_support_grants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenSupport"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SupportGrant"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Closed, or enough for today */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_support_grants_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_support_customers: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description Only those directly under this reseller. */
+                reseller?: string;
+                /** @description Part of the name, in any case. */
+                search?: string;
+                status?: components["schemas"]["TenantStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_SupportName"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_support_resellers: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description Only those directly under this reseller. */
+                reseller?: string;
+                /** @description Part of the name, in any case. */
+                search?: string;
+                status?: components["schemas"]["TenantStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_SupportName"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_tax_settings: {
         parameters: {
             query?: never;
@@ -13625,6 +14277,140 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_usage: {
+        parameters: {
+            query?: {
+                /** @description One entry for each day, which is the default, or each month. */
+                by?: "day" | "month";
+                cursor?: string;
+                /**
+                 * @description The first day, for example `2027-01-31`, in Indian time. 30 days or 12 months
+                 *     before the end if absent.
+                 */
+                from?: string;
+                /** @description At most 50. */
+                limit?: number;
+                /**
+                 * @description Resellers with the sum of the customers directly under each, or customers. The
+                 *     default is resellers for the platform and customers for resellers.
+                 */
+                of?: "resellers" | "customers";
+                /** @description Only this reseller, or the customers directly under it. */
+                reseller?: string;
+                /** @description The last day, today if absent. At most 400 days with the first one. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_TenantUsage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_usage_export: {
+        parameters: {
+            query?: {
+                by?: "day" | "month";
+                /** @description The first day, in Indian time. 30 days or 12 months before the end if absent. */
+                from?: string;
+                of?: "resellers" | "customers";
+                /** @description Only this reseller, or the customers directly under it. */
+                reseller?: string;
+                /** @description The last day, today if absent. At most 400 days with the first one. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description `attachment` with a name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Also for more than 100,000 lines */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

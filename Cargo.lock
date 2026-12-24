@@ -3848,6 +3848,7 @@ name = "resellermail-tenants"
 version = "0.8.0"
 dependencies = [
  "async-trait",
+ "csv",
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-core",
@@ -3872,6 +3873,7 @@ dependencies = [
  "resellermail-nodes",
  "resellermail-rbac",
  "resellermail-runtime",
+ "resellermail-tenants",
  "serde_json",
  "thiserror",
  "tokio",
