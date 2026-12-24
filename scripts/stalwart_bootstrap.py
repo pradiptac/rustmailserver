@@ -201,8 +201,13 @@ def dns(address):
     call("x:MtaOutboundStrategy/set", {"update": {"singleton": strategy}})
     # The server loads the rules of its spam filter from GitHub. Tests must not
     # depend on that, so they get the few scores they need, with the same values.
+    call("x:SpamSettings/set", {"update": {"singleton": {"spamFilterRulesUrl": None}}})
     for tag, score in (("SPF_FAIL", 1.0), ("DMARC_POLICY_REJECT", 4.0), ("GTUBE_TEST", 100.0)):
         provide("SpamTag", tag, {"score": score}, by="tag", **{"@type": "Score"})
+    # If the rules are there already: names under .test and .example do not exist in
+    # the internet, and our addresses here have no name. Together that means junk.
+    for tag in ("FROM_INVALID", "ENV_FROM_INVALID", "HELO_NOT_FQDN", "RDNS_NONE"):
+        provide("SpamTag", tag, {"score": 0.0}, by="tag", **{"@type": "Score"})
     print("mail goes to the servers that", address, "names")
 
 
