@@ -383,9 +383,27 @@ impl AfterRestore {
         )
         .fetch_all(tx.conn())
         .await?;
+        // A wrong time decides which side counts as the newer one, so it could open or close
+        // everything the wrong way round.
+        for (server, since) in &options.since {
+            // Of the others nobody needs it. Without a time for a restored one it ends below.
+            let Some(row) = rows.iter().find(|row| row.server == *server) else {
+                continue;
+            };
+            let refused = if row.restored_to.is_some() {
+                "it says itself how far it went back"
+            } else if *since > OffsetDateTime::now_utc() {
+                "that time has not come yet"
+            } else {
+                continue;
+            };
+            return Err(RecoveryError::Refused(format!(
+                "--since {server}: {refused}"
+            )));
+        }
         let mut restored = Vec::new();
         for row in rows {
-            let until = options.since.get(&row.server).copied().or(row.restored_to);
+            let until = row.restored_to.or(options.since.get(&row.server).copied());
             restored.push(Restored {
                 until: until.ok_or_else(|| RecoveryError::NoTime(row.server.clone()))?,
                 server: row.server,

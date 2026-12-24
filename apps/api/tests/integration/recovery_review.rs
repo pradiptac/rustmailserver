@@ -98,7 +98,34 @@ async fn passwords_that_people_changed_themselves_are_not_forgotten() {
     platform_was_restored(w).await;
     let told = Went::back(w, since).finish(w).await;
     assert!(
-        !told.0.iter().any(|note| note.text.contains("the own password")),
+        !told
+            .0
+            .iter()
+            .any(|note| note.text.contains("the own password")),
         "only the platform went back: {told:#?}"
     );
+}
+
+/// The time decides which side is right, so a wrong one is refused and changes nothing.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_wrong_time_is_refused() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let since = now(w).await;
+    node_reports(w, NODE, Some(since)).await;
+    platform_was_restored(w).await;
+    let went = Went::back(w, since);
+    let day = time::Duration::days(1);
+    for (server, time, words) in [
+        (NODE, since + day, "says itself"),
+        ("platform", since + day, "not come yet"),
+    ] {
+        let mut options = went.options(true);
+        options.since.insert(server.into(), time);
+        let before = lab.on_platform().await;
+        let error = went.all(w).run(&options, &mut |_| ()).await.unwrap_err();
+        assert!(error.to_string().contains(words), "{error}");
+        assert_eq!(lab.on_platform().await, before);
+    }
 }
