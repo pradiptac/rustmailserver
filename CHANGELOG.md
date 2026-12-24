@@ -2,6 +2,17 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.9.0 (not released)
+
+Monitoring, backup, abuse.
+
+- Every process offers metrics on a port of its own.
+- Each mail server has its own PostgreSQL server.
+
+**Upgrading from 0.8:**
+
+- Move the database of each mail server into a PostgreSQL server of its own. `scripts/dev-up.sh --build` does this in development and keeps the old database as `<name>_before_0_9`; elsewhere see [10](docs/10-docker-deployment.md).
+
 ## 0.8.0
 
 Several mail servers.

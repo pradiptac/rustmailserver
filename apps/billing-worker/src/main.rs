@@ -12,12 +12,13 @@ use resellermail_crypto::Sealer;
 use resellermail_mail_moves::Watch;
 use resellermail_payments::Razorpay;
 use resellermail_rbac::Db;
+use resellermail_runtime::Parts;
 
 const IDLE: Duration = Duration::from_secs(2);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker_with_checks("billing-worker", |settings, pool| {
+    resellermail_runtime::run_worker("billing-worker", |settings, pool| {
         let emails = settings
             .emails
             .as_ref()
@@ -54,7 +55,10 @@ async fn main() -> anyhow::Result<()> {
                 ended = watch_moves(watch) => ended,
             }
         };
-        Ok((jobs, vec![check as _]))
+        Ok(Parts {
+            checks: vec![check],
+            ..Parts::jobs(jobs)
+        })
     })
     .await
 }

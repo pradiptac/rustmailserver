@@ -35,7 +35,7 @@ flowchart LR
 | PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox. |
 | `MailEngine` trait between platform and Stalwart | Business code never sees Stalwart types, so upgrades are contained in one crate. |
 | Payment behind a `PaymentProvider` trait, asked by the worker | A notification is only a hint, so nobody can credit money by forging one. See [13](13-billing.md#online-payment-razorpay) |
-| One Stalwart database per node | Independent Stalwart servers cannot share one database. This refines the blueprint's single `stalwart_mail`. |
+| One PostgreSQL server per mail server, and one for the platform | Independent Stalwart servers cannot share one database. Going back in time works for a whole PostgreSQL server only, so repairing the platform must not throw back anybody's mail. This refines the blueprint's single `stalwart_mail`. |
 | Every domain has a permanent mail name, `<code>.<zone>` | Customers and mail programs know only this name, so a domain can move to another server without anybody changing DNS or settings. See [09](09-provisioning-workflow.md#permanent-names-phase-8) |
 | Moves in a process of their own, normally off | Copying mail needs keys that open every mailbox. No process that always runs has them |
 | HAProxy between webmail and mail servers | The webmail knows one server only, or shows its list of domains to every visitor. The gateway chooses the server by domain and never by what the browser asks for |

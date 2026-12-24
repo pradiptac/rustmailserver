@@ -69,6 +69,9 @@ pub struct HttpSettings {
     /// Comma-separated networks whose `X-Forwarded-For` header is believed.
     #[serde(default)]
     pub trusted_proxies: String,
+    /// Where Prometheus collects, such as `0.0.0.0:9000`. An address of its own,
+    /// because `bind` can face the internet. Absent: nothing is offered.
+    pub metrics_bind: Option<SocketAddr>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

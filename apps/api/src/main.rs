@@ -148,6 +148,7 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
     }
 
-    let checks = resellermail_runtime::base_checks(pool, redis);
-    resellermail_runtime::serve(&settings, router(state, checks)).await
+    let checks = Arc::new(resellermail_runtime::base_checks(pool, redis));
+    let router = router(state, Arc::clone(&checks));
+    resellermail_runtime::serve(&settings, router, checks).await
 }

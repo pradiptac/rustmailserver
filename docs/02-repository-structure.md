@@ -15,8 +15,8 @@ infrastructure/
   compose/dev.yml          development environment
   dns/                     DNS between two mail servers in development
   docker/                  images for the Rust binaries and the portals
-  postgres/init.sh         databases and roles
-  postgres/mail-node.sql   database and role of a further mail server
+  postgres/init.sh         database and roles of the platform
+  postgres/mail-node.sql   database and role of a mail server, in a PostgreSQL of its own
   stalwart/Dockerfile      AGPL-only Stalwart build
   webmail/Dockerfile       Bulwark from its official release
   webmail/gateway/         HAProxy: from the webmail to the right mail server

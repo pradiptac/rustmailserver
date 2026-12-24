@@ -6,10 +6,11 @@ use resellermail_mail_engine::{MailQueue, StalwartQueue};
 use resellermail_monitoring_worker::{Pace, work};
 use resellermail_nodes::Node;
 use resellermail_rbac::Db;
+use resellermail_runtime::Parts;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker_with("monitoring-worker", |settings, pool| {
+    resellermail_runtime::run_worker("monitoring-worker", |settings, pool| {
         let mut nodes = Vec::new();
         for (name, mail) in settings.mail_nodes()? {
             let ca = resellermail_runtime::mail_ca(mail)?;
@@ -20,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
             };
             nodes.push((node, Arc::new(queue) as Arc<dyn MailQueue>));
         }
-        Ok(work(Db::new(pool), nodes, Pace::default()))
+        Ok(Parts::jobs(work(Db::new(pool), nodes, Pace::default())))
     })
     .await
 }

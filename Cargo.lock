@@ -2977,6 +2977,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "prometheus"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ca5326d8d0b950a9acd87e6a3f94745394f62e4dae1b1ee22b2bc0c394af43a"
+dependencies = [
+ "cfg-if",
+ "fnv",
+ "lazy_static",
+ "memchr",
+ "parking_lot",
+ "thiserror",
+]
+
+[[package]]
 name = "psm"
 version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3312,6 +3326,7 @@ dependencies = [
  "resellermail-mail-engine",
  "resellermail-mail-moves",
  "resellermail-mailboxes",
+ "resellermail-metrics",
  "resellermail-monitoring-worker",
  "resellermail-move-worker",
  "resellermail-nodes",
@@ -3630,14 +3645,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-metrics"
+version = "0.8.0"
+dependencies = [
+ "prometheus",
+ "tracing",
+]
+
+[[package]]
 name = "resellermail-monitoring-worker"
 version = "0.8.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "resellermail-mail-engine",
+ "resellermail-metrics",
  "resellermail-nodes",
  "resellermail-rbac",
  "resellermail-runtime",
+ "sqlx",
  "tokio",
  "tracing",
 ]
@@ -3772,8 +3798,10 @@ dependencies = [
  "resellermail-api-common",
  "resellermail-config",
  "resellermail-database",
+ "resellermail-metrics",
  "secrecy",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]
@@ -3803,6 +3831,7 @@ dependencies = [
  "anyhow",
  "resellermail-brands",
  "resellermail-config",
+ "resellermail-metrics",
  "resellermail-nodes",
  "resellermail-rbac",
  "resellermail-runtime",

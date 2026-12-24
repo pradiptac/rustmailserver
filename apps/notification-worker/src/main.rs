@@ -6,13 +6,13 @@ use anyhow::Context;
 use resellermail_auth::Auth;
 use resellermail_notifications::{Claimed, Job, Mailer, MailerError, claim, fail, finish};
 use resellermail_rbac::Db;
+use resellermail_runtime::{Parts, repeat};
 
 const IDLE: Duration = Duration::from_secs(2);
-const AFTER_ERROR: Duration = Duration::from_secs(10);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker_with("notification-worker", |settings, pool| {
+    resellermail_runtime::run_worker("notification-worker", |settings, pool| {
         let auth = settings
             .auth
             .as_ref()
@@ -23,29 +23,22 @@ async fn main() -> anyhow::Result<()> {
             .context("the worker needs smtp settings")?;
         let mailer = Mailer::new(smtp)?;
         let auth = Auth::new(Db::new(pool), auth, settings.portals()?)?;
-        Ok(work(auth, mailer))
+        Ok(Parts::jobs(work(auth, mailer)))
     })
     .await
 }
 
 async fn work(auth: Auth, mailer: Mailer) -> anyhow::Result<()> {
-    loop {
-        let pause = match claim(auth.db(), auth.sealer()).await {
-            Ok(Some(claimed)) => match handle(&auth, &mailer, claimed).await {
-                Ok(()) => continue,
-                Err(error) => {
-                    tracing::error!(%error, "cannot update the email queue");
-                    AFTER_ERROR
-                }
-            },
-            Ok(None) => IDLE,
-            Err(error) => {
-                tracing::error!(%error, "cannot read the email queue");
-                AFTER_ERROR
-            }
+    repeat("emails", IDLE, async || -> anyhow::Result<bool> {
+        let claimed = claim(auth.db(), auth.sealer()).await;
+        let Some(claimed) = claimed.context("cannot read the email queue")? else {
+            return Ok(false);
         };
-        tokio::time::sleep(pause).await;
-    }
+        let handled = handle(&auth, &mailer, claimed).await;
+        handled.context("cannot update the email queue")?;
+        Ok(true)
+    })
+    .await
 }
 
 /// `Err` means that the outcome could not be stored; the job comes back.

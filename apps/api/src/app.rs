@@ -8,7 +8,7 @@ use axum::{
 use ipnet::IpNet;
 use resellermail_api_common::{
     error,
-    health::{self, HealthCheck},
+    health::{self, Checks},
     request_id::{MakeUuidRequestId, REQUEST_ID_HEADER},
 };
 use resellermail_auth::Auth;
@@ -165,7 +165,7 @@ pub fn contract() -> utoipa::openapi::OpenApi {
     described().1
 }
 
-pub fn router(state: AppState, checks: Vec<Box<dyn HealthCheck>>) -> Router {
+pub fn router(state: AppState, checks: Checks) -> Router {
     let (api, openapi) = described();
     Router::new()
         .route("/api/v1/openapi.json", get(|| async move { Json(openapi) }))

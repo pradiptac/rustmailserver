@@ -17,7 +17,11 @@ redis.workspace = true
 resellermail-api-common.workspace = true
 resellermail-config.workspace = true
 resellermail-database.workspace = true
+resellermail-metrics.workspace = true
 secrecy.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

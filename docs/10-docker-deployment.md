@@ -163,7 +163,7 @@ Bulwark handles mail from strangers in the browser, so install security releases
 `scripts/add-node.sh <name>` sets it up and tells the servers that exist about it. It can be repeated at any time and changes no mail. `dev-up.sh` uses the same script.
 
 1. **Name:** letters and digits, such as `node02`. It never changes: it is part of the settings, the name in the platform, and the name of the route on the other servers.
-2. **Start** the server with a database of its own (`stalwart_mail_<name>`). The script creates database and role with `MAIL_PSQL`, or says which SQL to run. Set `STALWART_RECOVERY_ADMIN=recovery:<password>` on **all** mail servers meanwhile, and publish no HTTP port.
+2. **Start** the server with a PostgreSQL server of its own, and the database `stalwart_mail_<name>` in it. The script creates database and role with `MAIL_PSQL`, or says which SQL to run. Set `STALWART_RECOVERY_ADMIN=recovery:<password>` on **all** mail servers meanwhile, and publish no HTTP port.
 3. **Certificate:** the own name of the server and `*.<zone>`, where the zone is `RM__MAIL_NAMES__ZONE`. The script refuses a certificate that does not cover both, and at the end shows what the servers really present. Get it with the DNS challenge, with a private key of its own on each server, so that a stolen key can be replaced on one server only. Put `<name>.crt` and `<name>.key` into the folder `MAIL_CERTIFICATES`; the script installs them. Run it again after each renewal.
 4. **Describe all servers** in `.mail-nodes`, one line each (see the top of the script), and run it with `STALWART_RECOVERY_PASSWORD`, `MAIL_TRUSTED`, `MAIL_MOVE_FROM` and `MAIL_CERTIFICATES`.
 5. **Start all mail servers without** `STALWART_RECOVERY_ADMIN`. The new keys are in `.env`: `STALWART_<NAME>_API_KEY` for the provisioning worker, `..._QUEUE_KEY` for the API, `..._MONITOR_KEY` for the monitoring worker, each as `RM__MAIL_NODES__<NAME>__API_KEY`, next to `BASE_URL` and `HOSTNAME`.
@@ -191,7 +191,8 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.
-- PostgreSQL: WAL archiving, point-in-time recovery, streaming replica. Mail nodes get their own instance once mail load competes with the platform. Until then a PostgreSQL outage also stops mail (tested).
+- PostgreSQL: one server for the platform and one for each mail server, each with WAL archiving and point-in-time recovery. If that of the platform fails, mail goes on. **Upgrade from 0.8:** move the database of each mail server while that server is stopped, as `scripts/split-mail-databases.sh` does in development.
+- **Metrics:** every process of ours offers them on `RM__HTTP__METRICS_BIND`, a port of its own without a sign-in. Only the monitoring may reach it. Absent: no metrics.
 - Every service has resource limits, which are measured before they are set.
 
 ## Backup

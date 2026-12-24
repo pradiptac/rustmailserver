@@ -54,6 +54,7 @@ pdf-extract.workspace = true
 reqwest.workspace = true
 resellermail-billing-worker.workspace = true
 resellermail-crypto.workspace = true
+resellermail-metrics.workspace = true
 resellermail-monitoring-worker.workspace = true
 resellermail-move-worker.workspace = true
 resellermail-notifications.workspace = true

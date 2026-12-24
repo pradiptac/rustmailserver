@@ -44,7 +44,7 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
     let mut loops = JoinSet::new();
     for lane in Lane::ALL {
         let worker = worker.clone();
-        loops.spawn(repeat(idle, move || {
+        loops.spawn(repeat(lane.name(), idle, move || {
             let worker = worker.clone();
             async move { worker.run_once(lane).await }
         }));
@@ -57,7 +57,7 @@ pub async fn collect(worker: resellermail_payments::Worker, idle: Duration) -> a
 /// [`work`].
 pub async fn watch_moves(watch: Watch) -> anyhow::Result<()> {
     let watch = Arc::new(watch);
-    repeat(MINUTE, move || {
+    repeat("dead_moves", MINUTE, move || {
         let watch = watch.clone();
         async move {
             if watch.cancel_once().await? {
@@ -130,28 +130,28 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
     let mut loops: JoinSet<anyhow::Result<()>> = JoinSet::new();
     for _ in 0..RENEWALS {
         let worker = worker.clone();
-        loops.spawn(repeat(idle, move || {
+        loops.spawn(repeat("renewals", idle, move || {
             let worker = worker.clone();
             async move { worker.renew_once().await }
         }));
     }
     let files = Files::new(worker.clone());
-    loops.spawn(repeat(idle, move || {
+    loops.spawn(repeat("pdf_files", idle, move || {
         let files = files.clone();
         async move { files.write_once().await }
     }));
     let summaries = worker.clone();
-    loops.spawn(repeat(MINUTE, move || {
+    loops.spawn(repeat("billing_emails", MINUTE, move || {
         let worker = summaries.clone();
         async move { worker.summary_once().await }
     }));
     let orders = worker.clone();
-    loops.spawn(repeat(HOUR, move || {
+    loops.spawn(repeat("old_orders", HOUR, move || {
         let worker = orders.clone();
         async move { worker.forget_once().await }
     }));
     let invoices = worker.clone();
-    loops.spawn(repeat(HOUR, move || {
+    loops.spawn(repeat("monthly_invoices", HOUR, move || {
         let worker = invoices.clone();
         async move {
             // Looks at all charges, so a fault waits an hour as well.
@@ -162,11 +162,11 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
         }
     }));
     let vouchers = worker.clone();
-    loops.spawn(repeat(HOUR, move || {
+    loops.spawn(repeat("vouchers", HOUR, move || {
         let worker = vouchers.clone();
         async move { worker.write_missing_vouchers().await.map(|()| false) }
     }));
-    loops.spawn(repeat(DAY, move || {
+    loops.spawn(repeat("wallet_ledger", DAY, move || {
         let worker = worker.clone();
         // Nothing more to do today, whatever the result.
         async move { worker.compare_books().await.map(|_| false) }

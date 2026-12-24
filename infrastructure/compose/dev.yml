@@ -21,6 +21,8 @@ x-rust-env: &rust-env
   RM__ENVIRONMENT: development
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
   RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
+  # For Prometheus. Not published, and no proxy leads here.
+  RM__HTTP__METRICS_BIND: 0.0.0.0:9000
 
 x-auth-env: &auth-env
   RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
@@ -41,8 +43,19 @@ x-stalwart: &stalwart
   image: resellermail/stalwart:1.3.2-agpl
   restart: unless-stopped
   init: true
-  depends_on:
-    postgres: { condition: service_healthy }
+
+# Each has a server of its own: going back in time works for a whole server only, and
+# repairing the platform must not throw back anybody's mail.
+x-postgres: &postgres
+  <<: *logging
+  image: docker.io/library/postgres:18
+  restart: unless-stopped
+  healthcheck:
+    # Over TCP: the temporary server of the init phase listens on a socket only.
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
 
 # A second mail server exists only after `dev-up.sh --nodes 2`. Empty values count
 # as absent, so without it the processes know one server.
@@ -52,24 +65,38 @@ x-node02-env: &node02-env
 
 services:
   postgres:
-    <<: *logging
-    image: docker.io/library/postgres:18
-    restart: unless-stopped
+    <<: *postgres
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:?}
       PLATFORM_APP_PASSWORD: ${PLATFORM_APP_PASSWORD:?}
-      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
     volumes:
       - postgres:/var/lib/postgresql
       - ../postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
-    networks: [data, mail-data]
-    healthcheck:
-      # Over TCP: the temporary server of the init phase listens on a socket only.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
+    networks: [data]
+
+  # `postgres` for its mail server, which stored this name.
+  mail-postgres:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${MAIL_POSTGRES_PASSWORD:?run scripts/dev-up.sh}
+      MAIL_NODE: node01
+      MAIL_NODE_PASSWORD: ${STALWART_DB_PASSWORD:?}
+    volumes:
+      - mail-postgres:/var/lib/postgresql
+      - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
+    networks: { mail-data: { aliases: [postgres] } }
+  mail-postgres2:
+    <<: *postgres
+    profiles: [node02]
+    environment:
+      POSTGRES_PASSWORD: ${MAIL_POSTGRES2_PASSWORD:-}
+      MAIL_NODE: node02
+      MAIL_NODE_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
+    volumes:
+      - mail-postgres2:/var/lib/postgresql
+      - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
+    networks: { mail-data2: { aliases: [postgres] } }
 
   redis:
     <<: *logging
@@ -88,6 +115,8 @@ services:
 
   stalwart:
     <<: *stalwart
+    depends_on:
+      mail-postgres: { condition: service_healthy }
     environment:
       STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
       # Set by dev-up.sh for the bootstrap only, then removed.
@@ -110,6 +139,8 @@ services:
   stalwart2:
     <<: *stalwart
     profiles: [node02]
+    depends_on:
+      mail-postgres2: { condition: service_healthy }
     environment:
       STALWART_DB_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
       STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
@@ -117,7 +148,7 @@ services:
       - stalwart2-etc:/etc/stalwart
       - stalwart2-data:/var/lib/stalwart
     networks:
-      mail-data:
+      mail-data2:
       mail-admin:
       mail-web:
       mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.12" }
@@ -434,7 +465,9 @@ networks:
   # Published ports need a network that is not internal.
   edge:
   data: { internal: true }
+  # A mail server and its own PostgreSQL.
   mail-data: { internal: true }
+  mail-data2: { internal: true }
   # Only our own processes: the mail server never bans its addresses, see
   # stalwart_bootstrap.py. Fixed, because the mail server stores them.
   mail-admin:
@@ -452,6 +485,8 @@ networks:
 
 volumes:
   postgres:
+  mail-postgres:
+  mail-postgres2:
   redis:
   stalwart-etc:
   stalwart-data:

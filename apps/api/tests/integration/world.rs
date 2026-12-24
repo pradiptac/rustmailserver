@@ -445,8 +445,8 @@ impl World {
         });
         Self {
             auth: Arc::clone(&state.auth),
-            router: router(state, Vec::new()),
-            offline: router(offline, Vec::new()),
+            router: router(state, Arc::default()),
+            offline: router(offline, Arc::default()),
             queue,
             engine: Arc::default(),
             internet,

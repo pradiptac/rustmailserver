@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # One image with every Rust binary; the Compose service picks its command.
 FROM docker.io/library/rust:1.97-slim-trixie AS builder
 WORKDIR /src

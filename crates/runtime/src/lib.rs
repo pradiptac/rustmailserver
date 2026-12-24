@@ -1,13 +1,21 @@
 //! Process lifecycle shared by the API and the workers: logging, dependency
 //! health checks, graceful shutdown.
 
-use std::{fmt::Display, net::SocketAddr, path::Path, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fmt::Display,
+    net::SocketAddr,
+    path::Path,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use anyhow::Context;
-use axum::Router;
-use resellermail_api_common::health::{self, HealthCheck};
+use axum::{Router, extract::State, routing::get};
+use resellermail_api_common::health::{self, Checks, HealthCheck, HealthStatus};
 use resellermail_config::{Environment, MailSettings, Settings};
 use resellermail_database::PgPool;
+use resellermail_metrics::{Gauges, Job};
 use secrecy::ExposeSecret;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
@@ -82,8 +90,57 @@ pub fn base_checks(pool: PgPool, redis: redis::Client) -> Vec<Box<dyn HealthChec
     vec![Box::new(PostgresCheck(pool)), Box::new(RedisCheck(redis))]
 }
 
-/// Serves `router` until SIGTERM or SIGINT, then finishes open requests.
-pub async fn serve(settings: &Settings, router: Router) -> anyhow::Result<()> {
+static COMPONENTS: LazyLock<Gauges> = LazyLock::new(|| {
+    Gauges::new(
+        "resellermail_component_up",
+        "Whether a dependency of this process answers",
+        &["component"],
+    )
+});
+static BUILD: LazyLock<Gauges> = LazyLock::new(|| {
+    Gauges::new(
+        "resellermail_build_info",
+        "Always 1; the version is in the label",
+        &["version"],
+    )
+});
+
+fn show(components: &BTreeMap<&'static str, HealthStatus>) {
+    COMPONENTS.clear();
+    for (name, status) in components {
+        let up = *status == HealthStatus::Up;
+        COMPONENTS.set(&[name], if up { 1.0 } else { 0.0 });
+    }
+}
+
+async fn metrics(State(checks): State<Checks>) -> String {
+    show(&health::evaluate(&checks).await);
+    BUILD.set(&[env!("CARGO_PKG_VERSION")], 1.0);
+    resellermail_metrics::text()
+}
+
+/// `/metrics` with everything this process measures. Never on an address that is
+/// reachable from outside.
+fn metrics_router(checks: Checks) -> Router {
+    Router::new()
+        .route("/metrics", get(metrics))
+        .with_state(checks)
+}
+
+/// Serves `router` until SIGTERM or SIGINT, then finishes open requests. The metrics
+/// have a port of their own, if one is set.
+pub async fn serve(settings: &Settings, router: Router, checks: Checks) -> anyhow::Result<()> {
+    if let Some(address) = settings.http.metrics_bind {
+        let listener = tokio::net::TcpListener::bind(address)
+            .await
+            .with_context(|| format!("cannot bind {address} for the metrics"))?;
+        let router = metrics_router(checks);
+        tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, router).await {
+                tracing::error!(%error, "the metrics are gone");
+            }
+        });
+    }
     let address = settings.http.bind;
     let listener = tokio::net::TcpListener::bind(address)
         .await
@@ -108,19 +165,30 @@ pub async fn serve(settings: &Settings, router: Router) -> anyhow::Result<()> {
 
 const AFTER_ERROR: Duration = Duration::from_secs(10);
 
-/// A job loop: repeats `step` while it finds something to do. Never ends.
-pub async fn repeat<F, R, T, E>(idle: Duration, step: F) -> T
+/// A job loop: repeats `step` while it finds something to do. Never ends. `name` stands
+/// in the metrics, where a job that hangs or always fails is noticed.
+pub async fn repeat<F, R, T, E>(name: &'static str, idle: Duration, step: F) -> T
 where
     F: Fn() -> R,
     R: Future<Output = Result<bool, E>>,
     E: Display,
 {
+    let job = Job::new(name, idle);
     loop {
-        let pause = match step().await {
+        let result = step().await;
+        match result {
+            Ok(_) => job.succeeded(),
+            Err(_) => job.failed(),
+        }
+        let pause = match result {
             Ok(true) => continue,
             Ok(false) => idle,
             Err(error) => {
-                tracing::error!(%error, "cannot read or update the work");
+                tracing::error!(
+                    job = name,
+                    error = format!("{error:#}"),
+                    "cannot read or update the work"
+                );
                 AFTER_ERROR
             }
         };
@@ -128,39 +196,47 @@ where
     }
 }
 
-/// Entry point of a background worker without jobs.
-pub async fn run_worker(name: &'static str) -> anyhow::Result<()> {
-    run_worker_with(name, |_, _| Ok(std::future::pending())).await
+/// What a worker consists of.
+pub struct Parts<F> {
+    pub jobs: F,
+    /// Readiness checks besides PostgreSQL and Redis.
+    pub checks: Vec<Box<dyn HealthCheck>>,
+    /// What it offers to our other services, besides its health.
+    pub routes: Router,
+}
+
+impl<F> Parts<F> {
+    pub fn jobs(jobs: F) -> Self {
+        Self {
+            jobs,
+            checks: Vec::new(),
+            routes: Router::new(),
+        }
+    }
 }
 
 /// Entry point of a background worker. `start` builds the job loop, which is
 /// dropped at an await point on shutdown: jobs must survive that.
-pub async fn run_worker_with<F>(
+pub async fn run_worker<F>(
     name: &'static str,
-    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<F>,
-) -> anyhow::Result<()>
-where
-    F: Future<Output = anyhow::Result<()>>,
-{
-    let start = |settings: &Settings, pool| Ok((start(settings, pool)?, Vec::new()));
-    run_worker_with_checks(name, start).await
-}
-
-/// The same with readiness checks of its own.
-pub async fn run_worker_with_checks<F>(
-    name: &'static str,
-    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<(F, Vec<Box<dyn HealthCheck>>)>,
+    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<Parts<F>>,
 ) -> anyhow::Result<()>
 where
     F: Future<Output = anyhow::Result<()>>,
 {
     run_worker_until_done(name, |settings, pool| {
-        let (jobs, checks) = start(settings, pool)?;
+        let parts = start(settings, pool)?;
         let jobs = async move {
-            jobs.await
+            parts
+                .jobs
+                .await
                 .and_then(|()| anyhow::bail!("the job loop ended"))
         };
-        Ok((jobs, checks))
+        Ok(Parts {
+            jobs,
+            checks: parts.checks,
+            routes: parts.routes,
+        })
     })
     .await
 }
@@ -168,7 +244,7 @@ where
 /// The same for a worker that ends by itself when its jobs end.
 pub async fn run_worker_until_done<F>(
     name: &'static str,
-    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<(F, Vec<Box<dyn HealthCheck>>)>,
+    start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<Parts<F>>,
 ) -> anyhow::Result<()>
 where
     F: Future<Output = anyhow::Result<()>>,
@@ -177,12 +253,62 @@ where
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
     let pool = database_pool(&settings)?;
-    let (jobs, own) = start(&settings, pool.clone())?;
+    let parts = start(&settings, pool.clone())?;
     let mut checks = base_checks(pool, redis_client(&settings)?);
-    checks.extend(own);
-    let router = health::router(checks);
+    checks.extend(parts.checks);
+    let checks = Arc::new(checks);
+    let router = health::router(Arc::clone(&checks)).merge(parts.routes);
     tokio::select! {
-        served = serve(&settings, router) => served,
-        stopped = jobs => stopped,
+        served = serve(&settings, router, checks) => served,
+        stopped = parts.jobs => stopped,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    struct Fake(&'static str, bool);
+
+    #[async_trait::async_trait]
+    impl HealthCheck for Fake {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        async fn check(&self) -> Result<(), String> {
+            self.1.then_some(()).ok_or_else(|| "secret-host".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn metrics_show_components_and_jobs() {
+        let failing = repeat("failing", Duration::from_secs(60), async || {
+            Err::<bool, _>("no")
+        });
+        let _: Result<(), _> = tokio::time::timeout(Duration::from_millis(50), failing).await;
+        let checks: Vec<Box<dyn HealthCheck>> =
+            vec![Box::new(Fake("a", true)), Box::new(Fake("b", false))];
+        let answer = metrics_router(Arc::new(checks))
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(answer.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        for line in [
+            "resellermail_component_up{component=\"a\"} 1",
+            "resellermail_component_up{component=\"b\"} 0",
+            "resellermail_job_failures_total{job=\"failing\"} 1",
+            &format!(
+                "resellermail_build_info{{version=\"{}\"}} 1",
+                env!("CARGO_PKG_VERSION")
+            ),
+        ] {
+            assert!(text.contains(line), "{line} in {text}");
+        }
+        assert!(!text.contains("secret-host"), "{text}");
     }
 }

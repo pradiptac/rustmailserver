@@ -33,7 +33,7 @@ add() { # name command...
 signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
 encryption_key() { echo "dev1:$(openssl rand -base64 32)"; }
 for name in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD \
-  STALWART_DB_PASSWORD REDIS_PASSWORD; do
+  STALWART_DB_PASSWORD MAIL_POSTGRES_PASSWORD REDIS_PASSWORD; do
   add "$name" secret
 done
 add AUTH_SIGNING_KEY signing_key
@@ -60,6 +60,7 @@ fi
 if [[ "$wanted_nodes" == 2 || "$has_second" != 0 ]]; then
   nodes+=(node02)
   add STALWART_NODE02_DB_PASSWORD secret
+  add MAIL_POSTGRES2_PASSWORD secret
   add STALWART_NODE02_URL echo http://stalwart2:8080
   add STALWART_NODE02_HOSTNAME echo mail2.localhost
   add MAIL_NAMES_ZONE echo mailzone.test
@@ -77,6 +78,9 @@ fi
 if [[ -n "$build" ]] || ! exists "resellermail/customer-portal:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh portal
 fi
+
+# Until version 0.8 one PostgreSQL held everything.
+scripts/split-mail-databases.sh "${nodes[@]}"
 
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
@@ -106,7 +110,7 @@ if ((${#incomplete[@]})); then
   compose down --remove-orphans
   recovery_password="$(secret)"
   export STALWART_RECOVERY_ADMIN="recovery:$recovery_password"
-  compose up -d --wait postgres "${services[@]}"
+  compose up -d --wait "${services[@]}"
   export STALWART_RECOVERY_PASSWORD="$recovery_password"
 
   restart_node() {
@@ -114,7 +118,9 @@ if ((${#incomplete[@]})); then
     compose up -d --wait "$(service "$1")"
   }
   psql_as_admin() {
-    compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD postgres psql -U postgres "$@"
+    local server=mail-postgres
+    [[ "$MAIL_NODE" == node01 ]] || server=mail-postgres2
+    compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD "$server" psql -U postgres "$@"
   }
   export -f compose service restart_node psql_as_admin
   # As in production: each server has one for its own name and for the permanent

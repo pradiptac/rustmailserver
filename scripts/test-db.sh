@@ -13,7 +13,7 @@ docker rm -f "$name-pg" "$name-redis" >/dev/null 2>&1 || true
 docker run -d --name "$name-pg" --tmpfs /var/lib/postgresql \
   -p "127.0.0.1:${TEST_PG_PORT:-15432}:5432" \
   -e POSTGRES_PASSWORD=test -e PLATFORM_OWNER_PASSWORD=test \
-  -e PLATFORM_APP_PASSWORD=test -e STALWART_DB_PASSWORD=test \
+  -e PLATFORM_APP_PASSWORD=test \
   -v "$PWD/infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro" \
   docker.io/library/postgres:18 -c fsync=off -c max_connections=400 >/dev/null
 docker run -d --name "$name-redis" \

@@ -3,6 +3,8 @@
 
 use std::{path::Path, time::Duration};
 
+use resellermail_metrics::Job;
+
 use crate::webmail::replace;
 
 /// A domain that moved is signed in at its new server this soon.
@@ -34,12 +36,20 @@ pub async fn keep_written(
     dir: &Path,
     domains: impl AsyncFn() -> anyhow::Result<Vec<(String, String)>>,
 ) -> anyhow::Result<()> {
+    let job = Job::new("domain_list", EVERY);
     loop {
         let step = async { anyhow::Ok(write(dir, domains().await?)?) };
         match step.await {
-            Ok(true) => tracing::info!("list of domains written"),
-            Ok(false) => {}
-            Err(error) => tracing::error!(%error, "cannot update the list of domains"),
+            Ok(new) => {
+                job.succeeded();
+                if new {
+                    tracing::info!("list of domains written");
+                }
+            }
+            Err(error) => {
+                job.failed();
+                tracing::error!(%error, "cannot update the list of domains");
+            }
         }
         tokio::time::sleep(EVERY).await;
     }

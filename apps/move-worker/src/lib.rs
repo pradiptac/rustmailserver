@@ -50,7 +50,7 @@ pub async fn work(worker: Worker, waits: Waits, stay: bool) -> anyhow::Result<()
     let mut loops: JoinSet<()> = JoinSet::new();
     for _ in 0..MOVES {
         let worker = worker.clone();
-        loops.spawn(repeat(waits.idle, move || {
+        loops.spawn(repeat("moves", waits.idle, move || {
             let worker = worker.clone();
             async move { worker.run_once().await }
         }));

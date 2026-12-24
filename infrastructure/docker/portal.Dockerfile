@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # One of the portals: APP is admin-portal, reseller-portal or customer-portal.
 FROM docker.io/library/node:24-trixie-slim AS builder
 WORKDIR /src

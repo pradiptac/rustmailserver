@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE status = 'queued'\n                          AND created_at < now() - interval '5 minutes') AS \"late!\",\n                      count(*) FILTER (WHERE status = 'failed'\n                          AND finished_at > now() - interval '1 day') AS \"failed!\"\n               FROM identity.outgoing_emails",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "late!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "cc6f58eae3c87b24fe48b088e22c3e70cf91ab2c109ed3930ed53e30f0c52b47"
+}

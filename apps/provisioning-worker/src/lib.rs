@@ -43,9 +43,9 @@ pub async fn work(nodes: Vec<Workers>, idle: Duration) -> anyhow::Result<()> {
 /// for them.
 pub async fn work_on_names(names: &Names, idle: Duration) {
     let ((), (), ()) = tokio::join!(
-        repeat(idle, || names.publish_once()),
-        repeat(idle, || names.look_once()),
-        repeat(idle, || names.follow_once()),
+        repeat("own_dns_publish", idle, || names.publish_once()),
+        repeat("own_dns_check", idle, || names.look_once()),
+        repeat("own_dns_follow", idle, || names.follow_once()),
     );
 }
 
@@ -57,19 +57,19 @@ fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
         } else {
             worker
         };
-        loops.spawn(repeat(idle, move || {
+        loops.spawn(repeat("domains", idle, move || {
             let worker = worker.clone();
             async move { worker.run_once().await }
         }));
     }
     let worker = node.domains.clone();
-    loops.spawn(repeat(idle, move || {
+    loops.spawn(repeat("block_during_move", idle, move || {
         let worker = worker.clone();
         async move { worker.block_moving_once().await }
     }));
     for lane in MAILBOXES {
         let worker = node.mailboxes.clone();
-        loops.spawn(repeat(idle, move || {
+        loops.spawn(repeat(lane.name(), idle, move || {
             let worker = worker.clone();
             async move { worker.run_once(lane).await }
         }));

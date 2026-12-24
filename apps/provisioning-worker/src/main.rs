@@ -9,12 +9,13 @@ use resellermail_domains::{Names, Pace, Worker};
 use resellermail_mail_engine::StalwartEngine;
 use resellermail_provisioning_worker::{Workers, work, work_on_names};
 use resellermail_rbac::Db;
+use resellermail_runtime::Parts;
 
 const IDLE: Duration = Duration::from_secs(2);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker_with("provisioning-worker", |settings, pool| {
+    resellermail_runtime::run_worker("provisioning-worker", |settings, pool| {
         let db = Db::new(pool);
         let resolver = Resolver::new(&DnsSettings {
             endpoints: settings.dns.resolver_urls()?,
@@ -42,12 +43,12 @@ async fn main() -> anyhow::Result<()> {
             None => None,
         };
         let names = Names::new(db, resolver, own.zone.clone(), cloudflare);
-        Ok(async move {
+        Ok(Parts::jobs(async move {
             tokio::select! {
                 ended = work(nodes, IDLE) => ended,
                 () = work_on_names(&names, IDLE) => Ok(()),
             }
-        })
+        }))
     })
     .await
 }

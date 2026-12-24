@@ -35,6 +35,17 @@ pub enum Lane {
     Rest,
 }
 
+impl Lane {
+    /// In the metrics.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Urgent => "mailboxes_urgent",
+            Self::Mailboxes => "mailboxes",
+            Self::Rest => "forwarders",
+        }
+    }
+}
+
 /// Brings mailboxes and forwarding addresses into the state that the database
 /// asks for. Every step can be repeated.
 #[derive(Clone)]

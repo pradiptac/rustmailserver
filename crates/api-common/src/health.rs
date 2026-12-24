@@ -31,11 +31,11 @@ pub struct HealthReport {
 
 pub type Checks = Arc<Vec<Box<dyn HealthCheck>>>;
 
-pub fn router(checks: Vec<Box<dyn HealthCheck>>) -> Router {
+pub fn router(checks: Checks) -> Router {
     Router::new()
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
-        .with_state(Arc::new(checks))
+        .with_state(checks)
 }
 
 #[utoipa::path(get, path = "/health/live", tag = "health",
@@ -47,14 +47,11 @@ pub async fn live() -> impl IntoResponse {
     })
 }
 
-#[utoipa::path(get, path = "/health/ready", tag = "health",
-    responses(
-        (status = 200, description = "Every dependency answers", body = HealthReport),
-        (status = 503, description = "At least one dependency is down", body = HealthReport)))]
-pub async fn ready(State(checks): State<Checks>) -> impl IntoResponse {
+/// Every check with its result.
+pub async fn evaluate(checks: &Checks) -> BTreeMap<&'static str, HealthStatus> {
     let mut tasks = tokio::task::JoinSet::new();
     for index in 0..checks.len() {
-        let checks = Arc::clone(&checks);
+        let checks = Arc::clone(checks);
         tasks.spawn(async move {
             let check = &checks[index];
             let result = match tokio::time::timeout(CHECK_TIMEOUT, check.check()).await {
@@ -78,7 +75,15 @@ pub async fn ready(State(checks): State<Checks>) -> impl IntoResponse {
             components.insert(name, HealthStatus::Up);
         }
     }
+    components
+}
 
+#[utoipa::path(get, path = "/health/ready", tag = "health",
+    responses(
+        (status = 200, description = "Every dependency answers", body = HealthReport),
+        (status = 503, description = "At least one dependency is down", body = HealthReport)))]
+pub async fn ready(State(checks): State<Checks>) -> impl IntoResponse {
+    let components = evaluate(&checks).await;
     let healthy = components.values().all(|s| *s == HealthStatus::Up);
     let (code, status) = if healthy {
         (StatusCode::OK, HealthStatus::Up)
@@ -107,7 +112,7 @@ mod tests {
     }
 
     async fn get_ready(checks: Vec<Box<dyn HealthCheck>>) -> (StatusCode, String) {
-        let response = router(checks)
+        let response = router(Arc::new(checks))
             .oneshot(Request::get("/health/ready").body(Body::empty()).unwrap())
             .await
             .unwrap();

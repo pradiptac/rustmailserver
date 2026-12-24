@@ -40,6 +40,15 @@ pub enum Lane {
 
 impl Lane {
     pub const ALL: [Self; 3] = [Self::Notifications, Self::Links, Self::Refunds];
+
+    /// In the metrics.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Notifications => "payment_notifications",
+            Self::Links => "payment_links",
+            Self::Refunds => "refunds",
+        }
+    }
 }
 
 /// Does everything that needs the payment provider. Every step can be repeated,

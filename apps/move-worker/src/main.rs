@@ -10,6 +10,7 @@ use resellermail_mail_engine::{MoveNode, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
 use resellermail_move_worker::{Waits, work};
 use resellermail_rbac::Db;
+use resellermail_runtime::Parts;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -42,7 +43,7 @@ async fn main() -> anyhow::Result<()> {
             names,
             Pace::default(),
         );
-        Ok((work(worker, Waits::default(), stay), Vec::new()))
+        Ok(Parts::jobs(work(worker, Waits::default(), stay)))
     })
     .await
 }

@@ -11,9 +11,12 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+async-trait.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-nodes.workspace = true
+resellermail-metrics.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true

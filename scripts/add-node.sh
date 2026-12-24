@@ -13,7 +13,8 @@
 #
 # Optional:
 #   MAIL_PSQL         command that runs psql as administrator of the PostgreSQL of
-#                     the mail servers. Without it, the SQL to run is shown.
+#                     the mail server $MAIL_NODE. Each has one of its own, so that it
+#                     can go back in time alone. Without it, the SQL to run is shown.
 #   MAIL_RESTART      command that restarts the server with the given name.
 #                     Without it, you are asked to do it.
 #   MAIL_TRUSTED      addresses and networks of our own processes

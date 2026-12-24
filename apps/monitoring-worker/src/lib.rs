@@ -1,6 +1,8 @@
 //! Checks the mail servers at regular intervals. A library, so that the
 //! integration tests can run the loop.
 
+pub mod conditions;
+
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -8,6 +10,7 @@ use std::{
 
 use anyhow::Context;
 use resellermail_mail_engine::MailQueue;
+use resellermail_metrics::Job;
 use resellermail_nodes::{CHECK_INTERVAL, Node, check, clean_up};
 use resellermail_rbac::Db;
 use tokio::{
@@ -46,16 +49,24 @@ pub async fn work(
         let db = db.clone();
         loops.spawn(async move {
             let mut ticks = ticks(pace.interval);
+            let job = Job::new("server_checks", pace.interval);
             loop {
                 ticks.tick().await;
-                if let Err(error) = check(&db, &*queue, &node, pace.timeout).await {
+                let checked = check(&db, &*queue, &node, pace.timeout).await;
+                if checked.is_ok() {
+                    job.succeeded();
+                }
+                if let Err(error) = checked {
+                    job.failed();
                     tracing::error!(node = node.name, %error, "cannot store the check of the mail server");
                 }
             }
         });
     }
+    loops.spawn(conditions::keep_collecting(db.clone()));
     loops.spawn(async move {
         let mut ticks = ticks(pace.interval);
+        let job = Job::new("old_checks", CLEAN_UP_EVERY);
         let mut cleaned: Option<Instant> = None;
         loop {
             ticks.tick().await;
@@ -65,9 +76,13 @@ pub async fn work(
             match clean_up(&db).await {
                 Ok(deleted) => {
                     cleaned = Some(Instant::now());
+                    job.succeeded();
                     tracing::info!(deleted, "old checks deleted");
                 }
-                Err(error) => tracing::error!(%error, "cannot delete old checks"),
+                Err(error) => {
+                    job.failed();
+                    tracing::error!(%error, "cannot delete old checks");
+                }
             }
         }
     });

@@ -8,7 +8,7 @@ Database `resellermail_platform`. Phase 0 created the schemas and privileges, Ph
 |---|---|
 | `platform_owner` | Own objects and run migrations. Used only by the one-shot `migrate` process. |
 | `platform_app` | Read and write data. No DDL. No `UPDATE` or `DELETE` on `audit` or on ledger tables, no `DELETE` on resellers, customers, mail nodes, domains, mailboxes, forwarding addresses and imports, no `UPDATE` on checks of mail nodes. |
-| `stalwart_node01` | Own `stalwart_mail_node01`. Cannot connect to the platform database. |
+| `stalwart_node01` | Own `stalwart_mail_node01`, in the PostgreSQL server of this mail server. The platform is in another one. |
 
 ## Conventions
 

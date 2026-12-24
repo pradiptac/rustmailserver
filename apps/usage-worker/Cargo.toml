@@ -14,6 +14,7 @@ anyhow.workspace = true
 resellermail-brands.workspace = true
 resellermail-config.workspace = true
 resellermail-nodes.workspace = true
+resellermail-metrics.workspace = true
 resellermail-rbac.workspace = true
 resellermail-runtime.workspace = true
 serde_json.workspace = true

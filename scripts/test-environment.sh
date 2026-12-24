@@ -12,30 +12,23 @@ pass() { echo "ok    $*"; }
 api="http://$(compose port api 8000)"
 mail="http://$(compose port stalwart 8080)"
 
-try_db() { # role password database sql
-  compose exec -T -e PGPASSWORD="$2" postgres \
-    psql -h 127.0.0.1 -U "$1" -d "$3" -v ON_ERROR_STOP=1 -tAc "$4" 2>&1
+try_db() { # server role password database sql
+  compose exec -T -e PGPASSWORD="$3" "$1" \
+    psql -h 127.0.0.1 -U "$2" -d "$4" -v ON_ERROR_STOP=1 -tAc "$5" 2>&1
 }
 app="$(value PLATFORM_APP_PASSWORD)" stalwart="$(value STALWART_DB_PASSWORD)"
-try_db platform_app "$app" resellermail_platform 'SELECT 1' >/dev/null || fail "app role cannot connect"
-out="$(try_db platform_app "$app" stalwart_mail_node01 'SELECT 1')" && fail "app role reached the Stalwart database"
-grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
-out="$(try_db stalwart_node01 "$stalwart" resellermail_platform 'SELECT 1')" && fail "Stalwart role reached the platform database"
-grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
 two=""
-if [[ -n "$(value STALWART_NODE02_URL)" ]]; then
-  two=yes
-  second="$(value STALWART_NODE02_DB_PASSWORD)"
-  try_db stalwart_node02 "$second" stalwart_mail_node02 'SELECT 1' >/dev/null || fail "second Stalwart role cannot connect"
-  for other in "stalwart_node02 $second resellermail_platform" "stalwart_node02 $second stalwart_mail_node01" \
-    "stalwart_node01 $stalwart stalwart_mail_node02" "platform_app $app stalwart_mail_node02"; do
-    # shellcheck disable=SC2086
-    out="$(try_db $other 'SELECT 1')" && fail "$other"
-    grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
-  done
-fi
-pass "databases are isolated in both directions"
-out="$(try_db platform_app "$app" resellermail_platform 'CREATE TABLE identity.x (i int)')" && fail "app role can create tables"
+[[ -z "$(value STALWART_NODE02_URL)" ]] || two=yes
+try_db postgres platform_app "$app" resellermail_platform 'SELECT 1' >/dev/null || fail "app role cannot connect"
+try_db mail-postgres stalwart_node01 "$stalwart" stalwart_mail_node01 'SELECT 1' >/dev/null || fail "Stalwart role cannot connect"
+[[ -z "$two" ]] || try_db mail-postgres2 stalwart_node02 "$(value STALWART_NODE02_DB_PASSWORD)" stalwart_mail_node02 'SELECT 1' >/dev/null || fail "second Stalwart role cannot connect"
+for role in "postgres platform_app $app" "mail-postgres stalwart_node01 $stalwart"; do
+  # shellcheck disable=SC2086
+  out="$(try_db $role postgres 'SELECT 1')" && fail "$role reached the database of the administrator"
+  grep -q 'permission denied for database' <<<"$out" || fail "unexpected refusal: $out"
+done
+pass "each role reaches its own database only"
+out="$(try_db postgres platform_app "$app" resellermail_platform 'CREATE TABLE identity.x (i int)')" && fail "app role can create tables"
 grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
 pass "application role has no DDL rights"
 
@@ -140,7 +133,7 @@ reaches() { # service address port
   local request="exec 3<>/dev/tcp/$2/$3" run=(bash -c)
   case "$1" in
     # No bash there.
-    webmail) run=(node -e) request="require('net').connect($3, '$2').on('connect', () => process.exit(0)).on('error', () => process.exit(1))" ;;
+    webmail | *-portal) run=(node -e) request="require('net').connect($3, '$2').on('connect', () => process.exit(0)).on('error', () => process.exit(1))" ;;
     proxy) run=(sh -c) request="nc -z -w 3 $2 $3" ;;
   esac
   timeout 5 docker compose --env-file .env -f infrastructure/compose/dev.yml exec -T "$1" "${run[@]}" "$request" >/dev/null 2>&1
@@ -153,7 +146,29 @@ ways() { # from to port: open or closed
   done
   echo closed
 }
+# Side by side, because each closed one takes seconds.
+ways_are() { # lines on stdin: from to port wanted
+  local wrong
+  wrong="$(while read -r from to port wanted; do
+    while (($(jobs -rp | wc -l) >= 8)); do sleep 0.1; done
+    { state="$(ways "$from" "$to" "$port")"; [[ "$state" == "$wanted" ]] || echo "from $from to $to:$port is $state"; } &
+  done; wait)"
+  [[ -z "$wrong" ]] || fail "the way $wrong"
+}
 mail_servers=(stalwart ${two:+stalwart2})
+for service in $(compose config --services | grep -vxE 'migrate|move-worker|postgres|mail-postgres2?'); do
+  for database in postgres mail-postgres ${two:+mail-postgres2}; do
+    case "$service $database" in
+      "stalwart mail-postgres" | "stalwart2 mail-postgres2") wanted=open ;;
+      stalwart* | webmail* | proxy* | *-portal*) wanted=closed ;;
+      "mailpit "* | mail-dns*) continue ;; # no shell, or only the zone
+      *" postgres") wanted=open ;;
+      *" mail-postgres"*) wanted=closed ;;
+    esac
+    echo "$service $database 5432 $wanted"
+  done
+done | ways_are
+pass "a mail server reaches its own PostgreSQL only, and no other process reaches that one"
 for server in "${mail_servers[@]}"; do
   for service in api provisioning-worker monitoring-worker webmail-gateway \
     billing-worker notification-worker usage-worker webmail proxy; do
@@ -161,10 +176,9 @@ for server in "${mail_servers[@]}"; do
       api | provisioning-worker | monitoring-worker | webmail-gateway) wanted=open ;;
       *) wanted=closed ;;
     esac
-    state="$(ways "$service" "$server" 8080)"
-    [[ "$state" == "$wanted" ]] || fail "the way from $service to the HTTP port of $server is $state"
+    echo "$service $server 8080 $wanted"
   done
-done
+done | ways_are
 pass "only processes with a mail key and the gateway of the webmail reach the HTTP port of a mail server"
 for service in webmail proxy; do
   [[ "$(ways "$service" webmail-gateway 8080)" == open ]] || fail "$service does not reach the gateway"
@@ -225,6 +239,11 @@ report="$(ready)"
 compose up -d --wait stalwart >/dev/null 2>&1
 [[ "$report" == *' 200' ]] || fail "stopping the mail server made the API unready: $report"
 pass "the API stays ready without the mail server"
+# What the monitoring collects.
+compose exec -T api curl -sf http://127.0.0.1:9000/metrics | grep -q '^resellermail_component_up{component="postgres"} 1' \
+  || fail "the API shows no metrics"
+[[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "$api/metrics")" == 404 ]] || fail "metrics on the public port"
+pass "metrics are offered on their own port only"
 for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
 [[ "$(ready)" == *' 200' ]] || fail "did not recover: $(ready)"
 pass "readiness recovers"

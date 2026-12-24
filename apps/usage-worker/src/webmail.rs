@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, io, path::Path, time::Duration};
 
 use resellermail_brands::{Colors, LiveBrand, LiveLogo, Tone};
 use resellermail_config::{Portals, WebmailSettings};
+use resellermail_metrics::Job;
 use serde_json::{Map, Value, json};
 use url::{Host, Url};
 
@@ -317,6 +318,7 @@ pub async fn keep_written(
     settings: &WebmailSettings,
     sites: impl AsyncFn() -> anyhow::Result<Vec<Site>>,
 ) -> anyhow::Result<()> {
+    let job = Job::new("webmail_settings", EVERY);
     loop {
         let step = async {
             let sites = sites().await?;
@@ -325,8 +327,12 @@ pub async fn keep_written(
             }
             anyhow::Ok(())
         };
-        if let Err(error) = step.await {
-            tracing::error!(%error, "cannot update the webmail");
+        match step.await {
+            Ok(()) => job.succeeded(),
+            Err(error) => {
+                job.failed();
+                tracing::error!(%error, "cannot update the webmail");
+            }
         }
         tokio::time::sleep(EVERY).await;
     }

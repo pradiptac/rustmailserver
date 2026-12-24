@@ -7,17 +7,18 @@ mod webmail;
 
 use anyhow::Context;
 use resellermail_rbac::Db;
+use resellermail_runtime::Parts;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker_with("usage-worker", |settings, pool| {
+    resellermail_runtime::run_worker("usage-worker", |settings, pool| {
         let portals = settings.portals()?;
         let settings = settings
             .webmail
             .clone()
             .context("the webmail section is missing")?;
         let db = Db::new(pool);
-        Ok(async move {
+        Ok(Parts::jobs(async move {
             tokio::try_join!(
                 webmail::keep_written(&settings, async || {
                     let brands = resellermail_brands::live(&db).await?;
@@ -28,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
                 }),
             )?;
             Ok(())
-        })
+        }))
     })
     .await
 }
