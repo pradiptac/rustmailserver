@@ -8,8 +8,11 @@ import { answerOf } from "./session";
 type Reading<P extends keyof paths> = Pick<Options<P, "get">, "path" | "query">;
 type State<T> = { key: string; value?: T; error?: unknown };
 
-/** Runs `tick` every `delay` ms while the page is visible. */
-function useTimer(delay: number | null, tick: () => void) {
+/**
+ * Runs `tick` every `delay` ms while the page is visible. With `watched`, also when
+ * people come back to it: something may have happened in another tab.
+ */
+function useTimer(delay: number | null, watched: boolean, tick: () => void) {
   const latest = useRef(tick);
   useEffect(() => {
     latest.current = tick;
@@ -21,12 +24,19 @@ function useTimer(delay: number | null, tick: () => void) {
     }, delay);
     return () => clearInterval(timer);
   }, [delay]);
+  useEffect(() => {
+    if (!watched) return;
+    const back = () => latest.current();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [watched]);
 }
 
 /**
  * Reads something and keeps it. `null` instead of the options waits. With
  * `refresh`, it reads again after so many ms for as long as that is not null,
- * for example while the mail server is still working:
+ * for example while the mail server is still working, and when people come back
+ * to the page from another one:
  *   useApi("/api/v1/mailboxes/{id}", { path: { id } }, (box) => (box.pending ? 2000 : null))
  */
 export function useApi<P extends PathOf<"get">>(
@@ -59,7 +69,7 @@ export function useApi<P extends PathOf<"get">>(
 
   const current = state.key === key ? state : null;
   const data = current?.value;
-  useTimer(data !== undefined && refresh ? refresh(data) : null, () => void load());
+  useTimer(data !== undefined && refresh ? refresh(data) : null, Boolean(refresh), () => void load());
   return {
     data,
     error: current?.error ?? null,
@@ -127,7 +137,7 @@ export function useList<P extends PathOf<"get">>(
   const current = state?.key === key ? state : null;
   const rows = current?.rows ?? [];
   const reload = useCallback(() => read(null, rows.length), [read, rows.length]);
-  useTimer(current && options.refresh ? options.refresh(rows) : null, () => void reload());
+  useTimer(current && options.refresh ? options.refresh(rows) : null, Boolean(options.refresh), () => void reload());
   return {
     rows,
     error: current?.error ?? null,

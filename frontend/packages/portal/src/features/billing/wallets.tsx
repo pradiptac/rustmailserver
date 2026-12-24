@@ -17,7 +17,7 @@ import { may } from "../../lib/roles";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { amount, Hint, MoneyField, rupees } from "./parts";
-import { awaiting, PayBox } from "./pay";
+import { missedText, PayBox, useOwnRequests } from "./pay";
 
 const KINDS: Record<string, string> = {
   top_up: "Online top-up",
@@ -353,15 +353,8 @@ export function MyWallet({ company }: {
   const id = me.tenant.id ?? "";
   const path = { id };
   const online = Boolean(me.direct);
-  const requests = useList("/api/v1/payment-requests", online ? { limit: 20 } : null, {
-    refresh: (rows) => {
-      const open = rows.filter((row) => row.reseller === id && (row.status === "creating" || row.status === "open"));
-      return open.some((row) => !row.url) ? awaiting({ url: null }) : awaiting(open[0]);
-    },
-  });
-  const open = requests.rows.filter((row) => row.reseller === id && (row.status === "creating" || row.status === "open"));
-  // Each payment that arrived changes this, so the balance is read again.
-  const paid = requests.rows.filter((row) => row.status === "paid").length;
+  const requests = useOwnRequests({ wanted: online });
+  const { open, paid, missed } = requests;
   const profile = useApi("/api/v1/billing-profiles/{id}", online ? { path } : null);
   const [asking, setAsking] = useState(false);
   const notify = useNotice();
@@ -389,6 +382,15 @@ export function MyWallet({ company }: {
       {open.map((request) => (
         <PayBox key={request.id} payment={request} what="The money is in your wallet" />
       ))}
+      {missed && (
+        <Hint tone="warning">
+          <p>
+            {missedText(missed)} To add money, top up again.
+            {missed.status === "failed" && " If this happens again, please contact support."}
+          </p>
+        </Hint>
+      )}
+      {/* Each payment that arrived changes the balance, so it is read again. */}
       <WalletNow key={paid} id={id} />
       {asking && (
         <TopUpDialog

@@ -132,7 +132,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
       : []),
   ];
   return (
-    <Screen section={section} title={section ? "Online payments" : "Payments"} hint="Money that arrived online. Bank transfers are entered in the wallet of the reseller.">
+    <Screen section={section} title={section ? "Online payments" : "Payments"} hint={me.tenant.kind === "customer" ? "What you paid. Money that came too late is paid back." : "Money that arrived online. Bank transfers are entered in the wallet of the reseller."}>
       {!section && (
         <FilterBar>
           <SelectFilter filters={filters} name="outcome" label="Result" options={options(OUTCOME)} />
@@ -144,7 +144,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         list={list}
         label="Online payments"
         columns={columns}
-        empty={filtered ? "No payment matches these filters." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
+        empty={filtered ? "No payment matches these filters." : me.tenant.kind === "customer" ? "Nothing was paid online yet." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
       />
       {open && (
         <RefundDialog

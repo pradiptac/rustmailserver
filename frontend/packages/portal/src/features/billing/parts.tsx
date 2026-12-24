@@ -27,7 +27,7 @@ export const REQUEST_STATUS: Record<PaymentRequestStatus, readonly [Tone, string
 };
 export const OUTCOME: Record<PaymentOutcome, readonly [Tone, string]> = {
   applied: ["success", "Used"],
-  unapplied: ["warning", "Paid back"],
+  unapplied: ["warning", "Not used"],
   unmatched: ["error", "Not assigned"],
 };
 export const PURPOSE: Record<PaymentPurpose, string> = {
