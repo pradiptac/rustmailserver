@@ -168,7 +168,7 @@ def alertmanager(known, folder):
                 "target_matchers": [f'hidden_by=~"(.* )?{cause}( .*)?"'],
                 "equal": ["node"],
             }
-            for cause in ("database", "redis", "mail_database", "mail_server", "monitoring_worker")
+            for cause in ("database", "redis", "mail_database", "mail_server", "monitoring_worker", "recovery")
         ],
     }
     # JSON is YAML.

@@ -4,10 +4,14 @@ groups:
   - name: backup
     rules:
       - alert: RecoveryNotFinished
-        expr: max(resellermail_recovery_needed) == 1
-        labels: { severity: urgent }
+        # Once for the platform, and once for each mail server that is closed meanwhile.
+        expr: >
+          max(resellermail_recovery_needed) == 1
+          or max by (node) (resellermail_recovery_of_mail_server) == 1
+        keep_firing_for: 4m
+        labels: { severity: urgent, causes: recovery }
         annotations:
-          summary: A database went back in time, so the whole platform stands still.
+          summary: "{{ if $labels.node }}The mail server {{ $labels.node }} was restored and is closed, so its customers have no mail.{{ else }}A database went back in time, so the whole platform stands still.{{ end }}"
           action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
       - alert: BackupMissing
         expr: time() - resellermail_backup_last_success_timestamp_seconds > 26 * 3600

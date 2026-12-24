@@ -71,6 +71,7 @@ tests:
       - { series: 'resellermail_backup_storage_used_ratio', values: '0.85x3000' }
       - { series: 'resellermail_recovery_needed{job="billing-worker"}', values: '1x3000' }
       - { series: 'resellermail_recovery_needed{job="usage-worker"}', values: '0x3000' }
+      - { series: 'resellermail_recovery_of_mail_server{job="billing-worker",node="node01"}', values: '1x3000' }
       - { series: 'resellermail_moves_held', values: '2x3000' }
     alert_rule_test:
       - eval_time: 1m
@@ -90,9 +91,13 @@ tests:
       - eval_time: 1m
         alertname: RecoveryNotFinished
         exp_alerts:
-          - exp_labels: { severity: urgent }
+          - exp_labels: { severity: urgent, causes: recovery }
             exp_annotations:
               summary: A database went back in time, so the whole platform stands still.
+              action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
+          - exp_labels: { severity: urgent, causes: recovery, node: node01 }
+            exp_annotations:
+              summary: The mail server node01 was restored and is closed, so its customers have no mail.
               action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
       - eval_time: 61m
         alertname: BackupStorageFillsUp

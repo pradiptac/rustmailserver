@@ -16,7 +16,7 @@ tests:
       - eval_time: 4m
         alertname: MailServerDown
         exp_alerts:
-          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database, node: node01 }
+          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database recovery, node: node01 }
             exp_annotations:
               summary: "The mail server node01 is down, so its customers have no mail."
               action: "Look at the state and the log of the mail server, and at the free disk space of its machine."
@@ -34,7 +34,7 @@ tests:
       - eval_time: 7m
         alertname: MailServerDown
         exp_alerts:
-          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database, node: node01 }
+          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database recovery, node: node01 }
             exp_annotations:
               summary: "The mail server node01 is down, so its customers have no mail."
               action: "Look at the state and the log of the mail server, and at the free disk space of its machine."
@@ -75,7 +75,7 @@ tests:
       - eval_time: 11m
         alertname: MailServerNotMeasured
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: mail_server mail_database, job: mail_servers, node: node01, instance: "node01:8080" }
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database recovery, job: mail_servers, node: node01, instance: "node01:8080" }
             exp_annotations:
               summary: "The mail server node01 gives no figures, so its charts have a gap."
               action: "Try its address /metrics/prometheus. After a new password, run scripts/dev-up.sh or scripts/render-monitoring.py."
@@ -106,7 +106,7 @@ tests:
       - eval_time: 60m
         alertname: MailQueueGrowing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: mail_server mail_database, node: node01 }
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database recovery, node: node01 }
             exp_annotations:
               summary: "Many messages wait on the mail server node01 (905), and they do not get fewer."
               action: "Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there."
@@ -120,7 +120,7 @@ tests:
       - eval_time: 45m
         alertname: MailQueueGrowing
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: mail_server mail_database, node: node01 }
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database recovery, node: node01 }
             exp_annotations:
               summary: "Many messages wait on the mail server node01 (2000), and they do not get fewer."
               action: "Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there."

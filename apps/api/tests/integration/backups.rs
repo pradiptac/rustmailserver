@@ -339,7 +339,22 @@ async fn jobs_stop_after_a_restore_and_start_only_when_it_is_set_right() {
     later().await;
     assert_eq!(count(), stopped);
     assert!(!worker.is_finished(), "the process has to stay up");
-    assert!(resellermail_metrics::text().contains("resellermail_recovery_needed 1"));
+    let of_node = r#"resellermail_recovery_of_mail_server{node="node01"} 1"#;
+    let shown = || resellermail_metrics::text();
+    assert!(shown().contains("resellermail_recovery_needed 1"));
+    assert!(!shown().contains(of_node));
+    // Its own alarm explains why the mail server is closed.
+    w.check_node().await;
+    for timeline in ["00000001", "00000002"] {
+        let state = json!({"timeline": timeline});
+        report(&w.root, "node01", state, Value::Null).await.unwrap();
+    }
+    later().await;
+    assert!(shown().contains(of_node));
+    w.sql("UPDATE infrastructure.recovery_state SET timeline = '00000002' WHERE server = 'node01'")
+        .await;
+    later().await;
+    assert!(!shown().contains(of_node));
     set_right(&w).await;
     let ended = tokio::time::timeout(Duration::from_secs(5), worker)
         .await
