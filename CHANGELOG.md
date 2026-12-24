@@ -6,12 +6,27 @@ The version is in `Cargo.toml`. The API, the workers and the portals show the sa
 
 Monitoring, backup, abuse.
 
+- Alarms by email and Telegram, also while the platform itself is down, and a second message when a problem is over.
+- Dashboards for servers, databases, queues and jobs. The admin portal shows alarms, backups and the most important figures.
+- Encrypted backups of all databases, settings and certificates, continuously, with a test restore every week.
+- Commands that bring back the platform, a mail server or both to a moment of your choice. Until both sides have been compared, nothing works on, so a restore cannot destroy newer mail.
+- One mailbox can be brought back from a backup, into a folder "Restored".
+- A mailbox that looks stolen is blocked from sending. Mail still arrives. The block ends only after a new password.
+- Cases of abuse with a history, spam complaints, DMARC reports, and a check of our addresses against blocklists.
+- Forwarded mail has a limit of its own.
+- Support staff see names only. They open one customer for an hour with a reason, which the customer sees.
+- Usage history for each customer and reseller, with download as CSV.
+- Entries in the audit log name what they are about.
 - Every process offers metrics on a port of its own.
 - Each mail server has its own PostgreSQL server.
+
+**Changed promise:** a mailbox is destroyed 30 days after its deletion, and is gone from the backups at most 21 days later.
 
 **Upgrading from 0.8:**
 
 - Move the database of each mail server into a PostgreSQL server of its own. `scripts/dev-up.sh --build` does this in development and keeps the old database as `<name>_before_0_9`; elsewhere see [10](docs/10-docker-deployment.md).
+- Support staff lose their access to customers until they give a reason. They can no longer end sessions or reset two-step sign-in of others.
+- Settings for monitoring and backups are new, see [15](docs/15-monitoring-and-recovery.md). Without them everything runs, but nobody is told about problems and there is no backup.
 
 ## 0.8.0
 
