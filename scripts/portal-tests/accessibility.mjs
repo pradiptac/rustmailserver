@@ -1,0 +1,331 @@
+// All three portals against WCAG 2.2 A and AA with axe-core, in a real browser,
+// with the accounts of scripts/demo-data.py:
+//   node scripts/portal-tests/accessibility.mjs [folder for the report]
+// Opens every entry of the menu of every kind of person, pages of details with
+// their tabs, and the dialogs, in light and dark, wide and on a phone. Checks
+// besides what axe cannot see: focus, errors of forms, notices and titles.
+// Changes nothing: dialogs are closed again, and answers to forms are made up.
+//   ONLY=admin,clerk  only these people; `guest` stands for the pages before the sign-in
+//   AT_ONCE=2         how many people at the same time, 4 without it
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { assert, menuEntries, open, settled, step } from "./common.mjs";
+
+// The scripts have no packages of their own; those of the portals are installed anyway.
+const packages = createRequire(path.join(import.meta.dirname, "../../frontend/package.json"));
+const axe = readFileSync(packages.resolve("axe-core/axe.min.js"), "utf8");
+const folder = process.argv[2];
+const ADMIN = process.env.ADMIN ?? "http://localhost:3000";
+const RESELLER = process.env.RESELLER ?? "http://localhost:3001";
+const SHARED = process.env.SHARED ?? "http://localhost:3002";
+const BRANDED = process.env.BRANDED ?? "http://bluewave.localhost:3002";
+
+const PEOPLE = {
+  admin: ADMIN, support: ADMIN, master: RESELLER, reseller: RESELLER, staff: RESELLER,
+  customer: BRANDED, clerk: BRANDED, direct: SHARED,
+};
+const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
+const ALL = { runOnly: { type: "tag", values: TAGS }, rules: { "target-size": { enabled: true } } };
+const CONTRAST = { runOnly: { type: "rule", values: ["color-contrast"] } };
+// Everything once wide and once on a phone. Only contrast depends on the theme too.
+const LOOKS = [["light", 1280, ALL], ["dark", 1280, CONTRAST], ["dark", 390, ALL], ["light", 390, CONTRAST]];
+const ACCOUNT = ["/account", "/account/security", "/account/sessions"];
+const NOBODY = "00000000-0000-7000-8000-000000000000";
+/** Buttons that open a dialog. Others may act at once, so they are never pressed. */
+const OPENERS = new RegExp(`^(${[
+  "New (customer|reseller|plan|settings|API key|recovery codes)", "Invite someone", "Invite again", "Cancel invitation", "Change",
+  "Change (name|role)", "Move", "Move to another app", "Suspend", "Restore", "Reopen", "Close", "Switch (off|on)",
+  "End sessions", "Reset two-step sign-in", "Block", "Lift block", "Add domain", "Create (mailbox|forwarding)", "Delete", "Edit",
+  "Set new password", "Destroy now", "Set them at Cloudflare", "Revoke( all)?", "Set (a )?price", "Retire", "Offer again",
+  "Replace", "Enter a payment", "Correction", "Credit limit", "Take back", "Top up", "Details", "Cancel subscription",
+  "Take the cancellation back", "Remove logo", "Turn off", "Set up", "Pay back", "Credit note", "Retry", "Cancel",
+].join("|")})$`);
+
+/** One entry for each rule and element: { rule, impact, help, target, html, why, places }. */
+const found = new Map();
+const unsure = new Map();
+let checks = 0;
+
+// Each page that is loaded renews the session, and the API allows 120 of that
+// in a minute from one address. Some are left for other people.
+const loads = [];
+async function mayLoad() {
+  for (;;) {
+    const now = Date.now();
+    while (loads[0] < now - 60_000) loads.shift();
+    if (loads.length < 100) return loads.push(now);
+    await new Promise((resolve) => setTimeout(resolve, loads[0] + 60_100 - now));
+  }
+}
+async function go(page, address) {
+  await mayLoad();
+  await page.goto(address);
+}
+
+/** Nothing fades, so that the colours are there at once. A style element would need a nonce. */
+const still = (page) =>
+  page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("*, ::before, ::after, ::backdrop { transition: none !important; animation: none !important }");
+    document.adoptedStyleSheets = [sheet];
+  });
+const painted = (page) =>
+  page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+async function look(page, colorScheme, width) {
+  await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+  await page.setViewportSize({ width, height: 844 });
+  await painted(page);
+}
+
+/** Runs axe on what is shown now, in all looks. `inside` limits it, for example to a dialog. */
+async function check(page, place, inside) {
+  for (const [scheme, width, options] of LOOKS) {
+    await look(page, scheme, width);
+    if (!(await page.evaluate(() => "axe" in window))) await page.evaluate(axe);
+    const { violations, incomplete } = await page.evaluate(
+      ([context, wanted]) =>
+        window.axe.run(context ? { include: [context] } : document, { ...wanted, resultTypes: ["violations", "incomplete"] }),
+      [inside, options],
+    );
+    checks += 1;
+    const note = (all, results) => {
+      for (const { id, impact, help, nodes } of results) {
+        for (const { target, html, failureSummary } of nodes) {
+          // IDs of React differ from page to page.
+          const key = `${id} ${html.replace(/(id|for|href|aria-\w+)="[^"]*"/g, "").slice(0, 200)}`;
+          const entry = all.get(key) ?? { rule: id, impact, help, target: target.flat().join(" "), html: html.slice(0, 400), why: failureSummary, places: [] };
+          entry.places.push(`${place} (${scheme}, ${width})`);
+          all.set(key, entry);
+        }
+      }
+    };
+    note(found, violations);
+    note(unsure, incomplete);
+  }
+  await look(page, "light", 1280);
+}
+
+/** Opens each kind of dialog of the page once. */
+async function dialogs(page, place, seen) {
+  const buttons = page.locator("#content button[type=button]:visible");
+  const names = await buttons.evaluateAll((all) =>
+    all.map((one) =>
+      [...one.childNodes].filter((node) => !node.classList?.contains("sr-only")).map((node) => node.textContent).join("").trim()
+        || (one.getAttribute("aria-label") ?? "").split(" ")[0]));
+  const kind = place.replace(/\?.*/, "").replace(/[0-9a-f-]{36}/, "id");
+  for (const [index, name] of names.entries()) {
+    if (!OPENERS.test(name) || seen.has(`${kind} ${name}`)) continue;
+    seen.add(`${kind} ${name}`);
+    await buttons.nth(index).click();
+    const dialog = page.locator("dialog.modal[open]");
+    // Some buttons of this name change the page instead.
+    if (!(await dialog.waitFor({ timeout: 1500 }).then(() => true, () => false))) {
+      await go(page, page.url());
+      await settled(page);
+      continue;
+    }
+    await dialog.locator(".loading").first().waitFor({ state: "detached" });
+    await check(page, `${place} “${name}”`, "dialog.modal[open]");
+    // The first one may only close a list of choices in the dialog.
+    for (let i = 0; i < 3 && (await dialog.count()) > 0; i++) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(100);
+    }
+    assert.equal(await dialog.count(), 0, `${place}: Escape closes “${name}”`);
+  }
+}
+
+/** Everybody with a keyboard sees which entry of the menu has the focus, also if it is the current one. */
+async function menuFocus(page, name) {
+  const current = page.locator("aside a[aria-current=page]");
+  const box = await current.boundingBox();
+  const clip = { x: box.x - 6, y: box.y - 6, width: box.width + 12, height: box.height + 12 };
+  for (const scheme of ["light", "dark"]) {
+    await look(page, scheme, 1280);
+    await page.evaluate(() => document.activeElement?.blur());
+    const before = await page.screenshot({ clip });
+    // Browsers mark the focus only after a key was pressed.
+    await page.keyboard.press("Tab");
+    await current.focus();
+    await painted(page);
+    assert(!(await page.screenshot({ clip })).equals(before), `${name}: the focus on the current menu entry cannot be seen (${scheme})`);
+    const unmarked = await page.locator("aside nav :is(a, summary):visible").evaluateAll((all) =>
+      all.filter((entry) => {
+        entry.focus();
+        const { outlineStyle, outlineWidth } = getComputedStyle(entry);
+        return outlineStyle === "none" || parseFloat(outlineWidth) < 2;
+      }).map((entry) => entry.textContent));
+    assert.deepEqual(unmarked, [], `${name}: menu entries without a line around them when focused (${scheme})`);
+  }
+  await look(page, "light", 1280);
+}
+
+/** A form outside a dialog leads to its first wrong field, which names its error. */
+async function wrongField(page, name) {
+  await page.getByLabel("Current password", { exact: true }).fill("does not matter here");
+  await page.getByLabel("New password", { exact: true }).fill("one long enough password");
+  await page.getByLabel("Repeat the new password").fill("another password");
+  // Compared in the browser, so nothing is sent.
+  await page.getByRole("button", { name: "Change password" }).click();
+  await page.locator("[aria-invalid=true]").waitFor();
+  const { field, note } = await page.evaluate(() => ({
+    field: document.activeElement.name,
+    note: document.getElementById(document.activeElement.getAttribute("aria-describedby"))?.textContent,
+  }));
+  assert.equal(field, "repeat", `${name}: the wrong field gets the focus`);
+  assert.match(note ?? "", /different/, `${name}: the wrong field names its error`);
+}
+
+/** A new page begins at its title, and the title of the window has its name. */
+async function follow(page, name) {
+  const link = page.locator("#content table a[href^='/']").first();
+  if ((await link.count()) === 0) return;
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /[0-9a-f-]{36}/.test(window.location.pathname));
+  await settled(page);
+  await page.waitForFunction(() => document.activeElement === document.querySelector("#content h1"), undefined, { timeout: 5000 })
+    .catch(() => assert.fail(`${name}: the focus is lost on the way to ${page.url()}`));
+}
+
+/** A message about success is read aloud, so it must not come while a dialog hides everything else. */
+async function notice(page, name) {
+  const [first] = await page.locator("#content table a[href^='/customers/']").evaluateAll((all) => all.map((link) => link.getAttribute("href").split("/")[2]));
+  if (!first) return;
+  await page.route("**/api/v1/customers", (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 201, json: { data: { id: first, name: "Nobody" } } }) : route.continue());
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (window.behind === undefined && document.querySelector("#content .toast")?.textContent) {
+        window.behind = document.querySelector("dialog:modal") !== null;
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByRole("button", { name: "New customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Nobody");
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await page.getByText("Nobody was created.").waitFor();
+  assert.equal(await page.evaluate(() => window.behind), false, `${name}: the message came behind the open dialog`);
+  await page.unrouteAll();
+}
+
+async function person(name, portal) {
+  const browser = await open(portal);
+  const { page, close } = await browser.as(name);
+  await still(page);
+  const seen = new Set();
+  const visit = async (address) => {
+    await go(page, new URL(address, portal).href);
+    await settled(page);
+    await check(page, `${name} ${address}`);
+    await dialogs(page, `${name} ${address}`, seen);
+  };
+
+  // The frame: menu of phones, account menu, results of the search.
+  await go(page, portal);
+  await settled(page);
+  await menuFocus(page, name);
+  await look(page, "light", 390);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await check(page, `${name} menu on a phone`, "dialog.modal[open]");
+  await page.keyboard.press("Escape");
+  await page.locator("header summary").click();
+  await check(page, `${name} account menu`, "header");
+  await page.keyboard.press("Escape");
+  const search = page.locator("header").getByRole("searchbox");
+  if (await search.count()) {
+    await search.fill("no");
+    await page.locator("header [role=search] > div").getByText("Searching").waitFor({ state: "detached" });
+    await check(page, `${name} search`, "header");
+  }
+
+  const entries = (await menuEntries(page)).map(([, address]) => address);
+  const details = new Map();
+  for (const address of [...entries, ...ACCOUNT]) {
+    await visit(address);
+    if (address === "/account/security") await wrongField(page, name);
+    // The newest and the oldest entry of a list are often in different states.
+    const links = await page.locator("#content table a[href^='/']").evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+    for (const link of new Set([links[0], links.at(-1), ...links])) {
+      const kind = link?.replace(/[0-9a-f-]{36}.*/, "");
+      const known = details.get(kind) ?? [];
+      if (link && kind !== link && !known.includes(link) && known.length < 2) details.set(kind, [...known, link]);
+    }
+    if (address === "/customers" && (await page.getByRole("button", { name: "New customer" }).count())) {
+      await notice(page, name);
+      await go(page, new URL(address, portal).href);
+      await settled(page);
+    }
+    if (["/customers", "/mailboxes"].includes(address)) await follow(page, name);
+  }
+  for (const link of [...details.values()].flat()) {
+    await visit(link);
+    const tabs = await page.locator("#content nav.tabs a").evaluateAll((all) => all.slice(1).map((tab) => tab.getAttribute("href")));
+    for (const tab of tabs) await visit(tab);
+  }
+  // Refused if the person may not see domains, and otherwise a domain that does not exist.
+  await visit(`/domains/${NOBODY}`);
+  await close();
+  await browser.finish();
+  step(`${name}: ${entries.length + ACCOUNT.length} pages and ${[...details.values()].flat().length} pages of details looked at`);
+}
+
+async function guest() {
+  for (const portal of [ADMIN, RESELLER, SHARED, BRANDED]) {
+    const browser = await open(portal);
+    const page = browser.watch(await browser.browser.newPage());
+    await still(page);
+    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/no/such/page"]) {
+      // Only the fragment differs for some, and that alone loads nothing.
+      await page.goto("about:blank");
+      await go(page, portal + address);
+      await page.locator("h1").waitFor();
+      await page.locator("footer").getByText("Altis Infonet Private Limited").waitFor();
+      await check(page, portal + address);
+    }
+    await page.getByRole("link", { name: "Go to the start page" }).click();
+    await page.getByRole("heading", { name: "Sign in" }).waitFor();
+
+    await page.getByRole("link", { name: "Forgot your password?" }).click();
+    // The form shows no errors next to its field, so it has to say them itself.
+    await page.route("**/password/forgot", (route) =>
+      route.fulfill({ status: 422, json: { error: { code: "VALIDATION_FAILED", message: "Check the fields.", fields: { email: "This address is too odd." } } } }));
+    await page.getByLabel("Email").fill("somebody@example.com");
+    await page.getByRole("button", { name: "Send link" }).click();
+    await page.getByRole("alert").getByText("This address is too odd.").waitFor();
+    await browser.finish();
+  }
+  step("pages before the sign-in looked at");
+}
+
+const wanted = process.env.ONLY?.split(",") ?? ["guest", ...Object.keys(PEOPLE)];
+for (const name of wanted) assert(name === "guest" || name in PEOPLE, `nobody is called ${name}`);
+const failed = [];
+const waiting = [...wanted];
+await Promise.all(
+  Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
+    for (let name = waiting.shift(); name; name = waiting.shift()) {
+      try {
+        await (name === "guest" ? guest() : person(name, PEOPLE[name]));
+      } catch (error) {
+        console.error(`FAIL  ${name}: ${error.message}`);
+        failed.push(name);
+      }
+    }
+  }),
+);
+
+const report = [...found.values()].sort((a, b) => b.places.length - a.places.length);
+if (folder) {
+  mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `accessibility-${wanted.join("-")}.json`);
+  writeFileSync(file, JSON.stringify({ checks, violations: report, unsure: [...unsure.values()] }, null, 2));
+}
+for (const { rule, impact, help, target, why, places } of report) {
+  console.error(`\n${rule} (${impact}): ${help}\n  ${target}\n  ${why.replaceAll("\n", "\n  ")}\n  ${places.length} times, first: ${places[0]}`);
+}
+console.log(`${report.length} violations of WCAG 2.2 A or AA in ${checks} checks. axe was unsure about ${unsure.size} elements; people have to look at those.`);
+// Browsers of failed people may still be open.
+process.exit(report.length > 0 || failed.length > 0 ? 1 : 0);

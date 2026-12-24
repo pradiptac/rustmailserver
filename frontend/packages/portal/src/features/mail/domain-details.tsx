@@ -282,7 +282,7 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
 function Situation({ domain }: { domain: DomainDetail }) {
   const own = useIsCustomer();
   if (domain.status === "deleting") {
-    return <p role="status" className="alert alert-soft">The domain is being removed from the mail server. You can leave this page.</p>;
+    return <p className="alert alert-soft">The domain is being removed from the mail server. You can leave this page.</p>;
   }
   if (domain.status === "suspended") {
     return (
@@ -302,7 +302,7 @@ function Situation({ domain }: { domain: DomainDetail }) {
   }
   if (domain.status === "verified") {
     return (
-      <p role="status" className="alert alert-soft alert-info block">
+      <p className="alert alert-soft alert-info block">
         The ownership is proven. We are setting up the mail server; this usually takes less than a minute, and the page goes on by itself.
       </p>
     );

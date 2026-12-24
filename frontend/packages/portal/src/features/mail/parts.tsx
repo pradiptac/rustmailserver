@@ -41,7 +41,7 @@ export function CopyValue({ label, value, hint }: { label: string; value: string
         <code className="min-w-0 flex-1 font-mono text-sm break-all">{value}</code>
         <CopyButton value={value} label={label.toLowerCase()} />
       </div>
-      {hint && <p className="mt-1 text-sm text-base-content/75">{hint}</p>}
+      {hint && <p className="mt-1 text-sm break-words text-base-content/75">{hint}</p>}
     </div>
   );
 }

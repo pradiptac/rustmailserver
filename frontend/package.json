@@ -12,5 +12,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r --if-present test",
     "api-types": "pnpm --filter @resellermail/portal api-types"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1"
   }
 }
