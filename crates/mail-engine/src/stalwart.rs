@@ -39,7 +39,16 @@ const EMAIL_RECEIVE: &str = "emailReceive";
 const IMAP: &str = "imapAuthenticate";
 const POP3: &str = "pop3Authenticate";
 const MANAGE_SIEVE: &str = "sieveAuthenticate";
-/// The permissions that the platform decides about.
+/// The other ways to send mail with a text of one's own to anybody. The server does
+/// not ask for [`EMAIL_SEND`] there: invitations to events, invitations to polls, and
+/// the mail of open polls and booking pages.
+const INVITATIONS: [&str; 4] = [
+    "calendarSchedulingSend",
+    "calendarPollInvite",
+    "calendarPollPublicLink",
+    "calendarBookingPublish",
+];
+/// The permissions that the platform decides about, with [`INVITATIONS`].
 const MANAGED: [&str; 6] = [
     AUTHENTICATE,
     EMAIL_SEND,
@@ -181,8 +190,8 @@ impl Permissions {
         (access, allowed)
     }
 
-    /// Changes only the permissions in [`MANAGED`] and keeps any other
-    /// customisation of the account.
+    /// Changes only the permissions in [`MANAGED`] and [`INVITATIONS`], and keeps
+    /// any other customisation of the account.
     pub fn with_access(self, access: AccountAccess, allowed: AccountUses) -> Self {
         let blocked: &[&str] = match access {
             AccountAccess::Full => &[],
@@ -199,8 +208,11 @@ impl Permissions {
         let unwanted = uses
             .into_iter()
             .filter_map(|(on, name)| (!on).then_some(name));
-        let blocked: Vec<&str> = blocked.iter().copied().chain(unwanted).collect();
-        self.disabling(&MANAGED, &blocked)
+        let mut blocked: Vec<&str> = blocked.iter().copied().chain(unwanted).collect();
+        if blocked.contains(&EMAIL_SEND) {
+            blocked.extend(INVITATIONS);
+        }
+        self.disabling(&[&MANAGED[..], &INVITATIONS].concat(), &blocked)
     }
 
     /// Of the permissions in `decided`, exactly those in `disabled` are off.
@@ -984,7 +996,18 @@ mod tests {
 
     const ALL: AccountUses = AccountUses::ALL;
 
+    /// Without [`INVITATIONS`], which must go together with [`EMAIL_SEND`].
     fn blocked(permissions: &Permissions) -> Vec<&str> {
+        let mut names = disabled(permissions);
+        let sending = !names.contains(&EMAIL_SEND);
+        for name in INVITATIONS {
+            assert_eq!(!names.contains(&name), sending, "{name}");
+        }
+        names.retain(|name| !INVITATIONS.contains(name));
+        names
+    }
+
+    fn disabled(permissions: &Permissions) -> Vec<&str> {
         match permissions {
             Permissions::Inherit => Vec::new(),
             Permissions::Merge {
@@ -1081,7 +1104,11 @@ mod tests {
             json!({
                 "@type": "Merge",
                 "enabledPermissions": {},
-                "disabledPermissions": {"authenticate": true, "emailSend": true}
+                "disabledPermissions": {
+                    "authenticate": true, "emailSend": true, "calendarSchedulingSend": true,
+                    "calendarPollInvite": true, "calendarPollPublicLink": true,
+                    "calendarBookingPublish": true
+                }
             })
         );
     }

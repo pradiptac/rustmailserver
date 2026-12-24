@@ -8,6 +8,7 @@ Monitoring, backup, abuse.
 
 - Every process offers metrics on a port of its own.
 - Each mail server has its own PostgreSQL server.
+- Repaired: a mailbox that may not send could still send mail as invitations to events and polls. For mailboxes with sending switched off before the upgrade, this takes effect with their next change.
 
 **Upgrading from 0.8:**
 
