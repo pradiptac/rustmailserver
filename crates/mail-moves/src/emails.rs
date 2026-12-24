@@ -8,7 +8,7 @@ use sqlx::PgConnection;
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Notice {
     Planned {
         close_at: OffsetDateTime,
@@ -19,6 +19,8 @@ pub enum Notice {
     /// Mailboxes were closed already, and are open again.
     Cancelled {
         closed: bool,
+        /// Mailboxes that cannot move, and the word for why.
+        hurdles: Vec<(String, String)>,
     },
     Finished,
 }
@@ -28,6 +30,7 @@ const AFTERWARDS: &str = "\
 - App passwords and passkeys no longer work. Whoever uses them has to create new ones.
 - Programs that use POP3 may download all messages a second time.
 - Booking pages and polls are not kept.
+- Masked email addresses become normal aliases. One with an end date does not end any more.
 - Folders that somebody shares with people in another domain are no longer shared, and whoever \
 has subscribed to a folder of somebody else has to do so again.";
 
@@ -45,7 +48,7 @@ fn moment(time: OffsetDateTime) -> String {
 }
 
 impl Notice {
-    fn text(self, domain: &str) -> (String, String) {
+    fn text(&self, domain: &str) -> (String, String) {
         match self {
             Self::Planned { close_at } => (
                 format!("{domain} moves to another mail server"),
@@ -58,7 +61,7 @@ impl Notice {
                      messages, folders, filters, calendars, contacts and files stay the \
                      same.\n\nAfter the move:\n{AFTERWARDS}\n\n\
                      Please tell everybody who has a mailbox in this domain.",
-                    moment(close_at)
+                    moment(*close_at)
                 ),
             ),
             Self::Changed { close_at } => (
@@ -67,20 +70,20 @@ impl Notice {
                     "The mail of {domain} moves at another time than we told you: on {}.\n\n\
                      Nothing else changes. The move takes up to an hour, and nobody can use the \
                      mailboxes meanwhile. Please tell everybody who has a mailbox in this domain.",
-                    moment(close_at)
+                    moment(*close_at)
                 ),
             ),
-            Self::Cancelled { closed } => (
+            Self::Cancelled { closed, hurdles } => (
                 format!("{domain} does not move for now"),
                 format!(
                     "The move of the mail of {domain} to another server was cancelled. {}\n\n\
-                     Nothing was lost, and you do not have to do anything. If we plan a new time, \
-                     we will tell you.",
-                    if closed {
+                     Nothing was lost.{}If we plan a new time, we will tell you.",
+                    if *closed {
                         "The mailboxes work as before the move again."
                     } else {
                         "Everything keeps working as before."
-                    }
+                    },
+                    what_to_do(hurdles)
                 ),
             ),
             Self::Finished => (
@@ -92,6 +95,34 @@ impl Notice {
             ),
         }
     }
+}
+
+fn what_to_do(hurdles: &[(String, String)]) -> String {
+    if hurdles.is_empty() {
+        return " You do not have to do anything. ".into();
+    }
+    let list: String = hurdles
+        .iter()
+        .map(|(address, problem)| {
+            let why = match problem.as_str() {
+                "encrypted_mailbox" => {
+                    "uses encryption at rest with a key that we cannot read. Please switch the \
+                     encryption off."
+                }
+                "folders_too_deep" => {
+                    "has folders inside folders, more than 10 levels deep. Please move them \
+                     further up."
+                }
+                "refused_message" => {
+                    "has a message that the new server does not accept. It has to be deleted. \
+                     Please ask us which one it is."
+                }
+                _ => "has something that we cannot move. Please ask us about it.",
+            };
+            format!("\n- {address} {why}")
+        })
+        .collect();
+    format!(" The domain can only move after this has changed:{list}\n\n")
 }
 
 /// Whoever sends messages about moves.

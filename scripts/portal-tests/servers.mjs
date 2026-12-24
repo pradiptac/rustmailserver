@@ -128,6 +128,14 @@ const WORLD = [
   move("cancelled", "node01", "testeast", {
     close_at: "now() - interval '2 days'", closed_at: "now() - interval '2 days'", ended_at: "now() - interval '47 hours'", cancel_reason: "'took_too_long'",
   }),
+  inUse("refused", "node01"),
+  move("refused", "node01", "testeast", {
+    status: "'cancelled'", ended_at: "now() - interval '3 hours'", cancel_reason: "'refused_message'",
+  }, 2900),
+  `UPDATE infrastructure.mail_move_items i SET copied_at = NULL,
+     problem = CASE b.local_part WHEN 'priya' THEN 'refused_message' ELSE 'folders_too_deep' END,
+     problem_message = CASE b.local_part WHEN 'priya' THEN 'eaaaaab' END
+   FROM mail.mailboxes b WHERE b.id = i.item_id AND b.domain_id = ${domain("refused")};`,
   // It knows all servers, but does not run.
   `INSERT INTO infrastructure.move_worker (instance, seen_at, nodes) VALUES (NULL, now(), '{node01,testeast,testfull,testold}')
    ON CONFLICT (single) DO UPDATE SET instance = NULL, nodes = excluded.nodes;`,

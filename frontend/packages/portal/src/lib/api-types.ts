@@ -4550,7 +4550,7 @@ export interface components {
                 /**
                  * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
                  *     (closed for more than an hour), `domain_deleted`, or why something in the
-                 *     domain cannot move, such as `encrypted_mailbox`.
+                 *     domain cannot move: see `problem` of the items.
                  */
                 cancel_reason?: string | null;
                 /**
@@ -5135,7 +5135,7 @@ export interface components {
             /**
              * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
              *     (closed for more than an hour), `domain_deleted`, or why something in the
-             *     domain cannot move, such as `encrypted_mailbox`.
+             *     domain cannot move: see `problem` of the items.
              */
             cancel_reason?: string | null;
             /**
@@ -5264,6 +5264,14 @@ export interface components {
             messages_copied: number;
             /** Format: int64 */
             messages_found: number;
+            /**
+             * @description Why this mailbox cannot move: `encrypted_mailbox` (the key cannot be read),
+             *     `folders_too_deep` (more than 10 levels), `unknown_kind_of_mailbox` or
+             *     `refused_message` (the new server does not accept one).
+             */
+            problem?: string | null;
+            /** @description Of `refused_message`: its ID on the old server. The owner has to delete it. */
+            problem_message?: string | null;
         };
         /** @enum {string} */
         MailMoveItemKind: "mailbox" | "forwarder";

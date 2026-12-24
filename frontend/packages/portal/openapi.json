@@ -16465,7 +16465,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move, such as `encrypted_mailbox`."
+                  "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move: see `problem` of the items."
                 },
                 "clean_at": {
                   "type": [
@@ -17940,7 +17940,7 @@
               "string",
               "null"
             ],
-            "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move, such as `encrypted_mailbox`."
+            "description": "`person`, `not_ready` (the copy was not ready in time), `took_too_long`\n(closed for more than an hour), `domain_deleted`, or why something in the\ndomain cannot move: see `problem` of the items."
           },
           "clean_at": {
             "type": [
@@ -18214,6 +18214,20 @@
           "messages_found": {
             "type": "integer",
             "format": "int64"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why this mailbox cannot move: `encrypted_mailbox` (the key cannot be read),\n`folders_too_deep` (more than 10 levels), `unknown_kind_of_mailbox` or\n`refused_message` (the new server does not accept one)."
+          },
+          "problem_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of `refused_message`: its ID on the old server. The owner has to delete it."
           }
         }
       },

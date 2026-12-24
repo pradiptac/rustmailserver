@@ -13,14 +13,23 @@ export const MOVE_STATUS: Record<MailMoveStatus, readonly [Tone, string]> = {
 };
 export const STATUSES = Object.keys(MOVE_STATUS) as MailMoveStatus[];
 
+/** What cannot move, what to do about it. Also the word for why the move ended. */
+const PROBLEMS: Record<string, string> = {
+  encrypted_mailbox: "The stored mail is encrypted with a key of the owner, so nobody else can copy it. The owner has to switch this encryption off in webmail.",
+  folders_too_deep: "There are folders inside folders, more than 10 levels deep. The owner has to move them further up.",
+  unknown_kind_of_mailbox: "The old server has something here that the platform does not know, so it does not copy it. Look at the mailbox on the old server.",
+  refused_message: "The new server does not accept a message. The owner has to delete it.",
+};
+export const whyNot = (problem: string) => PROBLEMS[problem] ?? `${words(problem)}.`;
+
 const CANCELLED: Record<string, string> = {
   person: "Somebody cancelled it.",
-  not_ready: "The domain could not be closed within half an hour after the planned time, because the copy was not ready.",
-  took_too_long: "The last copy took longer than an hour. The customer should not wait any longer.",
+  not_ready: "The domain could not be closed in time, because the copy was not ready. Start the move worker earlier next time, and plan a new move.",
+  took_too_long: "The last copy took longer than an hour, and the customer should not wait any longer. Plan a new move for a quieter time.",
   domain_deleted: "The domain is no longer active on the platform.",
-  encrypted_mailbox: "A mailbox encrypts its stored mail with a key of its owner. Such a mailbox cannot be copied. Its owner can turn this off in webmail.",
 };
-export const whyCancelled = (reason: string) => CANCELLED[reason] ?? `${words(reason)}.`;
+export const whyCancelled = (reason: string) =>
+  reason in PROBLEMS ? `Something in the domain cannot move. ${whyNot(reason)} See below which mailbox it is. Plan a new move afterwards.` : (CANCELLED[reason] ?? `${words(reason)}.`);
 
 /** Kinds of failures. Each step is tried again by itself. */
 const FAILED: Record<string, string> = {
@@ -30,11 +39,13 @@ const FAILED: Record<string, string> = {
   unauthorized: "A mail server did not accept the key of the move worker. Check its settings.",
   forbidden: "The key of the move worker lacks a right on a mail server. Set the server up again.",
   target_not_active: "The new server is not in use any more. Put it into use again, or cancel the move.",
-  mail_names: "The DNS records of the customer no longer show the permanent mail names. The domain is only closed when they do.",
-  incomplete: "Something in the domain was not compared yet, so it stays closed.",
-  old_address: "The DNS entry of the domain still shows the old server. The old copy stays until this is right.",
-  late_mail: "Mail arrived on the old server after the comparison. Look at the old mailboxes before the old copy is deleted.",
-  not_elsewhere: "The domain is not on the new server, so the old copy stays.",
+  mail_names: "The DNS records of the customer no longer show the permanent mail names, and the domain is only closed when they do. Ask the customer to correct them, or cancel the move.",
+  difference: "The two servers do not hold the same yet. What differs is copied again. If this stays, look at the comparison below and at both servers.",
+  incomplete: "Something in the domain was not compared yet, so it stays closed. You do not have to do anything, unless this stays.",
+  refused_message: "The new server does not accept a message, so the domain stays closed. Delete the message on the old server; see below which one it is.",
+  old_address: "The DNS entry of the domain still shows the old server, so the old copy stays. Look at it under DNS entries, and correct it if it is made by hand.",
+  late_mail: "The old server has more mail than was compared, so the old copy stays. Look at the old mailboxes, and bring over what is missing.",
+  not_elsewhere: "The platform does not find the domain on the new server, so the old copy stays. Look at the domain on both servers before you delete anything.",
 };
 export const whyFailed = (error: string) => FAILED[error] ?? `The mail server gave an unexpected answer (${words(error).toLowerCase()}).`;
 

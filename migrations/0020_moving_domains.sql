@@ -24,6 +24,10 @@ ALTER TABLE infrastructure.mail_move_items
     -- never be copied again: everything would be there twice.
     ADD COLUMN compared_at timestamptz,
     ADD COLUMN finished_at timestamptz,
+    -- Why it cannot move, in one word.
+    ADD COLUMN problem text,
+    -- Of `refused_message`: its ID at the source.
+    ADD COLUMN problem_message text,
     ADD CHECK (finished_at IS NULL OR compared_at IS NOT NULL);
 
 CREATE INDEX mail_moves_remains ON infrastructure.mail_moves (next_run_at)

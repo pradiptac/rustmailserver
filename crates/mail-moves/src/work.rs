@@ -7,8 +7,8 @@ use resellermail_audit::Action;
 use resellermail_config::Portals;
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{
-    AccountAccess, AccountSettings, AccountUses, EngineDomainId, MailError, MoveItem, MoveJob,
-    MoveWhat, Mover, Movers, Progress,
+    AccountAccess, AccountSettings, AccountUses, CopyStep, EngineDomainId, MailError, MoveItem,
+    MoveJob, MoveWhat, Mover, Movers, Progress,
 };
 use resellermail_nodes::Failure;
 use resellermail_notifications::QueueError;
@@ -56,6 +56,8 @@ impl Default for Pace {
     }
 }
 
+const REFUSED_MESSAGE: &str = "refused_message";
+
 #[derive(Debug, thiserror::Error)]
 enum StepError {
     #[error(transparent)]
@@ -65,6 +67,9 @@ enum StepError {
     /// Stored as it is.
     #[error("{0}")]
     Why(&'static str),
+    /// The new server does not accept the message with this ID at the source.
+    #[error("message {0} is refused")]
+    Refused(String),
     /// Cancelled, or somebody else works on it.
     #[error("the lease is lost")]
     Lost,
@@ -81,6 +86,7 @@ impl From<sqlx::Error> for StepError {
 impl StepError {
     fn kind(&self) -> &'static str {
         match self {
+            Self::Refused(_) => REFUSED_MESSAGE,
             Self::Mail(error) => Failure::from(error).as_str(),
             Self::Timeout => "timeout",
             Self::Why(why) => why,
@@ -91,6 +97,8 @@ impl StepError {
     /// 10 s, 20 s, 40 s, ... While people wait, never long.
     fn pause(&self, failures: i16, status: &str) -> Duration {
         let longest = match status {
+            // Not yet: nothing is wrong.
+            _ if matches!(self, Self::Mail(MailError::Busy)) => 60,
             "closing" => 60,
             "redirecting" => 300,
             _ => 3600,
@@ -100,6 +108,21 @@ impl StepError {
         let unclear = matches!(self, Self::Timeout | Self::Mail(MailError::Unavailable(_)));
         Duration::from_secs(if unclear { pause.max(120) } else { pause })
     }
+}
+
+/// The new server never accepts a certain message. The answer to a copy names it
+/// as `Email ID: reason`.
+fn refused(result: Result<CopyStep, StepError>) -> Result<CopyStep, StepError> {
+    if let Err(StepError::Mail(MailError::InvalidInput { message, .. })) = &result
+        && let Some((id, _)) = message
+            .strip_prefix("Email ")
+            .and_then(|rest| rest.split_once(':'))
+        && !id.is_empty()
+        && id.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return Err(StepError::Refused(id.to_owned()));
+    }
+    result
 }
 
 /// When to come back.
@@ -1050,12 +1073,14 @@ impl Worker {
             && let Some(reason) = within(mover.check_item(&item.of)).await?
         {
             tracing::warn!(mailbox_id = %item.of.id, reason, "this mailbox cannot move");
+            self.store_problem(claimed, item.of.id, reason, None)
+                .await?;
             return Ok(Part::Never(reason));
         }
         let id = within(mover.prepare_item(&item.of)).await?;
         let mut tx = self.begin(claimed).await?;
         sqlx::query!(
-            "UPDATE infrastructure.mail_move_items SET target_engine_id = $4, prepared_at = now()
+            "UPDATE infrastructure.mail_move_items SET target_engine_id = $4, prepared_at = now(), problem = NULL, problem_message = NULL
              WHERE move_id = $1 AND kind = $2 AND item_id = $3",
             claimed.id,
             item.kind(),
@@ -1068,7 +1093,53 @@ impl Worker {
         Ok(Part::Done)
     }
 
+    /// What the new server refuses ends the move, as long as it can be cancelled.
+    /// Repeating does not help: the owner has to delete it.
     async fn copy_item(
+        &self,
+        claimed: &Claimed,
+        mover: &dyn Mover,
+        round: Round,
+        until: Instant,
+        item: Item,
+    ) -> Result<Part, StepError> {
+        let id = item.of.id;
+        let result = self.copy_all(claimed, mover, round, until, item).await;
+        let Err(StepError::Refused(message)) = &result else {
+            return result;
+        };
+        tracing::warn!(mailbox_id = %id, message, "the new mail server refuses a message");
+        self.store_problem(claimed, id, REFUSED_MESSAGE, Some(message))
+            .await?;
+        if round == Round::Last {
+            return result;
+        }
+        Ok(Part::Never(REFUSED_MESSAGE))
+    }
+
+    async fn store_problem(
+        &self,
+        claimed: &Claimed,
+        item: Uuid,
+        problem: &str,
+        message: Option<&str>,
+    ) -> Result<(), StepError> {
+        let mut tx = self.begin(claimed).await?;
+        sqlx::query!(
+            "UPDATE infrastructure.mail_move_items SET problem = $3, problem_message = $4
+             WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
+            claimed.id,
+            item,
+            problem,
+            message
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn copy_all(
         &self,
         claimed: &Claimed,
         mover: &dyn Mover,
@@ -1084,7 +1155,7 @@ impl Worker {
             }
             let mut progress = item.progress;
             loop {
-                let step = within(mover.copy(of, &progress)).await?;
+                let step = refused(within(mover.copy(of, &progress)).await)?;
                 self.store_progress(claimed, of.id, &step.progress, step.found, step.copied)
                     .await?;
                 if step.done {
@@ -1173,6 +1244,8 @@ impl Worker {
             "UPDATE infrastructure.mail_move_items
              SET comparison = coalesce($3, comparison),
                  copied_at = CASE WHEN $4 THEN now() ELSE copied_at END,
+                 problem = CASE WHEN NOT $4 THEN problem END,
+                 problem_message = CASE WHEN NOT $4 THEN problem_message END,
                  compared_at = CASE WHEN $4 AND $5 THEN now() ELSE compared_at END
              WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
             claimed.id,

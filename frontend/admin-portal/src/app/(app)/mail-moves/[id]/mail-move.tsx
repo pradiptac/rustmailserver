@@ -14,7 +14,7 @@ import { useApi } from "@resellermail/portal/lib/use-api";
 import { useState } from "react";
 import { NameEntries } from "../../mail-names/entries";
 import { chosenTime, StartWorker, TimeFields } from "../parts";
-import { isClosed, mayCancel, MOVE_STATUS, pace, whyCancelled, whyFailed } from "../states";
+import { isClosed, mayCancel, MOVE_STATUS, pace, whyCancelled, whyFailed, whyNot } from "../states";
 import { Steps } from "./steps";
 
 type Move = Data<"/api/v1/mail-moves/{id}">;
@@ -185,6 +185,17 @@ function Comparison({ of, opened }: { of: MailMoveComparison; opened: boolean })
 
 function Items({ move }: { move: Move }) {
   const state = (item: MailMoveItem) => {
+    if (item.problem) {
+      return (
+        <>
+          <Badge tone="error">Cannot move</Badge>
+          <span className="mt-1 block max-w-prose text-sm">{whyNot(item.problem)}</span>
+          {item.problem_message && (
+            <span className="block text-sm">ID of the message on the old server: <code className="font-mono break-all">{item.problem_message}</code></span>
+          )}
+        </>
+      );
+    }
     if (item.compared) return <Badge tone="success">Copied and compared</Badge>;
     if (item.kind === "forwarder") return <Badge>Goes along</Badge>;
     if (item.copied_at) return <><Badge tone="info">Copied</Badge><span className="mt-1 block text-sm">{ago(item.copied_at)}</span></>;

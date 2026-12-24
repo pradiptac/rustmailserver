@@ -9,7 +9,7 @@ import { useState } from "react";
 import { hasAddress, statusText } from "../mail-nodes/parts";
 
 const HOUR = 3600_000;
-const COMMAND = "docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves up move-worker";
+const COMPOSE = "docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves";
 
 /** The process with the keys to all mailboxes is off until a person starts it. */
 export function StartWorker({ waiting }: { waiting: number }) {
@@ -19,9 +19,16 @@ export function StartWorker({ waiting }: { waiting: number }) {
         {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
       </p>
       <p>
-        It is normally off, because its keys open every mailbox. It ends by itself when no move needs it soon.
+        It is normally off, because its keys open every mailbox. Each move needs it twice: for the first copy, up to two days before, and
+        again at the closing time. A week later it is needed once more, to delete the old copy.
       </p>
-      <CopyValue label="Command on the development system, in the folder of the platform" value={COMMAND} />
+      <p>
+        <strong>The simple choice while moves are planned:</strong> start it with <code className="font-mono">--wait</code>. Then it keeps
+        running until you stop it. Without that, it ends when nothing is due within 10 minutes, and has to be started again in time.
+      </p>
+      <p>These commands are for the development system, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
+      <CopyValue label="Keeps running" value={`${COMPOSE} run --rm move-worker resellermail-move-worker --wait`} />
+      <CopyValue label="Ends by itself" value={`${COMPOSE} up move-worker`} />
     </div>
   );
 }

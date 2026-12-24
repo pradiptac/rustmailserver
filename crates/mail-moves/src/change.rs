@@ -297,8 +297,22 @@ pub(crate) async fn cancel(
     let detail = json!({"reason": why.reason, "closed": cancelled.closed});
     let domain = record(conn, Action::MailMoveCancelled, move_id, why.person, detail).await?;
     if why.reason != "domain_deleted" {
+        let hurdles = sqlx::query!(
+            r#"SELECT b.local_part || '@' || d.name AS "address!", i.problem AS "problem!"
+               FROM infrastructure.mail_move_items i
+               JOIN mail.mailboxes b ON b.id = i.item_id
+               JOIN mail.domains d ON d.id = b.domain_id
+               WHERE i.move_id = $1 AND i.kind = 'mailbox' AND i.problem IS NOT NULL ORDER BY 1"#,
+            move_id
+        )
+        .fetch_all(&mut *conn)
+        .await?;
         let notice = Notice::Cancelled {
             closed: cancelled.closed,
+            hurdles: hurdles
+                .into_iter()
+                .map(|item| (item.address, item.problem))
+                .collect(),
         };
         let (sealer, portals) = (why.sealer, why.portals);
         tell(

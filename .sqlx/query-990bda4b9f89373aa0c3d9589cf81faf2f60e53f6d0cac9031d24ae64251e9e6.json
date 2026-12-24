@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_move_items\n             SET comparison = coalesce($3, comparison),\n                 copied_at = CASE WHEN $4 THEN now() ELSE copied_at END,\n                 problem = CASE WHEN NOT $4 THEN problem END,\n                 problem_message = CASE WHEN NOT $4 THEN problem_message END,\n                 compared_at = CASE WHEN $4 AND $5 THEN now() ELSE compared_at END\n             WHERE move_id = $1 AND kind = 'mailbox' AND item_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "990bda4b9f89373aa0c3d9589cf81faf2f60e53f6d0cac9031d24ae64251e9e6"
+}
