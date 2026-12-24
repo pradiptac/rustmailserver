@@ -197,7 +197,16 @@ impl Run<'_> {
                 .iter()
                 .filter(|domain| domain.owner_ref.is_none_or(|owner| !owned.contains(&owner)))
                 .collect();
+            let back_to = self.situation.until(node);
             self.step(&format!("unknown:{node}"), async |step| {
+                // They do that on the mail server itself, so the platform cannot say who.
+                if let Some(until) = back_to {
+                    step.check(format!(
+                        "Whoever changed the own password on {node} after {until} has the old one \
+                         again, app passwords that people deleted there work again, and two-step \
+                         sign-in that they switched on is off. Tell the customers of this server."
+                    ));
+                }
                 for domain in &unknown {
                     let name = &domain.name;
                     if domain.owner_ref.is_some() {

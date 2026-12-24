@@ -80,3 +80,25 @@ async fn mail_of_a_moved_domain_is_in_the_backup_of_its_former_server() {
         "scripts/restore-mailbox.sh anna@example.com --to",
     );
 }
+
+/// People change their own password on the mail server, and the platform never hears of it.
+/// So it cannot name them, but it must not look as if there were none.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn passwords_that_people_changed_themselves_are_not_forgotten() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    lab.create("anna").await;
+    w.provision().await;
+    let since = now(w).await;
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    assert_eq!(told.about(NODE, "the own password"), NoteKind::Check);
+
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    assert!(
+        !told.0.iter().any(|note| note.text.contains("the own password")),
+        "only the platform went back: {told:#?}"
+    );
+}
