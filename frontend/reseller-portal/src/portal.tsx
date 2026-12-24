@@ -96,6 +96,11 @@ const PORTAL: Portal = {
     },
     { label: "Support", href: "/support", icon: LifeBuoy },
   ],
+  inner: [
+    { label: "Import mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
+    { label: "New subscription", href: "/subscriptions/new", needs: ["billing:manage"] },
+    { label: "Wallet", href: "/wallets", needs: ["billing:read"] },
+  ],
 };
 
 export function PortalShell({ children }: { children: ReactNode }) {

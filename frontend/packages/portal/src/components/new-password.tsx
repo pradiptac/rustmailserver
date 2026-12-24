@@ -9,18 +9,31 @@ import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "./form";
  * Sets a password with the token of an emailed link. The token is in the
  * fragment of the address, which browsers never send to a server.
  */
-export function NewPassword(props: { endpoint: string; action: string; done: string }) {
+export function NewPassword(props: {
+  endpoint: string;
+  action: string;
+  done: string;
+  /** What to do if the link does not work any more. */
+  help: string;
+}) {
   const [done, setDone] = useState(false);
+  const [used, setUsed] = useState(false);
   const { onSubmit, pending, fields, message } = useSubmit(async (data) => {
     const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
     if (!token) {
+      setUsed(true);
       throw new ApiFailure(0, "INVALID_LINK", "This link is incomplete. Open it from the email again.");
     }
     const password = text(data, "password");
     if (password !== text(data, "repeat")) {
       throw new ApiFailure(0, "MISMATCH", "", { repeat: "The two passwords are different." });
     }
-    await publicCall(props.endpoint, { token, password });
+    try {
+      await publicCall(props.endpoint, { token, password });
+    } catch (failure) {
+      if (failure instanceof ApiFailure && failure.code === "INVALID_LINK") setUsed(true);
+      throw failure;
+    }
     window.history.replaceState(null, "", window.location.pathname);
     setDone(true);
   });
@@ -40,6 +53,15 @@ export function NewPassword(props: { endpoint: string; action: string; done: str
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
+      {used && (
+        <div className="space-y-2 text-sm">
+          <p>{props.help}</p>
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            <Link href="/sign-in" className="link">Sign in</Link>
+            <Link href="/forgot-password" className="link">Forgot your password?</Link>
+          </p>
+        </div>
+      )}
       <Field
         label="New password"
         name="password"

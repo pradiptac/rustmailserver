@@ -32,7 +32,11 @@ const listeners = new Set<() => void>();
 const channel =
   typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("resellermail-session");
 
+/** Lists that pages have shown, for "back". They are gone with the sign-in. */
+export const shownLists = new Map<string, unknown>();
+
 function set(next: Token | null, share = true) {
+  if (!next) shownLists.clear();
   token = next;
   state = !next ? "signed-out" : next.mfaSetup ? "mfa-setup" : "signed-in";
   if (share) channel?.postMessage(next);

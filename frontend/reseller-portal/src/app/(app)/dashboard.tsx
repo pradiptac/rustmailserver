@@ -1,5 +1,6 @@
 "use client";
 
+import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { useMe } from "@resellermail/portal/components/shell";
 import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
@@ -80,6 +81,50 @@ function Attention({ figures }: { figures: Figures }) {
   );
 }
 
+/**
+ * What a new reseller needs before it can sell. Only the steps that this person
+ * can do, and only while one of them is left.
+ */
+function Begin({ figures: { wallet, customers, subscriptions } }: { figures: Figures }) {
+  const me = useMe();
+  // The page with the address is for administrators only, and only those who buy from the platform get invoices from it.
+  const invoiced = me.direct === true && me.role !== "RESELLER_STAFF" && may(me, "billing:manage");
+  const brands = may(me, "branding:manage");
+  const path = { id: me.tenant.id ?? "" };
+  const profile = useApi("/api/v1/billing-profiles/{id}", invoiced ? { path } : null);
+  const brand = useApi("/api/v1/brands/{id}", brands ? { path } : null);
+  // Without an answer nothing is claimed; the rest of the dashboard does not need it.
+  if (profile.loading || profile.error || brand.loading || brand.error) return null;
+  const sold = subscriptions && subscriptions.active + subscriptions.grace + subscriptions.blocked > 0;
+  const steps = [
+    invoiced && {
+      title: "Enter your billing address",
+      done: Boolean(profile.data),
+      text: "It is on your invoices, and its state decides which tax applies.",
+      link: { href: "/company", label: "Enter address" },
+    },
+    wallet && may(me, "billing:manage") && {
+      title: "Put money into your wallet",
+      done: Boolean(sold) || wallet.balance_minor + wallet.credit_limit_minor > 0,
+      text: "The subscriptions of your customers are paid from it.",
+      link: { href: "/wallet", label: "Open wallet" },
+    },
+    brands && {
+      title: "Set up your brand",
+      done: Boolean(brand.data?.own),
+      text: "Your customers then see your name, logo and colour, and a portal address of your own.",
+      link: { href: "/brand", label: "Set up brand" },
+    },
+    customers && may(me, "customers:manage") && {
+      title: "Create your first customer",
+      done: customers.active + customers.suspended + customers.closed > 0,
+      text: "Then order a subscription for it and invite its administrator.",
+      link: { href: "/customers", label: "Open customers" },
+    },
+  ].filter((step): step is Step & { link: NonNullable<Step["link"]> } => Boolean(step));
+  return steps.every((step) => step.done) ? null : <FirstSteps steps={steps} anyOrder />;
+}
+
 function NewestCustomers() {
   const me = useMe();
   const list = useList("/api/v1/customers", { limit: 5 });
@@ -114,6 +159,7 @@ export function Dashboard() {
           return (
             <>
               {(subscriptions || domains) && <Attention figures={figures} />}
+              <Begin figures={figures} />
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {wallet && (
                   <Stat

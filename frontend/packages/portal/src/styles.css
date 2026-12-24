@@ -76,3 +76,10 @@
 .btn:where(:not(.btn-primary, .btn-error, .btn-outline, .btn-ghost, .btn-link)) {
   --btn-border: color-mix(in oklab, var(--color-base-content) 25%, transparent);
 }
+
+/* daisyUI marks the focus in a menu only with a grey that the current entry
+   covers. The gap keeps the line apart from the entry, whatever its colour. */
+.menu :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

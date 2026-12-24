@@ -10,7 +10,7 @@ import { dateTime, words } from "../../lib/format";
 import { LinkTo, type PortalLinks } from "../../lib/links";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
-import { ACTIONS, actionText } from "./actions";
+import { actionsFor, actionText } from "./actions";
 
 const CATEGORIES: readonly AuditCategory[] = ["security", "admin"];
 const NAMES: Record<AuditCategory, string> = { security: "Safety of accounts", admin: "Changes" };
@@ -42,7 +42,7 @@ function About({ entry }: { entry: AuditEntry }) {
 }
 
 const who = (entry: AuditEntry) =>
-  entry.actor_name ?? (entry.actor_user_id ? "Somebody above you" : "Automatic");
+  entry.actor_name ?? (entry.actor_user_id ? "Your provider" : "Automatic");
 
 /** Values as people can read them, also nested ones. */
 function plain(value: unknown): string {
@@ -104,7 +104,7 @@ export function AuditLog({ customer, reseller, actor, section }: {
     from: midnight(filters.get("from"), 0),
     to: midnight(filters.get("to"), 1),
   });
-  const platform = me.tenant.kind === "platform";
+  const kind = customer ? "customer" : reseller || me.tenant.kind === "master" ? "reseller" : me.tenant.kind;
   return (
     <Screen title={section ? "What happened" : "Audit log"} section={section} hint="Who did what and when. Nobody can change or delete these entries.">
       <FilterBar>
@@ -113,9 +113,9 @@ export function AuditLog({ customer, reseller, actor, section }: {
           <label htmlFor={id} className="sr-only">Action</label>
           <select id={id} className="select select-sm w-full sm:w-auto" value={action ?? ""} onChange={(event) => filters.set("action", event.target.value)}>
             <option value="">Action: all</option>
-            {Object.entries(ACTIONS).filter(([group]) => platform || group !== "Mail queue").map(([group, actions]) => (
+            {actionsFor(kind).map(([group, actions]) => (
               <optgroup key={group} label={group}>
-                {Object.entries(actions).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                {actions.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </optgroup>
             ))}
           </select>

@@ -3,10 +3,12 @@
 import type { LucideIcon } from "lucide-react";
 import { Check, Copy } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ComponentProps, type ReactNode } from "react";
 import { words } from "../lib/format";
-import { errorText } from "../lib/session";
+import { usePageTitle } from "../lib/page-title";
+import { ApiFailure, errorText } from "../lib/session";
 import { ErrorAlert } from "./form";
+import { useLoadingSaid } from "./notice";
 
 /** Title of a page with what can be done there. One per page. */
 export function PageHeader({ title, hint, back, children }: {
@@ -29,6 +31,12 @@ export function PageHeader({ title, hint, back, children }: {
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
+}
+
+/** The header of the page of one thing: its name is also the title of the window. */
+export function DetailHeader({ name, ...props }: Omit<ComponentProps<typeof PageHeader>, "title"> & { name: string }) {
+  usePageTitle(name);
+  return <PageHeader title={name} {...props} />;
 }
 
 /** A page of its own, or with `section` a part of the page of something else. */
@@ -148,21 +156,27 @@ export function Facts({ items }: { items: (readonly [label: string, value: React
 }
 
 export function Loading() {
+  useLoadingSaid();
   return (
     <p className="py-10 text-center">
-      <span className="loading loading-spinner" role="status" aria-label="Loading" />
+      <span className="loading loading-spinner" aria-hidden />
+      <span className="sr-only">Loading…</span>
     </p>
   );
 }
 
 /** What stands in place of something that could not be read. */
 export function LoadError({ error, retry }: { error: unknown; retry: () => unknown }) {
+  // Asking again changes nothing about these.
+  const final = error instanceof ApiFailure && (error.status === 403 || error.status === 404);
   return (
     <div className="space-y-3">
       <ErrorAlert>{errorText(error)}</ErrorAlert>
-      <button type="button" className="btn btn-sm" onClick={() => void retry()}>
-        Try again
-      </button>
+      {!final && (
+        <button type="button" className="btn btn-sm" onClick={() => void retry()}>
+          Try again
+        </button>
+      )}
     </div>
   );
 }
@@ -179,6 +193,39 @@ export function Loaded<T>({ from, children }: {
     <>
       {from.error ? <LoadError error={from.error} retry={from.reload} /> : null}
       {children(from.data)}
+    </>
+  );
+}
+
+/** The thing was deleted, or was never there for this person. */
+export const gone = (error: unknown) => error instanceof ApiFailure && error.status === 404;
+
+/**
+ * The page of one thing. Its title and the way back are there from the start,
+ * also if the thing cannot be read. `kind` is the title until its name is known.
+ */
+export function DetailPage<T>({ kind, back, from, children }: {
+  /** Such as "Domain". */
+  kind: string;
+  back?: { href: string; label: string };
+  from: { data: T | undefined; error: unknown; reload: () => unknown };
+  children: (data: T & {}) => ReactNode;
+}) {
+  const missing = gone(from.error);
+  if (from.data !== undefined && from.data !== null && !missing) {
+    // With a key, the title is a new element: whoever waited on the old one hears the name.
+    return <Fragment key="known">{children(from.data)}</Fragment>;
+  }
+  return (
+    <>
+      <PageHeader title={kind} back={back} />
+      {missing ? (
+        <p role="alert" className="alert alert-soft block">
+          There is nothing at this address. It may have been deleted, or it belongs to somebody else.
+        </p>
+      ) : (
+        <Loaded from={from}>{() => null}</Loaded>
+      )}
     </>
   );
 }

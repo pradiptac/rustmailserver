@@ -62,12 +62,12 @@ export function MfaSetupInSession(props: Props & { started: () => void; leave: (
   if (setup) return <ConfirmSetup {...props} setup={setup} failed={null} />;
   return (
     <>
-      <h1 className="text-2xl font-semibold">Set up two-step verification</h1>
+      <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
       <p>Your account now requires it. Enter your password to start. You stay signed in.</p>
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <Field
-          label="Password"
+          label="Current password"
           name="password"
           type="password"
           autoComplete="current-password"
@@ -109,7 +109,7 @@ export function ConfirmSetup({
   }
   return (
     <>
-      <h1 className="text-2xl font-semibold">Set up two-step verification</h1>
+      <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
       <p>
         {reason} Scan the code with an authenticator app, then enter the six digits it shows.
       </p>
@@ -140,7 +140,12 @@ export function ConfirmSetup({
           </form>
         </>
       ) : (
-        !failed && <span className="loading loading-spinner" role="status" aria-label="Loading" />
+        !failed && (
+          <p role="status">
+            <span className="loading loading-spinner" aria-hidden />
+            <span className="sr-only">Loading…</span>
+          </p>
+        )
       )}
     </>
   );

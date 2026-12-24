@@ -145,7 +145,7 @@ export function SelectFilter({ filters, name, label, options }: {
 export function DateFilter({ filters, name, label }: { filters: Filters; name: string; label: string }) {
   return (
     <label className="input input-sm w-auto">
-      <span className="label">{label}</span>
+      <span className="label text-base-content/75">{label}</span>
       <input type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
     </label>
   );

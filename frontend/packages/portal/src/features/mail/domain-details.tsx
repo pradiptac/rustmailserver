@@ -3,11 +3,11 @@
 import { Cloud, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FormDialog } from "../../components/dialog";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
-import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { Card, DetailHeader, DetailPage, Facts } from "../../components/ui";
 import { api, type Data } from "../../lib/api";
 import { ago, date, number, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
@@ -22,15 +22,53 @@ import { SuspendDialog } from "./suspend-dialog";
 
 type DomainDetail = Data<"/api/v1/domains/{id}">;
 
+/** The records that count now: first the proof, afterwards those for mail. */
+const inQuestion = ({ status, records }: DomainDetail) =>
+  records.filter((record) => (record.purpose === "ownership") === (status === "pending"));
+
 const lastCheck = (domain: DomainDetail) =>
-  domain.records.flatMap((record) => record.checked_at ?? []).sort().at(-1) ?? "";
+  inQuestion(domain).flatMap((record) => record.checked_at ?? []).sort().at(-1) ?? "";
+
+/** Changes with every answer of DNS, and when it stops answering. */
+const state = (domain: DomainDetail) =>
+  `${domain.status} ${lastCheck(domain)} ${inQuestion(domain).some((record) => record.failing_since)}`;
+
+/** What the last check found, in one sentence. */
+function result(domain: DomainDetail) {
+  const records = inQuestion(domain);
+  const right = records.filter((record) => record.state === "verified").length;
+  // `checked_at` is that of the last answer, so it can be missing after a check.
+  if (records.some((record) => record.failing_since)) {
+    return "DNS did not answer at the last check. We try again by ourselves.";
+  }
+  if (!lastCheck(domain)) return "Not checked yet.";
+  if (records.length === 1) {
+    const [record] = records;
+    if (record?.state === "missing") return "The record was not found yet.";
+    if (record?.state === "incorrect") return "The record was found, but it needs a change.";
+    return "The record was found.";
+  }
+  return right === records.length ? "All records are right." : `${number(right)} of ${number(records.length)} records are right.`;
+}
+
+/** Steps of the setup that finish by themselves while somebody looks at the page. */
+const finished = (domain: DomainDetail) =>
+  domain.sending_since
+    ? "The DNS records are right. Mailboxes of the domain can send now."
+    : domain.status === "active"
+      ? "The mail server is ready. Next, set the DNS records."
+      : domain.status === "verified"
+        ? "The ownership is proven."
+        : null;
 
 /** Everything about one domain, first what its owner has to do next. */
 export function DomainDetails({ id }: { id: string }) {
-  // Time of the check before "Check again". A later one is the answer.
+  const links = useLinks();
+  const notify = useNotice();
+  // State before "Check again". Another one is the answer.
   const [waitingFrom, setWaitingFrom] = useState<string | null>(null);
   const domain = useApi("/api/v1/domains/{id}", { path: { id } }, (data) => {
-    if (waitingFrom === lastCheck(data) || data.status === "verified" || data.status === "deleting") return 2000;
+    if (waitingFrom === state(data) || data.status === "verified" || data.status === "deleting") return 2000;
     return data.records.every((record) => record.state === "verified") ? null : 15_000;
   });
   // A check can take long or fail; the page then goes on as usual.
@@ -39,21 +77,28 @@ export function DomainDetails({ id }: { id: string }) {
     const timer = setTimeout(() => setWaitingFrom(null), 30_000);
     return () => clearTimeout(timer);
   }, [waitingFrom]);
+  const step = domain.data ? finished(domain.data) : undefined;
+  const before = useRef(step);
+  useEffect(() => {
+    // The first state is no news.
+    if (before.current !== undefined && step && step !== before.current && domain.data?.status !== "suspended") notify(step);
+    before.current = step;
+  }, [domain.data?.status, notify, step]);
 
   return (
-    <Loaded from={domain}>
+    <DetailPage kind="Domain" back={links.domains ? { href: links.domains, label: "Domains" } : undefined} from={domain}>
       {(data) => (
         <Details
           domain={data}
-          checking={waitingFrom === lastCheck(data)}
+          checking={waitingFrom === state(data)}
           changed={domain.set}
           checkStarted={() => {
-            setWaitingFrom(lastCheck(data));
+            setWaitingFrom(state(data));
             void domain.reload();
           }}
         />
       )}
-    </Loaded>
+    </DetailPage>
   );
 }
 
@@ -79,7 +124,7 @@ function Details({ domain, checking, changed, checkStarted }: {
 
   return (
     <>
-      <PageHeader title={domain.name} hint={<DomainBadge domain={domain} />} back={links.domains ? { href: links.domains, label: "Domains" } : undefined}>
+      <DetailHeader name={domain.name} hint={<DomainBadge domain={domain} />} back={links.domains ? { href: links.domains, label: "Domains" } : undefined}>
         {manage && !own && domain.status === "active" && (
           <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
         )}
@@ -89,7 +134,7 @@ function Details({ domain, checking, changed, checkStarted }: {
         {manage && domain.status !== "deleting" && (
           <button type="button" className="btn btn-outline btn-error btn-sm" onClick={() => setOpen("delete")}>Delete</button>
         )}
-      </PageHeader>
+      </DetailHeader>
 
       <Situation domain={domain} />
       {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && <Steps domain={domain} />}
@@ -222,8 +267,10 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
           Set them at Cloudflare
         </button>
       </div>
-      <p role="status" className="text-sm text-base-content/75">
-        {checking ? "Looking up the records…" : checked ? `Last checked ${ago(checked)}.` : "Not checked yet."}
+      <p className="text-sm text-base-content/75">
+        <span role="status">{checking ? "Looking up the records…" : result(domain)}</span>
+        {/* Not a part of what is read aloud: it changes with every look at the clock. */}
+        {!checking && checked && ` Last answer ${ago(checked)}.`}
       </p>
       <p className="text-sm text-base-content/75">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
       {error && <p role="alert" className="text-sm text-error">{error}</p>}

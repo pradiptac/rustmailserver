@@ -27,6 +27,8 @@ export type Portal = {
   /** Whose home this portal is. Everybody else is sent to theirs. */
   tenants: readonly TenantKind[];
   menu: readonly (MenuItem | MenuSection)[];
+  /** Pages that are not in the menu but need more than the entry they belong to. */
+  inner?: readonly Pick<MenuItem, "label" | "href" | "needs">[];
   /** Pages for what the search field at the top finds. Without it there is none. */
   search?: SearchPlaces;
   /** Page with the list of changes, if this portal has one. */
@@ -36,7 +38,7 @@ export type Portal = {
 export type Brand = { name: string; logo: string | null };
 export const PRODUCT: Brand = { name: "ResellerMail", logo: null };
 
-const visible = (item: MenuItem, me: Me) =>
+const visible = (item: Pick<MenuItem, "needs" | "when">, me: Me) =>
   (item.needs ?? []).every((permission) => me.permissions.includes(permission)) &&
   (item.when?.(me) ?? true);
 
@@ -64,12 +66,26 @@ export function searchFor({ search = {} }: Portal, me: Me): SearchPlaces | undef
   return found.length > 0 ? Object.fromEntries(found.map((kind) => [kind, search[kind]])) : undefined;
 }
 
-/** The entry that a page belongs to: the longest address that contains it. */
-export function currentItem(menu: readonly (MenuItem | MenuSection)[], pathname: string) {
+/** What contains the page: the one with the longest address. */
+function around<T extends { href: string }>(items: readonly T[], pathname: string): T | undefined {
   const inside = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
-  return menu
-    .flatMap((entry) => ("items" in entry ? entry.items : [entry]))
-    .filter((item) => !item.external && inside(item.href))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+  return items.filter((item) => inside(item.href)).sort((a, b) => b.href.length - a.href.length)[0];
+}
+
+const itemsOf = (menu: readonly (MenuItem | MenuSection)[]) =>
+  menu.flatMap((entry) => ("items" in entry ? entry.items : [entry])).filter((item) => !item.external);
+
+/** The entry of the menu that a page belongs to. */
+export const currentItem = (menu: readonly (MenuItem | MenuSection)[], pathname: string) =>
+  around(itemsOf(menu), pathname);
+
+/** The page, if this person may not open it: its name, and whether a permission is what is missing. */
+export function closedPage(portal: Portal, me: Me, pathname: string) {
+  const page: Pick<MenuItem, "label" | "href" | "needs" | "when"> | undefined = around(
+    [...itemsOf(portal.menu), ...(portal.inner ?? [])],
+    pathname,
+  );
+  if (!page || visible(page, me)) return null;
+  return { label: page.label, permission: !visible({ needs: page.needs }, me) };
 }

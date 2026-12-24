@@ -24,8 +24,8 @@ export function ContactFields({ of, fields }: {
   return (
     <>
       <Field label="Name" name="name" defaultValue={of?.name} error={fields.name} maxLength={200} autoComplete="off" required />
-      <Field label="Contact email" name="contact_email" type="email" defaultValue={of?.contact_email ?? ""} error={fields.contact_email} maxLength={254} autoComplete="off" />
-      <Field label="Contact phone" name="contact_phone" type="tel" defaultValue={of?.contact_phone ?? ""} error={fields.contact_phone} maxLength={50} autoComplete="off" />
+      <Field label="Contact email (optional)" name="contact_email" type="email" defaultValue={of?.contact_email ?? ""} error={fields.contact_email} maxLength={254} autoComplete="off" />
+      <Field label="Contact phone (optional)" name="contact_phone" type="tel" defaultValue={of?.contact_phone ?? ""} error={fields.contact_phone} maxLength={50} autoComplete="off" />
     </>
   );
 }

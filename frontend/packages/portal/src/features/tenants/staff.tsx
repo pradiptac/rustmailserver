@@ -10,23 +10,31 @@ import { useMe } from "../../components/shell";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
 import { Badge, Loaded, Screen, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import type { GrantableRole, Role } from "../../lib/api-types";
+import type { GrantableRole, Me, Role } from "../../lib/api-types";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may, ROLES } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { known, options, scopeQuery, USER_STATUS, type Scope } from "./labels";
 
-/** What each role is for, next to its name in a choice. */
-export const ROLE_HINTS: Record<Role, string> = {
+const ROLE_HINTS: Record<Exclude<Role, "CUSTOMER_ADMIN">, string> = {
   SUPER_ADMIN: "Can do everything on the platform.",
   SUPPORT_AGENT: "Sees everything and helps people who cannot sign in. Changes nothing else.",
   MASTER_RESELLER: "Manages the customers, resellers, staff, prices and brand.",
   RESELLER_ADMIN: "Manages the customers, staff, prices and brand.",
   RESELLER_STAFF: "Sees customers, domains and mailboxes. You choose what else.",
-  CUSTOMER_ADMIN: "Manages domains, mailboxes, staff and the subscription.",
   CUSTOMER_STAFF: "Sees nothing at first. You choose what this person may do.",
 };
+/** What a role is for, next to its name in a choice. */
+export const roleHint = (role: Role, me: Me) =>
+  // Below a reseller, that one orders and pays. The platform has both kinds of customers.
+  role !== "CUSTOMER_ADMIN"
+    ? ROLE_HINTS[role]
+    : me.tenant.kind === "platform"
+      ? "Manages domains, mailboxes and staff, and the subscription if the customer buys from the platform."
+      : me.tenant.kind === "customer" && me.direct
+        ? "Manages domains, mailboxes, staff and the subscription."
+        : "Manages domains, mailboxes and staff.";
 
 function Invite({ scope, close, done }: { scope?: Scope; close: () => void; done: () => unknown }) {
   const me = useMe();
@@ -62,7 +70,7 @@ function Invite({ scope, close, done }: { scope?: Scope; close: () => void; done
               <>
                 <Field label="Name" name="display_name" error={fields.display_name} maxLength={100} autoComplete="off" required />
                 <Field label="Email" name="email" type="email" error={fields.email} maxLength={254} autoComplete="off" hint="The address to sign in with." required />
-                <Select label="Role" value={chosen} error={fields.role} hint={chosen && ROLE_HINTS[chosen]} onChange={(event) => setRole(event.target.value as Role)}>
+                <Select label="Role" value={chosen} error={fields.role} hint={chosen && roleHint(chosen, me)} onChange={(event) => setRole(event.target.value as Role)}>
                   {all.map((entry) => <option key={entry.role} value={entry.role}>{ROLES[entry.role]}</option>)}
                 </Select>
               </>
@@ -130,7 +138,7 @@ export function StaffList({ scope, section }: { scope?: Scope; section?: boolean
             ),
           },
           { header: "Role", cell: (row) => ROLES[row.role] },
-          { header: "Two-step", cell: (row) => (row.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>) },
+          { header: "Two-step sign-in", cell: (row) => (row.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>) },
           { header: "Status", cell: (row) => <StatusBadge value={row.status} map={USER_STATUS} /> },
         ]}
       />

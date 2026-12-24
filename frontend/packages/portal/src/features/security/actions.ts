@@ -1,15 +1,15 @@
 /** Everything the audit log can contain, grouped as in the filter. */
-export const ACTIONS = {
+const ACTIONS = {
   "Sign-in and account": {
     "session.signed_in": "Signed in",
     "session.signed_out": "Signed out",
     "session.ended": "Ended a session",
-    "session.refresh_token_reused": "Stolen session suspected, ended",
+    "session.refresh_token_reused": "Session ended for safety",
     "session.mfa_guessing_stopped": "Too many wrong codes",
     "password.changed": "Changed the password",
     "password.reset": "Set a new password by email",
-    "mfa.enabled": "Set up two-step verification",
-    "mfa.disabled": "Turned two-step verification off",
+    "mfa.enabled": "Set up two-step sign-in",
+    "mfa.disabled": "Turned two-step sign-in off",
     "mfa.recovery_code_used": "Used a recovery code",
     "mfa.recovery_codes_replaced": "Made new recovery codes",
     "user.email_change_requested": "Asked for a new sign-in address",
@@ -26,7 +26,7 @@ export const ACTIONS = {
     "user.permissions_changed": "Changed permissions",
     "user.blocked": "Blocked a person",
     "user.restored": "Lifted the block of a person",
-    "user.mfa_reset": "Reset two-step verification",
+    "user.mfa_reset": "Reset two-step sign-in",
     "user.sessions_ended": "Ended all sessions of a person",
   },
   "Resellers and customers": {
@@ -110,6 +110,30 @@ export const ACTIONS = {
     "mail_queue.request_failed": "Request about a message failed",
   },
 } as const;
+
+type Group = keyof typeof ACTIONS;
+
+/**
+ * What a customer or reseller can never find in its log: the platform or
+ * somebody above has the entry. Whole groups, or the beginning of an action.
+ */
+const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
+  customer: {
+    groups: ["Brand", "Mail queue"],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched"],
+  },
+  reseller: { groups: ["Mail queue"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
+};
+
+/** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */
+export function actionsFor(kind: "platform" | "reseller" | "customer") {
+  const groups = Object.entries(ACTIONS).map(([group, actions]) => [group, Object.entries(actions)] as const);
+  if (kind === "platform") return groups;
+  const hidden = ELSEWHERE[kind];
+  return groups
+    .filter(([group]) => !hidden.groups.some((name) => name === group))
+    .map(([group, actions]) => [group, actions.filter(([action]) => !hidden.actions.some((begin) => action.startsWith(begin)))] as const);
+}
 
 const TEXTS = new Map<string, string>(Object.values(ACTIONS).flatMap((group) => Object.entries(group)));
 export const actionText = (action: string) => TEXTS.get(action);

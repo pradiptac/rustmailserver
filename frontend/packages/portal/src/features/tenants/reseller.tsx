@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { Card, DetailHeader, DetailPage, Facts, gone, Loaded } from "../../components/ui";
 import { date, money, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -31,14 +31,7 @@ export function ResellerDetails({ id }: { id: string }) {
   const [open, setOpen] = useState<"edit" | "suspend" | "restore" | "close" | null>(null);
   const dialog = { close: () => setOpen(null), done: reseller.reload };
   const back = links.resellers ? { href: links.resellers, label: "Resellers" } : undefined;
-  if (!reseller.data) {
-    return (
-      <>
-        <PageHeader title="Reseller" back={back} />
-        <Loaded from={reseller}>{() => null}</Loaded>
-      </>
-    );
-  }
+  if (!reseller.data || gone(reseller.error)) return <DetailPage kind="Reseller" back={back} from={reseller}>{() => null}</DetailPage>;
   const data = reseller.data;
   const of = { kind: "reseller", data } as const;
   const platform = me.tenant.kind === "platform";
@@ -46,7 +39,7 @@ export function ResellerDetails({ id }: { id: string }) {
   const billing = may(me, "billing:read");
   return (
     <>
-      <PageHeader title={data.name} back={back}>
+      <DetailHeader name={data.name} back={back}>
         {may(me, "resellers:manage") && data.id !== me.tenant.id && (
           <>
             <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
@@ -58,7 +51,7 @@ export function ResellerDetails({ id }: { id: string }) {
             {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
           </>
         )}
-      </PageHeader>
+      </DetailHeader>
       <Loaded from={reseller}>{() => null}</Loaded>
       <Tabs label={data.name} tabs={[
         {
