@@ -210,6 +210,7 @@ impl Nodes {
                 _ => "Put this server into maintenance first.",
             }));
         }
+        let had_address = node.ipv4.is_some() || node.ipv6.is_some();
         let mut detail = Map::new();
         put(&mut node.region, region.transpose()?, "region", &mut detail);
         put(&mut node.ipv4, ipv4.transpose()?, "ipv4", &mut detail);
@@ -226,6 +227,12 @@ impl Nodes {
         let storage = &mut node.storage_bytes;
         put(storage, change.storage_bytes, "storage_bytes", &mut detail);
         put(&mut node.status, change.status, "status", &mut detail);
+        if had_address && node.ipv4.is_none() && node.ipv6.is_none() && node.domains > 0 {
+            return Err(NodeError::Conflict(
+                "There are domains on this server, and their DNS entries need an address. Enter \
+                 another one, or move the domains away first.",
+            ));
+        }
         if detail.is_empty() {
             return Ok(node);
         }

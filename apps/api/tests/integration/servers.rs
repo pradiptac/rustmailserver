@@ -253,6 +253,39 @@ async fn the_status_of_a_server_changes_step_by_step() {
         .expect(422);
 }
 
+/// The DNS entries of its domains would keep the old address.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_with_domains_keeps_an_address() {
+    let (w, customer, _) = world().await;
+    let token = platform(&w).await;
+    let id = w.check_node().await;
+    let both = json!({"ipv4": "203.0.113.7", "ipv6": "2001:db8::7"});
+    let none = json!({"ipv4": null, "ipv6": null});
+    change(&w, &token, id, both.clone()).await.expect(200);
+    change(&w, &token, id, none.clone()).await.expect(200);
+
+    active_domain(&w, customer, id).await;
+    // One that never had an address can still be described.
+    change(&w, &token, id, json!({"region": "Mumbai"}))
+        .await
+        .expect(200);
+    change(&w, &token, id, both).await.expect(200);
+    change(&w, &token, id, none)
+        .await
+        .expect_error(409, "CONFLICT");
+    change(&w, &token, id, json!({"ipv4": null}))
+        .await
+        .expect(200);
+    change(&w, &token, id, json!({"ipv6": null}))
+        .await
+        .expect_error(409, "CONFLICT");
+    // Another one in its place is fine.
+    let other = json!({"ipv4": "203.0.113.8", "ipv6": null});
+    let node = change(&w, &token, id, other).await.expect(200);
+    assert_eq!(node.data()["ipv4"], "203.0.113.8");
+}
+
 /// A move of a domain, as the move worker leaves it.
 async fn move_of(w: &World, domain: Uuid, from: Uuid, to: Uuid, status: &str) {
     sqlx::query(
