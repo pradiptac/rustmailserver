@@ -16,6 +16,8 @@ Portals for the platform, resellers and customers.
 - Everybody can change their name and email address, administrators their company data and support contact.
 - Each mailbox shows what to enter in a mail program.
 - Dashboards, search, list of wallets, and names instead of IDs in all lists.
+- The portals can be used with a keyboard and a screen reader; a test checks every page against WCAG 2.2 AA.
+- New resellers see their first steps on the dashboard.
 - One version number for everything, shown in the footer of every page.
 - The API describes every operation with a unique name. `resellermail-api openapi` prints the description.
 - Lists have a request limit of their own (300 a minute). Searching stays at 60.

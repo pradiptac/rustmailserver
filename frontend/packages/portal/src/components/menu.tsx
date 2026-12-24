@@ -37,7 +37,7 @@ function Entry({ item, active, top }: { item: MenuItem; active: boolean; top?: b
 export function Menu({ entries, pathname, name }: { entries: Entries; pathname: string; name: string }) {
   const current = currentItem(entries, pathname);
   return (
-    <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+    <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-4">
       <ul className="menu w-full gap-1 p-0">
         {entries.map((entry) => {
           if (!("items" in entry)) {

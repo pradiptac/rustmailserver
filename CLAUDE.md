@@ -8,6 +8,7 @@ Reseller platform for hosted email: Rust control plane, Stalwart Community as ma
 scripts/dev-up.sh            # start everything (--build rebuilds our images)
 scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
+node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=customer,guest limits it
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
 node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, one after another
 python3 scripts/demo-data.py # demo resellers, customers and mailboxes for development

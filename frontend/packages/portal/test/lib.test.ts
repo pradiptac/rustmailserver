@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
 import { safeNext } from "../src/lib/next-page.ts";
@@ -49,4 +50,18 @@ test("a brand colour is kept if it can be seen, and moved if not", () => {
   assert.equal(yellow?.dark.text, "#0a0a0a");
   assert.notEqual(yellow?.light.color, "#facc15");
   for (const wrong of ["#777777", "teal", "#fff", ""]) assert.equal(brandColors(wrong), null, wrong);
+});
+
+test("the filter of the audit log offers only what the log can contain", () => {
+  const offered = (kind: "platform" | "reseller" | "customer") => actionsFor(kind).flatMap(([, actions]) => actions.map(([action]) => action));
+  for (const kind of ["platform", "reseller", "customer"] as const) {
+    assert(actionsFor(kind).every(([, actions]) => actions.length > 0), `${kind}: a group without actions`);
+    assert(offered(kind).every(actionText));
+  }
+  assert(offered("platform").includes("mail_queue.viewed"));
+  assert(offered("reseller").includes("wallet.adjusted") && !offered("reseller").includes("plan.created"));
+  assert(offered("customer").includes("customer.changed") && offered("customer").includes("mailbox.created"));
+  for (const action of ["customer.moved_away", "reseller.closed", "price.set", "wallet.adjusted", "brand.changed"]) {
+    assert(!offered("customer").includes(action), action);
+  }
 });

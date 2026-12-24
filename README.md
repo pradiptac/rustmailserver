@@ -60,6 +60,7 @@ node scripts/test-webmail.mjs  # webmail and brands in a real browser
 node scripts/portal-tests/admin.mjs
 node scripts/portal-tests/reseller-portal.mjs
 node scripts/portal-tests/customer.mjs
+node scripts/portal-tests/accessibility.mjs
 scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker

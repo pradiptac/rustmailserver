@@ -250,7 +250,7 @@ await button("Destroy mailbox and mail", dialog).click();
 await dialog.getByText("This is not the address of the mailbox.").waitFor();
 await dialog.getByLabel(/to confirm$/).fill(address);
 await button("Destroy mailbox and mail", dialog).click();
-await page.getByText("This mailbox is being destroyed").or(page.getByText("not found", { exact: false })).first().waitFor();
+await page.getByText("This mailbox is being destroyed").or(page.getByText("There is nothing at this address")).first().waitFor();
 await until("a destroyed mailbox is gone", async () => !(await opens(address, password)));
 step("a mailbox is deleted, taken back, and destroyed only with its address typed");
 

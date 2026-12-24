@@ -58,7 +58,7 @@ const balance = async (on, address) => {
   const text = await staff.locator("#content").innerText();
   assert(!/₹|Wallet|Subscription/.test(text), "staff without billing:read see money on the dashboard");
   await staff.goto(`${PORTAL}/wallet`);
-  await staff.locator("#content .alert-error").first().waitFor();
+  await staff.getByText("You have no permission for this page.").waitFor();
   assert.equal(await button(staff, "Top up").count(), 0);
   await go(staff, "/customers");
   assert.equal(await button(staff, "New customer").count(), 0);
