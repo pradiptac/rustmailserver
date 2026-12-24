@@ -3021,6 +3021,8 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
         "UPDATE billing.plans SET name = 'Plan ' || id",
         "UPDATE billing.payments SET request_id = NULL, outcome = 'unmatched'
          WHERE buyer_customer_id IS NULL",
+        "INSERT INTO infrastructure.recoveries (servers)
+         VALUES ('[{\"server\": \"platform\"}, {\"server\": \"node01\"}]')",
         "INSERT INTO billing.tax_settings (id, valid_from, legal_name, address, state_code, sac,
              rate_bp, created_by)
          SELECT uuidv7(), '2020-01-01', 'Legal', 'x', '27', '998315', 0, id
@@ -3044,6 +3046,11 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
     };
     let tax = one(
         "SELECT id FROM billing.tax_settings WHERE legal_name = 'Legal' AND $1::uuid IS NOT NULL",
+        a.master,
+    )
+    .await;
+    let recovery = one(
+        "SELECT id FROM infrastructure.recoveries WHERE $1::uuid IS NOT NULL",
         a.master,
     )
     .await;
@@ -3162,6 +3169,8 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
         ("payment", order, customer, "name", &order_text),
         ("payment", paid, reseller, "name", &provider),
         ("tax_settings", tax, platform, "name", "Legal"),
+        ("platform", Uuid::nil(), platform, "name", "Platform"),
+        ("recovery", recovery, platform, "name", "platform, node01"),
     ];
     let named: BTreeSet<String> = cases.iter().map(|case| case.0.to_owned()).collect();
     assert_eq!(kinds_in_the_sources(), named);
