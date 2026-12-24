@@ -41,6 +41,35 @@ export function StartWorker({ waiting }: { waiting: number }) {
   );
 }
 
+/** Critical: a move switched them on for a moment, and was cut off before it could switch them off. */
+export function SecretsShown({ nodes, manage }: { nodes: MailNode[]; manage: boolean }) {
+  const shown = nodes.filter((node) => node.shows_secrets);
+  if (shown.length === 0) return null;
+  return (
+    <div role="alert" className="alert alert-soft alert-error block space-y-3">
+      <p className="font-medium">
+        {shown.map((node) => node.name).join(", ")} {shown.length === 1 ? "shows" : "show"} password hashes.
+      </p>
+      <p>
+        A move was cut off while it copied passwords. Since then, our own keys that may read accounts can also read the password hashes of
+        all mailboxes there. Normally the server hides them.
+      </p>
+      {manage ? (
+        <>
+          <p>
+            <strong>Start the move worker once, now.</strong> It hides them again before it does anything else, and ends by itself. This
+            message goes away about a minute later.
+          </p>
+          <p>This command is for the development system, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
+          <CopyValue label="Command" value={`${COMPOSE} up move-worker`} />
+        </>
+      ) : (
+        <p>Tell an administrator now: the move worker has to be started once. It hides them again.</p>
+      )}
+    </div>
+  );
+}
+
 /** Also without a move: it has to run once before the first one can be planned. */
 export function WorkerHelp() {
   return (

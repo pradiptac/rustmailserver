@@ -9,6 +9,7 @@ import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { useList } from "@resellermail/portal/lib/use-api";
 import Link from "next/link";
+import { SecretsShown } from "../mail-moves/parts";
 import { against, Health, storage, Use } from "./parts";
 
 function Waiting({ node: { id, queue_available, last_check: check } }: { node: MailNode }) {
@@ -29,6 +30,7 @@ export function MailNodes() {
         title="Mail servers"
         hint="The servers that keep the mailboxes. Each is checked twice a minute, and is down after three failed checks in a row."
       />
+      <SecretsShown nodes={list.rows} manage={manage} />
       {fresh.length > 0 && (
         <div role="status" className="alert alert-soft alert-info block">
           <p className="font-medium">

@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DrainDialog, DrainResult } from "../../mail-moves/drain";
 import { MovesTable, useMoves } from "../../mail-moves/moves-table";
+import { SecretsShown } from "../../mail-moves/parts";
 import { against, hasAddress, Health, Use } from "../parts";
 
 const BACK = { href: "/mail-nodes", label: "Mail servers" };
@@ -92,6 +93,7 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
         )}
       </DetailHeader>
 
+      <SecretsShown nodes={[node]} manage={manage} />
       {status === "new" && <Checklist node={node} manage={manage} />}
       {status === "draining" && (
         <div role="status" className="alert alert-soft alert-warning block space-y-3">

@@ -57,11 +57,15 @@ const NODES = `
     (uuidv7(), 'testfull', 'mx-full.platform.test', 'active', 'Mumbai', '198.51.100.22', 1, 100, 100 * 1024::bigint ^ 3),
     (uuidv7(), 'testold', 'mx-old.platform.test', 'draining', 'Mumbai', '198.51.100.23', 50, NULL, NULL);`;
 
-/** Checks as the monitoring worker would write them. Three failures mean down. */
+/**
+ * Checks as the monitoring worker would write them. Three failures mean down.
+ * `testold` shows password hashes, as after a move that was cut off.
+ */
 const CHECKS = `
-  INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length, error)
+  INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length, error, shows_secrets)
   SELECT n.id, now() - ago, n.name <> 'testfull', CASE WHEN n.name <> 'testfull' THEN 14 END,
-         CASE n.name WHEN 'testfull' THEN NULL WHEN 'testold' THEN 3 ELSE 0 END, CASE WHEN n.name = 'testfull' THEN 'unavailable' END
+         CASE n.name WHEN 'testfull' THEN NULL WHEN 'testold' THEN 3 ELSE 0 END, CASE WHEN n.name = 'testfull' THEN 'unavailable' END,
+         CASE WHEN n.name <> 'testfull' THEN n.name = 'testold' END
   FROM infrastructure.mail_nodes n, unnest('{0s,30s,60s}'::interval[]) ago WHERE n.id IN (${nodes}) ON CONFLICT DO NOTHING;`;
 
 const node = (name) => `(SELECT id FROM infrastructure.mail_nodes WHERE name = '${name}')`;

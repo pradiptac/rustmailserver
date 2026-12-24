@@ -15,6 +15,7 @@ const some = (count: number, one: string, many: string) => `${number(count)} ${c
 function tasks({ mail_nodes, mail_moves, mail_names, domains, subscriptions }: Figures) {
   return [
     { count: mail_nodes?.down ?? 0, bad: true, href: "/mail-nodes", one: "mail server is down", many: "mail servers are down", hint: "Its mailboxes cannot be reached." },
+    { count: mail_nodes?.shows_secrets ?? 0, bad: true, href: "/mail-nodes", one: "mail server shows password hashes", many: "mail servers show password hashes", hint: "A move was cut off. Start the move worker once: it hides them again." },
     { count: mail_nodes?.unknown ?? 0, bad: false, href: "/mail-nodes", one: "mail server was not checked lately", many: "mail servers were not checked lately", hint: "The monitoring may have stopped." },
     { count: mail_nodes?.new ?? 0, bad: false, href: "/mail-nodes", one: "mail server is new", many: "mail servers are new", hint: "Check it and put it into use. Until then it takes no domains." },
     { count: mail_moves?.waiting_for_worker ?? 0, bad: false, href: "/mail-moves", one: "move waits for the move worker", many: "moves wait for the move worker", hint: "Somebody has to start it." },
