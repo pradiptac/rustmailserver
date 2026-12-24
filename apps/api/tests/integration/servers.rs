@@ -416,9 +416,13 @@ async fn only_an_empty_server_can_be_removed_and_it_stays_removed() {
     refused("move").await;
     w.sql(
         "UPDATE infrastructure.mail_moves SET status = 'cancelled', ended_at = now(),
-             cancel_reason = 'x' WHERE status = 'planned'",
+             cancel_reason = 'x', clean_at = now() WHERE status = 'planned'",
     )
     .await;
+    // What was copied before is still here.
+    refused("cancelled move").await;
+    w.sql("UPDATE infrastructure.mail_moves SET clean_at = NULL WHERE status = 'cancelled'")
+        .await;
 
     // Mail that waits for delivery is lost with the server.
     w.sql("UPDATE monitoring.mail_node_checks SET queue_length = 2")

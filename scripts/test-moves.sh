@@ -10,8 +10,8 @@ set -a
 # shellcheck disable=SC1090
 . "target/$MOVE_PREFIX.env"
 set +a
-# One test kills the real program.
+# Two tests kill the real program. MOVE_STORM=2 is another bad day.
 SQLX_OFFLINE=true cargo build --locked -p resellermail-move-worker
 MOVE_WORKER="${CARGO_TARGET_DIR:-$PWD/target}/debug/resellermail-move-worker"
 export MOVE_WORKER
-scripts/test-integration.sh --test-threads 1 moves_live --nocapture
+scripts/test-integration.sh --test-threads 1 moves_live moves_storm --nocapture
