@@ -132,18 +132,22 @@ pass "recovery administrator is gone"
 
 ready() { curl -s --noproxy '*' -m 10 -w ' %{http_code}' "$api/health/ready"; }
 [[ "$(ready)" == *' 200' ]] || fail "not ready: $(ready)"
-# Exactly these components must be down. Stalwart keeps its data on the same
-# PostgreSQL server here, so it goes down with it.
-for pair in postgres:mail_engine,postgres redis:redis stalwart:mail_engine; do
-  service="${pair%%:*}" expected="${pair##*:}"
+# Exactly this component must be down.
+for service in postgres redis; do
   compose stop -t 5 "$service" >/dev/null 2>&1
   report="$(ready)"
   compose up -d --wait "$service" >/dev/null 2>&1
-  down="$(grep -oE '"(postgres|redis|mail_engine)":"down"' <<<"$report" | cut -d'"' -f2 | sort | paste -sd,)"
-  [[ "$report" == *' 503' && "$down" == "$expected" ]] || fail "$service stopped, expected $expected down: $report"
+  down="$(grep -oE '"(postgres|redis)":"down"' <<<"$report" | cut -d'"' -f2 | sort | paste -sd,)"
+  [[ "$report" == *' 503' && "$down" == "$service" ]] || fail "$service stopped, expected only it down: $report"
   for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
-  pass "stopping $service reports exactly $expected down"
+  pass "stopping $service reports exactly $service down"
 done
+# One mail server of several must not take the platform with it.
+compose stop -t 5 stalwart >/dev/null 2>&1
+report="$(ready)"
+compose up -d --wait stalwart >/dev/null 2>&1
+[[ "$report" == *' 200' ]] || fail "stopping the mail server made the API unready: $report"
+pass "the API stays ready without the mail server"
 for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
 [[ "$(ready)" == *' 200' ]] || fail "did not recover: $(ready)"
 pass "readiness recovers"

@@ -16,16 +16,31 @@ const PROVEN_ONLY: usize = 2;
 /// One loop per entry. The urgent lane never waits behind an import.
 const MAILBOXES: [Lane; 4] = [Lane::Urgent, Lane::Mailboxes, Lane::Mailboxes, Lane::Rest];
 
+/// Both work on the same mail server.
+pub struct Workers {
+    pub domains: resellermail_domains::Worker,
+    pub mailboxes: resellermail_mailboxes::Worker,
+}
+
 /// Runs until it is dropped, which is safe at any point: whatever was being
-/// worked on becomes due again.
-pub async fn work(
-    domains: resellermail_domains::Worker,
-    mailboxes: resellermail_mailboxes::Worker,
-    idle: Duration,
-) -> anyhow::Result<()> {
+/// worked on becomes due again. Each mail server has loops of its own, so that one
+/// that is down delays no other.
+pub async fn work(nodes: Vec<Workers>, idle: Duration) -> anyhow::Result<()> {
     let mut loops = JoinSet::new();
+    for node in &nodes {
+        start(&mut loops, node, idle);
+    }
+    // They never end, except by a panic. The process then starts anew.
+    loops
+        .join_next()
+        .await
+        .context("no job loop")?
+        .context("a job loop failed")
+}
+
+fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {
     for number in 0..DOMAINS {
-        let worker = domains.clone();
+        let worker = node.domains.clone();
         let worker = if number < PROVEN_ONLY {
             worker.without_claims()
         } else {
@@ -37,16 +52,10 @@ pub async fn work(
         }));
     }
     for lane in MAILBOXES {
-        let worker = mailboxes.clone();
+        let worker = node.mailboxes.clone();
         loops.spawn(repeat(idle, move || {
             let worker = worker.clone();
             async move { worker.run_once(lane).await }
         }));
     }
-    // They never end, except by a panic. The process then starts anew.
-    loops
-        .join_next()
-        .await
-        .context("no job loop")?
-        .context("a job loop failed")
 }

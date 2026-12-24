@@ -184,7 +184,7 @@ impl Worker {
             r#"
             WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (
                 SELECT d.id FROM mail.domains d, node
-                WHERE d.status <> 'deleted' AND d.next_run_at <= now()
+                WHERE d.status <> 'deleted' AND d.moving_since IS NULL AND d.next_run_at <= now()
                   AND (d.leased_until IS NULL OR d.leased_until <= now())
                   AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)
                   AND ($4 OR d.status <> 'pending')

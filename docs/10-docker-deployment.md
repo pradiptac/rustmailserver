@@ -108,8 +108,9 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - **Certificates:** `*.example.com` covers `acme.example.com` and `acme-mail.example.com`, because `-mail` is no further level. It needs the DNS challenge, so Traefik holds a DNS token for this zone only. Give it as the default certificate of the entry point; the worker's rules only switch TLS on, on the entry point `websecure`.
 - **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
 - Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
-- `RM__MAIL__NODE_HOSTNAME` is the public name of the mail server, for the API as well: customers copy it into their mail programs. It must be the name in the server's certificate.
-- Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL__CA_CERTIFICATE_PATH`).
+- Each mail server has a name of letters and digits, which is part of its settings: `RM__MAIL_NODES__NODE01__BASE_URL`, `..._API_KEY`. The name never changes.
+- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: customers copy it into their mail programs. It must be the name in the server's certificate.
+- Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.
 - PostgreSQL: WAL archiving, point-in-time recovery, streaming replica. Mail nodes get their own instance once mail load competes with the platform. Until then a PostgreSQL outage also stops mail (tested).

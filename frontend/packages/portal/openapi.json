@@ -17500,6 +17500,7 @@
           "mailboxes:read",
           "mailboxes:manage",
           "mail-nodes:read",
+          "mail-nodes:manage",
           "mail-queue:manage",
           "billing:read",
           "billing:manage",

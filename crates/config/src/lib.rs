@@ -2,7 +2,7 @@
 
 mod portals;
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
 
 pub use portals::{Place, PortalSettings, Portals};
 
@@ -31,8 +31,12 @@ pub struct Settings {
     pub http: HttpSettings,
     pub database: DatabaseSettings,
     pub redis: RedisSettings,
-    /// Only processes that talk to the mail engine need this section.
-    pub mail: Option<MailSettings>,
+    /// The mail servers by name: `RM__MAIL_NODES__NODE01__BASE_URL`. Only processes
+    /// that talk to them need this section.
+    #[serde(default)]
+    pub mail_nodes: BTreeMap<String, MailSettings>,
+    /// Before there were several mail servers. Refused, so that nobody wonders.
+    mail: Option<serde::de::IgnoredAny>,
     /// Whoever sends emails to users: the API, the notification worker and the
     /// billing worker. Also the usage worker, for the hosts of the webmail.
     pub portals: Option<PortalSettings>,
@@ -83,23 +87,14 @@ pub struct MailSettings {
     pub api_key: SecretString,
     /// PEM file with a private CA that signed the mail node's certificate.
     pub ca_certificate_path: Option<PathBuf>,
-    /// Name under which the monitoring worker registers the node. The API works
-    /// on the queue of the node with this name only.
-    #[serde(default = "default_node_name")]
-    pub node_name: String,
-    /// Public name of the mail server, which its certificate must have. The API
-    /// tells people to enter it in their mail programs, and tells them nothing if
-    /// it is absent. Administrators then see the host of `base_url`.
-    pub node_hostname: Option<String>,
-}
-
-fn default_node_name() -> String {
-    "node01".into()
+    /// Public name of the mail server, which its certificate must have. If it is
+    /// absent, administrators see the host of `base_url`.
+    pub hostname: Option<String>,
 }
 
 impl MailSettings {
     pub fn hostname(&self) -> Result<String, ConfigError> {
-        let host = match &self.node_hostname {
+        let host = match &self.hostname {
             Some(host) => Some(host.clone()),
             None => url::Url::parse(&self.base_url)
                 .ok()
@@ -107,7 +102,7 @@ impl MailSettings {
         };
         host.filter(|host| (1..=253).contains(&host.chars().count()))
             .ok_or(ConfigError::Invalid(
-                "mail.base_url or mail.node_hostname has no valid host name",
+                "mail_nodes: base_url or hostname has no valid host name",
             ))
     }
 }
@@ -301,6 +296,17 @@ impl Settings {
         Ok(settings)
     }
 
+    /// For processes that need at least one mail server.
+    pub fn mail_nodes(&self) -> Result<&BTreeMap<String, MailSettings>, ConfigError> {
+        if self.mail_nodes.is_empty() {
+            return Err(ConfigError::Invalid(
+                "set RM__MAIL_NODES__<NAME>__BASE_URL and __API_KEY for each mail server \
+                 (docs/10-docker-deployment.md)",
+            ));
+        }
+        Ok(&self.mail_nodes)
+    }
+
     pub fn portals(&self) -> Result<Portals, ConfigError> {
         self.portals
             .as_ref()
@@ -317,20 +323,33 @@ impl Settings {
                 "database.max_connections must be positive",
             ));
         }
-        if let Some(mail) = &self.mail {
-            if mail.api_key.expose_secret().is_empty() {
-                return Err(ConfigError::Invalid("mail.api_key must not be empty"));
-            }
-            if !(1..=100).contains(&mail.node_name.chars().count()) {
+        if self.mail.is_some() {
+            return Err(ConfigError::Invalid(
+                "RM__MAIL__... no longer exists. Name the mail server: \
+                 RM__MAIL_NODES__NODE01__BASE_URL (docs/10-docker-deployment.md)",
+            ));
+        }
+        for (name, mail) in &self.mail_nodes {
+            // As in the table of the mail servers.
+            let mut letters = name.chars();
+            if name.len() > 30
+                || !letters.next().is_some_and(|c| c.is_ascii_lowercase())
+                || !letters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            {
                 return Err(ConfigError::Invalid(
-                    "mail.node_name must have 1 to 100 characters",
+                    "mail_nodes: a name has up to 30 letters and digits and starts with a letter",
+                ));
+            }
+            if mail.api_key.expose_secret().is_empty() {
+                return Err(ConfigError::Invalid(
+                    "mail_nodes: api_key must not be empty",
                 ));
             }
             mail.hostname()?;
             if self.environment == Environment::Production && !mail.base_url.starts_with("https://")
             {
                 return Err(ConfigError::Invalid(
-                    "mail.base_url must use https in production",
+                    "mail_nodes: base_url must use https in production",
                 ));
             }
         }
@@ -417,8 +436,8 @@ mod tests {
         let mut vars = BASE.to_vec();
         vars.extend([
             ("RM__ENVIRONMENT", "production"),
-            ("RM__MAIL__BASE_URL", "http://mail:8080"),
-            ("RM__MAIL__API_KEY", "API_x"),
+            ("RM__MAIL_NODES__NODE01__BASE_URL", "http://mail:8080"),
+            ("RM__MAIL_NODES__NODE01__API_KEY", "API_x"),
         ]);
         assert!(matches!(load(&vars), Err(ConfigError::Invalid(_))));
     }
@@ -428,37 +447,55 @@ mod tests {
         let mut vars = BASE.to_vec();
         vars.extend([
             ("RM__DATABASE__MAX_CONNECTIONS", "7"),
-            ("RM__MAIL__BASE_URL", "http://mail"),
-            ("RM__MAIL__API_KEY", "1e5"),
+            ("RM__MAIL_NODES__NODE01__BASE_URL", "http://mail"),
+            ("RM__MAIL_NODES__NODE01__API_KEY", "1e5"),
         ]);
         let settings = load(&vars).unwrap();
         assert_eq!(settings.database.max_connections, 7);
-        assert_eq!(settings.mail.unwrap().api_key.expose_secret(), "1e5");
+        assert_eq!(settings.mail_nodes["node01"].api_key.expose_secret(), "1e5");
     }
 
     #[test]
-    fn mail_node_has_a_name_and_a_host() {
-        let mail = |extra: &[(&'static str, &'static str)]| {
+    fn each_mail_node_has_a_name_a_host_and_a_key() {
+        let nodes = |extra: &[(&'static str, &'static str)]| {
             let mut vars = BASE.to_vec();
             vars.extend([
-                ("RM__MAIL__BASE_URL", "http://mail.internal:8080/x"),
-                ("RM__MAIL__API_KEY", "k"),
+                (
+                    "RM__MAIL_NODES__NODE01__BASE_URL",
+                    "http://mail.internal:8080/x",
+                ),
+                ("RM__MAIL_NODES__NODE01__API_KEY", "one"),
             ]);
             vars.extend(extra);
-            load(&vars).map(|settings| settings.mail.unwrap())
+            load(&vars)
         };
-        let default = mail(&[]).unwrap();
-        assert_eq!(default.node_name, "node01");
-        assert_eq!(default.hostname().unwrap(), "mail.internal");
-        let named = mail(&[
-            ("RM__MAIL__NODE_NAME", "node02"),
-            ("RM__MAIL__NODE_HOSTNAME", "mx.example.com"),
+        let one = nodes(&[]).unwrap();
+        let found = one.mail_nodes().unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found["node01"].hostname().unwrap(), "mail.internal");
+        let two = nodes(&[
+            ("RM__MAIL_NODES__NODE02__BASE_URL", "http://10.0.0.2"),
+            ("RM__MAIL_NODES__NODE02__API_KEY", "two"),
+            ("RM__MAIL_NODES__NODE02__HOSTNAME", "mx2.example.com"),
         ])
         .unwrap();
-        assert_eq!(named.node_name, "node02");
-        assert_eq!(named.hostname().unwrap(), "mx.example.com");
-        assert!(mail(&[("RM__MAIL__BASE_URL", "nonsense")]).is_err());
-        assert!(mail(&[("RM__MAIL__NODE_NAME", "")]).is_err());
+        let second = &two.mail_nodes["node02"];
+        assert_eq!(second.hostname().unwrap(), "mx2.example.com");
+        assert_eq!(second.api_key.expose_secret(), "two");
+        for wrong in [
+            // No key, no address, a name that the database refuses, the old way.
+            &[("RM__MAIL_NODES__NODE02__BASE_URL", "http://a")][..],
+            &[("RM__MAIL_NODES__NODE02__API_KEY", "two")],
+            &[("RM__MAIL_NODES__NODE01__BASE_URL", "nonsense")],
+            &[
+                ("RM__MAIL_NODES__NODE-2__BASE_URL", "http://a"),
+                ("RM__MAIL_NODES__NODE-2__API_KEY", "two"),
+            ],
+            &[("RM__MAIL__BASE_URL", "http://a")],
+        ] {
+            assert!(nodes(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(load(&BASE).unwrap().mail_nodes().is_err());
     }
 
     #[test]

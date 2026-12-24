@@ -5014,7 +5014,7 @@ export interface components {
             count: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;

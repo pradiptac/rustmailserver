@@ -6,7 +6,7 @@ use resellermail_mail_engine::{
     AccountAccess, AccountCredential, AccountUses, CredentialKind, MailError,
 };
 use resellermail_mailboxes::Lane;
-use resellermail_provisioning_worker::work;
+use resellermail_provisioning_worker::{Workers, work};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -992,8 +992,10 @@ async fn blocking_does_not_wait_behind_an_import() {
         .await;
     *w.engine.slow.lock().unwrap() = Some(Duration::from_millis(200));
     let running = tokio::spawn(work(
-        w.worker(),
-        w.mailbox_worker(),
+        vec![Workers {
+            domains: w.worker(),
+            mailboxes: w.mailbox_worker(),
+        }],
         Duration::from_millis(50),
     ));
     tokio::time::sleep(Duration::from_millis(300)).await;

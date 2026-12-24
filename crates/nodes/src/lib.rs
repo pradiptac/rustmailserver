@@ -1,13 +1,13 @@
 //! Mail servers: their health and the messages waiting on them.
 //!
-//! The monitoring worker registers the node from its settings and stores the
+//! The monitoring worker registers the nodes from its settings and stores the
 //! result of regular checks. State is never stored; it follows from the latest
 //! checks, so a worker that stopped cannot leave a node looking healthy.
 
 mod health;
 mod queue;
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 pub use health::{CHECK_INTERVAL, Failure, LastCheck, MailNode, Node, NodeState, check, clean_up};
 pub use queue::{DeliveryStatus, Queue, QueueFilter, QueuedMessage, QueuedRecipient};
@@ -36,23 +36,23 @@ pub enum NodeError {
     Data(&'static str),
 }
 
+/// The queue of each node, by the name of the node.
+pub type Queues = BTreeMap<String, Arc<dyn MailQueue>>;
+
 /// What signed-in users can see and do.
 #[derive(Clone)]
 pub struct Nodes {
     db: Db,
-    queue: Arc<dyn MailQueue>,
-    /// Name of the node that `queue` talks to.
-    connected: Arc<str>,
+    queues: Arc<Queues>,
     timeout: Duration,
 }
 
 impl Nodes {
     /// `timeout` limits each call to the mail server.
-    pub fn new(db: Db, queue: Arc<dyn MailQueue>, node_name: &str, timeout: Duration) -> Self {
+    pub fn new(db: Db, queues: Queues, timeout: Duration) -> Self {
         Self {
             db,
-            queue,
-            connected: node_name.into(),
+            queues: Arc::new(queues),
             timeout,
         }
     }

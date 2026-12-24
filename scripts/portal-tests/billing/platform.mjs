@@ -89,8 +89,8 @@ function startPlatform() {
     RM__AUTH__SIGNING_KEY: secrets.signing,
     RM__AUTH__ENCRYPTION_KEYS: secrets.encryption,
     // Nobody is there. Only the mail queue would need it.
-    RM__MAIL__BASE_URL: "http://127.0.0.1:9",
-    RM__MAIL__API_KEY: "none",
+    RM__MAIL_NODES__NODE01__BASE_URL: "http://127.0.0.1:9",
+    RM__MAIL_NODES__NODE01__API_KEY: "none",
     RM__RAZORPAY__WEBHOOK_SECRET: WEBHOOK_SECRET,
   });
   run("worker", ["resellermail-billing-worker"], {

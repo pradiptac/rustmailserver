@@ -219,6 +219,7 @@ fn money_users_and_keys_are_never_for_keys() {
         "billing:manage",
         "plans:manage",
         "wallets:manage",
+        "mail-nodes:manage",
         "mail-queue:manage",
         "branding:manage",
     ];

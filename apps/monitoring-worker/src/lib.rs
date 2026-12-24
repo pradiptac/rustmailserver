@@ -1,4 +1,4 @@
-//! Checks the mail server at regular intervals. A library, so that the
+//! Checks the mail servers at regular intervals. A library, so that the
 //! integration tests can run the loop.
 
 use std::{
@@ -6,10 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+use anyhow::Context;
 use resellermail_mail_engine::MailQueue;
 use resellermail_nodes::{CHECK_INTERVAL, Node, check, clean_up};
 use resellermail_rbac::Db;
-use tokio::time::MissedTickBehavior;
+use tokio::{
+    task::JoinSet,
+    time::{Interval, MissedTickBehavior},
+};
 
 const CLEAN_UP_EVERY: Duration = Duration::from_secs(3600);
 
@@ -29,18 +33,35 @@ impl Default for Pace {
     }
 }
 
-/// Runs until it is dropped. Neither the mail server nor the database can end
-/// it: a check that cannot be stored is lost, and the next one follows.
-pub async fn work(db: Db, queue: Arc<dyn MailQueue>, node: Node, pace: Pace) -> anyhow::Result<()> {
-    let mut ticks = tokio::time::interval(pace.interval);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut cleaned: Option<Instant> = None;
-    loop {
-        ticks.tick().await;
-        if let Err(error) = check(&db, &*queue, &node, pace.timeout).await {
-            tracing::error!(%error, "cannot store the check of the mail server");
-        }
-        if cleaned.is_none_or(|at| at.elapsed() >= CLEAN_UP_EVERY) {
+/// Runs until it is dropped. Neither a mail server nor the database can end it: a
+/// check that cannot be stored is lost, and the next one follows. Each node has a
+/// loop of its own, so that a slow one delays no other.
+pub async fn work(
+    db: Db,
+    nodes: Vec<(Node, Arc<dyn MailQueue>)>,
+    pace: Pace,
+) -> anyhow::Result<()> {
+    let mut loops = JoinSet::new();
+    for (node, queue) in nodes {
+        let db = db.clone();
+        loops.spawn(async move {
+            let mut ticks = ticks(pace.interval);
+            loop {
+                ticks.tick().await;
+                if let Err(error) = check(&db, &*queue, &node, pace.timeout).await {
+                    tracing::error!(node = node.name, %error, "cannot store the check of the mail server");
+                }
+            }
+        });
+    }
+    loops.spawn(async move {
+        let mut ticks = ticks(pace.interval);
+        let mut cleaned: Option<Instant> = None;
+        loop {
+            ticks.tick().await;
+            if cleaned.is_some_and(|at| at.elapsed() < CLEAN_UP_EVERY) {
+                continue;
+            }
             match clean_up(&db).await {
                 Ok(deleted) => {
                     cleaned = Some(Instant::now());
@@ -49,5 +70,17 @@ pub async fn work(db: Db, queue: Arc<dyn MailQueue>, node: Node, pace: Pace) -> 
                 Err(error) => tracing::error!(%error, "cannot delete old checks"),
             }
         }
-    }
+    });
+    // They never end, except by a panic. The process then starts anew.
+    loops
+        .join_next()
+        .await
+        .context("no loop")?
+        .context("a loop failed")
+}
+
+fn ticks(interval: Duration) -> Interval {
+    let mut ticks = tokio::time::interval(interval);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    ticks
 }

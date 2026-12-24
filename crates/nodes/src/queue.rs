@@ -1,6 +1,6 @@
 use resellermail_audit::{Action, Event};
 use resellermail_core::{Client, MailNodeId};
-use resellermail_mail_engine::{self as engine, MailError, QueuedMessageId};
+use resellermail_mail_engine::{self as engine, MailError, MailQueue, QueuedMessageId};
 use resellermail_rbac::{Identity, Permission, Tenant};
 use serde::Serialize;
 use serde_json::json;
@@ -117,14 +117,14 @@ struct Request<'a> {
 }
 
 impl Nodes {
-    /// Writes and commits the audit entry. Everything that reaches the queue
-    /// goes through here first, so nothing happens without an entry.
+    /// Writes and commits the audit entry and returns the queue. There is no other
+    /// way to a queue, so nothing happens without an entry.
     async fn announce(
         &self,
         request: &Request<'_>,
         action: Action,
         detail: serde_json::Value,
-    ) -> Result<(), NodeError> {
+    ) -> Result<&dyn MailQueue, NodeError> {
         let mut tx = self
             .begin(request.actor, Permission::MailQueueManage)
             .await?;
@@ -137,12 +137,10 @@ impl Nodes {
         .fetch_optional(tx.conn())
         .await?
         .ok_or(NodeError::NotFound)?;
-        // A node that was renamed or replaced keeps its row.
-        if *name != *self.connected {
-            return Err(NodeError::Conflict(
-                "The queue of this mail server cannot be reached from here.",
-            ));
-        }
+        // A node that was removed keeps its row.
+        let queue = self.queues.get(&name).ok_or(NodeError::Conflict(
+            "The queue of this mail server cannot be reached from here.",
+        ))?;
         resellermail_audit::record(
             tx.conn(),
             Event {
@@ -156,7 +154,7 @@ impl Nodes {
         )
         .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(&**queue)
     }
 
     pub async fn queue(
@@ -184,9 +182,10 @@ impl Nodes {
         };
         // The address itself is personal data and stays out of the log.
         let detail = json!({"filtered": address.is_some()});
-        self.announce(&request, Action::MailQueueViewed, detail)
+        let queue = self
+            .announce(&request, Action::MailQueueViewed, detail)
             .await?;
-        let page = within(self.timeout, self.queue.queued_messages(address, limit)).await?;
+        let page = within(self.timeout, queue.queued_messages(address, limit)).await?;
         Ok(page.into())
     }
 
@@ -206,9 +205,10 @@ impl Nodes {
             client,
         };
         let detail = json!({"message": message.as_str()});
-        self.announce(&request, Action::MailQueueRetryRequested, detail)
+        let queue = self
+            .announce(&request, Action::MailQueueRetryRequested, detail)
             .await?;
-        let result = within(self.timeout, self.queue.retry_message(&message)).await;
+        let result = within(self.timeout, queue.retry_message(&message)).await;
         self.report(&request, "retry", &message, result).await
     }
 
@@ -228,9 +228,10 @@ impl Nodes {
             client,
         };
         let detail = json!({"message": message.as_str()});
-        self.announce(&request, Action::MailQueueCancelRequested, detail)
+        let queue = self
+            .announce(&request, Action::MailQueueCancelRequested, detail)
             .await?;
-        let result = within(self.timeout, self.queue.cancel_message(&message)).await;
+        let result = within(self.timeout, queue.cancel_message(&message)).await;
         self.report(&request, "cancel", &message, result).await
     }
 

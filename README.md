@@ -36,8 +36,8 @@ Emails of the platform go to a local mailbox at <http://127.0.0.1:8025>, never t
 Create a domain and a mailbox directly on the mail server, without the platform (needs Rust):
 
 ```bash
-export RM__MAIL__BASE_URL=http://127.0.0.1:18080
-export RM__MAIL__API_KEY=$(sed -n 's/^STALWART_API_KEY=//p' .env)
+export RM__MAIL_NODES__NODE01__BASE_URL=http://127.0.0.1:18080
+export RM__MAIL_NODES__NODE01__API_KEY=$(sed -n 's/^STALWART_API_KEY=//p' .env)
 MAILBOX_PASSWORD='choose-a-long-one' cargo run -p resellermail-mail-engine --example provision -- example.test alice
 ```
 

@@ -40,6 +40,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `api-keys:manage` | yes | | yes | yes | | yes | |
 | `branding:manage` | yes | | yes | yes | + | | |
 | `mail-nodes:read` | yes | yes | | | | | |
+| `mail-nodes:manage` | yes | | | | | | |
 | `mail-queue:manage` | yes | | | | | | |
 
 A permission opens a kind of action; scope and rank still limit it. `RESELLER_ADMIN` sees only its own reseller. Mail nodes belong to the platform: their two permissions cannot be given to single persons. Reading the queue needs `mail-queue:manage` too, because it shows who writes to whom. The permissions for mailboxes cover aliases and forwarding addresses.

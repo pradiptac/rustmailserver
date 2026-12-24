@@ -221,7 +221,8 @@ impl Worker {
                  SELECT m.id FROM mail.mailboxes m
                  JOIN mail.domains d ON d.id = m.domain_id
                  JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                 WHERE n.name = $1 AND m.status <> 'deleted' AND m.next_run_at <= now()
+                 WHERE n.name = $1 AND d.moving_since IS NULL
+                   AND m.status <> 'deleted' AND m.next_run_at <= now()
                    AND (m.leased_until IS NULL OR m.leased_until <= now())
                    AND (m.urgent OR NOT $3)
                  ORDER BY m.server_work DESC, m.next_run_at
@@ -550,7 +551,8 @@ impl Worker {
                  SELECT f.id FROM mail.mail_forwarders f
                  JOIN mail.domains d ON d.id = f.domain_id
                  JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                 WHERE n.name = $1 AND f.status <> 'deleted' AND f.next_run_at <= now()
+                 WHERE n.name = $1 AND d.moving_since IS NULL
+                   AND f.status <> 'deleted' AND f.next_run_at <= now()
                    AND (f.leased_until IS NULL OR f.leased_until <= now())
                  ORDER BY f.server_work DESC, f.next_run_at
                  LIMIT 1 FOR UPDATE OF f SKIP LOCKED
@@ -707,7 +709,7 @@ impl Worker {
             r#"WITH due AS (
                    SELECT d.id FROM mail.domains d
                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
-                   WHERE n.name = $1 AND d.status = 'active'
+                   WHERE n.name = $1 AND d.moving_since IS NULL AND d.status = 'active'
                      AND (d.mailboxes_compared_at IS NULL
                           OR d.mailboxes_compared_at <= now() - interval '1 day')
                    ORDER BY d.mailboxes_compared_at NULLS FIRST

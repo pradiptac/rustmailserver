@@ -67,7 +67,7 @@ pub fn redis_client(settings: &Settings) -> anyhow::Result<redis::Client> {
         .map_err(|_| anyhow::anyhow!("redis.url is not a valid Redis URL"))
 }
 
-/// The private CA of the mail node, if one is configured.
+/// The private CA of a mail node, if one is configured.
 pub fn mail_ca(settings: &MailSettings) -> anyhow::Result<Option<Vec<u8>>> {
     settings
         .ca_certificate_path

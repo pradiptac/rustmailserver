@@ -2,13 +2,12 @@ use std::{io::Write, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, contract, router};
-use resellermail_api_common::health::HealthCheck;
 use resellermail_auth::Auth;
 use resellermail_config::Settings;
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
-use resellermail_mail_engine::{MailQueue, StalwartQueue};
-use resellermail_nodes::Nodes;
+use resellermail_mail_engine::StalwartQueue;
+use resellermail_nodes::{Nodes, Queues};
 use resellermail_payments::WebhookSecrets;
 use resellermail_rbac::Db;
 use secrecy::ExposeSecret;
@@ -16,17 +15,16 @@ use secrecy::ExposeSecret;
 /// Well below the time limit of a request, so that a failure is still recorded.
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(15);
 
-struct MailEngineCheck(Arc<dyn MailQueue>);
-
-#[async_trait::async_trait]
-impl HealthCheck for MailEngineCheck {
-    fn name(&self) -> &'static str {
-        "mail_engine"
+/// A mail server that is down does not make the API unready: it only needs one to
+/// show its queue. The monitoring worker watches them.
+fn queues(settings: &Settings) -> anyhow::Result<Queues> {
+    let mut queues = Queues::new();
+    for (name, mail) in settings.mail_nodes()? {
+        let ca = resellermail_runtime::mail_ca(mail)?;
+        let queue = StalwartQueue::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
+        queues.insert(name.clone(), Arc::new(queue));
     }
-    async fn check(&self) -> Result<(), String> {
-        let length = self.0.queue_length().await;
-        length.map(drop).map_err(|e| e.to_string())
-    }
+    Ok(queues)
 }
 
 #[tokio::main]
@@ -86,16 +84,6 @@ fn auth(settings: &Settings) -> anyhow::Result<Auth> {
 }
 
 async fn serve(settings: Settings) -> anyhow::Result<()> {
-    let mail = settings
-        .mail
-        .as_ref()
-        .context("the API needs mail.base_url and mail.api_key")?;
-    let ca = resellermail_runtime::mail_ca(mail)?;
-    let queue: Arc<dyn MailQueue> = Arc::new(StalwartQueue::new(
-        &mail.base_url,
-        mail.api_key.clone(),
-        ca.as_deref(),
-    )?);
     let trusted_proxies = settings
         .http
         .trusted_proxies
@@ -116,16 +104,15 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .context("the API needs auth settings")?;
     let portals = settings.portals()?;
     let auth = Auth::new(Db::new(pool.clone()), auth_settings, portals.clone())?;
-    let nodes = Nodes::new(
-        Db::new(pool.clone()),
-        Arc::clone(&queue),
-        &mail.node_name,
-        QUEUE_TIMEOUT,
-    );
-    let node_host = mail.hostname()?;
+    let nodes = Nodes::new(Db::new(pool.clone()), queues(&settings)?, QUEUE_TIMEOUT);
+    let node_hosts = settings
+        .mail_nodes()?
+        .values()
+        .map(resellermail_config::MailSettings::hostname)
+        .collect::<Result<Vec<_>, _>>()?;
     let own_hosts = || {
         let reserved = settings.dns.reserved_names.split(',');
-        reserved.chain([node_host.as_str()])
+        reserved.chain(node_hosts.iter().map(String::as_str))
     };
     let domains = Domains::new(
         Db::new(pool.clone()),
@@ -134,7 +121,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     );
     let limits = Limits::new(redis.clone())?;
     let mut state = AppState::new(auth, domains, nodes, limits, trusted_proxies, own_hosts())
-        .with_mail_host(mail.node_hostname.as_deref());
+        // Until every domain has a name of its own.
+        .with_mail_host(node_hosts.first().map(String::as_str));
     if settings.razorpay.key_secret.is_some() {
         bail!(
             "razorpay.key_secret is only for the billing worker; this process faces the internet"
@@ -148,7 +136,6 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
     }
 
-    let mut checks = resellermail_runtime::base_checks(pool, redis);
-    checks.push(Box::new(MailEngineCheck(queue)));
+    let checks = resellermail_runtime::base_checks(pool, redis);
     resellermail_runtime::serve(&settings, router(state, checks)).await
 }

@@ -384,8 +384,7 @@ impl World {
         });
         let nodes = Nodes::new(
             Db::new(app.clone()),
-            Arc::clone(&queue) as Arc<dyn MailQueue>,
-            NODE,
+            [(NODE.to_owned(), Arc::clone(&queue) as Arc<dyn MailQueue>)].into(),
             Duration::from_secs(1),
         );
         let internet = Internet::start().await;

@@ -1375,6 +1375,7 @@ const SUPER: &[&str] = &[
     "customers:read",
     "customers:manage",
     "mail-nodes:read",
+    "mail-nodes:manage",
     "mail-queue:manage",
     "domains:read",
     "domains:manage",

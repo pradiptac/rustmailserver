@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use resellermail_mail_engine::{
-    DeliveryStatus, MailError, QueuedMessage, QueuedMessageId, QueuedRecipient,
+    DeliveryStatus, MailError, MailQueue, QueuedMessage, QueuedMessageId, QueuedRecipient,
 };
 use resellermail_monitoring_worker::{Pace, work};
 use resellermail_nodes::{Node, check, clean_up};
@@ -259,8 +259,8 @@ async fn until(w: &World, sql: &'static str) {
 async fn the_worker_survives_a_hanging_mail_server_and_a_failing_database() {
     let w = World::new().await;
     *w.queue.hangs.lock().unwrap() = true;
-    let queue = Arc::clone(&w.queue);
-    let worker = tokio::spawn(work(Db::new(w.app.clone()), queue, node(), FAST));
+    let queue = Arc::clone(&w.queue) as Arc<dyn MailQueue>;
+    let worker = tokio::spawn(work(Db::new(w.app.clone()), vec![(node(), queue)], FAST));
     until(
         &w,
         "SELECT count(*) >= 3 AND bool_and(error = 'unavailable') FROM monitoring.mail_node_checks",
@@ -304,8 +304,8 @@ async fn the_worker_survives_a_database_that_is_not_there() {
         .acquire_timeout(Duration::from_millis(50))
         .connect_lazy("postgres://nobody@127.0.0.1:1/none")
         .unwrap();
-    let queue = Arc::clone(&w.queue);
-    let worker = tokio::spawn(work(Db::new(nowhere), queue, node(), FAST));
+    let queue = Arc::clone(&w.queue) as Arc<dyn MailQueue>;
+    let worker = tokio::spawn(work(Db::new(nowhere), vec![(node(), queue)], FAST));
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!worker.is_finished());
     worker.abort();
@@ -688,4 +688,29 @@ async fn queue_requests_are_limited_per_user() {
     }
     assert_eq!(calls(&w), []);
     w.get(&path).token(&other).send().await.expect(200);
+}
+
+/// The first mail server is there to be used; people look at every further one.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_further_mail_server_waits_for_a_person() {
+    let w = World::new().await;
+    w.check_node().await;
+    let second = Node {
+        name: "second".into(),
+        hostname: "mail2.test".into(),
+    };
+    for _ in 0..2 {
+        check(&Db::new(w.app.clone()), &*w.queue, &second, FAST.timeout)
+            .await
+            .unwrap();
+        let found: Vec<(String, String)> = sqlx::query_as(
+            "SELECT name, status FROM infrastructure.mail_nodes ORDER BY created_at",
+        )
+        .fetch_all(&w.root)
+        .await
+        .unwrap();
+        let expected = [(NODE, "active"), ("second", "new")];
+        assert_eq!(found, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    }
 }

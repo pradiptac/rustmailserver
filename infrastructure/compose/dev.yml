@@ -113,12 +113,12 @@ services:
       <<: [*rust-env, *auth-env, *portals-env]
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
-      RM__MAIL__BASE_URL: http://stalwart:8080
+      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       # Not the provisioning key: that one could reset the password of any
       # mailbox, and this process faces the internet.
       # With the ports 10993 and 10465 instead of 993 and 465.
-      RM__MAIL__NODE_HOSTNAME: mail.localhost
-      RM__MAIL__API_KEY: ${STALWART_QUEUE_KEY:-}
+      RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
+      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_QUEUE_KEY:-}
       # Checks what Razorpay reports. Without it, nothing can be paid online.
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
@@ -135,8 +135,8 @@ services:
     networks: [data, mail-admin, edge]
     environment:
       <<: *rust-env
-      RM__MAIL__BASE_URL: http://stalwart:8080
-      RM__MAIL__API_KEY: ${STALWART_API_KEY:-}
+      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
+      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
@@ -155,9 +155,9 @@ services:
     networks: [data, mail-admin]
     environment:
       <<: *rust-env
-      RM__MAIL__BASE_URL: http://stalwart:8080
-      RM__MAIL__NODE_HOSTNAME: mail.localhost
-      RM__MAIL__API_KEY: ${STALWART_MONITOR_KEY:-}
+      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
+      RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
+      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
   usage-worker:
     <<: *rust
     command: ["resellermail-usage-worker"]

@@ -4,7 +4,7 @@
 //! cargo run -p resellermail-mail-engine --example provision -- example.test alice
 //! ```
 //!
-//! Reads RM__MAIL__BASE_URL, RM__MAIL__API_KEY and MAILBOX_PASSWORD.
+//! Reads RM__MAIL_NODES__NODE01__BASE_URL, RM__MAIL_NODES__NODE01__API_KEY and MAILBOX_PASSWORD.
 #![allow(clippy::print_stdout)]
 
 use anyhow::Context;
@@ -17,8 +17,8 @@ async fn main() -> anyhow::Result<()> {
     let name = args.next().context(usage)?;
     let local_part = args.next().context(usage)?;
     let engine = StalwartEngine::new(
-        &std::env::var("RM__MAIL__BASE_URL")?,
-        std::env::var("RM__MAIL__API_KEY")?.into(),
+        &std::env::var("RM__MAIL_NODES__NODE01__BASE_URL")?,
+        std::env::var("RM__MAIL_NODES__NODE01__API_KEY")?.into(),
         None,
     )?;
 

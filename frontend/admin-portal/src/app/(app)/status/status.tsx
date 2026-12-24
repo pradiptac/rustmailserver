@@ -12,7 +12,6 @@ const COMPONENTS: Record<string, { name: string; purpose: string }> = {
   api: { name: "API", purpose: "Control plane for every portal and worker" },
   postgres: { name: "PostgreSQL", purpose: "Accounts, domains, billing and audit records" },
   redis: { name: "Redis", purpose: "Cache, job coordination and rate limits" },
-  mail_engine: { name: "Mail server", purpose: "Stalwart management API and control-plane key" },
 };
 
 function summary(health: PlatformHealth) {

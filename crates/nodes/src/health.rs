@@ -273,7 +273,11 @@ pub async fn check(
 
     let mut tx = db.begin_system().await?;
     sqlx::query!(
-        "INSERT INTO infrastructure.mail_nodes AS n (id, name, hostname) VALUES ($1, $2, $3)
+        // The first one is there to be used. Every further one waits for a person,
+        // who looks at it first.
+        "INSERT INTO infrastructure.mail_nodes AS n (id, name, hostname, status)
+         SELECT $1, $2, $3, CASE WHEN EXISTS (SELECT FROM infrastructure.mail_nodes)
+                                 THEN 'new' ELSE 'active' END
          ON CONFLICT (name) DO UPDATE SET hostname = excluded.hostname, updated_at = now()
          WHERE n.hostname <> excluded.hostname",
         MailNodeId::new().as_uuid(),

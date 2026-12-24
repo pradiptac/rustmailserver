@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use resellermail_mail_engine::MailError;
-use resellermail_provisioning_worker::work;
+use resellermail_provisioning_worker::{Workers, work};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -547,8 +547,10 @@ async fn suspensions_do_not_wait_behind_slow_claims() {
     .unwrap();
     w.internet.zones.lock().unwrap().slow = Duration::from_secs(2);
     let running = tokio::spawn(work(
-        w.worker(),
-        w.mailbox_worker(),
+        vec![Workers {
+            domains: w.worker(),
+            mailboxes: w.mailbox_worker(),
+        }],
         Duration::from_millis(50),
     ));
     tokio::time::sleep(Duration::from_millis(300)).await;
