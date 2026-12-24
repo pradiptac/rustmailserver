@@ -1,0 +1,199 @@
+# Each alarm: that it comes, and that it stays away. scripts/test-alerts.sh runs this.
+rule_files: [../rules/servers.yml]
+evaluation_interval: 15s
+tests:
+  - name: a mail server is down
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x8 0x20" }
+      - { series: 'up{job="mail_servers",node="node01",instance="node01:8080"}', values: "1x30" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x30" }
+      - { series: 'resellermail_mail_server_up{node="node02"}', values: "1x30" }
+      - { series: 'up{job="mail_servers",node="node02",instance="node02:8080"}', values: "0x30" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "1x30" }
+    alert_rule_test:
+      - { eval_time: 2m45s, alertname: MailServerDown, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: MailServerDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database, node: node01 }
+            exp_annotations:
+              summary: "The mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of the mail server, and at the free disk space of its machine."
+  - name: nobody knows what the platform sees, because its database is down
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x8 stale" }
+      - { series: 'up{job="mail_servers",node="node01",instance="node01:8080"}', values: "1x20 0x20" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x8 stale" }
+      - { series: 'resellermail_mail_server_up{node="node02"}', values: "1x8 stale" }
+      - { series: 'up{job="mail_servers",node="node02",instance="node02:8080"}', values: "1x40" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "1x8 stale" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: MailServerDown, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: MailServerDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_server, hidden_by: mail_database, node: node01 }
+            exp_annotations:
+              summary: "The mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of the mail server, and at the free disk space of its machine."
+  - name: planned maintenance
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x8 0x100" }
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x12 0x100" }
+      - { series: 'up{job="mail_servers",node="node01",instance="node01:8080"}', values: "1x12 0x100" }
+      - { series: 'resellermail_mailboxes_missing{node="node01"}', values: "0x12 3x100" }
+      - { series: 'resellermail_mail_queue_length{node="node01"}', values: "0x4 100+100x100" }
+      - { series: 'resellermail_mail_server_storage_used_ratio{node="node01"}', values: "0.9x100" }
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node01",name="server"}', values: "0x100" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: MailServerDown, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MailServerNotMeasured, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MailboxMissing, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MailQueueGrowing, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MailStorageFilling, exp_alerts: [] }
+      - { eval_time: 20m, alertname: CertificateEnds, exp_alerts: [] }
+  - name: maintenance, and then the platform is down as well
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "0x8 stale" }
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "0x8 stale" }
+      - { series: 'up{job="mail_servers",node="node01",instance="node01:8080"}', values: "0x100" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: MailServerDown, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MailServerNotMeasured, exp_alerts: [] }
+  - name: a mail server gives no figures
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x60" }
+      - { series: 'up{job="mail_servers",node="node01",instance="node01:8080"}', values: "0x60" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: MailServerNotMeasured, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: MailServerNotMeasured
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database, job: mail_servers, node: node01, instance: "node01:8080" }
+            exp_annotations:
+              summary: "The mail server node01 gives no figures, so its charts have a gap."
+              action: "Try its address /metrics/prometheus. After a new password, run scripts/dev-up.sh or scripts/render-monitoring.py."
+      - { eval_time: 11m, alertname: MailServerDown, exp_alerts: [] }
+  - name: password hashes
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_shows_password_hashes{node="node01"}', values: "0x4 1x10" }
+      - { series: 'resellermail_mail_server_shows_password_hashes{node="node02"}', values: "0x14" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: PasswordHashesVisible, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: PasswordHashesVisible
+        exp_alerts:
+          - exp_labels: { severity: urgent, node: node01 }
+            exp_annotations:
+              summary: "The mail server node01 shows password hashes to every key that may read accounts."
+              action: "Start the move worker once. It ends the move that was cut off, and hides them again."
+  - name: a mail queue grows
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_queue_length{node="node01"}', values: "0+5x400" }
+      - { series: 'resellermail_mail_queue_length{node="node02"}', values: "500-1x400" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x400" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "1x400" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: MailQueueGrowing, exp_alerts: [] }
+      - eval_time: 60m
+        alertname: MailQueueGrowing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database, node: node01 }
+            exp_annotations:
+              summary: "Many messages wait on the mail server node01 (905), and they do not get fewer."
+              action: "Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there."
+  - name: a mail queue that stays long
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_queue_length{node="node01"}', values: "2000x400" }
+      - { series: 'resellermail_mail_queue_length{node="node02"}', values: "99x400" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: MailQueueGrowing, exp_alerts: [] }
+      - eval_time: 45m
+        alertname: MailQueueGrowing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database, node: node01 }
+            exp_annotations:
+              summary: "Many messages wait on the mail server node01 (2000), and they do not get fewer."
+              action: "Look at the mail queue in the admin portal. One sender means a stolen mailbox, one receiver a problem there."
+  - name: mailboxes are gone
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mailboxes_missing{node="node01"}', values: "0x4 2x10" }
+      - { series: 'resellermail_mailboxes_missing{node="node02"}', values: "0x14" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x14" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: MailboxMissing, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: MailboxMissing
+        exp_alerts:
+          - exp_labels: { severity: important, node: node01 }
+            exp_annotations:
+              summary: "Mailboxes are gone from the mail server node01 (2)."
+              action: "The log of the provisioning worker names them. Do not create them again before their mail is found."
+  - name: certificates end
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node01",name="server"}', values: "1123200x60" }
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node01",name="customers"}', values: "60x60" }
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node02",name="server"}', values: "1296000x60" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: CertificateEnds, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: CertificateEnds
+        exp_alerts:
+          - exp_labels: { severity: important, node: node01, name: server }
+            exp_annotations:
+              summary: "The certificate of the mail server node01 ends in 13 days, and then mail programs refuse to connect."
+              action: "Renew it, and load it into the mail server with scripts/add-node.sh."
+          - exp_labels: { severity: important, node: node01, name: customers }
+            exp_annotations:
+              summary: "The certificate of the mail server node01 has ended, and then mail programs refuse to connect."
+              action: "Renew it, and load it into the mail server with scripts/add-node.sh."
+  - name: the storage for mailboxes
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_storage_used_ratio{node="node01"}', values: "0.81x60" }
+      - { series: 'resellermail_mail_server_storage_used_ratio{node="node02"}', values: "0.8x60" }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: MailStorageFilling, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: MailStorageFilling
+        exp_alerts:
+          - exp_labels: { severity: important, node: node01 }
+            exp_annotations:
+              summary: "Mailboxes use 81% of the storage of the mail server node01."
+              action: "Move domains to another mail server, or give this one more storage."
+  - name: disks
+    interval: 15s
+    input_series:
+      - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/a",mountpoint="/"}', values: "19x60" }
+      - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/a",mountpoint="/"}', values: "100x60" }
+      - { series: 'node_filesystem_readonly{host="platform",device="/dev/a",mountpoint="/"}', values: "0x60" }
+      - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/a",mountpoint="/data"}', values: "19x60" }
+      - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/a",mountpoint="/data"}', values: "100x60" }
+      - { series: 'node_filesystem_readonly{host="platform",device="/dev/a",mountpoint="/data"}', values: "0x60" }
+      - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/b",mountpoint="/b"}', values: "20x60" }
+      - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/b",mountpoint="/b"}', values: "100x60" }
+      - { series: 'node_filesystem_readonly{host="platform",device="/dev/b",mountpoint="/b"}', values: "0x60" }
+      - { series: 'node_filesystem_avail_bytes{host="platform",device="/dev/c",mountpoint="/cd"}', values: "0x60" }
+      - { series: 'node_filesystem_size_bytes{host="platform",device="/dev/c",mountpoint="/cd"}', values: "100x60" }
+      - { series: 'node_filesystem_readonly{host="platform",device="/dev/c",mountpoint="/cd"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: DiskFilling, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: DiskFilling
+        exp_alerts:
+          - exp_labels: { severity: important, host: platform, device: "/dev/a" }
+            exp_annotations:
+              summary: "A disk of the machine platform (/dev/a) is 81% full."
+              action: "Find what grows (docker system df, the log of a database), and make room or enlarge the disk."

@@ -1,0 +1,206 @@
+# Alarms about our own processes, their databases, money and work.
+#
+# Rules for every file here:
+# - `severity: urgent` calls somebody by email and Telegram at any hour, `important`
+#   sends an email. `summary` says in one plain sentence what is wrong, `action` what to
+#   do first. Never a name of a customer, domain or person.
+# - An alarm that explains others has `causes: <word>`. Alarms that follow from it name
+#   the word in `hidden_by`, several with spaces, and nobody is told about them meanwhile.
+#   The words are in scripts/render-monitoring.py. `node` must be equal in both.
+# - Nothing about a mail server that is new or in maintenance:
+#   `unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0`.
+# - Each rule has a test in ../tests, for the alarm and for silence.
+groups:
+  - name: processes
+    rules:
+      # Always on. The service behind ALERT_WATCHDOG_URL raises the alarm when it stops.
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: none }
+        annotations:
+          summary: The monitoring works.
+          action: Nothing.
+
+      - alert: ApiDown
+        expr: up{job="platform", service="api"} == 0
+        for: 1m
+        labels: { severity: urgent }
+        annotations:
+          summary: The API does not answer, so nobody can use the portals.
+          action: Look at the state and the log of the container api, then start it again.
+
+      - alert: MonitoringWorkerDown
+        expr: up{job="platform", service="monitoring-worker"} == 0
+        for: 2m
+        labels: { severity: urgent, causes: monitoring_worker }
+        annotations:
+          summary: The monitoring worker does not answer, so most problems of mail servers, moves and payments go unseen.
+          action: Look at the state and the log of the container monitoring-worker, then start it again.
+
+      - alert: ProcessDown
+        expr: up{job="platform", service!~"api|monitoring-worker"} == 0
+        for: 2m
+        labels: { severity: important }
+        annotations:
+          summary: "The process {{ $labels.service }} does not answer."
+          action: "Look at the state and the log of the container {{ $labels.service }}, then start it again."
+
+      - alert: MeasuringFails
+        expr: up{job=~"databases|hosts|monitoring|move-worker"} == 0
+        for: 5m
+        labels: { severity: important }
+        annotations:
+          summary: "Nothing is measured at {{ $labels.instance }}, so alarms about it cannot come."
+          action: Look at the state and the log of this container, then start it again.
+
+  - name: databases
+    rules:
+      # The exporter knows it at once. Without it, all processes together do.
+      - alert: DatabaseDown
+        expr: >
+          max(pg_up{database="platform"}) == 0
+          or max(resellermail_component_up{component="postgres"}) == 0
+        for: 1m
+        labels: { severity: urgent, causes: database }
+        annotations:
+          summary: The database of the platform is down. Mail still works, but no portal does.
+          action: Look at the state and the log of the container postgres, and at the free disk space.
+
+      - alert: MailDatabaseDown
+        expr: pg_up{node!=""} == 0 unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 1m
+        labels: { severity: urgent, causes: mail_database }
+        annotations:
+          summary: "The database of the mail server {{ $labels.node }} is down, so its customers have no mail."
+          action: Look at the state and the log of this PostgreSQL, and at the free disk space.
+
+      - alert: RedisDown
+        expr: max(resellermail_component_up{component="redis"}) == 0
+        for: 1m
+        labels: { severity: urgent, causes: redis }
+        annotations:
+          summary: Redis is down, so nobody can sign in to the portals.
+          action: Look at the state and the log of the container redis, then start it again.
+
+      - alert: ComponentUnreachable
+        expr: resellermail_component_up{component!="wallet_ledger"} == 0
+        for: 5m
+        labels: { severity: important, hidden_by: database redis }
+        annotations:
+          summary: "{{ $labels.service }} does not reach {{ $labels.component }}."
+          action: "Compare with the other processes. If only this one is affected, look at its network and start it again."
+
+      - alert: DatabaseLogGrowing
+        expr: pg_wal_size_bytes > on (instance) group_left () (3 * pg_settings_max_wal_size_bytes)
+        for: 15m
+        labels: { severity: important }
+        annotations:
+          summary: "The write-ahead log of the database {{ $labels.database }} grows and can fill the disk."
+          action: See whether the archiving of the log fails (pg_stat_archiver), or a replication slot is no longer used.
+
+  - name: work
+    rules:
+      # The part after `unless`: after an outage of a database the counts stay high for a
+      # while, although all is well again.
+      - alert: JobFails
+        expr: >
+          increase(resellermail_job_failures_total[15m])
+          / on (service, task) group_left () count by (service, task) (resellermail_job_interval_seconds) >= 5
+          unless on () (
+            count(count_over_time(ALERTS{alertname=~"DatabaseDown|RedisDown", alertstate="firing"}[20m])) > 0)
+        labels: { severity: important, hidden_by: database redis }
+        annotations:
+          summary: "The job {{ $labels.task }} of {{ $labels.service }} fails again and again."
+          action: "Read the errors in the log of the container {{ $labels.service }}."
+
+      # Also one that hangs: its process looks healthy.
+      - alert: JobLate
+        expr: >
+          time() - resellermail_job_last_success_timestamp_seconds
+          > 3 * resellermail_job_interval_seconds + 300
+          unless on (service, task) increase(resellermail_job_failures_total[15m]) >= 5
+        for: 1m
+        labels: { severity: important, hidden_by: database redis }
+        annotations:
+          summary: "The job {{ $labels.task }} of {{ $labels.service }} has done nothing for {{ $value | humanizeDuration }}."
+          action: "Read the log of the container {{ $labels.service }}. If it is silent, start the container again."
+
+      - alert: ConditionsUnreadable
+        expr: >
+          resellermail_conditions_collected == 0
+          or absent(resellermail_conditions_collected)
+        for: 5m
+        labels: { severity: important, hidden_by: database monitoring_worker }
+        annotations:
+          summary: "The state of {{ or $labels.part \"the platform\" }} cannot be read, so its alarms cannot come."
+          action: Read the errors in the log of the container monitoring-worker.
+
+      - alert: WorkKeepsFailing
+        expr: >
+          resellermail_work_failing > 0
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        for: 10m
+        labels: { severity: important, hidden_by: mail_server mail_database }
+        annotations:
+          summary: "Work keeps failing{{ with $labels.node }} on {{ . }}{{ end }} ({{ $labels.kind }}: {{ $value }})."
+          action: Read the log of the worker. The rows have last_error and failures in the database.
+
+      - alert: EmailsFailing
+        expr: >
+          resellermail_emails{state="failed"} >= 5
+          or min_over_time(resellermail_emails{state="late"}[10m]) >= 5
+          or min_over_time(resellermail_emails{state="late"}[1h]) >= 1
+        for: 1m
+        labels: { severity: important, hidden_by: database }
+        annotations:
+          summary: "Emails of the platform to its users do not leave ({{ $labels.state }}: {{ $value }}), such as links for passwords."
+          action: Read the log of the container notification-worker, and check the account at the email provider.
+
+      - alert: MoveStuck
+        expr: resellermail_moves_stuck > 0
+        labels: { severity: urgent }
+        annotations:
+          summary: "Domains cannot be used ({{ $value }}), because their move to another mail server does not end."
+          action: "{{ if eq $labels.reason \"no_worker\" }}Start the move worker, it ends the moves by itself.{{ else }}Read the errors in the log of the move worker.{{ end }}"
+
+  - name: money
+    rules:
+      - alert: WalletBooksDiffer
+        expr: resellermail_wallets_differing > 0
+        labels: { severity: urgent }
+        annotations:
+          summary: "Balances of wallets are not the sum of their ledger ({{ $value }})."
+          action: Change nothing by hand. The log of the billing worker names the wallets with both sums.
+
+      - alert: PaymentKeyRefused
+        expr: resellermail_payment_key_refused > 0
+        labels: { severity: important }
+        annotations:
+          summary: Razorpay refuses our key, so nobody can pay online.
+          action: Compare RAZORPAY_KEY_ID and the secret with the dashboard of Razorpay.
+
+      - alert: PaymentNotificationGivenUp
+        expr: resellermail_payment_notifications_given_up > 0
+        labels: { severity: important }
+        annotations:
+          summary: "Payment notifications could not be processed ({{ $value }}). Money may have arrived that is missing here."
+          action: Compare the payments of the last day with the dashboard of Razorpay.
+
+  - name: monitoring
+    rules:
+      # By both ways, because one of them may be the one that fails.
+      - alert: AlarmsNotDelivered
+        expr: increase(alertmanager_notifications_failed_total{integration=~"email|telegram"}[15m]) > 0
+        for: 5m
+        labels: { severity: urgent }
+        annotations:
+          summary: "Alarms cannot be sent by {{ $labels.integration }}."
+          action: "Read the log of the container alertmanager, and check the settings ALERT_{{ $labels.integration | toUpper }}_* in .env."
+
+      - alert: RulesFail
+        expr: increase(prometheus_rule_evaluation_failures_total[15m]) > 0
+        for: 5m
+        labels: { severity: important }
+        annotations:
+          summary: Prometheus cannot evaluate a rule, so an alarm may be missing.
+          action: Read the log of the container prometheus.

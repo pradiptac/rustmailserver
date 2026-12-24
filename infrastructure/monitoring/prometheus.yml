@@ -1,0 +1,55 @@
+# What is measured, every 15 seconds. scripts/render-monitoring.py writes the lists of
+# servers and databases into /etc/generated.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+rule_files: [rules/*.yml]
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: [alertmanager:9093] }]
+
+scrape_config_files: [/etc/generated/mail-servers.yml]
+
+scrape_configs:
+  # Our own processes. `service` is the name in the Compose file.
+  - job_name: platform
+    static_configs:
+      - targets:
+          - api:9000
+          - billing-worker:9000
+          - monitoring-worker:9000
+          - notification-worker:9000
+          - provisioning-worker:9000
+          - usage-worker:9000
+    relabel_configs: &service
+      - { source_labels: [__address__], regex: "([^:]+):.*", target_label: service }
+    metric_relabel_configs: &task
+      # `job` is a word of Prometheus. Ours is the name of a repeated piece of work.
+      - { source_labels: [exported_job], regex: "(.+)", target_label: task }
+      - { regex: exported_job, action: labeldrop }
+
+  # Only runs while domains move, so nobody misses it otherwise.
+  - job_name: move-worker
+    dns_sd_configs: [{ names: [move-worker], type: A, port: 9000 }]
+    relabel_configs: [{ target_label: service, replacement: move-worker }]
+    metric_relabel_configs: *task
+
+  # One PostgreSQL each. `database`: platform, or the name of the mail server.
+  - job_name: databases
+    file_sd_configs: [{ files: [/etc/generated/databases.yml] }]
+    metric_relabel_configs:
+      # Of its own process, and one series for each of several hundred settings.
+      - { source_labels: [__name__], regex: "(go|process|promhttp)_.*", action: drop }
+      - { source_labels: [__name__], regex: "pg_settings_(max_connections|max_wal_size_bytes)", target_label: __tmp_keep, replacement: "yes" }
+      - { source_labels: [__name__, __tmp_keep], regex: "pg_settings_.*;", action: drop }
+
+  # The machines. `host` is their name.
+  - job_name: hosts
+    file_sd_configs: [{ files: [/etc/generated/hosts.yml] }]
+
+  - job_name: monitoring
+    static_configs: [{ targets: [localhost:9090, alertmanager:9093] }]
+    relabel_configs: *service

@@ -2,14 +2,16 @@
 # Starts the development environment. Safe to run again at any time.
 #   --build     rebuild the platform and portal images first
 #   --nodes 2   start a second mail server, now and from now on
+#   --monitoring  start Prometheus, alarms and charts, now and from now on
 # A second environment on the same machine: docs/10-docker-deployment.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-build='' wanted_nodes=''
+build='' wanted_nodes='' monitoring=''
 while (($#)); do
   case "$1" in
     --build) build=yes ;;
+    --monitoring) monitoring=yes ;;
     --nodes) wanted_nodes="${2:-}"; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -47,6 +49,11 @@ setting() { # name default
 DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)" DEV_SUBNET="$(setting DEV_SUBNET 10.213)"
 export DEV_IMAGE_TAG DEV_SUBNET
 
+# Compose reads them from .env, so every script sees the same services.
+profile() { # name
+  add COMPOSE_PROFILES echo "$1"
+  grep -qE "^COMPOSE_PROFILES=(.*,)?$1(,|$)" .env || sed -i "s/^COMPOSE_PROFILES=.*/&,$1/" .env
+}
 nodes=(node01)
 case "$wanted_nodes" in
   '' | 1 | 2) ;;
@@ -64,14 +71,41 @@ if [[ "$wanted_nodes" == 2 || "$has_second" != 0 ]]; then
   add STALWART_NODE02_URL echo http://stalwart2:8080
   add STALWART_NODE02_HOSTNAME echo mail2.localhost
   add MAIL_NAMES_ZONE echo mailzone.test
-  # Compose reads it from .env, so every script sees both servers.
-  add COMPOSE_PROFILES echo node02
+  profile node02
+fi
+if [[ -n "$monitoring" ]] || grep -qE '^COMPOSE_PROFILES=(.*,)?monitoring(,|$)' .env; then
+  monitoring=yes
+  profile monitoring
+  add ALERTS_SECRET secret
+  add METRICS_DB_PASSWORD secret
+  add MAIL_METRICS_DB_PASSWORD secret
+  add GRAFANA_PASSWORD secret
+  add PROMETHEUS_URL echo http://prometheus:9090
+  # In reality a mail server that is not one of ours, see scripts/render-monitoring.py.
+  add ALERT_EMAIL_TO echo alarms@platform.test
+  add ALERT_EMAIL_FROM echo monitoring@platform.test
+  add ALERT_EMAIL_HOST echo mailpit:1025
+  add ALERT_EMAIL_TLS echo none
+  if [[ "${#nodes[@]}" == 2 ]]; then
+    profile monitoring-node02
+    add MAIL2_METRICS_DB_PASSWORD secret
+  fi
 fi
 
 echo "==> Images"
 exists() { docker image inspect "$1" >/dev/null 2>&1; }
 exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
 exists resellermail/webmail:1.25.1 || scripts/build-images.sh webmail
+if [[ -n "$monitoring" ]]; then
+  exists resellermail/monitoring:3.17.0 || scripts/build-images.sh monitoring
+  # Only for looking at charts: all alarms work without it.
+  grafana=docker.io/grafana/grafana:13.4.1
+  if exists "$grafana" || { [[ "$(setting DEV_GRAFANA yes)" == yes ]] && docker pull -q "$grafana"; }; then
+    profile grafana
+  else
+    echo "Grafana cannot be had, so there are no charts. Everything else works."
+  fi
+fi
 if [[ -n "$build" ]] || ! exists "resellermail/platform:$DEV_IMAGE_TAG"; then
   scripts/build-images.sh platform
 fi
@@ -85,7 +119,7 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=7
+mail_setup=8
 incomplete=()
 for node in "${nodes[@]}"; do
   prefix=STALWART
@@ -167,11 +201,27 @@ if ((${#incomplete[@]})); then
   end_recovery
 fi
 
+if [[ -n "$monitoring" ]]; then
+  echo "==> Settings of the monitoring"
+  scripts/render-monitoring.py
+fi
 echo "==> Starting services"
 # `migrate` runs as a dependency of the others. Naming it here would make
 # --wait fail, because that treats every exited container as an error.
 mapfile -t services < <(compose config --services | grep -vx migrate)
 compose up -d --wait --remove-orphans "${services[@]}"
+
+if [[ -n "$monitoring" ]]; then
+  metrics_role() { # service password
+    METRICS_PASSWORD="$(setting "$2" '')" compose exec -T -e METRICS_PASSWORD "$1" \
+      psql -U postgres -q < infrastructure/postgres/monitoring.sql
+  }
+  metrics_role postgres METRICS_DB_PASSWORD
+  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
+  [[ "${#nodes[@]}" == 1 ]] || metrics_role mail-postgres2 MAIL2_METRICS_DB_PASSWORD
+  # They read their settings again. A mistake there is only in their log.
+  compose kill -s HUP prometheus alertmanager
+fi
 
 cat <<EOF
 
@@ -184,6 +234,14 @@ Ready.
   API health       http://$(compose port api 8000)/health/ready
   OpenAPI          http://$(compose port api 8000)/api/v1/openapi.json
 EOF
+if [[ -n "$monitoring" ]]; then
+  cat <<EOF
+  Prometheus       http://$(compose port prometheus 9090)
+  Alarms           http://$(compose port alertmanager 9093)
+EOF
+  grep -qE '^COMPOSE_PROFILES=(.*,)?grafana(,|$)' .env &&
+    echo "  Charts           http://$(compose port grafana 3000)  (admin, GRAFANA_PASSWORD in .env)"
+fi
 
 # Known since the monitoring worker runs. In reality an administrator enters the
 # address and lets the server take domains.

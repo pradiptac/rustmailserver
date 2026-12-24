@@ -1,0 +1,412 @@
+# Each alarm: that it comes, and that it stays away. scripts/test-alerts.sh runs this.
+rule_files: [../rules/platform.yml]
+evaluation_interval: 15s
+tests:
+  - name: the watchdog is always on
+    interval: 15s
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: { severity: none }
+            exp_annotations:
+              summary: "The monitoring works."
+              action: "Nothing."
+  - name: the API is down for longer than a restart
+    interval: 15s
+    input_series:
+      - { series: 'up{job="platform",service="api"}', values: "1x8 0x20" }
+    alert_rule_test:
+      - { eval_time: 2m45s, alertname: ApiDown, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, job: platform, service: api }
+            exp_annotations:
+              summary: "The API does not answer, so nobody can use the portals."
+              action: "Look at the state and the log of the container api, then start it again."
+  - name: the API is started again
+    interval: 15s
+    input_series:
+      - { series: 'up{job="platform",service="api"}', values: "1x8 0x2 1x20" }
+    alert_rule_test:
+      - { eval_time: 2m30s, alertname: ApiDown, exp_alerts: [] }
+      - { eval_time: 4m, alertname: ApiDown, exp_alerts: [] }
+  - name: processes that are down
+    interval: 15s
+    input_series:
+      - { series: 'up{job="platform",service="api"}', values: "1x40" }
+      - { series: 'up{job="platform",service="monitoring-worker"}', values: "0x40" }
+      - { series: 'up{job="platform",service="billing-worker"}', values: "0x40" }
+      - { series: 'up{job="platform",service="usage-worker"}', values: "1x40" }
+      - { series: 'up{job="move-worker",service="move-worker"}', values: "1x40" }
+    alert_rule_test:
+      - { eval_time: 1m30s, alertname: ProcessDown, exp_alerts: [] }
+      - { eval_time: 1m30s, alertname: MonitoringWorkerDown, exp_alerts: [] }
+      - eval_time: 3m
+        alertname: ProcessDown
+        exp_alerts:
+          - exp_labels: { severity: important, job: platform, service: billing-worker }
+            exp_annotations:
+              summary: "The process billing-worker does not answer."
+              action: "Look at the state and the log of the container billing-worker, then start it again."
+      - eval_time: 3m
+        alertname: MonitoringWorkerDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: monitoring_worker, job: platform, service: monitoring-worker }
+            exp_annotations:
+              summary: "The monitoring worker does not answer, so most problems of mail servers, moves and payments go unseen."
+              action: "Look at the state and the log of the container monitoring-worker, then start it again."
+      - { eval_time: 3m, alertname: ApiDown, exp_alerts: [] }
+  - name: a move worker that has ended is no alarm
+    interval: 15s
+    input_series:
+      - { series: 'up{job="move-worker",service="move-worker"}', values: "1x8 stale" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: ProcessDown, exp_alerts: [] }
+      - { eval_time: 20m, alertname: MeasuringFails, exp_alerts: [] }
+  - name: an exporter is down
+    interval: 15s
+    input_series:
+      - { series: 'up{job="databases",instance="postgres-exporter:9187",database="platform"}', values: "0x60" }
+      - { series: 'up{job="hosts",instance="node-exporter:9100",host="platform"}', values: "1x60" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: MeasuringFails, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: MeasuringFails
+        exp_alerts:
+          - exp_labels: { severity: important, job: databases, instance: "postgres-exporter:9187", database: platform }
+            exp_annotations:
+              summary: "Nothing is measured at postgres-exporter:9187, so alarms about it cannot come."
+              action: "Look at the state and the log of this container, then start it again."
+  - name: the database of the platform is down
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="platform"}', values: "1x8 0x20" }
+      - { series: 'pg_up{database="node01",node="node01"}', values: "1x30" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x30" }
+    alert_rule_test:
+      - { eval_time: 2m45s, alertname: DatabaseDown, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: database }
+            exp_annotations:
+              summary: "The database of the platform is down. Mail still works, but no portal does."
+              action: "Look at the state and the log of the container postgres, and at the free disk space."
+      - { eval_time: 4m, alertname: MailDatabaseDown, exp_alerts: [] }
+  - name: the database is down, and its exporter as well
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "0x30" }
+      - { series: 'resellermail_component_up{service="usage-worker",component="postgres"}', values: "0x30" }
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: database }
+            exp_annotations:
+              summary: "The database of the platform is down. Mail still works, but no portal does."
+              action: "Look at the state and the log of the container postgres, and at the free disk space."
+  - name: one process does not reach the database
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="platform"}', values: "1x60" }
+      - { series: 'resellermail_component_up{service="api",component="postgres"}', values: "1x60" }
+      - { series: 'resellermail_component_up{service="usage-worker",component="postgres"}', values: "0x60" }
+      - { series: 'resellermail_component_up{service="api",component="redis"}', values: "1x60" }
+      - { series: 'resellermail_component_up{service="billing-worker",component="wallet_ledger"}', values: "0x60" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: ComponentUnreachable, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: ComponentUnreachable
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database redis, service: usage-worker, component: postgres }
+            exp_annotations:
+              summary: "usage-worker does not reach postgres."
+              action: "Compare with the other processes. If only this one is affected, look at its network and start it again."
+      - { eval_time: 10m, alertname: DatabaseDown, exp_alerts: [] }
+      - { eval_time: 10m, alertname: RedisDown, exp_alerts: [] }
+  - name: the database of a mail server is down
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="node01",node="node01"}', values: "0x30" }
+      - { series: 'pg_up{database="node02",node="node02"}', values: "0x30" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x30" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "0x30" }
+    alert_rule_test:
+      - { eval_time: 45s, alertname: MailDatabaseDown, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: MailDatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: mail_database, database: node01, node: node01 }
+            exp_annotations:
+              summary: "The database of the mail server node01 is down, so its customers have no mail."
+              action: "Look at the state and the log of this PostgreSQL, and at the free disk space."
+  - name: Redis is down
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_component_up{service="api",component="redis"}', values: "1x8 0x20" }
+      - { series: 'resellermail_component_up{service="usage-worker",component="redis"}', values: "1x8 0x20" }
+    alert_rule_test:
+      - { eval_time: 2m45s, alertname: RedisDown, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: RedisDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: redis }
+            exp_annotations:
+              summary: "Redis is down, so nobody can sign in to the portals."
+              action: "Look at the state and the log of the container redis, then start it again."
+  - name: the log of a database grows
+    interval: 15s
+    input_series:
+      - { series: 'pg_wal_size_bytes{instance="a",database="platform"}', values: "3000x200" }
+      - { series: 'pg_settings_max_wal_size_bytes{instance="a",database="platform"}', values: "1000x200" }
+      - { series: 'pg_wal_size_bytes{instance="b",database="node01",node="node01"}', values: "3001x200" }
+      - { series: 'pg_settings_max_wal_size_bytes{instance="b",database="node01",node="node01"}', values: "1000x200" }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: DatabaseLogGrowing, exp_alerts: [] }
+      - eval_time: 16m
+        alertname: DatabaseLogGrowing
+        exp_alerts:
+          - exp_labels: { severity: important, instance: b, database: node01, node: node01 }
+            exp_annotations:
+              summary: "The write-ahead log of the database node01 grows and can fill the disk."
+              action: "See whether the archiving of the log fails (pg_stat_archiver), or a replication slot is no longer used."
+  - name: a job fails, and another one only sometimes
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x4 1+1x40" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "10x50" }
+      - { series: 'resellermail_job_last_success_timestamp_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "0x50" }
+      - { series: 'resellermail_job_failures_total{service="provisioning-worker",task="domains"}', values: "0x4 1x40" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="1"}', values: "10x50" }
+      - { series: 'resellermail_job_last_success_timestamp_seconds{service="provisioning-worker",task="domains",lane="1"}', values: "0+15x50" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: JobFails, exp_alerts: [] }
+      - eval_time: 5m
+        alertname: JobFails
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database redis, service: usage-worker, task: domain_list }
+            exp_annotations:
+              summary: "The job domain_list of usage-worker fails again and again."
+              action: "Read the errors in the log of the container usage-worker."
+      - { eval_time: 10m, alertname: JobLate, exp_alerts: [] }
+  - name: eight loops of one job fail once in an outage
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_job_failures_total{service="provisioning-worker",task="domains"}', values: "0x4 8x40" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="1"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="2"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="3"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="4"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="5"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="6"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="7"}', values: "10x50" }
+      - { series: 'resellermail_job_interval_seconds{service="provisioning-worker",task="domains",lane="8"}', values: "10x50" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: JobFails, exp_alerts: [] }
+  - name: jobs that failed because the database was down
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{database="platform"}', values: "1x4 0x20 1x100" }
+      - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x4 1+1x19 20x100" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "10x130" }
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DatabaseDown
+        exp_alerts:
+          - exp_labels: { severity: urgent, causes: database }
+            exp_annotations:
+              summary: "The database of the platform is down. Mail still works, but no portal does."
+              action: "Look at the state and the log of the container postgres, and at the free disk space."
+      - { eval_time: 8m, alertname: DatabaseDown, exp_alerts: [] }
+      - { eval_time: 8m, alertname: JobFails, exp_alerts: [] }
+      - { eval_time: 15m, alertname: JobFails, exp_alerts: [] }
+      - { eval_time: 30m, alertname: JobFails, exp_alerts: [] }
+  - name: a job hangs
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_job_last_success_timestamp_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "0x60" }
+      - { series: 'resellermail_job_last_success_timestamp_seconds{service="usage-worker",task="domain_list",lane="2"}', values: "0+15x60" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "10x60" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="2"}', values: "10x60" }
+      - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x60" }
+      - { series: 'resellermail_job_last_success_timestamp_seconds{service="billing-worker",task="vouchers",lane="1"}', values: "0x60" }
+      - { series: 'resellermail_job_interval_seconds{service="billing-worker",task="vouchers",lane="1"}', values: "3600x60" }
+    alert_rule_test:
+      - { eval_time: 5m30s, alertname: JobLate, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: JobLate
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database redis, service: usage-worker, task: domain_list, lane: "1" }
+            exp_annotations:
+              summary: "The job domain_list of usage-worker has done nothing for 7m 0s."
+              action: "Read the log of the container usage-worker. If it is silent, start the container again."
+  - name: states that cannot be read
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_conditions_collected{service="monitoring-worker",part="billing"}', values: "0x40" }
+      - { series: 'resellermail_conditions_collected{service="monitoring-worker",part="moves"}', values: "1x40" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: ConditionsUnreadable, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: ConditionsUnreadable
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database monitoring_worker, service: monitoring-worker, part: billing }
+            exp_annotations:
+              summary: "The state of billing cannot be read, so its alarms cannot come."
+              action: "Read the errors in the log of the container monitoring-worker."
+  - name: states that nobody reads at all
+    interval: 15s
+    alert_rule_test:
+      - { eval_time: 4m, alertname: ConditionsUnreadable, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: ConditionsUnreadable
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database monitoring_worker }
+            exp_annotations:
+              summary: "The state of the platform cannot be read, so its alarms cannot come."
+              action: "Read the errors in the log of the container monitoring-worker."
+  - name: work that keeps failing
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_work_failing{kind="mailbox",node="node01"}', values: "2x60" }
+      - { series: 'resellermail_work_failing{kind="mailbox",node="node02"}', values: "2x60" }
+      - { series: 'resellermail_work_failing{kind="refund",node=""}', values: "1x60" }
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "1x60" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "0x60" }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: WorkKeepsFailing, exp_alerts: [] }
+      - eval_time: 11m
+        alertname: WorkKeepsFailing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database, kind: mailbox, node: node01 }
+            exp_annotations:
+              summary: "Work keeps failing on node01 (mailbox: 2)."
+              action: "Read the log of the worker. The rows have last_error and failures in the database."
+          - exp_labels: { severity: important, hidden_by: mail_server mail_database, kind: refund }
+            exp_annotations:
+              summary: "Work keeps failing (refund: 1)."
+              action: "Read the log of the worker. The rows have last_error and failures in the database."
+  - name: many emails do not leave
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_emails{state="failed"}', values: "5x60" }
+      - { series: 'resellermail_emails{state="late"}', values: "0x4 5x60" }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EmailsFailing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database, state: failed }
+            exp_annotations:
+              summary: "Emails of the platform to its users do not leave (failed: 5), such as links for passwords."
+              action: "Read the log of the container notification-worker, and check the account at the email provider."
+      - eval_time: 13m
+        alertname: EmailsFailing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database, state: failed }
+            exp_annotations:
+              summary: "Emails of the platform to its users do not leave (failed: 5), such as links for passwords."
+              action: "Read the log of the container notification-worker, and check the account at the email provider."
+          - exp_labels: { severity: important, hidden_by: database, state: late }
+            exp_annotations:
+              summary: "Emails of the platform to its users do not leave (late: 5), such as links for passwords."
+              action: "Read the log of the container notification-worker, and check the account at the email provider."
+  - name: a few emails do not leave
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_emails{state="failed"}', values: "4x300" }
+      - { series: 'resellermail_emails{state="late"}', values: "0x4 1x300" }
+    alert_rule_test:
+      - { eval_time: 30m, alertname: EmailsFailing, exp_alerts: [] }
+      - eval_time: 70m
+        alertname: EmailsFailing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database, state: late }
+            exp_annotations:
+              summary: "Emails of the platform to its users do not leave (late: 1), such as links for passwords."
+              action: "Read the log of the container notification-worker, and check the account at the email provider."
+  - name: moves that do not end
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_moves_stuck{reason="no_worker"}', values: "0x4 2x10" }
+      - { series: 'resellermail_moves_stuck{reason="fails"}', values: "0x4 1x10" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: MoveStuck, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: MoveStuck
+        exp_alerts:
+          - exp_labels: { severity: urgent, reason: no_worker }
+            exp_annotations:
+              summary: "Domains cannot be used (2), because their move to another mail server does not end."
+              action: "Start the move worker, it ends the moves by itself."
+          - exp_labels: { severity: urgent, reason: fails }
+            exp_annotations:
+              summary: "Domains cannot be used (1), because their move to another mail server does not end."
+              action: "Read the errors in the log of the move worker."
+  - name: money
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_wallets_differing', values: "0x4 1x10" }
+      - { series: 'resellermail_payment_key_refused', values: "0x4 1x10" }
+      - { series: 'resellermail_payment_notifications_given_up', values: "0x4 3x10" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: WalletBooksDiffer, exp_alerts: [] }
+      - { eval_time: 1m, alertname: PaymentKeyRefused, exp_alerts: [] }
+      - { eval_time: 1m, alertname: PaymentNotificationGivenUp, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: WalletBooksDiffer
+        exp_alerts:
+          - exp_labels: { severity: urgent }
+            exp_annotations:
+              summary: "Balances of wallets are not the sum of their ledger (1)."
+              action: "Change nothing by hand. The log of the billing worker names the wallets with both sums."
+      - eval_time: 2m
+        alertname: PaymentKeyRefused
+        exp_alerts:
+          - exp_labels: { severity: important }
+            exp_annotations:
+              summary: "Razorpay refuses our key, so nobody can pay online."
+              action: "Compare RAZORPAY_KEY_ID and the secret with the dashboard of Razorpay."
+      - eval_time: 2m
+        alertname: PaymentNotificationGivenUp
+        exp_alerts:
+          - exp_labels: { severity: important }
+            exp_annotations:
+              summary: "Payment notifications could not be processed (3). Money may have arrived that is missing here."
+              action: "Compare the payments of the last day with the dashboard of Razorpay."
+  - name: alarms that do not arrive
+    interval: 15s
+    input_series:
+      - { series: 'alertmanager_notifications_failed_total{integration="telegram",reason="other"}', values: "0x8 1+1x40" }
+      - { series: 'alertmanager_notifications_failed_total{integration="webhook",reason="other"}', values: "0+1x50" }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: AlarmsNotDelivered, exp_alerts: [] }
+      - eval_time: 9m
+        alertname: AlarmsNotDelivered
+        exp_alerts:
+          - exp_labels: { severity: urgent, integration: telegram, reason: other }
+            exp_annotations:
+              summary: "Alarms cannot be sent by telegram."
+              action: "Read the log of the container alertmanager, and check the settings ALERT_TELEGRAM_* in .env."
+  - name: alarms that arrive
+    interval: 15s
+    input_series:
+      - { series: 'alertmanager_notifications_failed_total{integration="email",reason="other"}', values: "3x50" }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: AlarmsNotDelivered, exp_alerts: [] }
+  - name: a rule that cannot be evaluated
+    interval: 15s
+    input_series:
+      - { series: 'prometheus_rule_evaluation_failures_total{rule_group="a"}', values: "0x4 1+1x40" }
+      - { series: 'prometheus_rule_evaluation_failures_total{rule_group="b"}', values: "0x50" }
+    alert_rule_test:
+      - { eval_time: 3m, alertname: RulesFail, exp_alerts: [] }
+      - eval_time: 8m
+        alertname: RulesFail
+        exp_alerts:
+          - exp_labels: { severity: important, rule_group: a }
+            exp_annotations:
+              summary: "Prometheus cannot evaluate a rule, so an alarm may be missing."
+              action: "Read the log of the container prometheus."

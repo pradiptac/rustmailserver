@@ -127,6 +127,14 @@ for name in "$@"; do
   # shellcheck disable=SC2086 # several words
   stalwart "$name" bans ${MAIL_TRUSTED:-}
   stalwart "$name" webmail
+  # Prometheus signs in with it and can do nothing else.
+  variable="$(prefix "$name")_METRICS_PASSWORD"
+  password="$(sed -n "s/^$variable=//p" .env)"
+  if [[ -z "$password" ]]; then
+    password="$(openssl rand -hex 24)"
+    store .env <<<"$variable=$password"
+  fi
+  STALWART_METRICS_PASSWORD="$password" stalwart "$name" metrics
 done
 
 # Each server knows all others, so the ones that exist change as well.
