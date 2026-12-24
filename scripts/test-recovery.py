@@ -634,7 +634,10 @@ def a_lock_is_not_opened_from_outside():
                        ("backup_of_node01", f"SELECT infrastructure.report_backup('{says}', NULL)")):
         subprocess.run([*COMPOSE, "exec", "-T", "backup-node02", "bash", "-c", tell, "tell", user, call],
                        capture_output=True)
-        expect(f"what waits after a lie of {user}", sql(needed), locked)
+        expect(f"node01 waits after a lie of {user}", "node01" in sql(needed), True)
+    # About itself it was believed, until it tells the truth again.
+    compose("exec", "-T", "backup-node02", "backup.sh", "report")
+    expect("what waits", sql(needed), locked)
     ok("the backup container of one mail server cannot say anything about another one")
 
 
