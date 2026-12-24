@@ -12,7 +12,9 @@ const FILE: &str = "domains";
 /// Always in the same order, so that the file changes only with its content.
 fn list(mut domains: Vec<(String, String)>) -> String {
     domains.sort();
-    let lines = domains.iter().map(|(name, node)| format!("{name} {node}\n"));
+    let lines = domains
+        .iter()
+        .map(|(name, node)| format!("{name} {node}\n"));
     lines.collect()
 }
 

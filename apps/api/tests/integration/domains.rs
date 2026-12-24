@@ -1140,20 +1140,20 @@ async fn the_webmail_learns_the_server_of_each_domain() {
     // It moved.
     sqlx::query(
         "INSERT INTO infrastructure.mail_nodes (id, name, hostname)
-         VALUES (gen_random_uuid(), 'node-b', 'b.test')",
+         VALUES (gen_random_uuid(), 'nodeb', 'b.test')",
     )
     .execute(&w.root)
     .await
     .unwrap();
     sqlx::query(
         "UPDATE mail.domains SET mail_node_id =
-             (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node-b')
+             (SELECT id FROM infrastructure.mail_nodes WHERE name = 'nodeb')
          WHERE name = 'example.com'",
     )
     .execute(&w.root)
     .await
     .unwrap();
-    assert_eq!(known().await, [("example.com".into(), "node-b".into())]);
+    assert_eq!(known().await, [("example.com".into(), "nodeb".into())]);
     delete(&w, &token, &id).await.expect(204);
     assert_eq!(known().await, []);
 }

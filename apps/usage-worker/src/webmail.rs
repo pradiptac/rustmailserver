@@ -467,7 +467,10 @@ mod tests {
         {
             let server = &config["jmapServers"][index];
             // Where Bulwark renews tokens.
-            assert_eq!(server["oauth"], json!({"issuerUrl": "http://stalwart:8080"}));
+            assert_eq!(
+                server["oauth"],
+                json!({"issuerUrl": "http://stalwart:8080"})
+            );
             assert_eq!(server["url"], origin);
             assert_eq!(server["internalUrl"], "http://stalwart:8080");
             assert_eq!(
