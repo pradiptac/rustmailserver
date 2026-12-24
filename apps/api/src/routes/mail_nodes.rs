@@ -1,14 +1,14 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::MailNodeId;
-use resellermail_nodes::{MailNode, Queue, QueueFilter};
+use resellermail_nodes::{MailNode, NodeChange, NodeStatus, Queue, QueueFilter};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     app::AppState,
     error::Result,
-    extract::{Caller, ClientInfo, Id, Params, QueuedId, SignedIn, page_request},
+    extract::{Body, Caller, ClientInfo, Id, Params, QueuedId, SignedIn, page_request, present},
     limits,
 };
 
@@ -39,6 +39,88 @@ pub async fn get(
 ) -> Result<ApiResponse<MailNode>> {
     let data = state.nodes.get(&actor, MailNodeId::from_uuid(id)).await?;
     Ok(ApiResponse { data })
+}
+
+/// Absent fields stay as they are, `null` empties one.
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeMailNode {
+    /// 1 to 100 characters.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    region: Option<Option<String>>,
+    /// In production only a public address.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    ipv4: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    ipv6: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i32>, minimum = 0)]
+    max_domains: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i32>, minimum = 0)]
+    max_mailboxes: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>, minimum = 1)]
+    storage_bytes: Option<Option<i64>>,
+    /// `new` to `active`, and between `active`, `maintenance` and `draining` one
+    /// step at a time.
+    status: Option<NodeStatus>,
+}
+
+/// Describe a mail server, set its limits, or change what it is used for.
+#[utoipa::path(patch, path = "/api/v1/mail-nodes/{id}", tag = "mail nodes",
+    params(("id" = Uuid, Path)), request_body = ChangeMailNode, security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<MailNode>), (status = 400, body = ApiError),
+              (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError), (status = 429, body = ApiError),
+              (status = 503, body = ApiError)))]
+pub async fn change(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<ChangeMailNode>,
+) -> Result<ApiResponse<MailNode>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAIL_NODE, &who).await?;
+    let change = NodeChange {
+        region: body.region,
+        ipv4: body.ipv4,
+        ipv6: body.ipv6,
+        max_domains: body.max_domains,
+        max_mailboxes: body.max_mailboxes,
+        storage_bytes: body.storage_bytes,
+        status: body.status,
+    };
+    let id = MailNodeId::from_uuid(id);
+    let data = state.nodes.change(&actor, id, change, &client).await?;
+    Ok(ApiResponse { data })
+}
+
+/// Remove a mail server for good. Its history stays.
+///
+/// Only a server that is `draining` or `new`, without domains and unfinished moves,
+/// and whose latest check is recent and found an empty mail queue. The name cannot
+/// be used again.
+#[utoipa::path(delete, path = "/api/v1/mail-nodes/{id}", tag = "mail nodes",
+    params(("id" = Uuid, Path)), security(("access_token" = [])),
+    responses((status = 204), (status = 401, body = ApiError), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 429, body = ApiError), (status = 503, body = ApiError)))]
+pub async fn remove(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+) -> Result<StatusCode> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAIL_NODE, &who).await?;
+    let id = MailNodeId::from_uuid(id);
+    state.nodes.remove(&actor, id, &client).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, IntoParams)]

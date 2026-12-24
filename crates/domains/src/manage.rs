@@ -1,8 +1,8 @@
-use resellermail_audit::Action;
+use resellermail_audit::{Action, Event};
 use resellermail_core::{Client, DomainId, Page, PageRequest};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{RecordPurpose, RecordState};
-use resellermail_rbac::{Identity, Permission, ScopedTx, TenantKind};
+use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant, TenantKind};
 use resellermail_tenants::{SuspensionReason, resolve_customer, resolve_reseller};
 use secrecy::ExposeSecret;
 use serde_json::json;
@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    CLAIM_DAYS, Domain, DomainDetail, DomainError, DomainStatus, Domains, Entry, Record,
+    CLAIM_DAYS, Domain, DomainDetail, DomainError, DomainStatus, Domains, Entry, NO_SERVER, Record,
     name::normalize, parse_purpose,
 };
 
@@ -48,6 +48,7 @@ struct Row {
     created_at: OffsetDateTime,
     verified_at: Option<OffsetDateTime>,
     mail_node_id: Option<Uuid>,
+    wanted_node_id: Option<Uuid>,
     last_error: Option<String>,
     sending_since: Option<OffsetDateTime>,
     unknown_mailboxes: i32,
@@ -56,6 +57,11 @@ struct Row {
 impl Row {
     fn into_domain(self, platform: bool) -> Result<Domain, DomainError> {
         let status = DomainStatus::parse(&self.state)?;
+        let being_prepared = status == DomainStatus::Pending
+            && !self.name_taken
+            && self.last_error.as_deref() == Some(NO_SERVER);
+        // Only a claim that waits for its owner ends.
+        let ends = status == DomainStatus::Pending && !self.name_taken && !being_prepared;
         let expires = self.created_at + time::Duration::days(CLAIM_DAYS.into());
         Ok(Domain {
             id: self.id,
@@ -65,6 +71,7 @@ impl Row {
             name: self.name,
             status,
             name_taken: self.name_taken,
+            being_prepared,
             suspension_reason: self
                 .suspension_reason
                 .as_deref()
@@ -73,8 +80,9 @@ impl Row {
             dns_ok: self.dns_ok,
             created_at: self.created_at,
             verified_at: self.verified_at,
-            expires_at: (status == DomainStatus::Pending && !self.name_taken).then_some(expires),
+            expires_at: ends.then_some(expires),
             mail_node: self.mail_node_id.filter(|_| platform),
+            wanted_mail_node: self.wanted_node_id.filter(|_| platform),
             last_error: self.last_error.filter(|_| platform),
             sending_since: self.sending_since,
             unknown_mailboxes: platform.then_some(self.unknown_mailboxes),
@@ -93,7 +101,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
                        AND coalesce(r.failing_since > now() - interval '24 hours', true))
                    FROM mail.domain_dns_records r
                    WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-                  d.created_at, d.verified_at, d.mail_node_id, d.last_error,
+                  d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
@@ -160,7 +168,7 @@ async fn select(
                            AND coalesce(r.failing_since > now() - interval '24 hours', true))
                        FROM mail.domain_dns_records r
                        WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-                      d.created_at, d.verified_at, d.mail_node_id, d.last_error,
+                      d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
@@ -216,7 +224,7 @@ async fn select(
                     AND coalesce(r.failing_since > now() - interval '24 hours', true))
                 FROM mail.domain_dns_records r
                 WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,
-               d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.last_error,
+               d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
@@ -504,6 +512,61 @@ impl Domains {
         let detail = json!({"name": before.domain.name});
         self.finish(tx, actor, &before, client, Action::DomainRestored, detail)
             .await
+    }
+
+    /// Chooses the mail server before the domain is on one, or leaves the choice
+    /// to the platform. A server without room, or that is not in use, is passed
+    /// over later.
+    pub async fn choose_mail_node(
+        &self,
+        actor: &Identity,
+        id: DomainId,
+        node: Option<Uuid>,
+        client: &Client,
+    ) -> Result<DomainDetail, DomainError> {
+        let mut tx = self.begin(actor, Permission::MailNodesManage).await?;
+        let (before, _) = target(&mut tx, id).await?;
+        if before.domain.mail_node.is_some() {
+            return Err(DomainError::Conflict(
+                "This domain is on a mail server already. Plan a move to another one instead.",
+            ));
+        }
+        let name = match node {
+            Some(node) => Some(
+                sqlx::query_scalar!(
+                    "SELECT name FROM infrastructure.mail_nodes
+                     WHERE id = $1 AND status <> 'removed'",
+                    node
+                )
+                .fetch_optional(tx.conn())
+                .await?
+                .ok_or(DomainError::Invalid {
+                    field: "mail_node",
+                    message: "This mail server does not exist.",
+                })?,
+            ),
+            None => None,
+        };
+        sqlx::query!(
+            "UPDATE mail.domains SET wanted_node_id = $2, next_run_at = now() WHERE id = $1",
+            id.as_uuid(),
+            node
+        )
+        .execute(tx.conn())
+        .await?;
+        // Of the platform: the customer must not learn about servers.
+        let event = Event {
+            action: Action::DomainMailNodeChosen,
+            actor: Some(actor.user_id),
+            resource: ("domain", id.as_uuid()),
+            tenant: Tenant::Platform,
+            client: Some(client),
+            detail: json!({"name": before.domain.name, "mail_node": name}),
+        };
+        resellermail_audit::record(tx.conn(), event).await?;
+        let domain = find(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(domain)
     }
 
     async fn finish(

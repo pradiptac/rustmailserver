@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_nodes\n             SET region = $2, ipv4 = $3::text::inet, ipv6 = $4::text::inet, max_domains = $5,\n                 max_mailboxes = $6, storage_bytes = $7, status = $8, updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe542541cc32fbce27a7b519e1b58d41848fb2c77d9082df7ba17743e0ba9a78"
+}

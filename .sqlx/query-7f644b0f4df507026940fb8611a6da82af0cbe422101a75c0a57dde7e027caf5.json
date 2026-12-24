@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                    SELECT f.id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id!\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    WHERE f.id = $1\n                    ",
+  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, f.next_run_at\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "customer_id",
         "type_info": "Uuid",
         "origin": {
@@ -26,13 +37,13 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "address!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "domain",
         "type_info": "Text",
         "origin": {
@@ -43,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "local_part",
         "type_info": "Text",
         "origin": {
@@ -54,7 +65,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "destinations",
         "type_info": "TextArray",
         "origin": {
@@ -65,20 +76,20 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "deleting!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "refused!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
-        "name": "domain_engine_id!",
+        "ordinal": 9,
+        "name": "domain_engine_id?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -88,7 +99,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "engine_id",
         "type_info": "Text",
         "origin": {
@@ -99,7 +110,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "on_server",
         "type_info": "Bool",
         "origin": {
@@ -110,7 +121,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "revision",
         "type_info": "Int8",
         "origin": {
@@ -121,7 +132,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "failures",
         "type_info": "Int2",
         "origin": {
@@ -132,7 +143,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "next_run_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -145,10 +156,12 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
+      false,
       false,
       false,
       null,
@@ -165,5 +178,5 @@
       false
     ]
   },
-  "hash": "e8860728b5454375eeb162ab0cb205122a6a37f5fd865b549c9cdb2b4ea72034"
+  "hash": "7f644b0f4df507026940fb8611a6da82af0cbe422101a75c0a57dde7e027caf5"
 }

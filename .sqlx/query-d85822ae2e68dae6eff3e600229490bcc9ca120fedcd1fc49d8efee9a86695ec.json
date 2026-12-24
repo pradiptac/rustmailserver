@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id FROM mail.domains d\n             JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n             WHERE d.id = $1 AND n.name = $2 AND d.engine_id IS NOT DISTINCT FROM $3\n             FOR SHARE OF d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d85822ae2e68dae6eff3e600229490bcc9ca120fedcd1fc49d8efee9a86695ec"
+}

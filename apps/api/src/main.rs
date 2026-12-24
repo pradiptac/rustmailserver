@@ -3,7 +3,7 @@ use std::{io::Write, sync::Arc, time::Duration};
 use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, contract, router};
 use resellermail_auth::Auth;
-use resellermail_config::Settings;
+use resellermail_config::{Environment, Settings};
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::StalwartQueue;
@@ -104,7 +104,10 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .context("the API needs auth settings")?;
     let portals = settings.portals()?;
     let auth = Auth::new(Db::new(pool.clone()), auth_settings, portals.clone())?;
-    let nodes = Nodes::new(Db::new(pool.clone()), queues(&settings)?, QUEUE_TIMEOUT);
+    let mut nodes = Nodes::new(Db::new(pool.clone()), queues(&settings)?, QUEUE_TIMEOUT);
+    if settings.environment == Environment::Production {
+        nodes = nodes.with_public_addresses_only();
+    }
     let node_hosts = settings
         .mail_nodes()?
         .values()

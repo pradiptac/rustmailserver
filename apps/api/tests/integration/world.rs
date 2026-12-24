@@ -54,6 +54,20 @@ pub const WEBMAIL: &str = "https://webmail.brands.test";
 pub const BRANDS: &str = "brands.test";
 const TEMPLATE: &str = "resellermail_platform";
 
+/// Databases of tests that are over. The next test removes them, because all of
+/// them together would fill the memory of the test server.
+static FINISHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Database(String);
+
+impl Drop for Database {
+    fn drop(&mut self) {
+        if let Ok(mut finished) = FINISHED.lock() {
+            finished.push(std::mem::take(&mut self.0));
+        }
+    }
+}
+
 /// Name of the mail node that the API of the tests is connected to.
 pub const NODE: &str = "node01";
 
@@ -269,6 +283,8 @@ pub struct World {
     pub signing_key: Vec<u8>,
     /// Address of this test's client. Random, so tests do not share limits.
     pub ip: IpAddr,
+    /// Last, so that the connections above are closed first.
+    _database: Database,
 }
 
 /// One tenant tree: a master, two resellers under it and their customers.
@@ -347,6 +363,15 @@ impl World {
         let admin = env("TEST_ADMIN_DATABASE_URL");
         let name = format!("test_{}", Uuid::new_v4().simple());
         let mut connection = sqlx::PgConnection::connect(&admin).await.unwrap();
+        let finished = std::mem::take(&mut *FINISHED.lock().unwrap());
+        for old in finished {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE {old} WITH (FORCE)"
+            )))
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        }
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "CREATE DATABASE {name} TEMPLATE {TEMPLATE}"
         )))
@@ -417,6 +442,7 @@ impl World {
             app,
             signing_key,
             ip: random_ip(),
+            _database: Database(name),
         }
     }
 
@@ -441,6 +467,7 @@ impl World {
             "confirm",
             "branding",
             "subdomain",
+            "mail-node",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")
@@ -507,8 +534,16 @@ impl World {
     }
 
     pub fn mailbox_worker(&self) -> resellermail_mailboxes::Worker {
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, NODE)
+        self.mailbox_worker_on(NODE, &self.engine)
+    }
+
+    pub fn mailbox_worker_on(
+        &self,
+        node: &str,
+        engine: &Arc<FakeEngine>,
+    ) -> resellermail_mailboxes::Worker {
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        resellermail_mailboxes::Worker::new(self.auth.db().clone(), engine, node)
     }
 
     pub fn billing_worker(&self) -> resellermail_billing::work::Worker {
@@ -558,13 +593,22 @@ impl World {
 
     /// Waits so long for the DKIM keys and the name of a new domain.
     pub fn patient_worker(&self, keys_at_most: Duration) -> Worker {
+        self.build_worker(NODE, &self.engine, keys_at_most)
+    }
+
+    /// The worker of one mail server.
+    pub fn worker_on(&self, node: &str, engine: &Arc<FakeEngine>) -> Worker {
+        self.build_worker(node, engine, Duration::from_millis(50))
+    }
+
+    fn build_worker(&self, node: &str, engine: &Arc<FakeEngine>, keys_at_most: Duration) -> Worker {
         let resolver = self.resolver();
         let pace = Pace {
             keys_every: Duration::from_millis(5),
             keys_at_most,
         };
-        let engine = Arc::clone(&self.engine) as Arc<dyn MailEngine>;
-        Worker::new(self.auth.db().clone(), engine, resolver, NODE, pace)
+        let engine = Arc::clone(engine) as Arc<dyn MailEngine>;
+        Worker::new(self.auth.db().clone(), engine, resolver, node, pace)
     }
 
     /// Lets the provisioning worker do everything that is due now.

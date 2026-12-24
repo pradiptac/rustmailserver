@@ -80,6 +80,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(domains::check))
         .routes(routes!(domains::suspend))
         .routes(routes!(domains::restore))
+        .routes(routes!(domains::choose_mail_node))
         .routes(routes!(domains::cloudflare_preview))
         .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(mailboxes::list, mailboxes::create))
@@ -129,7 +130,11 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(api_keys::revoke))
         .routes(routes!(mail_names::list))
         .routes(routes!(mail_nodes::list))
-        .routes(routes!(mail_nodes::get))
+        .routes(routes!(
+            mail_nodes::get,
+            mail_nodes::change,
+            mail_nodes::remove
+        ))
         .routes(routes!(mail_nodes::queue))
         .routes(routes!(mail_nodes::retry))
         .routes(routes!(mail_nodes::cancel))

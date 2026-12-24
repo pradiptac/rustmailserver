@@ -4,16 +4,16 @@ use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_dns::{ExpectedRecord, Finding, RecordPurpose, RecordState, Resolver};
 use resellermail_mail_engine::{
-    CreateDomainRequest, DnsRecord, EngineDomainId, MailEngine, MailError,
+    CreateDomainRequest, DnsRecord, DomainRef, EngineDomainId, MailEngine, MailError,
 };
-use resellermail_nodes::Failure;
+use resellermail_nodes::{Failure, choose_node};
 use resellermail_rbac::{Db, SystemTx, Tenant};
 use serde_json::json;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::{
-    CLAIM_DAYS, DomainError,
+    CLAIM_DAYS, DomainError, NO_SERVER,
     names::{Permanent, SPF, mx_of, permanent, spf_of},
     parse_purpose,
 };
@@ -24,6 +24,8 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 /// Another worker takes over a domain after this time. Longer than any step.
 const LEASE_SECONDS: f64 = 120.0;
 const STEP_TIMEOUT: Duration = Duration::from_secs(90);
+/// The longest wait for a mail server with room.
+const SERVER_WAIT: Duration = Duration::from_secs(300);
 /// Ed25519 and RSA, which the mail server generates after the domain.
 const DKIM_KEYS: usize = 2;
 /// Collects no reports and asks nobody to refuse mail: a stricter policy is
@@ -70,7 +72,10 @@ struct Claimed {
     /// None: a call to the mail server was not confirmed.
     engine_enabled: Option<bool>,
     failures: i16,
-    node: Uuid,
+    /// None: not on any mail server yet.
+    mail_node_id: Option<Uuid>,
+    /// Proven, but no mail server had room.
+    waits: bool,
     /// To notice a request that arrives during the work.
     next_run_at: time::OffsetDateTime,
     seconds: f64,
@@ -85,6 +90,10 @@ enum StepError {
     Mail(#[from] MailError),
     #[error("the mail server has no DKIM keys yet")]
     Keys,
+    #[error("no mail server has room")]
+    NoServer,
+    #[error("the domain is on another mail server now")]
+    Moved,
     #[error("no result in time")]
     Timeout,
     #[error(transparent)]
@@ -102,6 +111,8 @@ impl StepError {
         match self {
             Self::Mail(error) => Failure::from(error).as_str(),
             Self::Keys => "keys_missing",
+            Self::NoServer => NO_SERVER,
+            Self::Moved => "moved",
             Self::Timeout => "timeout",
             Self::Domain(_) => "internal",
         }
@@ -169,7 +180,11 @@ impl Worker {
                     StepError::Mail(error) => error.is_retryable(),
                     error => matches!(error, StepError::Timeout),
                 };
-                let longest = if blocking && outage { MINUTE } else { HOUR };
+                let longest = match error {
+                    StepError::NoServer => SERVER_WAIT,
+                    _ if blocking && outage => MINUTE,
+                    _ => HOUR,
+                };
                 let next = Duration::from_secs(10 << exponent).min(longest);
                 tracing::warn!(domain_id = %domain.id, status = domain.status, %error,
                     failures = domain.failures + 1, "domain step failed");
@@ -196,7 +211,8 @@ impl Worker {
             FROM due, node WHERE d.id = due.id
             RETURNING d.id, d.customer_id, d.name, d.status,
                 d.suspension_reason IS NOT NULL AS "suspended!", d.engine_id, d.engine_enabled,
-                d.failures, d.name_taken, node.id AS node, d.next_run_at,
+                d.failures, d.name_taken, d.mail_node_id, d.next_run_at,
+                d.last_error IS NOT DISTINCT FROM $5 AS "waits!",
                 extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
                     AS "seconds!",
                 d.created_at < now() - make_interval(days => $3) AS "expired!",
@@ -205,12 +221,31 @@ impl Worker {
             &*self.node,
             LEASE_SECONDS,
             CLAIM_DAYS,
-            self.claims
+            self.claims,
+            NO_SERVER
         )
         .fetch_optional(tx.conn())
         .await?;
         tx.commit().await?;
         Ok(claimed)
+    }
+
+    /// Locks the domain if it is still where the work happened. Mail servers use
+    /// the same numbers, so after a move a late result would describe something
+    /// else. To be called first in every transaction that stores a result.
+    async fn still_here(tx: &mut SystemTx, domain: &Claimed) -> Result<bool, sqlx::Error> {
+        let found = sqlx::query_scalar!(
+            "SELECT id FROM mail.domains
+             WHERE id = $1 AND ($2::uuid IS NULL OR mail_node_id = $2)
+               AND ($3::text IS NULL OR engine_id = $3)
+             FOR NO KEY UPDATE",
+            domain.id,
+            domain.mail_node_id,
+            domain.engine_id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        Ok(found.is_some())
     }
 
     /// A request that came in meanwhile keeps its time.
@@ -221,6 +256,10 @@ impl Worker {
         error: Option<&str>,
     ) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            tracing::warn!(domain_id = %domain.id, "a result arrived after the domain had moved");
+            return Ok(());
+        }
         sqlx::query!(
             "UPDATE mail.domains SET
                  leased_until = NULL,
@@ -242,8 +281,11 @@ impl Worker {
     /// Returns when to come back.
     async fn step(&self, domain: &Claimed) -> Result<Duration, StepError> {
         match domain.status.as_str() {
-            // A proven claim waits for a decision of the platform, not its owner.
-            "pending" if domain.expired && !domain.name_taken => self.expire(domain).await,
+            // A proven claim waits for the platform, not its owner.
+            "pending" if domain.expired && !domain.name_taken && !domain.waits => {
+                self.expire(domain).await
+            }
+            "pending" if domain.waits && !domain.customer_active => Err(StepError::NoServer),
             // Restoring the customer does not wake the domain; an hour is short
             // enough, and its owner can ask for a check.
             "pending" | "verified" if !domain.customer_active => Ok(HOUR),
@@ -278,8 +320,11 @@ impl Worker {
     }
 
     /// Keeps the row as history.
-    async fn end(&self, domain: &Claimed, from: &str, action: Action) -> Result<(), sqlx::Error> {
+    async fn end(&self, domain: &Claimed, from: &str, action: Action) -> Result<(), StepError> {
         let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
         let ended = sqlx::query!(
             "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
              WHERE id = $1 AND status = $2",
@@ -298,19 +343,38 @@ impl Worker {
             .await?;
             Self::record(&mut tx, domain, action).await?;
         }
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn prove(&self, domain: &Claimed) -> Result<Duration, StepError> {
         let states = self.check_records(domain).await?;
         if states != [RecordState::Verified] {
             let gone = [RecordState::Missing, RecordState::Incorrect];
-            if domain.name_taken && states.iter().any(|state| gone.contains(state)) {
+            let gone = states.iter().any(|state| gone.contains(state));
+            if domain.name_taken && gone {
                 self.set_name_taken(domain, false).await?;
+            }
+            if domain.waits && !gone {
+                return Err(StepError::NoServer);
             }
             return Ok(next_check(&states, domain.seconds));
         }
         let mut tx = self.db.begin_system().await?;
+        let claim = sqlx::query!(
+            "SELECT wanted_node_id FROM mail.domains WHERE id = $1 AND status = 'pending'
+             FOR NO KEY UPDATE",
+            domain.id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some(claim) = claim else {
+            // Deleted in the meantime.
+            return Ok(Duration::ZERO);
+        };
+        let node = choose_node(&mut tx, domain.customer_id, claim.wanted_node_id)
+            .await?
+            .ok_or(StepError::NoServer)?;
         // The unique index decides between customers who prove the same name at
         // the same moment.
         let result = sqlx::query!(
@@ -318,18 +382,16 @@ impl Worker {
              SET status = 'verified', verified_at = now(), mail_node_id = $2, name_taken = false
              WHERE id = $1 AND status = 'pending'",
             domain.id,
-            domain.node
+            node
         )
         .execute(tx.conn())
         .await;
         match result {
-            Ok(done) if done.rows_affected() > 0 => {
+            Ok(_) => {
                 Self::record(&mut tx, domain, Action::DomainVerified).await?;
                 tx.commit().await?;
-                tracing::info!(domain_id = %domain.id, "domain verified");
+                tracing::info!(domain_id = %domain.id, mail_node_id = %node, "domain verified");
             }
-            // Deleted in the meantime.
-            Ok(_) => {}
             Err(error)
                 if error
                     .as_database_error()
@@ -388,6 +450,9 @@ impl Worker {
             tokio::time::sleep(self.pace.keys_every).await;
         }
         let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
         let active = sqlx::query!(
             "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true
              WHERE id = $1 AND status = 'verified'",
@@ -443,7 +508,11 @@ impl Worker {
         let enabled = !domain.suspended;
         // From here on the state is unknown until the server confirms it.
         self.set_engine_enabled(domain, None).await?;
-        self.engine.set_domain_enabled(id, enabled).await?;
+        let own = DomainRef {
+            id: id.clone(),
+            owner_ref: domain.id,
+        };
+        self.engine.set_domain_enabled(&own, enabled).await?;
         self.set_engine_enabled(domain, Some(enabled)).await?;
         tracing::info!(domain_id = %domain.id, enabled, "domain switched on the mail server");
         Ok(())
@@ -453,8 +522,11 @@ impl Worker {
         &self,
         domain: &Claimed,
         enabled: Option<bool>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<(), StepError> {
         let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
         sqlx::query!(
             "UPDATE mail.domains SET engine_enabled = $2 WHERE id = $1",
             domain.id,
@@ -462,7 +534,8 @@ impl Worker {
         )
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn remove(&self, domain: &Claimed) -> Result<Duration, StepError> {
@@ -515,6 +588,9 @@ impl Worker {
             (a.purpose.as_str(), &a.name).cmp(&(b.purpose.as_str(), &b.name))
         });
         let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
         for (expected, finding) in &findings {
             store(&mut tx, domain.id, expected, finding).await?;
         }

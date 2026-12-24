@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n                 AND (NOT $5 OR (d.state = 'active' AND EXISTS (\n                     SELECT 1 FROM mail.domain_dns_records r\n                     WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                       AND (r.state IS DISTINCT FROM 'verified'\n                            OR r.failing_since <= now() - interval '24 hours'))))\n               ORDER BY d.id DESC LIMIT $4",
+  "query": "SELECT d.id, d.customer_id, d.name, d.state AS \"state!\", d.name_taken,\n                      d.suspension_reason,\n                      (SELECT bool_and(r.state IS NOT DISTINCT FROM 'verified'\n                           AND coalesce(r.failing_since > now() - interval '24 hours', true))\n                       FROM mail.domain_dns_records r\n                       WHERE r.domain_id = d.id AND r.purpose <> 'ownership') AS dns_ok,\n                      d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,\n                  d.sending_since, d.unknown_mailboxes AS \"unknown_mailboxes!\",\n                  (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS \"customer_name!\",\n                  (SELECT count(*) FROM mail.mailboxes m\n                   WHERE m.domain_id = d.id AND m.status <> 'deleted') AS \"mailboxes!\"\n               FROM mail.domains d\n               WHERE d.status <> 'deleted' AND ($1::text IS NULL OR d.state = $1)\n                 AND ($2::text IS NULL OR strpos(d.name, lower($2)) > 0)\n                 AND ($3::uuid IS NULL OR d.id < $3)\n                 AND (NOT $5 OR (d.state = 'active' AND EXISTS (\n                     SELECT 1 FROM mail.domain_dns_records r\n                     WHERE r.domain_id = d.id AND r.purpose <> 'ownership'\n                       AND (r.state IS DISTINCT FROM 'verified'\n                            OR r.failing_since <= now() - interval '24 hours'))))\n               ORDER BY d.id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -110,6 +110,17 @@
       },
       {
         "ordinal": 10,
+        "name": "wanted_node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "wanted_node_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "sending_since",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "unknown_mailboxes!",
         "type_info": "Int4",
         "origin": {
@@ -142,13 +153,13 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "mailboxes!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -176,10 +187,11 @@
       true,
       true,
       true,
+      true,
       false,
       null,
       null
     ]
   },
-  "hash": "fbaab5c87dbf0be46f3969c7a39cb8dee2a12930e5a04b3247b0f3e9ae1fabd4"
+  "hash": "0ecb7c52676667acf396d4b680cf674a6f91d0c3e51dd851ca4f791a46886d13"
 }

@@ -147,7 +147,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 ## Infrastructure, monitoring, audit
 
-- `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status (only `active` so far). No address and no key; those stay in the settings. The monitoring worker registers the node. Phase 8 adds the other fields of blueprint section 11; `mail_node_credentials` then stores a *reference* to a secret, never the secret.
+- `infrastructure.mail_nodes` (Phase 3, `0007_mail_nodes.sql`): unique name, host name for people, status. How to reach it and its keys stay in the settings. The monitoring worker registers the node. Phase 8 (`0017_several_mail_nodes.sql`) adds region, public addresses for DNS, limits and the statuses `new`, `active`, `maintenance`, `draining` and `removed`; the row of a removed node stays.
+- `infrastructure.mail_node_usage` (Phase 8, `0018_mail_node_usage.sql`): a view with the domains, mailboxes and used storage of each node, whether one more domain fits (`has_room`), its load relative to its limits, and whether its last three checks failed. Domains on their way to a node by a move count for `has_room` already.
 - `infrastructure.mail_names` (Phase 8, `0019_mail_names.sql`): one row per entry in our own DNS zone: what must be there (`value`, empty while it is being removed), what Cloudflare has confirmed (`published_value`, empty while an answer is missing), and what public DNS shows. `works_since` says since when customers can rely on it.
 - `infrastructure.mail_zone` (Phase 8): one row with the zone, the last run, the last error and the lease of the worker. Both tables are for the platform only.
 - `mail.uses_permanent_name(domain, zone)` answers whether MX and SPF of the owner use the permanent name, from the stored checks.
