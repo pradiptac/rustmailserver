@@ -53,6 +53,8 @@ function FigureChart({ figure, look, times }: { figure: Figure; look: Look | und
         max={percent ? 100 : undefined}
         format={percent ? (value) => `${amount(value)}%` : amount}
         latest="now"
+        // A mail server begins to count something when it happens for the first time.
+        empty={figure.unit.endsWith("_per_hour") ? "There was none in this time, or nothing was measured." : undefined}
       />
     </div>
   );

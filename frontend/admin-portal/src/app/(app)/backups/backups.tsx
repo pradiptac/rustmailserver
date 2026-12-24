@@ -16,7 +16,7 @@ const KIND = Object.keys(KINDS) as BackupKind[];
 const RESULT = Object.keys(RESULTS) as BackupResult[];
 
 const moment = (time: string | null | undefined) =>
-  time ? <>{dateTime(time)} <span className="text-base-content/75">({ago(time)})</span></> : null;
+  time ? <>{dateTime(time)}<span className="block text-sm text-base-content/75">{ago(time)}</span></> : null;
 
 function ServerCard({ server }: { server: BackupServer }) {
   const problems = problemsOf(server);
@@ -49,7 +49,7 @@ function ServerCard({ server }: { server: BackupServer }) {
           files
             ? ["Can be brought back", "As it was at each copy"]
             : ["Can be brought back", server.oldest_restorable && server.newest_restorable && `To any moment from ${dateTime(server.oldest_restorable)} until ${dateTime(server.newest_restorable)}`],
-          !files && ["Last test restore", tested ? <>{moment(tested.finished_at)} {tested.result === "failed" && "failed"}</> : "None yet"],
+          !files && ["Last test restore", tested ? <>{tested.result === "failed" && "Failed: "}{moment(tested.finished_at)}</> : "None yet"],
           !files && ["Log files that wait for the storage", server.log_files_waiting == null ? null : number(server.log_files_waiting)],
           !files && ["Used in the storage", server.stored_bytes == null ? null : bytes(server.stored_bytes)],
         ]} />

@@ -753,7 +753,7 @@ async function watched() {
   await chart.getByText("not measured").waitFor({ state: "detached" });
   await page.getByRole("slider", { name: "Processor in use" }).hover();
   await page.getByRole("slider", { name: "Processor in use" }).getByText(/^[\d.]+%$/).waitFor();
-  assert.equal(await content.getByText("Nothing was measured in this time.").count(), 1);
+  assert.equal(await content.getByText("There was none in this time, or nothing was measured.").count(), 1);
   assert.equal(await content.getByText("This could not be read just now.").count(), 1);
   await page.locator("summary", { hasText: "Waiting mail" }).click();
   const table = page.getByRole("region", { name: "Waiting mail, table" });
