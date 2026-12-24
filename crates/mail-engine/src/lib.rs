@@ -7,6 +7,10 @@
 //! [`MailQueue`] covers the messages waiting for delivery. It is separate
 //! because it uses other, narrower keys.
 //!
+//! [`Mover`] carries a domain from one server to another; [`StalwartMovers`]
+//! implements it with keys that are far more powerful than those of the other
+//! two. Only the moving process may have them.
+//!
 //! This crate knows nothing about resellers, customers or billing. Callers
 //! must check ownership before they call it.
 
@@ -14,11 +18,15 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod mover;
+mod moving;
 mod queue;
 mod stalwart;
 
 pub use dns::DnsRecord;
 pub use engine::*;
 pub use error::MailError;
+pub use mover::*;
+pub use moving::{MoveNode, StalwartMovers};
 pub use queue::*;
 pub use stalwart::StalwartEngine;
