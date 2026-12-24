@@ -253,7 +253,7 @@ impl StalwartMover {
         let domain = self.job.source_domain.0.clone();
         let revealed = self
             .source
-            .reveal(&self.tag, move |client| async move {
+            .reveal(&self.keys.tag, move |client| async move {
                 signing_keys(&client, &domain).await
             })
             .await?;

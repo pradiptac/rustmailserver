@@ -6,13 +6,22 @@ use secrecy::SecretString;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{Node, StalwartMover};
 use crate::{MailError, client::JmapClient};
 
-/// Begins the description of every key that is made here, and of no other.
-const DESCRIPTION: &str = "ResellerMail move ";
+/// Begins the description of every key that is made for a move, and of no other.
+const MOVE: &str = "ResellerMail move ";
+/// The same for lost mail. A move worker that starts destroys the other ones only.
+const LOST_MAIL: &str = "ResellerMail lost mail ";
+
+fn is_ours(description: &str) -> bool {
+    [MOVE, LOST_MAIL]
+        .iter()
+        .any(|start| description.starts_with(start))
+}
 
 /// How long a key works, and when it is replaced before its end: no method of a
 /// mover takes longer than that.
@@ -29,6 +38,10 @@ pub(super) enum Purpose {
     Reveal,
     /// The redirection, and what waits in the queue.
     Route,
+    /// Reads messages in the copy of a server from the backup.
+    Look,
+    /// Reads messages and adds more. Cannot change or delete any.
+    Add,
 }
 
 const READ: &[&str] = &[
@@ -122,13 +135,33 @@ const ROUTE: &[&str] = &[
     "sysQueuedMessageQuery",
 ];
 
+const LOOK: &[&str] = &[
+    "authenticate",
+    "impersonate",
+    "unlimitedRequests",
+    "jmapMailboxGet",
+    "jmapEmailGet",
+    "jmapEmailQuery",
+    "jmapBlobGet",
+];
+
+/// Besides [`LOOK`].
+const ADD: &[&str] = &[
+    "unlimitedUploads",
+    "jmapMailboxCreate",
+    "jmapEmailImport",
+    "sysAccountSettingsGet",
+];
+
 impl Purpose {
-    fn permissions(self) -> BTreeMap<&'static str, bool> {
+    pub fn permissions(self) -> BTreeMap<&'static str, bool> {
         let lists: &[&[&str]] = match self {
             Self::Read => &[READ],
             Self::Write => &[READ, WRITE],
             Self::Reveal => &[REVEAL],
             Self::Route => &[ROUTE],
+            Self::Look => &[LOOK],
+            Self::Add => &[LOOK, ADD],
         };
         let names = lists.iter().copied().flatten();
         names.map(|name| (*name, true)).collect()
@@ -186,7 +219,7 @@ impl Node {
         let ours = keys
             .list
             .iter()
-            .filter(|key| key.description.starts_with(DESCRIPTION) && which(key));
+            .filter(|key| is_ours(&key.description) && which(key));
         let ids: Vec<&str> = ours.map(|key| key.id.as_str()).collect();
         if ids.is_empty() {
             return Ok(());
@@ -202,8 +235,15 @@ impl Node {
         }
     }
 
-    pub(super) async fn destroy_all_keys(&self) -> Result<(), MailError> {
-        self.destroy_keys(|_| true).await
+    pub(super) async fn destroy_move_keys(&self) -> Result<(), MailError> {
+        self.destroy_keys(|key| key.description.starts_with(MOVE))
+            .await
+    }
+
+    /// Those of a search for lost mail that was killed.
+    pub(super) async fn destroy_lost_mail_keys(&self) -> Result<(), MailError> {
+        self.destroy_keys(|key| key.description.starts_with(LOST_MAIL))
+            .await
     }
 
     pub(super) async fn destroy_key(&self, description: &str) -> Result<(), MailError> {
@@ -223,7 +263,7 @@ impl Node {
         let mut restrictions = keys
             .list
             .iter()
-            .filter(|key| !key.description.starts_with(DESCRIPTION))
+            .filter(|key| !is_ours(&key.description))
             .map(|key| match &key.allowed_ips {
                 Value::Null => json!({}),
                 some => some.clone(),
@@ -234,7 +274,11 @@ impl Node {
                 "the account for moves has permanent keys with different addresses".into(),
             ));
         }
-        let description = format!("{DESCRIPTION}{tag} {}", Uuid::new_v4().simple());
+        let start = match purpose {
+            Purpose::Look | Purpose::Add => LOST_MAIL,
+            _ => MOVE,
+        };
+        let description = format!("{start}{tag} {}", Uuid::new_v4().simple());
         let expires_at = OffsetDateTime::now_utc() + LIFETIME;
         let until = expires_at
             .replace_nanosecond(0)
@@ -288,8 +332,22 @@ impl Node {
     }
 }
 
-impl StalwartMover {
-    pub(super) async fn client(
+/// The short-lived keys of one job.
+pub(super) struct ShortKeys {
+    /// In the names of all of them.
+    pub tag: String,
+    keys: Mutex<Vec<ShortKey>>,
+}
+
+impl ShortKeys {
+    pub fn new() -> Self {
+        Self {
+            tag: Uuid::new_v4().simple().to_string(),
+            keys: Mutex::default(),
+        }
+    }
+
+    pub async fn client(
         &self,
         node: &Node,
         purpose: Purpose,
@@ -311,6 +369,28 @@ impl StalwartMover {
         Ok(client)
     }
 
+    pub async fn end(&self, nodes: [&Node; 2]) -> Result<(), MailError> {
+        self.keys.lock().await.clear();
+        // By the tag: a key also exists if the answer to its creation was lost.
+        let ours = [MOVE, LOST_MAIL].map(|start| format!("{start}{} ", self.tag));
+        let mut result = Ok(());
+        for node in nodes {
+            let which = |key: &RawKey| ours.iter().any(|start| key.description.starts_with(start));
+            result = result.and(node.destroy_keys(which).await);
+        }
+        result
+    }
+}
+
+impl StalwartMover {
+    pub(super) async fn client(
+        &self,
+        node: &Node,
+        purpose: Purpose,
+    ) -> Result<Arc<JmapClient>, MailError> {
+        self.keys.client(node, purpose).await
+    }
+
     /// Two names in the settings for one server would make the source its own
     /// target, and the end of the move would delete everything.
     pub(super) async fn check_servers_differ(&self) -> Result<(), MailError> {
@@ -319,7 +399,7 @@ impl StalwartMover {
             return Err(same());
         }
         self.client(&self.source, Purpose::Read).await?;
-        let keys = self.keys.lock().await;
+        let keys = self.keys.keys.lock().await;
         for key in keys.iter() {
             if self.target.has_key(&key.description).await? {
                 return Err(same());
@@ -329,12 +409,6 @@ impl StalwartMover {
     }
 
     pub(super) async fn end_keys(&self) -> Result<(), MailError> {
-        self.keys.lock().await.clear();
-        // By the tag: a key also exists if the answer to its creation was lost.
-        let ours = format!("{DESCRIPTION}{} ", self.tag);
-        let which = |key: &RawKey| key.description.starts_with(&ours);
-        let source = self.source.destroy_keys(which).await;
-        let target = self.target.destroy_keys(which).await;
-        source.and(target)
+        self.keys.end([&self.source, &self.target]).await
     }
 }
