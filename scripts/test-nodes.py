@@ -206,7 +206,7 @@ def move_keys():
         except urllib.error.HTTPError as error:
             code = error.code
         expect(f"{key} from elsewhere", code, 403)
-        expect(f"{key} works", "list" in manage("node01", key, "x:Domain/get", {"ids": []}), True)
+        expect(f"{key} works", "list" in manage("node01", key, "x:Account/get", {"ids": []}), True)
     ok("the keys of the move worker work from its network only")
 
 
