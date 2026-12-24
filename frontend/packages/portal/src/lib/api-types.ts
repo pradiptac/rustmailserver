@@ -3989,7 +3989,7 @@ export interface components {
             started_at: string;
             /**
              * Format: int64
-             * @description What it added to the storage.
+             * @description What the storage held for this server afterwards. Of `files`, the size of the copy.
              */
             stored_bytes?: number | null;
         };
@@ -5048,7 +5048,7 @@ export interface components {
                 started_at: string;
                 /**
                  * Format: int64
-                 * @description What it added to the storage.
+                 * @description What the storage held for this server afterwards. Of `files`, the size of the copy.
                  */
                 stored_bytes?: number | null;
             }[];
