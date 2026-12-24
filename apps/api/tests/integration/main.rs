@@ -6,6 +6,7 @@
 
 mod abuse;
 mod api_keys;
+mod backups;
 mod brands;
 mod charging;
 mod conditions;

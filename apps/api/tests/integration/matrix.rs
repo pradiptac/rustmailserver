@@ -228,6 +228,8 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
         ("GET /api/v1/mail-names", Permission),
+        ("GET /api/v1/backups", Permission),
+        ("GET /api/v1/backup-jobs", Permission),
         ("GET /api/v1/mail-nodes", Permission),
         (
             "GET /api/v1/mail-nodes/{id}",
@@ -1450,6 +1452,7 @@ const PLATFORM_WALLETS: &str = "wallets:manage on the platform";
 const PLATFORM_BRANDS: &str = "branding:manage on the platform";
 /// Permissions by role, as the plans of Phases 2 to 6 have them.
 const SUPER: &[&str] = &[
+    "backups:read",
     "users:read",
     "users:manage",
     "users:support",

@@ -1,0 +1,451 @@
+//! What the backup containers report, and the lock after a restore.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
+
+use resellermail_monitoring_worker::conditions::{all, collect};
+use resellermail_rbac::Db;
+use resellermail_runtime::{Recovery, guarded};
+use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection, PgPool, postgres::PgPoolOptions};
+
+use crate::{
+    domains::{admin_of, platform},
+    world::{Home, PASSWORD, World},
+};
+
+const REPORTER: &str = include_str!("../../../../infrastructure/backup/reporter.sql");
+
+async fn report(on: &PgPool, server: &str, state: Value, job: Value) -> Result<(), sqlx::Error> {
+    let or_null = |value: Value| (!value.is_null()).then_some(value);
+    sqlx::query("SELECT infrastructure.report_backup($1, $2, $3)")
+        .bind(server)
+        .bind(or_null(state))
+        .bind(or_null(job))
+        .execute(on)
+        .await
+        .map(drop)
+}
+
+/// As if the database had been restored since the platform last looked.
+async fn restored(w: &World) {
+    w.sql(
+        "UPDATE infrastructure.recovery_state SET timeline = '0000000A' WHERE server = 'platform'",
+    )
+    .await;
+}
+
+async fn set_right(w: &World) {
+    w.sql(
+        "UPDATE infrastructure.recovery_state SET timeline = infrastructure.own_timeline()
+         WHERE server = 'platform'",
+    )
+    .await;
+}
+
+/// The settings for the role of the backup containers, without what only psql knows.
+async fn reporter(w: &World) -> PgPool {
+    let sql: String = REPORTER
+        .lines()
+        .filter(|line| !line.starts_with('\\') && !line.contains(":'"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    let sql = sql.replace("resellermail_platform", &name);
+    // Tests that run at the same time change the same role.
+    let mut tx = w.root.begin().await.unwrap();
+    sqlx::raw_sql("SELECT pg_advisory_xact_lock(24)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let options = (*w.root.connect_options()).clone();
+    PgPoolOptions::new()
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SET SESSION AUTHORIZATION backup_reporter")
+                    .execute(connection)
+                    .await
+                    .map(drop)
+            })
+        })
+        .connect_lazy_with(options)
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_backup_container_can_report_and_nothing_else() {
+    let w = World::new().await;
+    w.check_node().await;
+    let pool = reporter(&w).await;
+    report(
+        &pool,
+        "node01",
+        json!({"log_archived_until": "2026-01-01T00:00:00Z", "log_files_waiting": 0,
+            "timeline": "00000001", "stored_bytes": 5}),
+        json!({"kind": "full", "result": "ok", "started_at": "2026-01-01T00:00:00Z",
+            "finished_at": "2026-01-01T00:01:00Z"}),
+    )
+    .await
+    .unwrap();
+    // A server that does not exist, and words that nobody knows.
+    assert!(
+        report(&pool, "node77", json!({}), Value::Null)
+            .await
+            .is_err()
+    );
+    for job in [
+        json!({"kind": "holiday", "result": "ok", "started_at": "2026-01-01T00:00:00Z",
+            "finished_at": "2026-01-01T00:01:00Z"}),
+        json!({"kind": "full", "result": "failed", "started_at": "2026-01-01T00:00:00Z",
+            "finished_at": "2026-01-01T00:01:00Z", "error": "ERROR: secret at /path"}),
+    ] {
+        assert!(report(&pool, "node01", Value::Null, job).await.is_err());
+    }
+    // It reads and writes no table, and calls no other function that could.
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
+         WHERE schemaname NOT IN ('pg_catalog', 'information_schema')",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert!(tables.len() > 40);
+    for table in tables {
+        let sql = format!("SELECT 1 FROM {table}");
+        let read = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await;
+        assert!(read.is_err(), "{table}");
+    }
+    let powerful: Vec<String> = sqlx::query_scalar(
+        "SELECT p.oid::regprocedure::text FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE p.prosecdef AND has_schema_privilege('backup_reporter', n.oid, 'USAGE')
+           AND has_function_privilege('backup_reporter', p.oid, 'EXECUTE')
+           AND p.prorettype <> 'trigger'::regtype ORDER BY 1",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(
+        powerful,
+        [
+            "infrastructure.recovery_needed()",
+            "infrastructure.report_backup(text,jsonb,jsonb)"
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn administrators_see_backups_and_what_is_missing() {
+    let w = World::new().await;
+    w.check_node().await;
+    let token = platform(&w).await;
+    let state = |until: &str| {
+        json!({"log_archived_until": until, "log_files_waiting": 2, "oldest_restorable":
+            "2026-01-01T00:00:00Z", "newest_restorable": until, "stored_bytes": 100,
+            "storage_bytes": 1000, "next_backup_at": "2026-01-03T00:00:00Z",
+            "timeline": "00000001"})
+    };
+    let job = |kind: &str, result: &str, day: u8| {
+        let error = (result == "failed").then_some("no_storage");
+        json!({"kind": kind, "result": result, "started_at": format!("2026-01-0{day}T00:00:00Z"),
+            "finished_at": format!("2026-01-0{day}T00:01:00Z"), "stored_bytes": 70, "error": error})
+    };
+    report(
+        &w.root,
+        "node01",
+        state("2026-01-02T00:00:00Z"),
+        job("full", "ok", 1),
+    )
+    .await
+    .unwrap();
+    report(&w.root, "node01", Value::Null, job("full", "failed", 2))
+        .await
+        .unwrap();
+    report(&w.root, "node01", Value::Null, job("test_restore", "ok", 1))
+        .await
+        .unwrap();
+    let reply = w
+        .get("/api/v1/backups")
+        .token(&token)
+        .send()
+        .await
+        .expect(200);
+    let servers = reply.data().as_array().unwrap();
+    let names: Vec<&str> = servers
+        .iter()
+        .map(|s| s["server"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["platform", "node01", "files"]);
+    assert_eq!(servers[0]["reported_at"], Value::Null);
+    let node = &servers[1];
+    assert_eq!(node["last_backup_at"], "2026-01-01T00:01:00Z", "{node}");
+    assert_eq!(node["log_archived_until"], "2026-01-02T00:00:00Z");
+    assert_eq!(node["recovery_needed"], false);
+    assert_eq!(
+        node["last_jobs"],
+        json!([{"kind": "full", "result": "failed", "finished_at": "2026-01-02T00:01:00Z",
+                "error": "no_storage"},
+               {"kind": "test_restore", "result": "ok", "finished_at": "2026-01-01T00:01:00Z",
+                "error": null}])
+    );
+    let jobs = |query: &str| {
+        let path = format!("/api/v1/backup-jobs{query}");
+        let (w, token) = (&w, &token);
+        async move { w.get(&path).token(token).send().await }
+    };
+    let first = jobs("?limit=2").await.expect(200);
+    assert_eq!(first.data().as_array().unwrap().len(), 2);
+    let cursor = first.body["page"]["next_cursor"].as_str().unwrap();
+    let rest = jobs(&format!("?limit=2&cursor={cursor}")).await.expect(200);
+    assert_eq!(rest.data().as_array().unwrap().len(), 1);
+    for (query, number) in [
+        ("?server=node01", 3),
+        ("?server=platform", 0),
+        ("?kind=full", 2),
+        ("?kind=full&result=failed", 1),
+    ] {
+        let found = jobs(query).await.expect(200);
+        assert_eq!(found.data().as_array().unwrap().len(), number, "{query}");
+    }
+    jobs("?kind=holiday")
+        .await
+        .expect_error(422, "VALIDATION_FAILED");
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn after_a_restore_nothing_can_be_changed_but_people_can_sign_in() {
+    let w = World::new().await;
+    let customer = w.customer(None).await;
+    let token = admin_of(&w, customer).await;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let change = async || {
+        w.post("/api/v1/domains", json!({"name": "new-one.com"}))
+            .token(&token)
+            .send()
+            .await
+    };
+    restored(&w).await;
+    let refused = change().await.expect_error(503, "SERVICE_UNAVAILABLE");
+    assert!(
+        refused.body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("restored")
+    );
+    // Also without a session, so that nobody can try things out.
+    w.login(&admin.email, PASSWORD).await.expect(200);
+    let signed_in = w.sign_in(&admin).await;
+    w.get("/api/v1/domains")
+        .token(&token)
+        .send()
+        .await
+        .expect(200);
+    let servers = w
+        .get("/api/v1/backups")
+        .token(&signed_in)
+        .send()
+        .await
+        .expect(200);
+    assert_eq!(servers.data()[0]["recovery_needed"], true);
+    set_right(&w).await;
+    change().await.expect(201);
+}
+
+/// A mail server is compared as well: its backup container reports the state.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_mail_server_that_went_back_locks_the_platform_too() {
+    let w = World::new().await;
+    w.check_node().await;
+    let needed = async || w.auth.db().recovery_needed().await.unwrap();
+    let state = |timeline: &str, id: Option<&str>| json!({"timeline": timeline, "restore_id": id});
+    report(&w.root, "node01", state("00000001", None), Value::Null)
+        .await
+        .unwrap();
+    // The first report says what is normal.
+    assert!(needed().await.is_empty());
+    // One that says nothing about it changes nothing.
+    report(
+        &w.root,
+        "node01",
+        json!({"log_files_waiting": 1}),
+        Value::Null,
+    )
+    .await
+    .unwrap();
+    assert!(needed().await.is_empty());
+    let id = "0190a0a0-0000-7000-8000-000000000001";
+    report(&w.root, "node01", state("00000001", Some(id)), Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(needed().await, ["node01"]);
+    restored(&w).await;
+    assert_eq!(needed().await, ["platform", "node01"]);
+    // A server whose first report comes from a restored database.
+    w.sql("DELETE FROM infrastructure.recovery_state WHERE server = 'node01'")
+        .await;
+    report(&w.root, "node01", state("00000002", Some(id)), Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(needed().await, ["platform", "node01"]);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn jobs_stop_after_a_restore_and_start_only_when_it_is_set_right() {
+    let w = World::new().await;
+    let every = Duration::from_millis(20);
+    let steps = Arc::new(AtomicUsize::new(0));
+    let run = |recovery: Recovery| {
+        let (steps, pool) = (Arc::clone(&steps), w.app.clone());
+        tokio::spawn(async move {
+            let jobs = async move {
+                loop {
+                    steps.fetch_add(1, Ordering::Relaxed);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            guarded(&recovery, &pool, every, jobs).await
+        })
+    };
+    let later = async || tokio::time::sleep(Duration::from_millis(300)).await;
+    let count = || steps.load(Ordering::Relaxed);
+
+    restored(&w).await;
+    let worker = run(Recovery::default());
+    later().await;
+    assert_eq!(count(), 0, "a job ran before the comparison");
+    set_right(&w).await;
+    later().await;
+    assert!(count() > 0);
+    // It is restored while they run.
+    restored(&w).await;
+    later().await;
+    let stopped = count();
+    later().await;
+    assert_eq!(count(), stopped);
+    assert!(!worker.is_finished(), "the process has to stay up");
+    assert!(resellermail_metrics::text().contains("resellermail_recovery_needed 1"));
+    set_right(&w).await;
+    let ended = tokio::time::timeout(Duration::from_secs(5), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(ended.is_err(), "the process starts anew");
+}
+
+/// Every connection breaks at a restore. A job that asks for a new one before the next
+/// comparison gets none.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn jobs_get_no_connection_to_a_restored_database() {
+    let w = World::new().await;
+    let name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let url = url.replace("resellermail_platform", &name).into();
+    let pool = resellermail_database::connect_lazy_for_jobs(&url, 2).unwrap();
+    let work = async || Db::new(pool.clone()).begin_system().await.map(drop);
+    work().await.unwrap();
+    restored(&w).await;
+    sqlx::query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+         WHERE datname = current_database() AND usename = 'platform_app'",
+    )
+    .execute(&w.root)
+    .await
+    .unwrap();
+    assert!(work().await.is_err());
+    set_right(&w).await;
+    work().await.unwrap();
+}
+
+/// The metrics belong to the process, so only one test may look at them.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_server_without_a_backup_is_measured() {
+    let w = World::new().await;
+    w.check_node().await;
+    let measure = async || {
+        assert!(collect(&Db::new(w.app.clone()), &all()).await);
+        resellermail_metrics::text()
+    };
+    let text = measure().await;
+    for server in ["platform", "node01", "files"] {
+        let line = format!(
+            "resellermail_backup_last_success_timestamp_seconds{{server=\"{server}\"}} 0\n"
+        );
+        assert!(text.contains(&line), "{line} in {text}");
+    }
+    assert!(!text.contains("resellermail_backup_log_archived_timestamp_seconds{server=\"files\"}"));
+    let job = |kind: &str, result: &str, error: Option<&str>| {
+        json!({"kind": kind, "result": result, "started_at": "2026-01-01T00:00:00Z",
+            "finished_at": "2026-01-01T00:00:10Z", "error": error})
+    };
+    report(
+        &w.root,
+        "node01",
+        json!({"log_archived_until": "2026-01-01T00:00:00Z", "log_files_waiting": 3,
+            "stored_bytes": 90, "storage_bytes": 100}),
+        job("full", "ok", None),
+    )
+    .await
+    .unwrap();
+    for job in [
+        job("log_check", "failed", Some("gap")),
+        job("test_restore", "ok", None),
+    ] {
+        report(&w.root, "node01", Value::Null, job).await.unwrap();
+    }
+    let text = measure().await;
+    for line in [
+        "resellermail_backup_last_success_timestamp_seconds{server=\"node01\"} 1767225610",
+        "resellermail_backup_log_archived_timestamp_seconds{server=\"node01\"} 1767225600",
+        "resellermail_backup_log_archived_timestamp_seconds{server=\"platform\"} 0",
+        "resellermail_backup_log_files_waiting{server=\"node01\"} 3",
+        "resellermail_backup_test_restore_timestamp_seconds{server=\"node01\"} 1767225610",
+        "resellermail_backup_failed{kind=\"log_check\",server=\"node01\"} 1",
+        "resellermail_backup_failed{kind=\"test_restore\",server=\"node01\"} 0",
+        "resellermail_backup_storage_used_ratio 0.9",
+        "resellermail_moves_held 0",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line} in {text}");
+    }
+}
+
+/// A new database begins with a state of its own.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_new_database_needs_no_recovery() {
+    let w = World::new().await;
+    assert!(w.auth.db().recovery_needed().await.unwrap().is_empty());
+    // What scripts/restore.sh leaves in the settings of the server.
+    let mut own = PgConnection::connect_with(&(*w.app.connect_options()).clone().options([(
+        "resellermail.restore_id",
+        "0190a0a0-0000-7000-8000-000000000001",
+    )]))
+    .await
+    .unwrap();
+    let needed: Vec<String> = sqlx::query_scalar("SELECT infrastructure.recovery_needed()")
+        .fetch_one(&mut own)
+        .await
+        .unwrap();
+    assert_eq!(needed, ["platform"]);
+}

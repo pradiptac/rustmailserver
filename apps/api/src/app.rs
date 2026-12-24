@@ -3,6 +3,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Json, Router,
     http::{HeaderValue, Request, StatusCode, header},
+    middleware::from_fn_with_state,
     routing::get,
 };
 use ipnet::IpNet;
@@ -19,6 +20,7 @@ use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_nodes::Nodes;
 use resellermail_payments::{Payments, WebhookSecrets};
+use resellermail_recovery::Backups;
 use resellermail_tenants::Tenants;
 use resellermail_users::Users;
 use tower_http::{
@@ -34,7 +36,7 @@ use utoipa::{
 };
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{limits::Limits, routes};
+use crate::{limits::Limits, recovery, routes};
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -52,6 +54,7 @@ pub struct AppState {
     pub wallets: Wallets,
     pub billing: Billing,
     pub brands: Brands,
+    pub backups: Backups,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
 }
@@ -77,6 +80,7 @@ impl AppState {
             wallets: Wallets::new(Arc::clone(&auth)),
             billing: Billing::new(Arc::clone(&auth)),
             brands: Brands::new(Arc::clone(&auth), reserved),
+            backups: Backups::new(auth.db().clone()),
             domains,
             nodes,
             auth,
@@ -169,7 +173,10 @@ pub fn router(state: AppState, checks: Checks) -> Router {
     let (api, openapi) = described();
     Router::new()
         .route("/api/v1/openapi.json", get(|| async move { Json(openapi) }))
-        .merge(api.with_state(state))
+        .merge(
+            api.route_layer(from_fn_with_state(state.clone(), recovery::refuse_changes))
+                .with_state(state),
+        )
         .merge(health::router(checks))
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)

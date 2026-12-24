@@ -9,6 +9,7 @@ use resellermail_mail_moves::MoveError;
 use resellermail_mailboxes::MailboxError;
 use resellermail_nodes::NodeError;
 use resellermail_rbac::RbacError;
+use resellermail_recovery::RecoveryError;
 use resellermail_tenants::TenantError;
 use resellermail_users::UserError;
 
@@ -252,6 +253,15 @@ impl From<NodeError> for Failure {
             }
             other => ApiError::internal(other),
         })
+    }
+}
+
+impl From<RecoveryError> for Failure {
+    fn from(error: RecoveryError) -> Self {
+        match error {
+            RecoveryError::Rbac(error) => error.into(),
+            other => Self(ApiError::internal(other)),
+        }
     }
 }
 

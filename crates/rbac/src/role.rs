@@ -54,6 +54,7 @@ text_enum!(Permission {
     WalletsManage = "wallets:manage",
     ApiKeysManage = "api-keys:manage",
     BrandingManage = "branding:manage",
+    BackupsRead = "backups:read",
 });
 
 text_enum!(TenantKind {
@@ -89,7 +90,8 @@ impl Permission {
             | Self::WalletsManage
             | Self::ApiKeysManage
             // Also names the address in emails to customers.
-            | Self::BrandingManage => false,
+            | Self::BrandingManage
+            | Self::BackupsRead => false,
         }
     }
 

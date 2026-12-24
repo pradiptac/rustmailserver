@@ -6,6 +6,7 @@ mod aliases;
 mod api_keys;
 mod audit;
 mod auth;
+mod backups;
 mod billing_profiles;
 mod brands;
 mod credit_notes;
@@ -129,6 +130,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(audit::search))
         .routes(routes!(api_keys::list, api_keys::create))
         .routes(routes!(api_keys::revoke))
+        .routes(routes!(backups::servers))
+        .routes(routes!(backups::jobs))
         .routes(routes!(mail_names::list))
         .routes(routes!(mail_nodes::list))
         .routes(routes!(

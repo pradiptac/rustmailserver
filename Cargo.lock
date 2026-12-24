@@ -3334,6 +3334,7 @@ dependencies = [
  "resellermail-payments",
  "resellermail-provisioning-worker",
  "resellermail-rbac",
+ "resellermail-recovery",
  "resellermail-runtime",
  "resellermail-tenants",
  "resellermail-users",
@@ -3783,6 +3784,25 @@ dependencies = [
  "serde",
  "sqlx",
  "thiserror",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "resellermail-recovery"
+version = "0.8.0"
+dependencies = [
+ "resellermail-audit",
+ "resellermail-core",
+ "resellermail-mail-engine",
+ "resellermail-rbac",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
  "utoipa",
  "uuid",
 ]

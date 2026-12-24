@@ -798,6 +798,164 @@
         }
       }
     },
+    "/api/v1/backup-jobs": {
+      "get": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "What the backup containers did, newest first.",
+        "operationId": "get_backup_jobs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "server",
+            "in": "query",
+            "description": "`platform`, `files` or the name of a mail server.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/BackupKind"
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/BackupResult"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_BackupJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "tags": [
+          "backups"
+        ],
+        "summary": "The backups of every database, and since when and until when each could be\nrestored. Always one page. A server that never had a backup is here as well.",
+        "operationId": "get_backups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_BackupServer"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/billing-profiles/{id}": {
       "get": {
         "tags": [
@@ -13617,6 +13775,178 @@
           }
         }
       },
+      "BackupJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "server",
+          "kind",
+          "result",
+          "started_at",
+          "finished_at"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, in one word."
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackupKind"
+          },
+          "newest_restorable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "oldest_restorable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BackupResult"
+          },
+          "server": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stored_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What it added to the storage."
+          }
+        }
+      },
+      "BackupKind": {
+        "type": "string",
+        "enum": [
+          "full",
+          "differential",
+          "log_check",
+          "test_restore",
+          "files"
+        ]
+      },
+      "BackupResult": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed"
+        ]
+      },
+      "BackupServer": {
+        "type": "object",
+        "description": "The database of the platform or of one mail server, and what could be restored of it.",
+        "required": [
+          "server",
+          "last_jobs",
+          "recovery_needed"
+        ],
+        "properties": {
+          "last_backup_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LastJob"
+            },
+            "description": "The latest of each kind that has run."
+          },
+          "log_archived_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Everything up to here is in the storage. Never set for `files`."
+          },
+          "log_files_waiting": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "newest_restorable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_backup_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "oldest_restorable": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recovery_needed": {
+            "type": "boolean",
+            "description": "The database went back in time, and `after-restore` has not finished. Until then\nnothing in the platform can be changed."
+          },
+          "reported_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last sign of life of its backup container. Empty: there has never been one,\nso there is no backup."
+          },
+          "server": {
+            "type": "string",
+            "description": "`platform`, the name of a mail server, or `files` for settings, certificates and\nthe data of the webmail."
+          },
+          "storage_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Size of the storage that all servers share, if it is limited."
+          },
+          "stored_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "BeginMfaSetup": {
         "type": "object",
         "properties": {
@@ -15673,6 +16003,33 @@
           }
         }
       },
+      "LastJob": {
+        "type": "object",
+        "required": [
+          "kind",
+          "result",
+          "finished_at"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, in one word."
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackupKind"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BackupResult"
+          }
+        }
+      },
       "ListResponse_Alias": {
         "type": "object",
         "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
@@ -15906,6 +16263,193 @@
                 },
                 "resource_type": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_BackupJob": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "server",
+                "kind",
+                "result",
+                "started_at",
+                "finished_at"
+              ],
+              "properties": {
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why it failed, in one word."
+                },
+                "finished_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/BackupKind"
+                },
+                "newest_restorable": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "oldest_restorable": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "result": {
+                  "$ref": "#/components/schemas/BackupResult"
+                },
+                "server": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "stored_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "What it added to the storage."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_BackupServer": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The database of the platform or of one mail server, and what could be restored of it.",
+              "required": [
+                "server",
+                "last_jobs",
+                "recovery_needed"
+              ],
+              "properties": {
+                "last_backup_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "last_jobs": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LastJob"
+                  },
+                  "description": "The latest of each kind that has run."
+                },
+                "log_archived_until": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Everything up to here is in the storage. Never set for `files`."
+                },
+                "log_files_waiting": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "newest_restorable": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "next_backup_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "oldest_restorable": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "recovery_needed": {
+                  "type": "boolean",
+                  "description": "The database went back in time, and `after-restore` has not finished. Until then\nnothing in the platform can be changed."
+                },
+                "reported_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "The last sign of life of its backup container. Empty: there has never been one,\nso there is no backup."
+                },
+                "server": {
+                  "type": "string",
+                  "description": "`platform`, the name of a mail server, or `files` for settings, certificates and\nthe data of the webmail."
+                },
+                "storage_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Size of the storage that all servers share, if it is limited."
+                },
+                "stored_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
                 }
               }
             }
@@ -19800,7 +20344,8 @@
           "plans:manage",
           "wallets:manage",
           "api-keys:manage",
-          "branding:manage"
+          "branding:manage",
+          "backups:read"
         ]
       },
       "Plan": {
