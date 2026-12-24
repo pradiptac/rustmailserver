@@ -132,7 +132,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
       : []),
   ];
   return (
-    <Screen section={section} title={section ? "Online payments" : "Payments"} hint={me.tenant.kind === "customer" ? "What you paid. Money that came too late is paid back." : "Money that arrived online. Bank transfers are entered in the wallet of the reseller."}>
+    <Screen section={section} title={section ? "Online payments" : "Payments"} hint={me.tenant.kind === "customer" ? "What you paid. Money that came too late is paid back." : me.opened ? "What the customer paid online." : "Money that arrived online. Bank transfers are entered in the wallet of the reseller."}>
       {!section && (
         <FilterBar>
           <SelectFilter filters={filters} name="outcome" label="Result" options={options(OUTCOME)} />
@@ -144,7 +144,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         list={list}
         label="Online payments"
         columns={columns}
-        empty={filtered ? "No payment matches these filters." : me.tenant.kind === "customer" ? "Nothing was paid online yet." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
+        empty={filtered ? "No payment matches these filters." : me.tenant.kind === "customer" || me.opened ? "Nothing was paid online yet." : "Nothing was paid online yet. Top-ups and payments of direct customers appear here."}
       />
       {open && (
         <RefundDialog
@@ -162,6 +162,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
 
 /** What buyers were asked to pay online. */
 export function PaymentRequests() {
+  const { opened } = useMe();
   const filters = useFilters();
   const status = filters.choice("request_status", known(REQUEST_STATUS));
   const list = useList(
@@ -196,7 +197,7 @@ export function PaymentRequests() {
   ];
   return (
     <>
-      <PageHeader title="Payment requests" hint="What resellers and direct customers were asked to pay online." />
+      <PageHeader title="Payment requests" hint={`What ${opened ? "the customer was" : "resellers and direct customers were"} asked to pay online.`} />
       <FilterBar>
         <SelectFilter filters={filters} name="request_status" label="Status" options={options(REQUEST_STATUS)} />
       </FilterBar>
@@ -204,7 +205,7 @@ export function PaymentRequests() {
         list={list}
         label="Payment requests"
         columns={columns}
-        empty={status ? "No request has this status." : "Nobody was asked to pay online yet. An online order or top-up creates a request."}
+        empty={status ? "No request has this status." : opened ? "The customer was not asked to pay online yet." : "Nobody was asked to pay online yet. An online order or top-up creates a request."}
       />
     </>
   );

@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
-import type { Me, SignIn } from "./api-types";
+import type { Me, SignIn, SupportGrant } from "./api-types";
+import { closeCustomer, forgetSupport, grantFor, subscribe, type Opened } from "./support";
 
 export type { Me, SignIn };
 
@@ -34,9 +35,14 @@ const channel =
 
 /** Lists that pages have shown, for "back". They are gone with the sign-in. */
 export const shownLists = new Map<string, unknown>();
+// Nor may they come from another customer than the one that is open.
+subscribe(() => shownLists.clear());
 
 function set(next: Token | null, share = true) {
-  if (!next) shownLists.clear();
+  if (!next) {
+    shownLists.clear();
+    forgetSupport();
+  }
   token = next;
   state = !next ? "signed-out" : next.mfaSetup ? "mfa-setup" : "signed-in";
   if (share) channel?.postMessage(next);
@@ -120,10 +126,37 @@ async function fetched(
   );
 }
 
-async function send(...request: Parameters<typeof fetched>): Promise<Answer> {
-  const response = await fetched(...request);
-  return ((await response.json().catch(() => null)) as Answer | null) ?? {};
+/**
+ * The same, inside the customer that a support agent has opened. A refusal can mean
+ * that this has ended, which only the list of grants tells.
+ */
+async function fetchedFor(method: string, path: string, body: unknown, access: string, extra: Extra = {}) {
+  const opened = grantFor(method, path);
+  if (!opened) return fetched(method, path, body, access, extra);
+  try {
+    return await fetched(method, path, body, access, { ...extra, headers: { ...extra.headers, "X-Support-Grant": opened.id } });
+  } catch (error) {
+    if (error instanceof ApiFailure && error.status === 403 && !(await stillOpen(opened, access))) {
+      closeCustomer(opened.id, `Your access to ${opened.name} has ended.`);
+    }
+    throw error;
+  }
 }
+
+async function stillOpen({ id, customer }: Opened, access: string) {
+  try {
+    const answer = await send("GET", `/api/v1/support-grants?customer=${customer}`, undefined, access);
+    return (answer.data as SupportGrant[]).some((grant) => grant.id === id && grant.open);
+  } catch {
+    // Not known, so nothing changes: the next request will tell.
+    return true;
+  }
+}
+
+async function send(...request: Parameters<typeof fetched>): Promise<Answer> {
+  return answerIn(await fetched(...request));
+}
+const answerIn = async (response: Response) => ((await response.json().catch(() => null)) as Answer | null) ?? {};
 
 /** For calls before a session exists. `access` is the token of a half-finished sign-in. */
 export async function publicCall<T = undefined>(path: string, body: unknown, access?: string) {
@@ -181,7 +214,7 @@ async function signedInDo<T>(attempt: (access: string) => Promise<T>): Promise<T
 
 /** The whole answer: `data`, and `page` for lists. Pages use `api.ts` instead. */
 export const answerOf = (method: string, path: string, body?: unknown, extra?: Extra) =>
-  signedInDo((access) => send(method, path, body, access, extra));
+  signedInDo(async (access) => answerIn(await fetchedFor(method, path, body, access, extra)));
 
 export async function call<T = undefined>(method: string, path: string, body?: unknown) {
   return (await answerOf(method, path, body)).data as T;
@@ -189,7 +222,7 @@ export async function call<T = undefined>(method: string, path: string, body?: u
 
 /** A file from the API, with the name that the API gives it. */
 export async function download(path: string) {
-  const response = await signedInDo((access) => fetched("GET", path, undefined, access));
+  const response = await signedInDo((access) => fetchedFor("GET", path, undefined, access));
   const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1];
   const address = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");

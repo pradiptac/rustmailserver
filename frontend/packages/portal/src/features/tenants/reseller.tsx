@@ -15,6 +15,7 @@ import { Prices } from "../billing/prices";
 import { Statement } from "../billing/statement";
 import { DomainList } from "../mail/domain-list";
 import { AuditLog } from "../security/audit-log";
+import { UsageOf } from "../usage/usage";
 import { CustomerList } from "./customers";
 import { KINDS } from "./labels";
 import { ResellerBrand } from "./reseller-brand";
@@ -96,6 +97,7 @@ export function ResellerDetails({ id }: { id: string }) {
             </>
           ),
         },
+        may(me, "customers:read") && { id: "usage", label: "Usage", content: <UsageOf kind="reseller" id={id} /> },
         may(me, "audit:read") && { id: "history", label: "History", content: <AuditLog reseller={id} section /> },
       ]} />
       {open === "edit" && <EditTenant of={of} {...dialog} />}

@@ -37,6 +37,7 @@ const LINKS = {
   importMailboxes: "/mailboxes/import",
   users: "/staff",
   invoices: "/invoices",
+  support: "/support",
 } satisfies PortalLinks;
 
 const PORTAL: Portal = {

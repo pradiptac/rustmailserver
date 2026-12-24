@@ -76,7 +76,10 @@ export async function latestEmail(to, subject) {
  * violations of the security policy; `finish` fails if there were any.
  */
 export async function open(portal) {
-  const browser = await chromium.launch();
+  // HOSTS="MAP localhost:3000 127.0.0.1:3310" tests portals that run elsewhere under the
+  // addresses that the API knows.
+  const { HOSTS } = process.env;
+  const browser = await chromium.launch({ args: HOSTS ? [`--host-resolver-rules=${HOSTS}`] : [] });
   const problems = [];
   const watch = (page) => {
     page.setDefaultTimeout(20_000);
