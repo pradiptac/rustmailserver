@@ -236,7 +236,7 @@ export function SubscriptionFacts({ subscription: row, more = [] }: {
         <Hint>
           <p>
             With the next period it changes to {row.next.plan_name}
-            {row.next.extra_mailboxes > 0 && ` with ${number(row.next.extra_mailboxes)} extra mailboxes`}, paid{" "}
+            {row.next.extra_mailboxes > 0 && ` with ${plural(row.next.extra_mailboxes, "extra mailbox", "extra mailboxes")}`}, paid{" "}
             {PAID[row.next.interval].toLowerCase()}, if the use fits by then. To keep the present plan, choose it again under “Change”.
           </p>
         </Hint>

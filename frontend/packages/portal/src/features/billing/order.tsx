@@ -15,7 +15,7 @@ import { useLinks } from "../../lib/links";
 import { useApi, useAttempt } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { CustomerSelect } from "../tenants/customer-select";
-import { Hint, includes, includesMore, IntervalSelect, per, period, price, whole } from "./parts";
+import { Hint, includes, includesMore, IntervalSelect, per, period, plural, price, whole } from "./parts";
 
 /** What the API calculated: nothing here is worked out by the browser. */
 function QuoteFacts({ quote }: { quote: Quote }) {
@@ -200,7 +200,7 @@ export function OrderForm({ customer, change, done, cancel }: {
               >
                 <p className="font-medium">
                   {rows.find((one) => one.id === choice.plan)?.name}
-                  {choice.extra_mailboxes ? ` with ${choice.extra_mailboxes} extra mailboxes` : ""}, paid{" "}
+                  {choice.extra_mailboxes ? ` with ${plural(choice.extra_mailboxes, "extra mailbox", "extra mailboxes")}` : ""}, paid{" "}
                   {choice.interval === "month" ? "monthly" : "yearly"}
                 </p>
                 <QuoteFacts quote={quote} />

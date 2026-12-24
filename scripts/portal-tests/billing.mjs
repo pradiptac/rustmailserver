@@ -173,6 +173,7 @@ async function checkDocument(page, document, name) {
       if (document[part] > 0) has(bare(document[part]), part);
     }
     has(document.buyer.legal_name, "buyer");
+    has("Place of supply", "place of supply");
     for (const item of document.items) {
       has(item.description, "item");
       has(bare(item.net_minor), "amount of an item");
@@ -347,6 +348,8 @@ journeys.order = async () => {
   await shoot(page, SHOTS, "16-unpaid");
   await go(page, "/");
   await sees(page, "The subscription is not paid");
+  assert.match(await content(page), /Paid until/);
+  assert.doesNotMatch(await content(page), /Renews on/, "nothing renews on a day that is over");
   await shoot(page, SHOTS, "17-dashboard-unpaid");
   await page.getByRole("link", { name: "Pay now" }).click();
   const before = subscriptionOf(customer);
@@ -583,6 +586,7 @@ journeys.wallet = async () => {
   await checkDocument(page, invoice, "51-monthly-invoice");
   await go(page, "/statement");
   for (const amount of [first.amount, more.amount]) await sees(page, money(amount));
+  assert.equal(await page.getByRole("link", { name: "Show invoice" }).count(), 2);
   await shoot(page, SHOTS, "52-statement");
   step("monthly invoice: two items and the advance that it uses up");
 
@@ -642,6 +646,7 @@ journeys.wallet = async () => {
   await shoot(boss, SHOTS, "58-payments-refund-refused");
   await go(page, "/wallet");
   await sees(page, "Refund returned");
+  assert.doesNotMatch(await content(page), /[0-9a-f]{8}-[0-9a-f]{4}-/, "an ID of ours says nothing to people");
   await shoot(page, SHOTS, "59-wallet-with-all-kinds");
   assert.equal(await balance(page), plain(money(ledger())));
   step("refused refund: the money is back in the wallet, and everybody sees why");

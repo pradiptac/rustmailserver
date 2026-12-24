@@ -198,7 +198,7 @@ export function InvoiceDetails({ id }: { id: string }) {
       ),
     },
     { header: "Without tax", right: true, cell: (one) => money(one.net_minor) },
-    { header: "GST", right: true, cell: (one) => `${money(tax(one))} (${one.tax_rate_bp / 100} %)` },
+    { header: "GST", right: true, cell: (one) => <span className="whitespace-nowrap">{money(tax(one))} ({one.tax_rate_bp / 100} %)</span> },
     { header: "With tax", right: true, cell: (one) => money(one.net_minor + tax(one)) },
     ...(credit
       ? [{
@@ -231,7 +231,8 @@ export function InvoiceDetails({ id }: { id: string }) {
                   ["From", <PartyLines key="seller" party={document.seller} />],
                   ["To", <PartyLines key="buyer" party={document.buyer} />],
                   ["Date", date(document.issued_on)],
-                  document.month ? ["For", monthName(document.month)] : ["Place of supply", document.place_of_supply_name],
+                  Boolean(document.month) && ["For", document.month && monthName(document.month)],
+                  ["Place of supply", document.place_of_supply_name],
                   Boolean(document.corrects) && [
                     document.kind === "credit_note" ? "Corrects invoice" : "Takes back voucher",
                     <LinkTo key="corrects" to="invoice" id={document.corrects}>

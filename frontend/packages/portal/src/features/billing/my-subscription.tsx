@@ -121,7 +121,7 @@ function DirectSubscription({ current, reload }: {
           what={BEGINS[purpose ?? (status === "active" || status === "grace" ? "renewal" : "start")]}
         />
       )}
-      {missed && !current?.payment && (status === "pending" || status === "blocked" || missed.purpose === "change") && (
+      {missed && !current?.payment && (status === "pending" || (status === "blocked" && missed.status === "failed") || (status === "active" && missed.purpose === "change")) && (
         <Hint tone="warning">
           <p>
             {missedText(missed)}{" "}

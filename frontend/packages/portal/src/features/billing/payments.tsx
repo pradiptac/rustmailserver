@@ -108,7 +108,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
         <>
           {money(row.amount_minor)}
           {row.refunds.map((refund) => (
-            <span key={refund.id} className="block text-sm text-base-content/75">
+            <span key={refund.id} className="block text-sm whitespace-nowrap text-base-content/75">
               {money(refund.amount_minor)} {REFUND[refund.status]}
             </span>
           ))}
@@ -122,7 +122,7 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
           actions: true,
           cell: (row: Payment) =>
             row.purpose === "top_up" && row.outcome === "applied" && left(row) > 0 ? (
-              <button type="button" className="btn btn-sm" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
+              <button type="button" className="btn btn-sm whitespace-nowrap" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
                 Pay back
               </button>
             ) : (
@@ -177,7 +177,7 @@ export function PaymentRequests() {
       cell: (row) => (
         <>
           {row.description}
-          <span className="block text-sm text-base-content/75">{PURPOSE[row.purpose]}</span>
+          {row.description !== PURPOSE[row.purpose] && <span className="block text-sm text-base-content/75">{PURPOSE[row.purpose]}</span>}
         </>
       ),
     },

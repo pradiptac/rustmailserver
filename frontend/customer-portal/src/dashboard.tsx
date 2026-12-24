@@ -3,6 +3,7 @@
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { useHome, useMe } from "@resellermail/portal/components/shell";
 import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { lastDay } from "@resellermail/portal/features/billing/parts";
 import { DomainBadge } from "@resellermail/portal/features/mail/states";
 import type { Domain, OwnSubscription } from "@resellermail/portal/lib/api-types";
 import type { Data } from "@resellermail/portal/lib/api";
@@ -19,7 +20,8 @@ type Figures = Data<"/api/v1/summary">;
 export function Dashboard() {
   const me = useMe();
   const { webmail_url } = useHome();
-  const summary = useApi("/api/v1/summary");
+  // Read again when people come back, for example from paying in another tab.
+  const summary = useApi("/api/v1/summary", {}, () => null);
   const sees = may(me, "domains:read");
   const domains = useList("/api/v1/domains", sees ? { limit: 200 } : null);
   return (
@@ -104,7 +106,13 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
           icon={Repeat}
           href="/subscription"
           value={subscription.plan_name}
-          detail={renews ? `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}` : "Waiting for the first payment"}
+          detail={
+            !renews
+              ? "Waiting for the first payment"
+              : subscription.status === "grace" || subscription.status === "blocked"
+                ? `Paid until ${date(lastDay(renews))}`
+                : `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}`
+          }
         />
       )}
     </div>

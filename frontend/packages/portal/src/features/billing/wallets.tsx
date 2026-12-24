@@ -32,6 +32,11 @@ const KINDS: Record<string, string> = {
   dispute_returned: "Dispute won",
 };
 
+/** Only what people entered has a reference that says something to them. */
+const ENTERED = new Set(["manual_payment", "manual_credit", "manual_debit"]);
+/** A credit note is a correction, too, but with an ID of ours. */
+const OWN_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 const available = (wallet: Pick<Wallet, "balance_minor" | "credit_limit_minor">) =>
   wallet.balance_minor + wallet.credit_limit_minor;
 
@@ -64,8 +69,7 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
           <span className="block text-sm break-words text-base-content/75">
             {[
               row.description && row.description !== KINDS[row.kind] && (KINDS[row.kind] ?? words(row.kind)),
-              // The number of a charge says nothing to people.
-              row.kind !== "charge" && row.reference,
+              ENTERED.has(row.kind) && !OWN_ID.test(row.reference) && row.reference,
               row.reversed_by && "taken back later",
             ].filter(Boolean).join(" · ")}
           </span>
