@@ -126,9 +126,9 @@ Each has its own database, queue, certificates and bans; Stalwart Community has 
 | `x:MtaTlsStrategy` `nodes` for this mail | TLS with a valid certificate, or the mail waits. Stalwart's own strategy accepts any certificate, or none, on the second try |
 | `x:AllowedIp` for their addresses | Mail to unknown addresses, passed on, would ban the other server after 100 |
 | Lookup list `nodes`, "Sender IP throttle", `x:MtaStageRcpt.maxFailures` and `waitOnFail` | Otherwise 5 connections a second, 5 seconds for each unknown recipient, and the end of the connection after 5 of them. Honest mail in the same connection would wait |
-| Rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
+| `x:MtaConnectionStrategy` `judged`, rules `RM_NODE_HAM` and `RM_NODE_SPAM` of the spam filter | See below |
 
-**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A forged header gains nothing: "spam" weighs more than "ham". An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
+**Passed-on mail keeps its verdict.** It comes from our server, so SPF fails for the sender, and with DMARC `reject` and no DKIM signature honest mail would land in junk. The first server has already judged it and written `X-Spam-Score`. The second one takes this over, only from the addresses in `nodes`. A stranger's forged header gains nothing: "spam" weighs more than "ham". The first server does not judge what its own customers send, so they could write "ham" themselves. For mail that came from a stranger it therefore introduces itself as `passed-on.invalid` (`x:MtaConnectionStrategy` `judged`), and only then "ham" counts. An exception in `x:SenderAuth` would be simpler, but it opens a way for forged mail.
 
 An update of Stalwart's spam rules adds and changes rules by name and deletes none (`apply_upstream` in `spam_classifier.rs`), so ours stay. If they are ever missing, repeat `scripts/add-node.sh`.
 

@@ -106,9 +106,9 @@ def inbox(address, password=PASSWORD, node="node01", folder="INBOX"):
         server.shutdown()
 
 
-def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01"):
+def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node01", headers=""):
     """True if the server took the message for delivery."""
-    text = f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\n" + "x" * 70 + "\r\n"
+    text = f"{headers}From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\n\r\n" + "x" * 70 + "\r\n"
     text += ("y" * 70 + "\r\n") * (size // 72)
     smtp = port(SERVERS[node], 465)
     with smtplib.SMTP_SSL("127.0.0.1", smtp, context=TLS, timeout=30) as server:
