@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use resellermail_mail_engine::{MoveNode, StalwartEngine, StalwartMovers};
+use resellermail_mail_engine::{MoveNode, Movers, StalwartEngine, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
 use secrecy::ExposeSecret;
 use serde_json::{Value, json};
@@ -100,6 +100,9 @@ struct Live {
     name: String,
     engines: [(&'static str, Arc<StalwartEngine>); 2],
     accepted: BTreeSet<String>,
+    /// Accepted by a server that could not deliver them any more: their sender has to
+    /// be told.
+    returned: BTreeSet<String>,
     sent: usize,
 }
 
@@ -153,6 +156,89 @@ impl Live {
         if deliver(server, &self.anna(), &subject) {
             self.accepted.insert(subject);
         }
+    }
+
+    /// Whoever writes to a suspended domain gets an answer, at once or by mail.
+    fn letter_to_nobody(&mut self, server: &str) {
+        let subject = format!("letter {}", self.sent);
+        self.sent += 1;
+        if deliver(server, &self.anna(), &subject) {
+            self.returned.insert(subject);
+        }
+    }
+
+    /// Error messages that reached the senders outside name all these letters.
+    async fn senders_are_told(&self, case: &str) {
+        let url = std::env::var("MOVE_MAILPIT_URL").unwrap();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let get = async |path: String| {
+            let reply = http.get(format!("{url}/api/v1/{path}")).send().await;
+            reply.unwrap().text().await.unwrap()
+        };
+        let mut left = self.returned.clone();
+        for _ in 0..60 {
+            let list = get("messages?limit=200".into()).await;
+            let list: Value = serde_json::from_str(&list).unwrap();
+            for message in list["messages"].as_array().unwrap() {
+                let id = message["ID"].as_str().unwrap();
+                let raw = get(format!("message/{id}/raw")).await;
+                if raw.contains(&self.name) && raw.contains("delivery-status") {
+                    left.retain(|letter| !raw.contains(&format!("Subject: {letter}\r\n")));
+                }
+            }
+            if left.is_empty() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        panic!("{case}: nobody heard of {left:?}");
+    }
+
+    /// What an administrator does at the first server.
+    async fn queue(&self, action: &str) {
+        let body = json!({"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+            "methodCalls": [["x:Action/set", {"create": {"new": {"@type": action}}}, "0"]]});
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let password = std::env::var("MOVE_ADMIN_PASSWORD").unwrap();
+        let reply = http
+            .post(format!("{}/jmap/", env("source", "URL")))
+            .basic_auth("recovery", Some(password))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        assert!(reply.text().await.unwrap().contains("created"), "{action}");
+    }
+
+    /// The move worker is away right after the redirection, and the customer is
+    /// blocked for abuse. Then that was a mistake.
+    async fn blocked_for_a_while(&mut self) {
+        self.letter("source");
+        // The queue passes it on within a moment.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(deliver("target", &self.anna(), "direct"));
+        self.accepted.insert("direct".into());
+        // Accepted before the suspension, and still on its way.
+        self.queue("PauseMtaQueue").await;
+        self.letter_to_nobody("source");
+        assert_eq!(self.returned.len(), 1);
+        let customer = self
+            .text("SELECT id::text FROM customer.customers")
+            .await
+            .unwrap();
+        let path = format!("/customers/{customer}");
+        let abuse = json!({"reason": "abuse"});
+        let reply = self.send("POST", &format!("{path}/suspend"), abuse).await;
+        reply.expect(200);
+        self.provision().await;
+        self.queue("ResumeMtaQueue").await;
+        assert!(!deliver("target", &self.anna(), "refused"));
+        self.letter_to_nobody("source");
+        assert_eq!(self.returned.len(), 2);
+        self.senders_are_told("blocked").await;
+        let path = format!("{path}/restore");
+        self.send("POST", &path, Value::Null).await.expect(200);
     }
 
     async fn letters_at(&self, server: &str, account: &'static str) -> Option<Vec<String>> {
@@ -269,6 +355,7 @@ async fn live() -> Live {
         name,
         engines,
         accepted: BTreeSet::new(),
+        returned: BTreeSet::new(),
         sent: 0,
         w,
     };
@@ -316,8 +403,12 @@ async fn a_domain_moves_between_real_servers() {
         return;
     }
     // The last one is deleted by its owner after the move.
-    for case in ["in peace", "killed", "suspended", "deleted"] {
+    for case in ["blocked", "in peace", "killed", "suspended", "deleted"] {
         let (killed, suspended) = (case == "killed", case == "suspended");
+        let mut blocked = case == "blocked";
+        let mut is_suspended = false;
+        let mut tries = 0;
+        eprintln!("{case}");
         let mut live = live().await;
         for _ in 0..20 {
             live.letter("source");
@@ -338,7 +429,7 @@ async fn a_domain_moves_between_real_servers() {
             heartbeat: Duration::from_secs(45),
             mailboxes: 2,
         };
-        let worker = live.w.move_worker_with(movers, names, pace);
+        let worker = live.w.move_worker_with(movers.clone(), names, pace);
 
         let mut turns = 0;
         while live.status().await != "opened" {
@@ -351,7 +442,9 @@ async fn a_domain_moves_between_real_servers() {
                     .await
             );
             live.provision().await;
-            if turns < 40 {
+            if is_suspended {
+                live.letter_to_nobody("source");
+            } else if turns < 40 {
                 live.letter("source");
             }
             let status = live.status().await;
@@ -362,11 +455,28 @@ async fn a_domain_moves_between_real_servers() {
             if suspended && status == "redirecting" {
                 let path = format!("/domains/{}/suspend", live.domain);
                 live.send("POST", &path, json!({"reason": "abuse"})).await;
+                is_suspended = true;
             }
-            let alive =
+            let mut alive =
                 (killed && turns < 60).then(|| Duration::from_millis(40 * turns * turns % 4007));
+            if blocked && status == "redirecting" {
+                let redirected = "SELECT redirected_at::text FROM infrastructure.mail_moves";
+                if live.text(redirected).await.is_some() {
+                    live.blocked_for_a_while().await;
+                    blocked = false;
+                } else {
+                    tries += 1;
+                    alive = Some(Duration::from_millis(300 * tries));
+                }
+            }
             live.turn(&worker, alive).await;
+            if alive.is_some() {
+                // As every process does that starts after a killed one: it removes
+                // the keys, of which a server allows only some.
+                movers.tidy().await.unwrap();
+            }
         }
+        assert!(!blocked, "it was never redirected for a moment");
         // Before any provisioning worker had its turn.
         assert_eq!(live.letters_at("target", AT_TARGET).await, None);
         live.provision().await;
@@ -382,6 +492,7 @@ async fn a_domain_moves_between_real_servers() {
         // Senders with the old address in their cache.
         live.letter("source");
         live.all_letters_at_target(case).await;
+        live.senders_are_told(case).await;
 
         if case == "deleted" {
             live.remove().await;

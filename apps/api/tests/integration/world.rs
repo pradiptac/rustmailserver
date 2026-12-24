@@ -650,6 +650,7 @@ impl World {
 
     pub async fn provision_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) {
         let worker = self.worker_on(node, engine);
+        worker.block_moving_once().await.unwrap();
         while worker.run_once().await.unwrap() {}
         let worker = self.mailbox_worker_on(node, engine);
         for lane in [Lane::Urgent, Lane::Mailboxes, Lane::Rest] {

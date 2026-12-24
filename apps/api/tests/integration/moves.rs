@@ -213,6 +213,8 @@ struct Lab {
     /// Something that nobody may use any more, once the workers know.
     blocked: Mutex<Vec<&'static str>>,
     blocked_before_opening: AtomicBool,
+    /// No server takes mail for the domain either, once the workers know.
+    refused: AtomicBool,
     /// Letters to it do not count any more.
     destroyed: Mutex<Option<&'static str>>,
     letters: AtomicUsize,
@@ -224,6 +226,7 @@ enum Then {
     Dies,
     Cancel,
     Event(usize),
+    Lift,
 }
 
 const PATIENT: Pace = Pace {
@@ -273,6 +276,7 @@ impl Lab {
             expected: Mutex::default(),
             blocked: Mutex::default(),
             blocked_before_opening: AtomicBool::default(),
+            refused: AtomicBool::default(),
             destroyed: Mutex::default(),
             letters: AtomicUsize::default(),
         };
@@ -435,6 +439,11 @@ impl Lab {
             for node in [SOURCE, TARGET] {
                 let open = self.servers.people(node, address, |_| {});
                 assert!(open.is_none(), "{address} is blocked, but open on {node}");
+                let refused = self.refused.load(Ordering::SeqCst);
+                assert!(
+                    !refused || !self.servers.deliver(node, address, "too late"),
+                    "{address} is suspended, but gets mail through {node}"
+                );
             }
         }
     }
@@ -454,6 +463,10 @@ impl Lab {
                     Then::Dies => return,
                     Then::Cancel => {
                         self.cancel().await;
+                        self.servers.goes_on.notify_one();
+                    }
+                    Then::Lift => {
+                        self.lift().await;
                         self.servers.goes_on.notify_one();
                     }
                     Then::Event(number) => {
@@ -523,11 +536,13 @@ impl Lab {
                 let path = format!("/domains/{}/suspend", self.domain);
                 self.send("POST", &path, abuse).await.expect(200);
                 *self.blocked.lock().unwrap() = everybody;
+                self.refused.store(true, Ordering::SeqCst);
             }
             1 => {
                 let path = format!("/customers/{}/suspend", self.customer);
                 self.send("POST", &path, abuse).await.expect(200);
                 *self.blocked.lock().unwrap() = everybody;
+                self.refused.store(true, Ordering::SeqCst);
             }
             2 => {
                 self.w
@@ -571,6 +586,21 @@ impl Lab {
                 }
             }
         }
+    }
+
+    /// The domain and its customer are not suspended any more. While a domain moves
+    /// only the platform itself can do that, as a paid invoice does.
+    async fn lift(&self) {
+        self.w
+            .sql(
+                "UPDATE mail.domains SET suspension_reason = NULL, suspension_rank = NULL,
+                        next_run_at = now();
+                 UPDATE customer.customers SET status = 'active', suspension_reason = NULL,
+                        status_rank = NULL, billing_blocked_at = NULL",
+            )
+            .await;
+        self.blocked.lock().unwrap().clear();
+        self.refused.store(false, Ordering::SeqCst);
     }
 
     /// Hash of Anna's password where she is now, or on both servers.
@@ -633,9 +663,7 @@ impl Lab {
                 // The old copy waits, however often the worker looks.
                 assert_eq!(self.error().await, None);
                 assert!(self.servers.mailbox(SOURCE, ANNA).is_some());
-                let path = format!("/domains/{}/restore", self.domain);
-                self.send("POST", &path, Value::Null).await.expect(200);
-                self.blocked.lock().unwrap().clear();
+                self.lift().await;
                 self.provision().await;
             }
             self.w
@@ -940,6 +968,30 @@ async fn blocks_and_changes_count_at_every_point() {
         let worker = lab.w.move_worker(&lab.servers, PATIENT);
         let ended = lab.drive(&worker, Some(Then::Event(point))).await;
         assert_eq!(ended, "finished", "point {point}");
+        lab.all_is_on(TARGET).await;
+    })
+    .await;
+}
+
+/// Suspended before the domain is closed, and paid or cleared up at any point.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_suspension_that_ends_opens_everything_at_every_point() {
+    let points = all_points().await;
+    for_all(points, |point| async move {
+        let lab = Lab::new().await;
+        lab.plan().await;
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        lab.until(&worker, "copying").await;
+        lab.event(point % 3).await;
+        lab.servers.stop_at(Some(lab.servers.points() + point));
+        let ended = lab.drive(&worker, Some(Then::Lift)).await;
+        assert_eq!(ended, "finished", "point {point}");
+        lab.servers.stop_at(None);
+        lab.lift().await;
+        lab.all_is_on(TARGET).await;
+        lab.letter_to(TARGET, ANNA);
+        assert!(lab.servers.people(TARGET, ANNA, |_| {}).is_some());
         lab.all_is_on(TARGET).await;
     })
     .await;
@@ -1608,6 +1660,72 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
     assert_eq!(lab.servers.count("clean_"), 0);
 }
 
+/// The old server passes mail on already, and the move worker is away or cannot go
+/// on: only the provisioning worker of the new server is there.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_suspension_needs_no_move_worker_to_stop_mail() {
+    for (event, refuses) in [(0, true), (1, true), (2, false)] {
+        let lab = Lab::new().await;
+        lab.plan().await;
+        let worker = lab.w.move_worker(&lab.servers, PATIENT);
+        lab.until(&worker, "redirecting").await;
+        let down = MailError::Unavailable("down".into());
+        lab.servers.fails.lock().unwrap().insert("settled", down);
+        lab.turn(&worker).await;
+        assert!(lab.servers.is_redirected("example.com"));
+        lab.letter(ANNA);
+        let engine = lab.servers.engine(TARGET);
+        assert_eq!(engine.has("example.com"), Some(true));
+
+        lab.event(event).await;
+        // Without any help by the clock.
+        lab.w.provision_on(TARGET, engine).await;
+        // Billing keeps mail coming in, also during a move.
+        assert_eq!(engine.has("example.com"), Some(!refuses), "event {event}");
+        lab.check_blocked();
+        lab.turn(&worker).await;
+        assert_eq!(engine.has("example.com"), Some(!refuses), "event {event}");
+
+        lab.lift().await;
+        lab.turn(&worker).await;
+        assert_eq!(engine.has("example.com"), Some(true));
+        lab.letter(BEN);
+
+        lab.event(event).await;
+        lab.servers.fails.lock().unwrap().clear();
+        lab.until(&worker, "opened").await;
+        assert_eq!(engine.has("example.com"), Some(!refuses), "event {event}");
+        lab.provision().await;
+        lab.check_blocked();
+        lab.lift().await;
+        lab.provision().await;
+        for address in [ANNA, BEN] {
+            assert!(lab.servers.people(TARGET, address, |_| {}).is_some());
+            assert!(lab.servers.deliver(TARGET, address, "after it"));
+        }
+        assert!(engine.forwards(SALES).is_some());
+    }
+}
+
+/// The domain is on when it opens. Its mailboxes wait until it is off.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nothing_opens_in_a_domain_that_is_suspended_right_after_its_move() {
+    let lab = Lab::new().await;
+    lab.plan().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "opened").await;
+    lab.event(0).await;
+    let target = lab.servers.engine(TARGET);
+    let mailboxes = lab.w.mailbox_worker_on(TARGET, target);
+    while mailboxes.run_once(Lane::Mailboxes).await.unwrap() {}
+    assert_eq!(target.access(ANNA), Some(AccountAccess::Blocked));
+    lab.provision().await;
+    assert_eq!(target.access(ANNA), Some(AccountAccess::Full));
+    lab.check_blocked();
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
@@ -1624,7 +1742,7 @@ async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
     let mailboxes = lab.w.mailbox_worker_on(TARGET, target);
     while mailboxes.run_once(Lane::Mailboxes).await.unwrap() {}
     lab.check_blocked();
-    assert_eq!(target.access(ANNA), Some(AccountAccess::Blocked));
+    assert_eq!(target.has("example.com"), Some(false));
     lab.provision().await;
     lab.check_blocked();
     assert_eq!(target.access(ANNA), Some(AccountAccess::Full));

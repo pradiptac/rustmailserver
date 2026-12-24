@@ -117,8 +117,8 @@ pub trait Mover: Send + Sync {
     /// the source.
     async fn prepare_domain(&self) -> Result<EngineDomainId, MailError>;
     /// Switches the domain at the target. While it is off, the target refuses
-    /// mail for it and nobody can sign in. After `redirect` it cannot be switched
-    /// off here any more.
+    /// mail for it and nobody can sign in. After `redirect` only for a domain
+    /// that must not get mail: what the source passes on goes back to its sender.
     async fn switch_target(&self, enabled: bool) -> Result<(), MailError>;
 
     /// Why this mailbox cannot be moved, in one word of up to 50 letters like
@@ -154,7 +154,8 @@ pub trait Mover: Send + Sync {
     async fn silence(&self, item: &MoveItem, silent: bool) -> Result<(), MailError>;
     /// From here on the source passes on everything that arrives for the domain,
     /// also what waits in its queue. The target is switched on before.
-    async fn redirect(&self) -> Result<(), MailError>;
+    /// `refused`: the domain must not get mail, so the target stays off.
+    async fn redirect(&self, refused: bool) -> Result<(), MailError>;
     /// After `redirect`: switches the domain off at the source, which then asks its
     /// own list of addresses no more. Otherwise it would refuse addresses that are
     /// new at the target, and forward mail to destinations that were taken away.

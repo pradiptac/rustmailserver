@@ -196,6 +196,73 @@ impl Worker {
         Ok(true)
     }
 
+    /// Domains on their way to this mail server that get mail here already, and are
+    /// suspended now: refuses their mail. Without waiting for the move worker, which
+    /// is off most of the time. That one switches them on again. `false` if there is
+    /// none.
+    pub async fn block_moving_once(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let due = sqlx::query_scalar!(
+            "SELECT m.id FROM infrastructure.mail_moves m
+             JOIN infrastructure.mail_nodes n ON n.id = m.target_node_id
+             WHERE n.name = $1 AND m.status = 'redirecting' AND m.target_engine_id IS NOT NULL
+               AND m.target_enabled IS NOT FALSE AND mail.domain_refuses_mail(m.domain_id)
+             ORDER BY m.id",
+            &*self.node
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let mut blocked = false;
+        for id in due {
+            match tokio::time::timeout(STEP_TIMEOUT, self.block_moving(id))
+                .await
+                .unwrap_or(Err(StepError::Timeout))
+            {
+                Ok(()) => blocked = true,
+                Err(StepError::Domain(DomainError::Database(error))) => return Err(error),
+                // Comes back at the next look.
+                Err(error) => {
+                    tracing::warn!(move_id = %id, %error, "cannot block a domain that moves here");
+                }
+            }
+        }
+        Ok(blocked)
+    }
+
+    async fn block_moving(&self, move_id: Uuid) -> Result<(), StepError> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!("SELECT infrastructure.lock_target($1)", move_id)
+            .execute(tx.conn())
+            .await?;
+        // Once more, because the move may have gone on meanwhile.
+        let found = sqlx::query!(
+            r#"SELECT domain_id, target_engine_id AS "engine_id!" FROM infrastructure.mail_moves
+               WHERE id = $1 AND status = 'redirecting' AND target_engine_id IS NOT NULL
+                 AND target_enabled IS NOT FALSE AND mail.domain_refuses_mail(domain_id)"#,
+            move_id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some(found) = found else {
+            return Ok(());
+        };
+        let own = DomainRef {
+            id: EngineDomainId(found.engine_id),
+            owner_ref: found.domain_id,
+        };
+        self.engine.set_domain_enabled(&own, false).await?;
+        sqlx::query!(
+            "UPDATE infrastructure.mail_moves SET target_enabled = false WHERE id = $1",
+            move_id
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        tracing::info!(domain_id = %found.domain_id, "suspended domain blocked during its move");
+        Ok(())
+    }
+
     async fn claim(&self) -> Result<Option<Claimed>, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         let claimed = sqlx::query_as!(
@@ -501,6 +568,11 @@ impl Worker {
     /// step, so that slow lookups don't hold up the next suspension.
     async fn maintain(&self, domain: &Claimed) -> Result<Duration, StepError> {
         if domain.engine_enabled != Some(!domain.suspended) {
+            // After a move the mailboxes of a customer that may not get mail are
+            // only closed, so that they would take it.
+            if !domain.suspended && self.must_wait(domain).await? {
+                return Ok(Duration::from_secs(2));
+            }
             let id = domain.engine_id.clone();
             let id = EngineDomainId(id.ok_or(DomainError::Data("engine ID"))?);
             self.switch(domain, &id).await?;
@@ -508,6 +580,23 @@ impl Worker {
         }
         let states = self.check_records(domain).await?;
         Ok(next_check(&states, domain.seconds))
+    }
+
+    async fn must_wait(&self, domain: &Claimed) -> Result<bool, StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let waits = sqlx::query_scalar!(
+            r#"SELECT mail.domain_refuses_mail($1) AND EXISTS (
+                   SELECT 1 FROM mail.mailboxes
+                   WHERE domain_id = $1 AND status = 'active' AND server_work
+                   UNION ALL
+                   SELECT 1 FROM mail.mail_forwarders
+                   WHERE domain_id = $1 AND status = 'active' AND server_work) AS "waits!""#,
+            domain.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(waits)
     }
 
     /// Switches the domain on the mail server as the database asks.
