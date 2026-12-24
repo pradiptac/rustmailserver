@@ -18,6 +18,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
+| `/api/v1/mail-names` | Entries the platform needs in its own DNS zone |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
 | `/api/v1/wallets/...` | Balance, ledger, top-ups, corrections, credit limit |
@@ -97,7 +98,7 @@ Paths are below `/api/v1`.
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
-| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add`, `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
+| `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` (`existing` then shows an earlier value of ours that goes), `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
 | `POST /domains/{id}/cloudflare/apply` | `token`, the `fingerprint` of the preview, and in `replace` the conflicts to resolve. All or nothing; `409` if DNS has changed since |
 
 - **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide. It does not expire while the proof is there.
@@ -118,7 +119,7 @@ Paths are below `/api/v1`.
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
 | `GET /aliases` | Across all mailboxes. Filters `customer`, `reseller`, `domain`, `search`. The `id` is only for paging: it changes with each `PUT` |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed. Two-step sign-in stays, unless `remove_two_step` is `true` |
-| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3, SMTP with port), `webmail_url` under the customer's brand. `servers` is empty while `RM__MAIL__NODE_HOSTNAME` is not set |
+| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3, SMTP with port), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
@@ -205,6 +206,13 @@ What happens and why is in [13](13-billing.md).
 | `DELETE /api-keys/{id}` | Works from the next request on |
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
+
+### Mail names
+
+`GET /mail-names`, for the platform with `mail-nodes:read`. Filters `search` (part of the name or domain) and `problems=true`. Unlike other lists, `data` is an object:
+
+- **The zone:** `zone`, `automatic` (written at Cloudflare, otherwise by a person), `last_run_at`, `last_success_at`, `last_error`, `compared_at`, `unknown_entries`, `total`, `problems`, `nodes_without_address`. It is the same on every page.
+- **`entries`:** `name`, `type`, `value` (absent while it is being removed), `domain`, `domain_name`, `mail_node`, `state` and `found` as for the records of customers, `checked_at`, `failing_since`, and `error`: `in_the_way` if somebody made another entry at this name, `refused` by Cloudflare.
 
 ### Mail nodes
 

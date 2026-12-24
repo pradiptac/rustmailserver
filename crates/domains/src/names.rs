@@ -237,6 +237,16 @@ impl Names {
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        // Until Cloudflare has answered, nobody knows which value is there. An
+        // entry that goes back to its last value must be written as well.
+        let ids: Vec<Uuid> = due.iter().map(|due| due.id).collect();
+        sqlx::query!(
+            "UPDATE infrastructure.mail_names SET published_value = NULL
+             WHERE id = ANY($1) AND published_value IS DISTINCT FROM value",
+            &ids
+        )
+        .execute(tx.conn())
+        .await?;
         tx.commit().await?;
         if due.is_empty() && !complete {
             return Ok(Ok(None));
@@ -246,7 +256,6 @@ impl Names {
             Ok(placement) => placement,
             Err(error) => return Ok(Err(error)),
         };
-        let ids: Vec<Uuid> = due.iter().map(|due| due.id).collect();
         let values: Vec<Option<String>> = entries.into_iter().map(|entry| entry.value).collect();
         let errors: Vec<Option<String>> = placement
             .results
@@ -258,7 +267,7 @@ impl Names {
             })
             .collect();
         let mut tx = self.db.begin_system().await?;
-        // What changed meanwhile stays due. A lookup right after the change could
+        // Should the lease have run out, what changed meanwhile stays due. A lookup right after the change could
         // make a resolver remember that there is nothing.
         sqlx::query!(
             "UPDATE infrastructure.mail_names m

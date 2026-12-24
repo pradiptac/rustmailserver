@@ -407,6 +407,41 @@ async fn a_worker_that_dies_is_replaced() {
 
 #[tokio::test]
 #[ignore = "needs services"]
+async fn a_change_without_an_answer_is_made_again() {
+    let (w, _, token) = with_addresses().await;
+    let id = active(&w, &token, "example.com").await;
+    let own = w.names(Some(OWN_ZONE), true);
+    w.work_on_names(&own).await;
+    second_node(&w).await;
+    let to = async |node: &str| {
+        sqlx::query(
+            "UPDATE mail.domains SET mail_node_id =
+                 (SELECT id FROM infrastructure.mail_nodes WHERE name = $1)",
+        )
+        .bind(node)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    };
+    to("node02").await;
+    w.internet.zones.lock().unwrap().slow_change = Duration::from_millis(300);
+    let killed = tokio::time::timeout(Duration::from_millis(200), own.publish_once()).await;
+    assert!(killed.is_err());
+    w.internet.zones.lock().unwrap().slow_change = Duration::ZERO;
+    let name = name_of(&w, &id).await;
+    let there = |ip: &str| (name.clone(), "A".to_owned(), ip.to_owned());
+    assert!(w.internet.own_entries().contains(&there("192.0.2.2")));
+
+    // The move is taken back. The zone does not lead to the first server any more.
+    to("node01").await;
+    w.sql("UPDATE infrastructure.mail_zone SET leased_until = now()")
+        .await;
+    own.publish_once().await.unwrap();
+    assert!(w.internet.own_entries().contains(&there("192.0.2.1")));
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
 async fn the_name_of_a_deleted_domain_stays_for_thirty_days() {
     let (w, _, token) = with_addresses().await;
     let id = active(&w, &token, "example.com").await;

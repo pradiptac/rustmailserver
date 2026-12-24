@@ -83,8 +83,9 @@ for pair in provisioning-worker:API api:QUEUE monitoring-worker:MONITOR; do
   done
 done
 pass "each mail key is held by one process; the API has none for provisioning"
-# The secrets of Razorpay are optional.
-for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET; do
+# These secrets are optional.
+for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET \
+  provisioning-worker:MAIL_NAMES_CLOUDFLARE_TOKEN; do
   service="${pair%%:*}" secret="$(value "${pair##*:}")"
   [[ -n "$secret" ]] || continue
   for other in "${!passed[@]}"; do

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.mail_names SET published_value = NULL\n             WHERE id = ANY($1) AND published_value IS DISTINCT FROM value",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d9c0a1eeea1a1f6c46f5e94f6f11067aed9b5aae3427a7bb43b7e85cddde74b"
+}
