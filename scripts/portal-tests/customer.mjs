@@ -4,7 +4,7 @@
 import { get } from "node:http";
 import { API, accounts, assert, fits, latestEmail, open, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
-import { block, caller, signs } from "./signs.mjs";
+import { block, signs } from "./signs.mjs";
 
 const SHARED = process.env.SHARED ?? "http://localhost:3002";
 const BRANDED = process.env.BRANDED ?? "http://bluewave.localhost:3002";
@@ -62,7 +62,7 @@ async function clean() {
 await clean();
 
 const browser = await open(BRANDED);
-const { page, context: mine, close } = await browser.as("customer");
+const { page, close } = await browser.as("customer");
 const button = (text, inside = page) => inside.getByRole("button", { name: text, exact: true });
 const dialog = page.getByRole("dialog");
 const go = async (path) => {
@@ -361,8 +361,9 @@ step("staff are invited, see and do what they may, and are blocked");
 
 // --- a mailbox that was stopped from sending ---
 {
-  const call = caller(mine, BRANDED);
-  const world = await signs(call);
+  const token = await signedIn("customer");
+  const ask = (method, path, body) => call(token, method, path, body);
+  const world = await signs(ask);
   try {
     block(world.mailbox.id);
     await go("/mailboxes?search=signs-");
@@ -375,7 +376,7 @@ step("staff are invited, see and do what they may, and are blocked");
     assert.doesNotMatch(await page.locator("#content").innerText(), /refused within|abuse/i, "customers do not see the signs");
     await fits(page);
     if (folder) await shoot(page, folder, "80-mailbox-blocked");
-    await call("POST", `/mailboxes/${world.mailbox.id}/password`, { password: `Aa1-${unique()}-${unique()}` });
+    await ask("POST", `/mailboxes/${world.mailbox.id}/password`, { password: `Aa1-${unique()}-${unique()}` });
     await go(`/mailboxes/${world.mailbox.id}`);
     await blocked.getByText("Done:").waitFor();
     assert.equal(await page.locator("aside").getByText("Abuse").count(), 0);

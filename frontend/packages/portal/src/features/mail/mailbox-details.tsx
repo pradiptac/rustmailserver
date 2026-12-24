@@ -169,7 +169,7 @@ function Situation({ box }: { box: Mailbox }) {
       </>,
     );
   }
-  if (box.access === "no_sending" && box.allowed.sending) {
+  if (box.access === "no_sending" && box.allowed.sending && !box.sending_block) {
     return note(
       "alert-warning",
       <>

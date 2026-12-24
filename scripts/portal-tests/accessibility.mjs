@@ -278,7 +278,7 @@ async function person(name, portal) {
     for (const tab of tabs) await visit(tab);
   }
   if (name === "admin") {
-    const world = await signs(caller(context, portal));
+    const world = await signs(caller(context, portal), false);
     try {
       for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
         await visit(address);

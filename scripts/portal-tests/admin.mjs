@@ -242,6 +242,7 @@ async function abuse() {
     await go(`/mailboxes/${world.mailbox.id}`);
     const blocked = page.getByRole("group", { name: "Sending is blocked" });
     await blocked.getByText("The mailbox gets a new password").waitFor();
+    assert.equal(await page.getByText("cannot send yet").count(), 0, "the DNS records are not the reason");
     assert.equal(await button("Block sending").count(), 0);
     assert.match(await page.locator("section", { hasText: "Messages in the last 24 hours" }).last().innerText(), /113/);
     await fits(page);
