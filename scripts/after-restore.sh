@@ -39,6 +39,10 @@ while (($#)); do
   shift
 done
 
+# With scripts/restore.sh: one of them at a time. The wait is for what a killed one leaves.
+exec 9<scripts/restore.sh
+flock -w 5 9 || fail "A restore or another run of this script is going on. Wait for it."
+
 running="$(compose ps --services --status running)"
 grep -qx postgres <<<"$running" || fail "The PostgreSQL of the platform does not run: docker compose up -d postgres"
 # Its backup can be from before the last release, when the others reported in another way.

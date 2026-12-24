@@ -42,6 +42,11 @@ grep -q '^BACKUP_LOG=on$' .env 2>/dev/null || fail "Backups are not switched on 
 known="$(compose config --services)"
 grep -qx "$backup" <<<"$known" || fail "This environment has no $server."
 
+# One at a time, and never during scripts/after-restore.sh: a second one would take the data
+# of the first for a rest that it may delete. The wait is for what a killed one leaves.
+exec 9<scripts/restore.sh
+flock -w 5 9 || fail "Another restore, or scripts/after-restore.sh, is going on. Wait for it."
+
 echo "==> Looking at the backups of $server"
 # On a new machine the volumes do not exist yet; Compose makes them.
 in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }
