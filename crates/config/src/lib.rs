@@ -61,6 +61,8 @@ pub struct Settings {
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
+    #[serde(default)]
+    pub monitoring: MonitoringSettings,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -306,6 +308,17 @@ impl RazorpaySettings {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MonitoringSettings {
+    /// For the figures that the API shows, such as `http://prometheus:9090`. Absent:
+    /// there are none.
+    pub prometheus_url: Option<String>,
+    /// Only for the monitoring worker: the Alertmanager names it when it reports
+    /// alarms. Absent: there is no history of alarms.
+    pub alerts_secret: Option<SecretString>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AuthSettings {
     /// Ed25519 private key for access tokens, PKCS#8 DER in base64.
@@ -478,6 +491,13 @@ impl Settings {
         }
         self.mail_names.validate()?;
         self.razorpay.validate(production)?;
+        // Anybody could guess a short one and report alarms.
+        let secret = self.monitoring.alerts_secret.as_ref();
+        if secret.is_some_and(|secret| secret.expose_secret().len() < 16) {
+            return Err(ConfigError::Invalid(
+                "monitoring.alerts_secret needs at least 16 characters",
+            ));
+        }
         if let Some(smtp) = &self.smtp
             && production
             && smtp.tls == SmtpTls::None

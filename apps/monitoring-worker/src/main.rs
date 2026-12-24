@@ -1,9 +1,9 @@
-//! Monitoring worker: health of the mail servers.
+//! Monitoring worker: health of the mail servers, states for the alarms, and their history.
 
 use std::sync::Arc;
 
 use resellermail_mail_engine::{MailQueue, StalwartQueue};
-use resellermail_monitoring_worker::{Pace, work};
+use resellermail_monitoring_worker::{Pace, hooks, work};
 use resellermail_nodes::Node;
 use resellermail_rbac::Db;
 use resellermail_runtime::Parts;
@@ -21,7 +21,22 @@ async fn main() -> anyhow::Result<()> {
             };
             nodes.push((node, Arc::new(queue) as Arc<dyn MailQueue>));
         }
-        Ok(Parts::jobs(work(Db::new(pool), nodes, Pace::default())))
+        let db = Db::new(pool);
+        let inbox = hooks::alerts::Inbox::new(db.clone());
+        let mut parts = Parts::jobs({
+            let inbox = inbox.clone();
+            async move {
+                tokio::select! {
+                    ended = work(db, nodes, Pace::default()) => ended,
+                    () = inbox.keep_storing() => Ok(()),
+                }
+            }
+        });
+        match settings.monitoring.alerts_secret.clone() {
+            Some(secret) => parts.routes = hooks::alerts::router(inbox, secret),
+            None => tracing::warn!("no secret of the Alertmanager, so there is no history of alarms"),
+        }
+        Ok(parts)
     })
     .await
 }

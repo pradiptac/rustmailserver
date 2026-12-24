@@ -16,6 +16,7 @@ resellermail-database = { path = "crates/database" }
 resellermail-api-common = { path = "crates/api-common" }
 resellermail-runtime = { path = "crates/runtime" }
 resellermail-metrics = { path = "crates/metrics" }
+resellermail-monitoring = { path = "crates/monitoring" }
 resellermail-mail-engine = { path = "crates/mail-engine" }
 resellermail-crypto = { path = "crates/crypto" }
 resellermail-rbac = { path = "crates/rbac" }

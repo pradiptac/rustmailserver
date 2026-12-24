@@ -48,6 +48,7 @@ text_enum!(Permission {
     MailNodesRead = "mail-nodes:read",
     MailNodesManage = "mail-nodes:manage",
     MailQueueManage = "mail-queue:manage",
+    MonitoringRead = "monitoring:read",
     BillingRead = "billing:read",
     BillingManage = "billing:manage",
     PlansManage = "plans:manage",
@@ -84,6 +85,7 @@ impl Permission {
             | Self::UsersSupport
             | Self::MailNodesManage
             | Self::MailQueueManage
+            | Self::MonitoringRead
             | Self::BillingManage
             | Self::PlansManage
             | Self::WalletsManage

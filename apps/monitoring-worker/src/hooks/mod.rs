@@ -3,6 +3,8 @@
 //!
 //! The port is never public. Still, nobody is believed without the secret of the hook.
 
+pub mod alerts;
+
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},

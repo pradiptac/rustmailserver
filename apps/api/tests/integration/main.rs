@@ -17,6 +17,7 @@ mod mail_names;
 mod mail_nodes;
 mod mailboxes;
 mod matrix;
+mod monitoring;
 mod moves;
 mod moves_live;
 mod moves_storm;

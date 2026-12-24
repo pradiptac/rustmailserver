@@ -26,6 +26,7 @@ use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
 use resellermail_mailboxes::Lane;
+use resellermail_monitoring::Monitoring;
 use resellermail_nodes::{Node, Nodes, check};
 use resellermail_notifications::{Job, Message, claim, finish};
 use resellermail_payments::WebhookSecrets;
@@ -281,6 +282,7 @@ impl Call<'_> {
 
 pub struct World {
     pub router: Router,
+    state: AppState,
     /// The same API without the settings of Razorpay.
     offline: Router,
     pub auth: Arc<Auth>,
@@ -445,7 +447,8 @@ impl World {
         });
         Self {
             auth: Arc::clone(&state.auth),
-            router: router(state, Arc::default()),
+            router: router(state.clone(), Arc::default()),
+            state,
             offline: router(offline, Arc::default()),
             queue,
             engine: Arc::default(),
@@ -513,6 +516,13 @@ impl World {
             .fetch_one(&self.root)
             .await
             .unwrap()
+    }
+
+    pub fn set_monitoring(&mut self, monitoring: Monitoring) {
+        self.router = router(
+            self.state.clone().with_monitoring(monitoring),
+            Arc::default(),
+        );
     }
 
     pub fn switch_online_payment_off(&mut self) {
