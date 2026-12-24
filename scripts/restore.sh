@@ -51,6 +51,19 @@ read -r label stop timeline size free old <<<"$plan"
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
 ((free > size + size / 10)) || fail "The restored data needs $(gb "$size"), and $(gb "$free") are free. Nothing was changed."
 
+# On another machine: if the old one still works, both would write into the same backups, and
+# the next restore of either would bring back the other. A database that works hands over its
+# log every minute.
+if [[ "$old" == none ]]; then
+  echo "==> Looking for two minutes whether another machine still uses these backups"
+  since="$(date +%s)"
+  sleep 130
+  ! in_volume check $((since + 30)) >/dev/null 2>&1 || fail "
+Another machine still writes to the backups of $server. Is the old one switched off? If you only
+want to practise, use a copy of the storage: docs/15-monitoring-and-recovery.md, \"Practise\".
+Nothing was changed."
+fi
+
 cat <<TEXT
 
   Server     $server

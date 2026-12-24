@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The acceptance test of backup and recovery: real backups, databases that are destroyed
 # with their volumes, and what people find afterwards. Everything is its own and removed.
-#   scripts/test-recovery.sh [--at-once] [platform] [node] [both] [faults]
-# Without names all four, one after another; --at-once needs about 3 GB of memory for each.
+#   scripts/test-recovery.sh [--at-once] [platform] [node] [both] [faults] [again]
+# Without names all five, one after another; --at-once needs about 3 GB of memory for each.
 #   platform   the platform goes back, the mail servers do not
 #   node       one mail server goes back, the platform does not
 #   both       all go back to the same moment
 #   faults     wrong passphrase, storage away, a gap in the log, workers started too early,
 #              programs killed in the middle, a second restore, a new machine
+#   again      one restore after another, in the wrong order
 # KEEP=1 leaves the environments running: target/test-recovery-NAME/.
 # RECOVERY_NAME, _SUBNET (two numbers), _PORTS (three digits) and _IMAGE_TAG allow a
 # second one on this machine. The next part at the same time gets the next numbers.
@@ -19,11 +20,11 @@ at_once='' parts=()
 for word in "$@"; do
   case "$word" in
     --at-once) at_once=yes ;;
-    platform | node | both | faults) parts+=("$word") ;;
-    *) sed -n '2,14p' "$0" >&2; exit 2 ;;
+    platform | node | both | faults | again) parts+=("$word") ;;
+    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
   esac
 done
-((${#parts[@]})) || parts=(platform node both faults)
+((${#parts[@]})) || parts=(platform node both faults again)
 for image in platform admin-portal reseller-portal customer-portal; do
   docker image inspect "resellermail/$image:$TAG" >/dev/null 2>&1 ||
     { echo "resellermail/$image:$TAG is missing: scripts/build-images.sh" >&2; exit 1; }
@@ -34,6 +35,10 @@ remove() { # part
   docker rm -f "$project-razorpay" >/dev/null 2>&1 || true
   [[ ! -s "$folder/.env" ]] || (cd "$folder" && docker compose --env-file .env -f infrastructure/compose/dev.yml \
     --profile '*' down -v --remove-orphans >/dev/null 2>&1) || true
+  # And the second machine of the part `again`.
+  docker ps -aq --filter "label=com.docker.compose.project=$project-new" | xargs -r docker rm -fv >/dev/null 2>&1 || true
+  docker volume ls -q --filter "label=com.docker.compose.project=$project-new" | xargs -r docker volume rm >/dev/null 2>&1 || true
+  docker network ls -q --filter "label=com.docker.compose.project=$project-new" | xargs -r docker network rm >/dev/null 2>&1 || true
   # What is left of a run whose folder is gone.
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -fv >/dev/null 2>&1 || true
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true

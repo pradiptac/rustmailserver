@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The parts of scripts/test-recovery.sh, which starts an environment for each and runs
-this inside it: platform, node, both, faults."""
+this inside it: platform, node, both, faults, again."""
 
 import collections, shutil, signal, threading
 import live_tests as live
@@ -864,6 +864,103 @@ def faults_part():
     new_machine()
 
 
+def buys(name):
+    """An order, paid, with its documents. Gives the numbers of all there are."""
+    so_far = len(numbers())
+    order = buyer(name)
+    pay_link(order["url"])
+    paid(order)
+    until("documents of the order", lambda: len(numbers()) > so_far, 60)
+    return numbers()
+
+
+def another_machine():
+    """A second one beside this, with the same settings and the same storage."""
+    folder = f"{OLD_ENVIRONMENT}-new"
+    shutil.copytree(".certificates", f"{folder}/.certificates")
+    for name in ("scripts", "infrastructure"):
+        shutil.copytree(name, f"{folder}/{name}")
+    settings = open(".env").read().replace(f"COMPOSE_PROJECT_NAME={PROJECT}", f"COMPOSE_PROJECT_NAME={PROJECT}-new")
+    # Of an address, the first number is enough to be another one.
+    settings = re.sub(r"^DEV_SUBNET=10\.", "DEV_SUBNET=11.", settings, flags=re.M)
+    settings = settings.replace("backup-storage", "nothing")
+    open(f"{folder}/.env", "w").write(settings)
+    with open(f"{folder}/infrastructure/compose/dev.yml", "r+") as file:
+        text = file.read()
+        file.seek(0)
+        file.write(re.sub(r"^  backup-storage:$(?=\n\nvolumes:)",
+                          f"  backup-storage: {{ external: true, name: {PROJECT}_backup-storage }}", text, flags=re.M))
+        file.truncate()
+    os.chdir(folder)
+
+
+def again_part():
+    """One restore after another, each to the same moment."""
+    before()
+    back_up(["platform", "node01"])
+    then, old = moment(), numbers()
+    act(world["shut"], "suspend", {"reason": "admin"})
+    settled(world["shut"])
+    in_storage("node01")
+    back("node01", "--to", then)
+    after = Running("scripts/after-restore.sh", "--yes")
+    after.reaches("==> Opening")
+    after.killed()
+    expect("what still waits", sql("SELECT infrastructure.recovery_needed()"), "{}")
+    script("scripts/after-restore.sh", "--yes", show=["still closed", "works again"])
+    access_is(f"anna@{A}", True)
+    ok("cut off just before the opening, and started again: the mail server opens")
+
+    # What happens from now on is newer than everything in the backup of the platform.
+    world["young"] = make_mailbox(f"young@{A}")
+    expect("mail to young", send(f"anna@{A}", f"young@{A}", "young mail"), True)
+    arrives(f"young@{A}", "young mail")
+    act(world["back"], "restore")
+    act(world["pass"], "suspend", {"reason": "admin"})
+    settled(world["pass"])
+    given = buys("Fifth") - old
+    in_storage("platform")
+    back("platform", "--to", then)
+    report = script("scripts/after-restore.sh", "--yes")
+    enter()
+    says(report, [f"young@{A}", "Taken over"], [f"back@{A}", "taken back"])
+    for name in ("young", "back"):
+        access_is(f"{name}@{A}", True)
+    expect("mail of young", inbox(f"young@{A}"), ["young mail"])
+    for name in ("shut", "pass"):
+        access_is(f"{name}@{A}", False)
+    ok("the platform goes back to before the restore of a mail server: that one is the newer one")
+
+    more = buys("Sixth") - old
+    expect("numbers that were given twice", given & more, set())
+    given |= more
+    in_storage("platform")
+    middle = moment()
+    in_storage("node01")
+    back("platform", "--to", then)
+    script("scripts/after-restore.sh", "--yes")
+    enter()
+    more = buys("Seventh") - old
+    expect("numbers that were given twice", given & more, set())
+    books_are_right()
+    ok(f"the platform goes back twice to the same moment: {len(given | more)} documents, no number twice")
+
+    back("node01", "--to", middle)
+    script("scripts/after-restore.sh", "--yes")
+    enter()
+    access_is(f"young@{A}", True)
+    expect("mail of young", inbox(f"young@{A}"), ["young mail"])
+    nothing_is_destroyed()
+    platform_works()
+    ok("a mailbox that was taken over keeps its mail when the mail server goes back once more")
+
+    another_machine()
+    said = script("scripts/restore.sh", "platform", "--newest", "--yes", good=False)
+    os.chdir(OLD_ENVIRONMENT)
+    says(said, ["Another machine still writes"], ["Nothing was changed"])
+    ok("a restore on a second machine, while the first still works, is refused")
+
+
 def new_machine():
     """Only .env from the encrypted copy, the key from the safe and the storage are left."""
     anna = inbox(f"anna@{A}")
@@ -912,7 +1009,7 @@ def new_machine():
 
 def main():
     print(f"      mail for {A} and {B}", flush=True)
-    {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part}[PART]()
+    {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part, "again": again_part}[PART]()
 
 
 main()

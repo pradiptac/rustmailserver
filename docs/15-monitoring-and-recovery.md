@@ -113,7 +113,7 @@ The passphrases are in `.env`, and `.env` is in the backup, encrypted with a key
 
 1. On another computer: `age-keygen -o backup.key`. Put only the public half (`age1...`) into `BACKUP_AGE_RECIPIENT`.
 2. Print `backup.key` or put it on two USB sticks. **Two people** keep one each, at different places.
-3. Beside it, each keeps the address of the storage, the bucket and the key for it. Without those nobody finds the backups.
+3. Beside it, each keeps the address of the storage, the region, the bucket and the key for it, and `BACKUP_S3_PATH` if it is used. Without those nobody finds the backups.
 4. Twice a year both try it: `scripts/backup-secrets.sh open backup.key /tmp/opened`, look, and delete the folder.
 
 In development the private half is in `.env.backup-key`, for tests only.
@@ -165,9 +165,13 @@ scripts/after-restore.sh
 
 A suspension or deletion made after that moment is then forgotten on both sides. Nobody can know of it any more.
 
+**Noticed only later that the other side has to go back too?** Restore it and run `after-restore` again. The order does no harm. What people did in between on the side that you now restore is lost.
+
 ### A new machine
 
-You need: this repository, Docker, the key from the safe, and the storage (address, bucket, key).
+You need: this repository, Docker, the key from the safe, and the storage (address, region, bucket, key).
+
+**First switch the old machine off for good**, if it still runs or could start again. Two machines that write into the same backups destroy them: the next restore of one brings back the other. `restore.sh` looks for two minutes whether another machine still writes, and then refuses. A mail server that nobody uses can write nothing in that time, so do not rely on it.
 
 ```bash
 export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=... BACKUP_S3_KEY_SECRET=...
@@ -181,7 +185,7 @@ scripts/after-restore.sh
 scripts/dev-up.sh
 ```
 
-If its public address changed: change the DNS and `.mail-nodes`, and take `backup.key` off the machine again.
+Take `backup.key` off the machine again. If the public address changed: change the DNS and `.mail-nodes`.
 
 ### What `after-restore` does
 
@@ -198,7 +202,7 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Domain on two servers, or in a move | Held until you decide |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
-| Numbers of invoices | 1000 left out in each series, so that none is given twice |
+| Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
 | Settings of a restored mail server: limits, events, reports, password for figures | Set to those of today, from `.env` |
 | Keys of a restored mail server | All new. Those from before stop working |
@@ -220,8 +224,8 @@ scripts/after-restore.sh adopt example.com --on node01 --customer CUSTOMER-ID
 
 After a restore of a **mail server**:
 
-- **Passwords changed after the moment:** the old one works again. The report names the mailboxes. Set new ones, and first those that were stolen.
-- **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost.
+- **Passwords changed after the moment:** the old one works again. The report names the mailboxes whose password was set in a portal. Set new ones, and first those that were stolen. Who changed the own password, two-step sign-in or an app password on the mail server itself is not known: tell all customers of this server.
+- **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost. If their domain came from another mail server after the moment, the report has a command that brings most of it back from the backup of that server.
 - **Domains made again:** they have new keys for signing. The customer has to change the DKIM records.
 
 For a domain that is held:
@@ -260,9 +264,17 @@ scripts/test-recovery.sh                 # everything, one after another
 scripts/test-recovery.sh platform node   # only these parts
 ```
 
-starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both` and `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
-**Practise once a year** with a real backup on another machine, by somebody who has not done it before, with only this page.
+#### Practise
+
+Once a year, on another machine, by somebody who has not done it before, with only this page. **Never with the real storage:** the machine for practice would write into the backups, and the next real restore would bring back what was practised.
+
+1. Copy the bucket into another one, with a key of its own that knows only the copy.
+2. Follow "A new machine" with that copy, but stop after `backup-secrets.sh place`. In the new `.env`, change all `BACKUP_S3_*` to the copy. It still has the real ones. Take out `RAZORPAY_*` as well.
+3. Run `restore.sh` for each server and note how long it takes. **Stop there.** `after-restore` and `dev-up` would start a second platform with real customers, which sends real emails.
+4. Look whether the newest changes are there: `docker compose --env-file .env -f infrastructure/compose/dev.yml exec postgres psql -U postgres -d resellermail_platform -c "SELECT max(created_at) FROM audit.audit_logs"`
+5. Delete the machine with its disk, the copy of the bucket and its key. All of it is personal data.
 
 ## One mailbox
 
