@@ -1,0 +1,129 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, a.name, a.severity, a.summary, a.action,\n                  a.labels AS \"labels: Json<BTreeMap<String, String>>\",\n                  a.started_at, a.resolved_at, a.end_unknown\n           FROM monitoring.service_alerts a\n           LEFT JOIN monitoring.service_alerts last ON last.id = $5\n           WHERE $1\n             AND ($2::boolean IS NULL OR (a.resolved_at IS NULL) = $2)\n             AND ($3::text IS NULL OR a.severity = $3)\n             AND ($4::text IS NULL OR a.name = $4)\n             AND ($5::uuid IS NULL\n                  OR (a.resolved_at IS NULL, a.id) < (last.resolved_at IS NULL, last.id))\n           ORDER BY a.resolved_at IS NULL DESC, a.id DESC LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "labels: Json<BTreeMap<String, String>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "resolved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "resolved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "end_unknown",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "monitoring.service_alerts",
+            "name": "end_unknown"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Bool",
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ad2218ad0c74747de28a66d1519ba712f344b33d0906b922c0a870ddcee9c3f0"
+}

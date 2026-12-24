@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO monitoring.findings AS f (name, found, since)\n         VALUES ($1, $2, CASE WHEN $2::bigint > 0 THEN now() END)\n         ON CONFLICT (name) DO UPDATE SET found = excluded.found, checked_at = now(),\n             since = CASE WHEN $2::bigint > 0 THEN coalesce(f.since, now()) END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "220f6d4b67b0e6554c45a4d677b50682da8c972aabcbe2da6fa0dc4892d5a266"
+}

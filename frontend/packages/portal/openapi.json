@@ -6726,6 +6726,84 @@
         ]
       }
     },
+    "/api/v1/monitoring/figures": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The most important figures of the platform, for small charts.",
+        "description": "Without monitoring, or while it does not answer, `available` is `false` and\neverything else works as usual.",
+        "operationId": "get_monitoring_figures",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "24 hours if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Figures"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/payment-requests": {
       "get": {
         "tags": [
@@ -8192,6 +8270,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SearchHits"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/service-alerts": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Alarms of the platform and its servers: open ones first, then the newest.",
+        "description": "This is the history. People are told by email and Telegram, also while the\nplatform is down. Alarms are kept for a year.",
+        "operationId": "get_service_alerts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`open` or `over`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "over"
+              ]
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "urgent",
+                "important"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "For example `MailServerDown`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_ServiceAlert"
                 }
               }
             }
@@ -10609,6 +10803,13 @@
           "correction"
         ]
       },
+      "AlertSeverity": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "important"
+        ]
+      },
       "Alias": {
         "type": "object",
         "required": [
@@ -11232,6 +11433,52 @@
                     "type": "null"
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Figures": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Values for small charts, each with the same times.",
+            "required": [
+              "available",
+              "range",
+              "from",
+              "step_seconds",
+              "figures"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "`false`: there is no Prometheus, or it does not answer. `figures` is then empty."
+              },
+              "figures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Figure"
+                },
+                "description": "Always the same ones in the same order."
+              },
+              "from": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Time of the first value of every line."
+              },
+              "range": {
+                "$ref": "#/components/schemas/FigureRange"
+              },
+              "step_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Between two values."
               }
             }
           }
@@ -15388,6 +15635,113 @@
           "INTERNAL"
         ]
       },
+      "Figure": {
+        "type": "object",
+        "required": [
+          "name",
+          "unit"
+        ],
+        "properties": {
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FigureLine"
+            },
+            "description": "Absent: this one could not be read. Empty: nothing was measured."
+          },
+          "name": {
+            "type": "string",
+            "description": "For example `mail_queue`."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/FigureUnit"
+          }
+        }
+      },
+      "FigureLine": {
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mail server, host or database. Absent if there is only one line."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "`null` where nothing was measured."
+          }
+        }
+      },
+      "FigureRange": {
+        "type": "string",
+        "enum": [
+          "24h",
+          "7d",
+          "30d"
+        ]
+      },
+      "FigureUnit": {
+        "type": "string",
+        "enum": [
+          "messages",
+          "messages_per_hour",
+          "attempts_per_hour",
+          "percent",
+          "requests_per_minute"
+        ]
+      },
+      "Figures": {
+        "type": "object",
+        "description": "Values for small charts, each with the same times.",
+        "required": [
+          "available",
+          "range",
+          "from",
+          "step_seconds",
+          "figures"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "`false`: there is no Prometheus, or it does not answer. `figures` is then empty."
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Figure"
+            },
+            "description": "Always the same ones in the same order."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the first value of every line."
+          },
+          "range": {
+            "$ref": "#/components/schemas/FigureRange"
+          },
+          "step_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Between two values."
+          }
+        }
+      },
       "ForgotPassword": {
         "type": "object",
         "required": [
@@ -17341,6 +17695,82 @@
                       "type": "null"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_ServiceAlert": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "severity",
+                "summary",
+                "action",
+                "labels",
+                "started_at",
+                "end_unknown"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "What to do first."
+                },
+                "end_unknown": {
+                  "type": "boolean",
+                  "description": "Nobody reported the end. `resolved_at` is then the last time that it was on."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "What it is about, for example `{\"node\": \"node01\"}`.",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "type": "string"
+                  }
+                },
+                "name": {
+                  "type": "string",
+                  "description": "For example `MailServerDown`."
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Absent while it is open."
+                },
+                "severity": {
+                  "$ref": "#/components/schemas/AlertSeverity"
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "summary": {
+                  "type": "string",
+                  "description": "What is wrong, in one sentence."
                 }
               }
             }
@@ -19795,6 +20225,7 @@
           "mail-nodes:read",
           "mail-nodes:manage",
           "mail-queue:manage",
+          "monitoring:read",
           "billing:read",
           "billing:manage",
           "plans:manage",
@@ -20422,6 +20853,66 @@
               "$ref": "#/components/schemas/TenantHit"
             },
             "description": "Without your own."
+          }
+        }
+      },
+      "ServiceAlert": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "severity",
+          "summary",
+          "action",
+          "labels",
+          "started_at",
+          "end_unknown"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do first."
+          },
+          "end_unknown": {
+            "type": "boolean",
+            "description": "Nobody reported the end. `resolved_at` is then the last time that it was on."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "labels": {
+            "type": "object",
+            "description": "What it is about, for example `{\"node\": \"node01\"}`.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "For example `MailServerDown`."
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Absent while it is open."
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertSeverity"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What is wrong, in one sentence."
           }
         }
       },

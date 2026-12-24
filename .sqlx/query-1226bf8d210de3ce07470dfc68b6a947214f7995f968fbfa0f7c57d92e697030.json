@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM monitoring.service_alerts\n         WHERE resolved_at IS NOT NULL AND seen_at < now() - make_interval(days => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1226bf8d210de3ce07470dfc68b6a947214f7995f968fbfa0f7c57d92e697030"
+}
