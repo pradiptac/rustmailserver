@@ -5,7 +5,7 @@ import { PageHeader } from "./ui";
 
 /** In place of a page that the person may not open. The API would refuse all of it. */
 export function Forbidden({ page, me, support }: {
-  page: { label: string; permission: boolean };
+  page: { label: string; permission: boolean; opens: boolean };
   me: Viewer;
   /** Where support staff open a customer. */
   support?: string;
@@ -15,24 +15,22 @@ export function Forbidden({ page, me, support }: {
     <>
       <PageHeader title={page.label} />
       <div className="alert alert-soft block max-w-prose space-y-3">
-        {isSupport(me) && support ? (
-          me.opened ? (
-            <p>Support staff cannot see this page. You see only what belongs to {me.opened.name}, the customer that you opened.</p>
-          ) : (
-            <>
-              <p>
-                Support staff see data of a customer only after they opened it and gave a reason. If you just reloaded the page, or opened
-                it in a new tab, open the customer once more.
-              </p>
-              <p><Link href={support} className="btn btn-sm">Open a customer</Link></p>
-            </>
-          )
+        {me.opened ? (
+          <p>Support staff cannot see this page. You see only what belongs to {me.opened.name}, the customer that you opened.</p>
+        ) : page.opens && support ? (
+          <>
+            <p>
+              Support staff see data of a customer only after they opened it and gave a reason. If you just reloaded the page, or opened it
+              in a new tab, open the customer once more.
+            </p>
+            <p><Link href={support} className="btn btn-sm">Open a customer</Link></p>
+          </>
         ) : staff ? (
           <p>
             You have no permission for this page. Ask an administrator of {me.tenant_name ?? "your company"}: they can open it, and they
             decide under “Staff” what you may do.
           </p>
-        ) : page.permission ? (
+        ) : page.permission || isSupport(me) ? (
           <p>This page is not a part of your role ({ROLES[me.role]}). Ask whoever invited you if you need another role.</p>
         ) : (
           <p>This page does not exist for {me.tenant_name ?? "your account"}. Your provider can tell you more, see “Support”.</p>

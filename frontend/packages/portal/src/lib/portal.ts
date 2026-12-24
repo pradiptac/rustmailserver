@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { MyBrand, Permission, TenantKind } from "./api-types";
-import type { Viewer } from "./support";
+import { isSupport, viewer, type Viewer } from "./support";
 
 export type MenuItem = {
   label: string;
@@ -90,5 +90,10 @@ export function closedPage(portal: Portal, me: Viewer, home: MyBrand, pathname: 
     pathname,
   );
   if (!page || visible(page, me)) return null;
-  return { label: page.label, permission: !visible({ needs: page.needs }, me) };
+  return {
+    label: page.label,
+    permission: !visible({ needs: page.needs }, me),
+    /** Whether support staff see it once they opened a customer. */
+    opens: isSupport(me) && visible(page, viewer(me, { id: "", customer: "", name: "", reason: "", until: 0 })),
+  };
 }

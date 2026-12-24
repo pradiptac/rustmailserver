@@ -112,8 +112,13 @@ async function support() {
   };
 
   assert.deepEqual(await walkMenu(on, PORTAL), ["Dashboard", "Mail servers", "Status", "Support access"]);
-  await on.goto(`${PORTAL}/customers`);
-  await on.getByText("Open a customer").first().waitFor();
+  await on.goto(`${PORTAL}/mailboxes`);
+  await on.getByRole("link", { name: "Open a customer" }).waitFor();
+  for (const address of ["/abuse", "/customers", "/subscriptions/new"]) {
+    await on.goto(PORTAL + address);
+    await on.getByText("This page is not a part of your role").waitFor();
+    assert.equal(await on.getByRole("link", { name: "Open a customer" }).count(), 0, "that would not help here");
+  }
   assert.equal(await banner.count(), 0);
   step("a support agent without an open customer sees names, servers and nothing else");
 
