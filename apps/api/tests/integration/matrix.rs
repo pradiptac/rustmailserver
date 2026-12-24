@@ -1088,7 +1088,6 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/summary",
     "GET /api/v1/search",
     "GET /api/v1/customers/{id}",
-    "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/users",
     "GET /api/v1/users/{id}",
     "GET /api/v1/users/{id}/permissions",

@@ -51,7 +51,6 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             // Only mail servers without a customer.
             "/summary" => Route::Both,
             "/customers/{id}"
-            | "/customers/{id}/usage"
             | "/search"
             | "/users"
             | "/users/{id}"

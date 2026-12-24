@@ -125,8 +125,7 @@ sql -c "ALTER SYSTEM SET resellermail.restored_to = '$last'" -c 'SELECT pg_reloa
     echo '\getenv password MAIL_NODE_PASSWORD'; echo "ALTER ROLE stalwart_$server PASSWORD :'password';"
   fi; } | sql >/dev/null || fail "Cannot set the passwords from .env."
 if [[ "$server" == platform ]]; then
-  BACKUP_REPORT_PASSWORD="$(sed -n 's/^BACKUP_REPORT_PASSWORD=//p' .env)" compose exec -T -e BACKUP_REPORT_PASSWORD \
-    postgres psql -qX -U postgres -d resellermail_platform < infrastructure/backup/reporter.sql ||
+  scripts/backup-reporters.sh ||
     echo "The backup containers cannot report yet; dev-up.sh repairs that." >&2
 fi
 replayed="$(date +%s)"

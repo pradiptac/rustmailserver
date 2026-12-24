@@ -95,7 +95,7 @@ pub struct BackupJob {
     pub started_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub finished_at: OffsetDateTime,
-    /// What it added to the storage.
+    /// What the storage held for this server afterwards. Of `files`, the size of the copy.
     pub stored_bytes: Option<i64>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub oldest_restorable: Option<OffsetDateTime>,

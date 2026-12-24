@@ -99,6 +99,7 @@ scripts/backup-secrets.sh list                       # copies of the settings
 |---|---|
 | `BACKUP_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_KEY_ID`, `_KEY_SECRET` | The storage. `_PATH` for a folder in it, `_CA_FILE` for a certificate of your own |
 | `BACKUP_CIPHER_PLATFORM`, `_NODE01`, `_NODE02` | Passphrases. **Never change them:** older backups cannot be opened with a new one |
+| `BACKUP_REPORT_PASSWORD_PLATFORM`, `_FILES`, `_NODE01`, `_NODE02` | With these the backup containers tell the platform what they did. Each has its own and can speak for its own server only. After a change: `scripts/backup-reporters.sh` |
 | `BACKUP_AGE_RECIPIENT` | Public half of the key for the settings |
 | `BACKUP_STORAGE_GB` | What you have bought, for the alarm at 80% |
 | `BACKUP_PLATFORM_AT`, `_NODE01_AT`, `_NODE02_AT`, `_FILES_AT` | Time of day in UTC (20:30, 21:00, 21:30, 20:00) |

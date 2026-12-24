@@ -13,6 +13,7 @@ use resellermail_rbac::Db;
 use resellermail_runtime::{Recovery, guarded};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool, postgres::PgPoolOptions};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::{
     domains::{admin_of, platform},
@@ -21,15 +22,19 @@ use crate::{
 
 const REPORTER: &str = include_str!("../../../../infrastructure/backup/reporter.sql");
 
+/// What the backup container of this server says, with its own role.
 pub async fn report(
-    on: &PgPool,
+    root: &PgPool,
     server: &str,
     state: Value,
     job: Value,
 ) -> Result<(), sqlx::Error> {
+    says(&reporter(root, server).await, state, job).await
+}
+
+async fn says(on: &PgPool, state: Value, job: Value) -> Result<(), sqlx::Error> {
     let or_null = |value: Value| (!value.is_null()).then_some(value);
-    sqlx::query("SELECT infrastructure.report_backup($1, $2, $3)")
-        .bind(server)
+    sqlx::query("SELECT infrastructure.report_backup($1, $2)")
         .bind(or_null(state))
         .bind(or_null(job))
         .execute(on)
@@ -53,34 +58,53 @@ async fn set_right(w: &World) {
     .await;
 }
 
-/// The settings for the role of the backup containers, without what only psql knows.
-async fn reporter(w: &World) -> PgPool {
+/// Signed in as the backup container of this server. The settings of its role are those
+/// of reporter.sql, without what only psql knows.
+async fn reporter(root: &PgPool, server: &str) -> PgPool {
+    let role = format!("backup_of_{server}");
     let sql: String = REPORTER
         .lines()
-        .filter(|line| !line.starts_with('\\') && !line.contains(":'"))
+        .filter(|line| {
+            !line.starts_with('\\') && !line.contains(":'") && !line.ends_with("\\gexec")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let name: String = sqlx::query_scalar("SELECT current_database()")
-        .fetch_one(&w.root)
+        .fetch_one(root)
         .await
         .unwrap();
-    let sql = sql.replace("resellermail_platform", &name);
+    let sql = sql
+        .replace("resellermail_platform", &name)
+        .replace(":\"role\"", &role);
     // Tests that run at the same time change the same role.
-    let mut tx = w.root.begin().await.unwrap();
+    let mut tx = root.begin().await.unwrap();
     sqlx::raw_sql("SELECT pg_advisory_xact_lock(24)")
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)")
+            .bind(&role)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let create = if exists {
+        String::new()
+    } else {
+        format!("CREATE ROLE {role};")
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(create + &sql))
         .execute(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let options = (*w.root.connect_options()).clone();
+    let options = (*root.connect_options()).clone();
     PgPoolOptions::new()
-        .after_connect(|connection, _| {
+        .max_connections(1)
+        .after_connect(move |connection, _| {
+            let sql = format!("SET SESSION AUTHORIZATION {role}");
             Box::pin(async move {
-                sqlx::query("SET SESSION AUTHORIZATION backup_reporter")
+                sqlx::query(sqlx::AssertSqlSafe(sql))
                     .execute(connection)
                     .await
                     .map(drop)
@@ -89,15 +113,69 @@ async fn reporter(w: &World) -> PgPool {
         .connect_lazy_with(options)
 }
 
+/// The container of one mail server could otherwise lock the platform by reporting that
+/// another one went back in time, or end the lock after a real restore.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_backup_container_speaks_for_its_own_server_only() {
+    let w = World::new().await;
+    w.check_node().await;
+    w.sql(
+        "INSERT INTO infrastructure.mail_nodes (id, name, hostname)
+         VALUES (uuidv7(), 'node02', 'mail2.example.com')",
+    )
+    .await;
+    let needed = async || w.auth.db().recovery_needed().await.unwrap();
+    let state = |timeline: &str| json!({"timeline": timeline});
+    for node in ["node01", "node02"] {
+        report(&w.root, node, state("00000001"), Value::Null)
+            .await
+            .unwrap();
+    }
+    report(&w.root, "node02", state("00000002"), Value::Null)
+        .await
+        .unwrap();
+    assert_eq!(needed().await, ["node02"]);
+    // What it writes about the name does not count.
+    let node = reporter(&w.root, "node01").await;
+    let forged = json!({"timeline": "00000001", "server": "node02"});
+    let now = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+    let job = |kind: &str| {
+        json!({"kind": kind, "result": "ok", "started_at": now, "finished_at": now,
+            "server": "node02"})
+    };
+    says(&node, forged, job("full")).await.unwrap();
+    assert_eq!(needed().await, ["node02"]);
+    let of: Vec<String> = sqlx::query_scalar("SELECT server FROM infrastructure.backup_jobs")
+        .fetch_all(&w.root)
+        .await
+        .unwrap();
+    assert_eq!(of, ["node01"]);
+    let old = sqlx::query("SELECT infrastructure.report_backup('node02', '{}', NULL)")
+        .execute(&node)
+        .await;
+    assert!(old.is_err(), "the name can still be chosen");
+
+    // Those of the settings have no database, and only they make that kind of backup.
+    assert!(says(&node, Value::Null, job("files")).await.is_err());
+    let files = reporter(&w.root, "files").await;
+    says(&files, Value::Null, job("files")).await.unwrap();
+    assert!(says(&files, Value::Null, job("full")).await.is_err());
+    assert!(says(&files, state("00000001"), Value::Null).await.is_err());
+    // Nobody else reports, not even the administrator of the database.
+    assert!(says(&w.root, state("00000001"), Value::Null).await.is_err());
+    assert!(says(&w.app, state("00000001"), Value::Null).await.is_err());
+    assert_eq!(needed().await, ["node02"]);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_backup_container_can_report_and_nothing_else() {
     let w = World::new().await;
     w.check_node().await;
-    let pool = reporter(&w).await;
-    report(
+    let pool = reporter(&w.root, "node01").await;
+    says(
         &pool,
-        "node01",
         json!({"log_archived_until": "2026-01-01T00:00:00Z", "log_files_waiting": 0,
             "timeline": "00000001", "stored_bytes": 5}),
         json!({"kind": "full", "result": "ok", "started_at": "2026-01-01T00:00:00Z",
@@ -107,7 +185,7 @@ async fn a_backup_container_can_report_and_nothing_else() {
     .unwrap();
     // A server that does not exist, and words that nobody knows.
     assert!(
-        report(&pool, "node77", json!({}), Value::Null)
+        report(&w.root, "node77", json!({}), Value::Null)
             .await
             .is_err()
     );
@@ -117,7 +195,7 @@ async fn a_backup_container_can_report_and_nothing_else() {
         json!({"kind": "full", "result": "failed", "started_at": "2026-01-01T00:00:00Z",
             "finished_at": "2026-01-01T00:01:00Z", "error": "ERROR: secret at /path"}),
     ] {
-        assert!(report(&pool, "node01", Value::Null, job).await.is_err());
+        assert!(says(&pool, Value::Null, job).await.is_err());
     }
     // It reads and writes no table, and calls no other function that could.
     let tables: Vec<String> = sqlx::query_scalar(
@@ -136,14 +214,14 @@ async fn a_backup_container_can_report_and_nothing_else() {
     let powerful: Vec<String> = sqlx::query_scalar(
         "SELECT p.oid::regprocedure::text FROM pg_proc p
          JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE p.prosecdef AND has_schema_privilege('backup_reporter', n.oid, 'USAGE')
-           AND has_function_privilege('backup_reporter', p.oid, 'EXECUTE')
+         WHERE p.prosecdef AND has_schema_privilege('backup_of_node01', n.oid, 'USAGE')
+           AND has_function_privilege('backup_of_node01', p.oid, 'EXECUTE')
            AND p.prorettype <> 'trigger'::regtype ORDER BY 1",
     )
     .fetch_all(&w.root)
     .await
     .unwrap();
-    assert_eq!(powerful, ["infrastructure.report_backup(text,jsonb,jsonb)"]);
+    assert_eq!(powerful, ["infrastructure.report_backup(jsonb,jsonb)"]);
 }
 
 #[tokio::test]
@@ -462,4 +540,50 @@ async fn a_new_database_needs_no_recovery() {
         .await
         .unwrap();
     assert_eq!(needed, ["platform"]);
+}
+
+/// One stolen backup container, or a clock that is wrong, must not hide for years that
+/// there is no backup. The platform cannot delete a job.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_backup_from_the_future_is_refused() {
+    let w = World::new().await;
+    w.check_node().await;
+    let pool = reporter(&w.root, "node01").await;
+    let in_days = |days| {
+        let time = OffsetDateTime::now_utc() + time::Duration::days(days);
+        time.format(&Rfc3339).unwrap()
+    };
+    let now = in_days(0);
+    let job = |started: &str, finished: &str, newest: &str| {
+        json!({"kind": "full", "result": "ok", "started_at": started, "finished_at": finished,
+            "newest_restorable": newest})
+    };
+    let tomorrow = in_days(1);
+    for job in [
+        job(&now, &tomorrow, &now),
+        job(&now, "infinity", &now),
+        job("-infinity", &now, &now),
+        job(&now, &now, &tomorrow),
+    ] {
+        let refused = says(&pool, Value::Null, job.clone()).await;
+        assert!(refused.is_err(), "{job}");
+    }
+    for (name, value) in [
+        ("log_archived_until", &*tomorrow),
+        ("oldest_restorable", "-infinity"),
+        ("newest_restorable", "infinity"),
+        ("restored_to", &tomorrow),
+        ("next_backup_at", "infinity"),
+        ("next_backup_at", &in_days(60)),
+    ] {
+        let state = json!({"timeline": "00000001", name: value});
+        let refused = says(&pool, state, Value::Null).await;
+        assert!(refused.is_err(), "{name} {value}");
+    }
+    let state = json!({"timeline": "00000001", "log_archived_until": now,
+        "next_backup_at": tomorrow});
+    says(&pool, state, job(&now, &now, &now))
+        .await
+        .unwrap();
 }

@@ -193,7 +193,7 @@ pass "no container shows a secret of the monitoring"
 
 if [[ -n "$backup" ]]; then
   # Files, so that `docker inspect` shows them to nobody.
-  for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD)' .env); do
+  for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD_[A-Z0-9]+)' .env); do
     for other in "${!passed[@]}"; do
       [[ "${passed[$other]}" != *"$(value "$name")"* ]] || fail "docker inspect shows $name of $other"
     done
@@ -202,11 +202,12 @@ if [[ -n "$backup" ]]; then
   for service in "${!passed[@]}"; do
     case "$service" in mailpit | mail-dns*) continue ;; esac # no shell
     held="$(secrets_of "$service")"
-    for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD)' .env); do
+    for name in $(grep -oE '^BACKUP_(CIPHER_[A-Z0-9]+|S3_KEY_SECRET|REPORT_PASSWORD_[A-Z0-9]+)' .env); do
       case "$service $name" in
         "backup-platform BACKUP_CIPHER_PLATFORM" | "backup-node01 BACKUP_CIPHER_NODE01" | "backup-node02 BACKUP_CIPHER_NODE02") wanted=yes ;;
-        "backup-storage "* | *" BACKUP_CIPHER_"*) wanted='' ;;
-        "backup-files BACKUP_REPORT_PASSWORD") wanted='' ;;
+        "backup-platform BACKUP_REPORT_PASSWORD_PLATFORM" | "backup-node01 BACKUP_REPORT_PASSWORD_NODE01" | \
+          "backup-node02 BACKUP_REPORT_PASSWORD_NODE02" | "backup-files-reports BACKUP_REPORT_PASSWORD_FILES") wanted=yes ;;
+        "backup-storage "* | "backup-files-reports "* | *" BACKUP_CIPHER_"* | *" BACKUP_REPORT_PASSWORD_"*) wanted='' ;;
         "backup-"*) wanted=yes ;;
         *) wanted='' ;;
       esac
@@ -214,16 +215,20 @@ if [[ -n "$backup" ]]; then
       [[ "$has" == "$wanted" ]] || fail "$service: $name is ${has:-not there}"
     done
   done
-  pass "each passphrase of the backups is held by one container, and no database holds the key of the storage"
+  pass "each passphrase and each password for reports is held by one container, and no database holds the key of the storage"
 
-  report() { try_db postgres backup_reporter "$(value BACKUP_REPORT_PASSWORD)" resellermail_platform "$1"; }
-  [[ "$(report 'SELECT current_user')" == backup_reporter ]] || fail "the backup containers cannot sign in to report"
-  for query in 'SELECT * FROM infrastructure.backup_jobs' 'SELECT * FROM infrastructure.recovery_state' \
-    'SELECT * FROM identity.users' 'SELECT infrastructure.recovery_needed()' 'DELETE FROM infrastructure.backup_servers'; do
-    out="$(report "$query")" && fail "the role for reports can: $query"
-    grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
+  for server in $(sed -n 's/^BACKUP_REPORT_PASSWORD_\([A-Z0-9]*\)=.*/\L\1/p' .env); do
+    report() { try_db postgres "backup_of_$server" "$(value "BACKUP_REPORT_PASSWORD_${server^^}")" resellermail_platform "$1"; }
+    [[ "$(report 'SELECT current_user')" == "backup_of_$server" ]] || fail "the backup container of $server cannot sign in to report"
+    for query in 'SELECT * FROM infrastructure.backup_jobs' 'SELECT * FROM infrastructure.recovery_state' \
+      'SELECT * FROM identity.users' 'SELECT infrastructure.recovery_needed()' 'DELETE FROM infrastructure.backup_servers'; do
+      out="$(report "$query")" && fail "the role for reports of $server can: $query"
+      grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
+    done
   done
-  pass "the role of the backup containers can report, and neither read nor change anything else"
+  roles="$(compose exec -T postgres psql -XAtq -U postgres -c "SELECT count(*) FROM pg_roles WHERE rolname = 'backup_reporter'")"
+  [[ "$roles" == 0 ]] || fail "the role that all backup containers shared still exists"
+  pass "the role of each backup container can report, and neither read nor change anything else"
 
   # Whoever takes over this machine must not be able to destroy the backups.
   storage() { # method path
@@ -277,7 +282,7 @@ for service in $(compose config --services | grep -vxE 'migrate|move-worker|post
       "stalwart mail-postgres" | "stalwart2 mail-postgres2") wanted=open ;;
       "backup-node01 mail-postgres" | "backup-node02 mail-postgres2") wanted=open ;;
       # Its reports, with a role that can do nothing else.
-      "backup-platform postgres" | "backup-node0"[12]" postgres") wanted=open ;;
+      "backup-platform postgres" | "backup-node0"[12]" postgres" | "backup-files-reports postgres") wanted=open ;;
       stalwart* | webmail* | proxy* | *-portal* | backup-*) wanted=closed ;;
       "mailpit "* | mail-dns*) continue ;; # no shell, or only the zone
       "postgres-exporter postgres" | "mail-postgres-exporter mail-postgres" | "mail-postgres2-exporter mail-postgres2") wanted=open ;;
@@ -308,6 +313,7 @@ if [[ -n "$backup" ]] && grep -qx backup-storage <<<"$(compose config --services
   for service in "${!passed[@]}"; do
     case "$service" in
       mailpit | mail-dns* | backup-storage) continue ;;
+      backup-files-reports) echo "$service backup-storage 7070 closed" ;;
       backup-*) echo "$service backup-storage 7070 open" ;;
       *) echo "$service backup-storage 7070 closed" ;;
     esac
@@ -406,7 +412,7 @@ pass "the gateway logs requests without people, passwords and tokens"
 logs="$(compose logs --no-color 2>&1)"
 while IFS='=' read -r name secret; do
   case "$name" in # no secrets
-    BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD | BACKUP_STORAGE_OWNER_SECRET) ;;
+    BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD_* | BACKUP_STORAGE_OWNER_SECRET) ;;
     BACKUP_* | BACKED_UP_SERVERS | RAZORPAY_KEY_ID) continue ;;
     STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_EVENTS_URL | MAIL_CERTIFICATES | MAIL_AUTHORITY | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL) continue ;;
     PROMETHEUS_* | ALERT_EMAIL_TO | ALERT_EMAIL_FROM | ALERT_EMAIL_HOST | ALERT_EMAIL_TLS | ALERT_TELEGRAM_CHAT | ALERT_TELEGRAM_API | ALERT_GROUP_* | ALERT_REPEAT | MONITOR_HOSTS) continue ;;

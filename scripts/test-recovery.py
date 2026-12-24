@@ -620,6 +620,24 @@ def node_part():
     ok("signing keys are the same, money is untouched, everything works")
 
 
+def a_lock_is_not_opened_from_outside():
+    """The backup container of one mail server says that another one was never restored."""
+    needed = "SELECT infrastructure.recovery_needed()"
+    locked = sql(needed)
+    expect("what waits", locked, "{platform,node01,node02}")
+    was = sql("SELECT timeline FROM infrastructure.recovery_state WHERE server = 'node01'")
+    says = json.dumps({"server": "node01", "timeline": was})
+    tell = """PGPASSFILE=/etc/pgbackrest/report.pgpass psql -XAtq -v ON_ERROR_STOP=1 -c "$2" \
+        "host=platform-postgres dbname=resellermail_platform user=$1\""""
+    for user, call in (("backup_of_node02", f"SELECT infrastructure.report_backup('node01', '{says}', NULL)"),
+                       ("backup_of_node02", f"SELECT infrastructure.report_backup('{says}', NULL)"),
+                       ("backup_of_node01", f"SELECT infrastructure.report_backup('{says}', NULL)")):
+        subprocess.run([*COMPOSE, "exec", "-T", "backup-node02", "bash", "-c", tell, "tell", user, call],
+                       capture_output=True)
+        expect(f"what waits after a lie of {user}", sql(needed), locked)
+    ok("the backup container of one mail server cannot say anything about another one")
+
+
 def both_part():
     before()
     everything = ["platform", "node01", "node02"]
@@ -635,6 +653,7 @@ def both_part():
     ok("worked on after the backup, then all three databases were destroyed")
     for server in everything:
         back(server, "--to", then)
+    a_lock_is_not_opened_from_outside()
     report = script("scripts/after-restore.sh", "--yes")
     enter()
     for program in (anna, ben):
@@ -849,7 +868,10 @@ def new_machine():
     """Only .env from the encrypted copy, the key from the safe and the storage are left."""
     anna = inbox(f"anna@{A}")
     keys, documents = signing_keys("node01", A), numbers()
+    kept = "SELECT count(*) FROM infrastructure.backup_jobs WHERE server = 'files' AND result = 'ok'"
+    so_far = int(sql(kept))
     compose("exec", "-T", "backup-files", "files.sh", "now")
+    until("the platform knows of the copy of the settings", lambda: int(sql(kept)) > so_far, 90)
     for server in DATABASE:
         in_storage(server)
     services = [s for s in compose("config", "--services").split() if not s.startswith("backup-storage")]

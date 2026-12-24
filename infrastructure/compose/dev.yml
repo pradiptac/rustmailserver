@@ -705,14 +705,13 @@ services:
       STORAGE_GB: ${BACKUP_STORAGE_GB:-}
     configs:
       - &secrets-platform { source: storage-platform, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+      - { source: reporter-platform, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
     volumes:
       - postgres:/var/lib/postgresql:ro
       - postgres-run:/var/run/postgresql
       - platform-backup-link:/etc/pgbackrest-link
       - platform-backup-state:/var/lib/pgbackrest
       - platform-backup-scratch:/scratch
-      - backup-unsent:/unsent
       - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
     networks: [data, backup-reports, backup-storage]
   restore-platform:
@@ -737,7 +736,7 @@ services:
       BACKUP_AT: ${BACKUP_NODE01_AT:-21:00}
     configs:
       - &secrets-node01 { source: storage-node01, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+      - { source: reporter-node01, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
     volumes:
       - mail-postgres:/var/lib/postgresql:ro
       - mail-postgres-run:/var/run/postgresql
@@ -769,7 +768,7 @@ services:
       BACKUP_AT: ${BACKUP_NODE02_AT:-21:30}
     configs:
       - &secrets-node02 { source: storage-node02, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: backup-reporter, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
+      - { source: reporter-node02, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
     volumes:
       - mail-postgres2:/var/lib/postgresql:ro
       - mail-postgres2-run:/var/run/postgresql
@@ -825,6 +824,17 @@ services:
     tmpfs: [/tmp]
     networks: [backup-storage]
 
+  # Tells the platform what backup-files did. That one can read every password of this
+  # platform, so it gets no way to the database.
+  backup-files-reports:
+    <<: *backup
+    entrypoint: ["reports.sh"]
+    environment: { REPORTS_OF: files }
+    healthcheck: { disable: true }
+    configs: [{ source: reporter-files, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }]
+    volumes: ["backup-unsent:/unsent"]
+    networks: [backup-reports]
+
   # Development only: the storage.
   backup-storage:
     <<: *logging
@@ -851,8 +861,10 @@ services:
 # As files that only the containers get that need them. `docker inspect` does not show
 # them.
 configs:
-  backup-reporter:
-    content: "platform-postgres:5432:resellermail_platform:backup_reporter:${BACKUP_REPORT_PASSWORD:-none}\n"
+  reporter-platform: { content: "platform-postgres:5432:resellermail_platform:backup_of_platform:${BACKUP_REPORT_PASSWORD_PLATFORM:-none}\n" }
+  reporter-node01: { content: "platform-postgres:5432:resellermail_platform:backup_of_node01:${BACKUP_REPORT_PASSWORD_NODE01:-none}\n" }
+  reporter-node02: { content: "platform-postgres:5432:resellermail_platform:backup_of_node02:${BACKUP_REPORT_PASSWORD_NODE02:-none}\n" }
+  reporter-files: { content: "platform-postgres:5432:resellermail_platform:backup_of_files:${BACKUP_REPORT_PASSWORD_FILES:-none}\n" }
   storage-platform: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_PLATFORM:-}\n" }
   storage-node01: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE01:-}\n" }
   storage-node02: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE02:-}\n" }

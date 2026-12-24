@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { Card, Loaded, Loading, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
 import { money, number } from "@resellermail/portal/lib/format";
 import { useApi } from "@resellermail/portal/lib/use-api";
@@ -8,6 +8,8 @@ import {
   ArrowRightLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, CreditCard, Globe, HardDrive, Inbox, Repeat, Store, Users,
 } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { useOpenAlarms } from "./alarms/parts";
 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
@@ -27,29 +29,43 @@ function tasks({ mail_nodes, mail_moves, mail_names, domains, subscriptions }: F
   ].filter(({ count }) => count > 0);
 }
 
+function Task({ href, bad, title, hint }: { href: string; bad: boolean; title: ReactNode; hint: ReactNode }) {
+  return (
+    <li>
+      <Link href={href} className="group flex items-center gap-3 py-3">
+        {bad ? <CircleX className="size-5 shrink-0 text-error" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />}
+        <span className="min-w-0 flex-1 break-words">
+          <span className="block font-medium group-hover:underline">{title}</span>
+          <span className="block text-sm text-base-content/75">{hint}</span>
+        </span>
+        <ChevronRight className="size-5 shrink-0" aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
 function Attention({ figures }: { figures: Figures }) {
   const open = tasks(figures);
+  const { allowed, data, error, loading } = useOpenAlarms();
+  const urgent = data?.filter(({ severity }) => severity === "urgent") ?? [];
+  const others = (data?.length ?? 0) - urgent.length;
+  const unknown = allowed && !!error;
   return (
     <Card title="Needs attention">
-      {open.length === 0 ? (
-        <p className="flex items-center gap-3">
-          <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
-          Nothing at the moment.
-        </p>
+      {open.length === 0 && !data?.length && !unknown ? (
+        // Without the alarms nobody can say that there is nothing.
+        loading ? <Loading /> : (
+          <p className="flex items-center gap-3">
+            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
+            Nothing at the moment.
+          </p>
+        )
       ) : (
         <ul className="-my-2 divide-y divide-base-300">
-          {open.map(({ count, bad, href, one, many, hint }) => (
-            <li key={one}>
-              <Link href={href} className="group flex items-center gap-3 py-3">
-                {bad ? <CircleX className="size-5 shrink-0 text-error" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />}
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium group-hover:underline">{some(count, one, many)}</span>
-                  <span className="block text-sm text-base-content/75">{hint}</span>
-                </span>
-                <ChevronRight className="size-5 shrink-0" aria-hidden />
-              </Link>
-            </li>
-          ))}
+          {urgent.map(({ id, summary, action }) => <Task key={id} href="/alarms" bad title={summary} hint={action} />)}
+          {unknown && <Task href="/alarms" bad={false} title="The alarms could not be read" hint="There may be more that is wrong." />}
+          {others > 0 && <Task href="/alarms" bad={false} title={some(others, "important alarm is open", "important alarms are open")} hint="Not urgent, but to be solved soon." />}
+          {open.map(({ count, bad, href, one, many, hint }) => <Task key={one} href={href} bad={bad} title={some(count, one, many)} hint={hint} />)}
         </ul>
       )}
     </Card>

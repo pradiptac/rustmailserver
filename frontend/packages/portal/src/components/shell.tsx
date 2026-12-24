@@ -102,9 +102,12 @@ function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {
  */
 export function Shell({
   portal,
+  above,
   children,
 }: {
   portal: Portal;
+  /** What everybody has to see first, on every page. */
+  above?: ReactNode;
   children: ReactNode;
 }) {
   const session = useSessionState();
@@ -231,6 +234,7 @@ export function Shell({
           </header>
           <main id="content" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-8">
             {error && <ErrorAlert>{error}</ErrorAlert>}
+            {above}
             <Notices>{closed ? <Forbidden page={closed} me={me} /> : children}</Notices>
           </main>
           <Footer changes={portal.changes} />

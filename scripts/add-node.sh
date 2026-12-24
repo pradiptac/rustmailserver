@@ -227,6 +227,14 @@ done
 
 # Last, because the old ones stop working here.
 for name in "$@"; do keys "$name"; done
+if [[ "$(setting BACKUP_LOG)" == on ]]; then
+  for name in "$@"; do
+    for variable in "BACKUP_CIPHER_${name^^}" "BACKUP_REPORT_PASSWORD_${name^^}"; do
+      [[ -n "$(setting "$variable")" ]] || echo "$variable=$(openssl rand -hex 24)" | store .env
+    done
+  done
+  [[ -n "${MAIL_RESTART:-}" ]] || echo "Give each new server a backup container, then run scripts/backup-reporters.sh."
+fi
 # Not an error yet: the certificate may come later.
 check || true
 if [[ -z "${MAIL_RESTART:-}" ]]; then

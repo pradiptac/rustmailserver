@@ -105,8 +105,13 @@ fi
 # Every server is backed up on its own, with a passphrase of its own.
 [[ -n "$backup" ]] || backup="$(sed -n 's/^BACKUP_LOG=on$/yes/p' .env)"
 if [[ -n "$backup" ]]; then
-  for name in BACKUP_REPORT_PASSWORD BACKUP_CIPHER_PLATFORM; do add "$name" secret; done
-  for node in "${nodes[@]}"; do add "BACKUP_CIPHER_${node^^}" secret; done
+  # At first all containers shared a password, and any could report for another.
+  sed -i '/^BACKUP_REPORT_PASSWORD=/d; /^BACKUP_POSTGRES_IMAGE=.*:18-pgbackrest-2.60.2$/d' .env
+  for name in REPORT_PASSWORD_PLATFORM REPORT_PASSWORD_FILES CIPHER_PLATFORM; do add "BACKUP_$name" secret; done
+  for node in "${nodes[@]}"; do
+    add "BACKUP_REPORT_PASSWORD_${node^^}" secret
+    add "BACKUP_CIPHER_${node^^}" secret
+  done
   if ! grep -q '^BACKUP_S3_ENDPOINT=.' .env; then
     add BACKUP_S3_ENDPOINT echo storage.platform.test:7070
     add BACKUP_S3_REGION echo us-east-1
@@ -117,7 +122,7 @@ if [[ -n "$backup" ]]; then
     add BACKUP_STORAGE_OWNER_SECRET secret
     add_profile backup-storage
   fi
-  add BACKUP_POSTGRES_IMAGE echo resellermail/postgres:18-pgbackrest-2.60.2
+  add BACKUP_POSTGRES_IMAGE echo resellermail/postgres:18-pgbackrest-2.60.2-2
   add_profile backup
   [[ "${#nodes[@]}" == 1 ]] || add_profile backup-node02
 fi
@@ -293,9 +298,7 @@ echo "==> Starting services"
 mapfile -t services < <(compose config --services | grep -vx migrate)
 compose up -d --wait --remove-orphans "${services[@]}"
 if [[ -n "$backup" ]]; then
-  # The role that the backup containers report with.
-  BACKUP_REPORT_PASSWORD="$(setting BACKUP_REPORT_PASSWORD '')" compose exec -T -e BACKUP_REPORT_PASSWORD postgres \
-    psql -qX -U postgres -d resellermail_platform < infrastructure/backup/reporter.sql
+  scripts/backup-reporters.sh
   # From now on an empty volume is an accident for these. See database.sh.
   # Without spaces, because cargo reads .env too.
   backed_up="$(IFS=,; echo "platform,${nodes[*]}")"

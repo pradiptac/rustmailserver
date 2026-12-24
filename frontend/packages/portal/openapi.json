@@ -15973,7 +15973,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "What it added to the storage."
+            "description": "What the storage held for this server afterwards. Of `files`, the size of the copy."
           }
         }
       },
@@ -18824,7 +18824,7 @@
                     "null"
                   ],
                   "format": "int64",
-                  "description": "What it added to the storage."
+                  "description": "What the storage held for this server afterwards. Of `files`, the size of the copy."
                 }
               }
             }

@@ -41,6 +41,11 @@ done
 
 running="$(compose ps --services --status running)"
 grep -qx postgres <<<"$running" || fail "The PostgreSQL of the platform does not run: docker compose up -d postgres"
+# Its backup can be from before the last release, when the others reported in another way.
+if [[ "$(sql "SELECT 'platform' = ANY (infrastructure.recovery_needed())")" == t ]]; then
+  once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
+  scripts/backup-reporters.sh || fail "The backup containers get no way to report."
+fi
 for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|files'); do
   grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
   compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
@@ -51,10 +56,6 @@ if ((${#restored[@]} == 0)); then
   exit
 fi
 echo "==> Restored: ${restored[*]}"
-# The backup can be from before the last release.
-if [[ " ${restored[*]} " == *' platform '* ]]; then
-  once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
-fi
 
 service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
 nodes=()

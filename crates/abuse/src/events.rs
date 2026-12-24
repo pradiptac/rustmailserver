@@ -16,6 +16,9 @@ use uuid::Uuid;
 
 /// A mail server repeats a batch for an hour at most (`discardAfter`).
 const REMEMBER: Duration = Duration::DAY;
+/// Older events are left out: the signature has no time, so a recorded batch could be
+/// counted again when it is forgotten. One hour less, for the clocks.
+const OLDEST: Duration = Duration::hours(23);
 /// How long a connection of a mail program is known.
 const CONNECTION: Duration = Duration::DAY;
 /// A message can be delayed by a month, and is tried for three more days.
@@ -169,7 +172,7 @@ struct Counts {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
     pub counted: u32,
-    /// Counted before.
+    /// Counted before, or too old to know.
     pub repeated: u32,
     /// Of an account or sender that the platform does not know.
     pub unknown: u32,
@@ -197,7 +200,16 @@ pub async fn take(db: &Db, node: &str, body: &[u8]) -> Result<Taken, IngestError
     .await?
     .ok_or(IngestError::UnknownNode)?;
     let all = u32::try_from(batch.events.len()).unwrap_or(u32::MAX);
-    let events = unseen(&mut tx, node, batch.events, now).await?;
+    let recent = batch.events.into_iter();
+    let recent = recent.filter(|event| event.created_at > now - OLDEST);
+    let events = unseen(&mut tx, node, recent.collect(), now).await?;
+    if events.is_empty() {
+        EVENTS.add_many(&["repeated"], all);
+        return Ok(Taken {
+            repeated: all,
+            ..Taken::default()
+        });
+    }
     let mut taken = Taken {
         repeated: all.saturating_sub(u32::try_from(events.len()).unwrap_or(u32::MAX)),
         ..Taken::default()
