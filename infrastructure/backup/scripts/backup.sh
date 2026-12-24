@@ -1,6 +1,7 @@
 #!/bin/bash
 # Backups of one PostgreSQL server, in its backup container:
 #   backup.sh full|differential|log_check|test_restore   does it now
+#   backup.sh report                                     tells the platform its state
 #   backup.sh reports|jobs                               the two loops
 # All times are UTC. The settings are in infrastructure/compose/dev.yml.
 set -euo pipefail
@@ -123,7 +124,7 @@ run() { # kind
   case "$1" in
     full | differential) backup "$1" || true ;;
     log_check | test_restore) "$1" || true ;;
-    *) sed -n '2,5p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,6p' "$0" >&2; exit 2 ;;
   esac
   local oldest=0 stored=0 more
   [[ ! -s "$state/range" ]] || read -r oldest stored < "$state/range"
@@ -203,13 +204,19 @@ SELECT jsonb_build_object(
 ) FROM log
 SQL
 }
+report() {
+  local now="$state/now.$BASHPID" status=0
+  if ! state_now > "$now" 2> "$now.error"; then
+    say "the database does not answer: $(head -c 300 "$now.error")"; status=1
+  elif ! send "$server" "$now"; then
+    say "the platform does not take reports"; status=2
+  fi
+  rm -f "$now" "$now.error"
+  return "$status"
+}
 reports_loop() {
   while true; do
-    if state_now > "$state/now" 2> "$state/now.error"; then
-      send "$server" "$state/now" || say "the platform does not take reports"
-    else
-      say "the database does not answer: $(head -c 300 "$state/now.error")"
-    fi
+    report || { [[ $? != 1 ]] || { sleep 5; continue; }; }
     for file in "$UNSENT"/*.json; do
       [[ -e "$file" ]] || continue
       local of="${file%.json}"; of="${of##*.}"
@@ -218,11 +225,12 @@ reports_loop() {
       elif platform_sql <<<'SELECT' 2>/dev/null; then mv "$file" "$file.refused"
       else break; fi
     done
-    sleep "${REPORT_EVERY:-60}"
+    sleep 60
   done
 }
 
 case "${1:-}" in
+  report) report ;;
   reports) reports_loop ;;
   jobs) jobs_loop ;;
   *) run "${1:-}" ;;

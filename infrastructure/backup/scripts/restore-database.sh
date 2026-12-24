@@ -1,5 +1,6 @@
 #!/bin/bash
 # Used by scripts/restore.sh, in a container that writes the volume of one database.
+# As root, because the folder above the data is not PostgreSQL's own.
 #   restore-database.sh check [TIME]      TIME in seconds since 1970; without: the newest
 #   restore-database.sh restore RESTORE_ID LABEL TIMELINE [TIME]
 # Deletes nothing: the old data stays beside the new.
@@ -11,7 +12,7 @@ mark="$parent/restore-unfinished"
 
 case "${1:-}" in
   check)
-    read -r label stop timeline size <<<"$(storage-state.pl usable ${2:+"$2"} || echo failed)"
+    read -r label stop timeline size <<<"$(gosu postgres storage-state.pl usable ${2:+"$2"} || echo failed)"
     [[ "$label" != failed ]] || exit 1
     # An unfinished one will be removed.
     free="$(df --output=avail -B1 /var/lib/postgresql | tail -1)"
@@ -23,6 +24,7 @@ case "${1:-}" in
   restore)
     id="$2" label="$3" timeline="$4" time="${5:-}"
     mkdir -p "$parent"
+    chown postgres "$parent"
     if [[ -e "$mark" ]]; then
       rm -rf "$data"
     elif [[ -d "$data" ]]; then
@@ -39,11 +41,11 @@ case "${1:-}" in
       to=(--type=time "--target=$(date -u -d "@$time" +'%F %T+00')" --target-action=promote)
       [[ "$timeline" == latest ]] || to+=("--target-timeline=$timeline")
     fi
-    pgbackrest --process-max=4 --log-level-console=info "--set=$label" "${to[@]}" \
+    gosu postgres pgbackrest --process-max=4 --log-level-console=info "--set=$label" "${to[@]}" \
       --recovery-option="restore_command=$get" \
       --recovery-option="resellermail.restore_id=$id" \
       --recovery-option="resellermail.restored_to=" restore | grep -v 'restore file' >&2
     rm -f "$mark"
     ;;
-  *) sed -n '2,5p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,6p' "$0" >&2; exit 2 ;;
 esac

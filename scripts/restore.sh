@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Brings a database back from its backup.
+#   scripts/restore.sh platform|node01|node02 --newest
+#   scripts/restore.sh platform|node01|node02 --to "2026-12-24 14:05:00"     UTC
+#   --yes     without the question, for tests
+#
+# The platform and each mail server go back alone. After it, nothing works on: the
+# platform refuses all changes, and a restored mail server stays closed, until
+# scripts/after-restore.sh has compared both sides. If both must go back, restore all of
+# them first and run that script once.
+#
+# Nothing is deleted. The old data stays in the volume, and this script says where. It can
+# be started again if it was cut off. On a new machine: scripts/backup-secrets.sh first,
+# then .env, .mail-nodes, .certificates and the settings of the mail servers in place.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+fail() { echo "$*" >&2; exit 1; }
+usage() { sed -n '2,6p' "$0" >&2; exit 2; }
+
+server="${1:-}" moment='' newest='' yes=''
+shift || usage
+while (($#)); do
+  case "$1" in
+    --newest) newest=yes ;;
+    --to) moment="$(date -u -d "${2:?} UTC" +%s 2>/dev/null)" || fail "Not a time: $2"; shift ;;
+    --yes) yes=yes ;;
+    *) usage ;;
+  esac
+  shift
+done
+[[ -n "$newest$moment" && -z "${newest:+$moment}" ]] || usage
+case "$server" in
+  platform) database=postgres users=(api provisioning-worker billing-worker move-worker monitoring-worker
+    usage-worker notification-worker mail-dns-records) ;;
+  node01) database=mail-postgres users=(stalwart) ;;
+  node02) database=mail-postgres2 users=(stalwart2) ;;
+  *) usage ;;
+esac
+backup="backup-$server"
+grep -q '^BACKUP_LOG=on$' .env 2>/dev/null || fail "Backups are not switched on in .env."
+known="$(compose config --services)"
+grep -qx "$backup" <<<"$known" || fail "This environment has no $server."
+
+echo "==> Looking at the backups of $server"
+# On a new machine the volumes do not exist yet; Compose makes them.
+in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }
+plan="$(in_volume check ${moment:+"$moment"} 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2))" ||
+  fail "Nothing was changed."
+read -r label stop timeline size free old <<<"$plan"
+gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
+((free > size + size / 10)) || fail "The restored data needs $(gb "$size"), and $(gb "$free") are free. Nothing was changed."
+
+cat <<TEXT
+
+  Server     $server
+  Goes back  to ${moment:+$(date -u -d "@$moment" +'%F %T UTC')}${newest:+the newest change in the backup storage}
+  Backup     $label, finished $(date -u -d "@$stop" +'%F %T UTC'), $(gb "$size")
+  Now        it is $(date -u +'%F %T UTC')
+TEXT
+if [[ "$old" == none ]]; then
+  echo "  Old data   there is none"
+else
+  echo "  Old data   $(gb "$old"), stays in the volume under another name"
+fi
+if [[ "$server" == platform ]]; then
+  echo "
+Everything that customers, resellers and administrators changed after that moment is
+lost: orders, payments, invoices, new mailboxes, passwords of users. No mail is lost."
+else
+  echo "
+All mail that $server got after that moment is lost, and everything that people
+changed in their mailboxes there."
+fi
+if [[ -z "$yes" ]]; then
+  read -rp "Type $server to go on: " answer
+  [[ "$answer" == "$server" ]] || fail "Nothing was changed."
+fi
+
+began="$(date +%s)"
+echo "==> Stopping what uses it"
+# Also the database: its volume can be written by one only.
+running="$(compose ps --services --status running --status restarting)"
+active=()
+for name in "${users[@]}"; do ! grep -qx "$name" <<<"$running" || active+=("$name"); done
+((${#active[@]} == 0)) || compose stop "${active[@]}" >/dev/null 2>&1
+# First the database: it hands over the last piece of its log, if it still can.
+compose rm -sf "$database" >/dev/null 2>&1
+compose rm -sf "$backup" >/dev/null 2>&1
+
+echo "==> Copying"
+id="$(cat /proc/sys/kernel/random/uuid)"
+said="$(in_volume restore "$id" "$label" "$timeline" ${moment:+"$moment"} 2>&1)" || {
+  tail -15 <<<"$said" | cut -c1-300 >&2
+  fail "The copy did not finish. The old data is safe. Start this again when the cause is gone."
+}
+copied="$(date +%s)"
+
+echo "==> Repeating the changes up to that moment"
+# First the way to the storage: the database fetches the log through it.
+compose up -d --no-deps --wait "$backup" >/dev/null 2>&1 || fail "The backup container does not start: docker compose logs $backup"
+compose up -d --no-deps "$database" >/dev/null 2>&1
+sql() { compose exec -T "$database" psql -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
+said=''
+until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
+  sleep 1
+  if [[ -z "$said" ]] && (($(date +%s) - copied > 60)); then
+    said=yes
+    echo "    This can take long. If the storage does not answer, it stops, tries again and loses"
+    echo "    nothing. To see it: docker compose logs -f $database"
+  fi
+done
+# So that the comparison knows from when on something is missing.
+last="$(sql -c "SELECT to_char(coalesce(pg_last_xact_replay_timestamp(), to_timestamp($stop)) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")"
+sql -c "ALTER SYSTEM SET resellermail.restored_to = '$last'" -c 'SELECT pg_reload_conf()' >/dev/null
+[[ "$(sql -c "SELECT current_setting('resellermail.restore_id', true)")" == "$id" ]] ||
+  fail "The database does not know that it was restored. Do not start anything; run this script again."
+
+# The passwords in the backup can be older than those in .env.
+{ echo '\set ON_ERROR_STOP on'; echo '\getenv password POSTGRES_PASSWORD'; echo "ALTER ROLE postgres PASSWORD :'password';"
+  if [[ "$server" == platform ]]; then
+    echo '\getenv password PLATFORM_OWNER_PASSWORD'; echo "ALTER ROLE platform_owner PASSWORD :'password';"
+    echo '\getenv password PLATFORM_APP_PASSWORD'; echo "ALTER ROLE platform_app PASSWORD :'password';"
+  else
+    echo '\getenv password MAIL_NODE_PASSWORD'; echo "ALTER ROLE stalwart_$server PASSWORD :'password';"
+  fi; } | sql >/dev/null || fail "Cannot set the passwords from .env."
+if [[ "$server" == platform ]]; then
+  BACKUP_REPORT_PASSWORD="$(sed -n 's/^BACKUP_REPORT_PASSWORD=//p' .env)" compose exec -T -e BACKUP_REPORT_PASSWORD \
+    postgres psql -qX -U postgres -d resellermail_platform < infrastructure/backup/reporter.sql ||
+    echo "The backup containers cannot report yet; dev-up.sh repairs that." >&2
+fi
+replayed="$(date +%s)"
+# This is what stops the platform. Both can be gone: then it is told when both are back.
+compose exec -T "$backup" backup.sh report 2>/dev/null ||
+  echo "The platform does not know of this restore yet. Do not start the mail servers by hand."
+
+echo "==> A new full backup, because a restored database begins a new history"
+backed_up=yes
+compose exec -T "$backup" backup.sh full || backed_up=''
+
+cat <<TEXT
+
+$server is back. Its last change is from $last.
+Copied in $((copied - began)) s, changes repeated in $((replayed - copied)) s.${backed_up:+ New backup in $(($(date +%s) - replayed)) s.}
+TEXT
+[[ -n "$backed_up" ]] || echo "
+THE NEW BACKUP FAILED. It is tried again every half hour: docker compose logs $backup"
+[[ "$old" == none ]] || cat <<TEXT
+
+The old data is still there and needs $(gb "$old"). When nobody needs it any more:
+  docker compose --env-file .env -f infrastructure/compose/dev.yml exec $database sh -c 'ls -d /var/lib/postgresql/18/docker.before-*'
+  and delete that folder with rm -r, also there.
+TEXT
+cat <<'TEXT'
+
+Nothing uses it yet. Restore other servers now if they must go back as well, then:
+  scripts/after-restore.sh
+TEXT

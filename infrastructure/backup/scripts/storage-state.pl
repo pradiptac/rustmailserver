@@ -19,7 +19,7 @@ sub fail { my ($word, $text) = @_; print STDERR "$text\n$word\n"; exit 1; }
 
 sub ask {
     my @command = @_;
-    open my $out, '-|', 'pgbackrest', '--log-level-console=error', '--output=json', @command
+    open my $out, '-|', 'pgbackrest', '--log-level-console=off', '--log-level-stderr=error', '--output=json', @command
         or fail('storage', 'pgbackrest does not run');
     my $text = do { local $/; <$out> };
     close $out or fail('storage', 'The storage does not answer, or refuses the key.');

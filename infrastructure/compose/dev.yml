@@ -113,7 +113,6 @@ x-restore: &restore
   image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
   profiles: [restore]
   init: true
-  user: postgres
   entrypoint: ["restore-database.sh"]
   networks: [backup-storage]
 
