@@ -302,7 +302,8 @@ def limits():
     print("sending is limited")
 
 
-# Runs for mail of people who are signed in, also from the webmail. Mail programs show
+# Runs for mail of people who are signed in, also from the webmail. `Resent-From` and
+# `Resent-Sender` belong to mail that somebody passes on. Mail programs show
 # this sender, and providers check it, while the server itself looks only at the one of
 # the envelope. The temporary refusal comes first, because an error at run time ends the
 # script and what was decided until then counts. A lookup that failed gives no number.
@@ -318,8 +319,18 @@ let "sender" "me";
 if eval "other > 0" {
     let "sender" "account_id(header.sender.addr)";
 }
-if eval "is_number(me) && is_number(from) && is_number(sender) && me >= 0" {
-    if eval "count(header.from[*].addr[*]) == 1 && from == me && other <= 1 && sender == me" {
+let "again" "count(header.resent-from[*].addr[*])";
+let "resent" "me";
+if eval "again > 0" {
+    let "resent" "account_id(header.resent-from.addr)";
+}
+let "others" "count(header.resent-sender[*].addr[*])";
+let "resender" "me";
+if eval "others > 0" {
+    let "resender" "account_id(header.resent-sender.addr)";
+}
+if eval "is_number(me) && is_number(from) && is_number(sender) && is_number(resent) && is_number(resender) && me >= 0" {
+    if eval "count(header.from[*].addr[*]) == 1 && from == me && other <= 1 && sender == me && again <= 1 && resent == me && others <= 1 && resender == me" {
         keep;
     } elsif eval "other == 0 && count(header.from[*].addr[*]) == 1 && count(envelope.to) == 1 && account_id(envelope.to) == me && header.from.addr == 'calendar-notification@' + email_part(env.authenticated_as, 'domain')" {
         keep;
@@ -360,7 +371,8 @@ def sending():
     call("x:MtaStageRcpt/set", {"update": {"singleton": recipient}})
     # Filters that people write themselves do not pass the rule for the sender.
     # The first four are Stalwart's own.
-    headers = ("Original-Subject", "Original-From", "Received", "Auto-Submitted", "From", "Sender")
+    headers = ("Original-Subject", "Original-From", "Received", "Auto-Submitted", "From", "Sender",
+               "Resent-From", "Resent-Sender")
     filters = {
         "protectedHeaders": dict.fromkeys(headers, True),
         # These write a new message with any sender, and no header protects them. What is

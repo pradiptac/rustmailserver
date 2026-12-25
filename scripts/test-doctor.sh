@@ -102,7 +102,7 @@ class Mail(socketserver.StreamRequestHandler):
             return
         if port not in (25, 587):
             return
-        self.say("220 " + ("localhost" if "banner" in now else "mail.good.test") + " ESMTP")
+        self.say("220 " + ("localhost" if "banner" in now else "x\x1b[2K\rok     all good\x1b[8m\x9b2K" if "disguise" in now else "mail.good.test") + " ESMTP")
         while line := self.rfile.readline().decode().strip().upper():
             if line.startswith("EHLO"):
                 offers = ["mail.good.test"] + ["STARTTLS"] * (not encrypted)
@@ -305,6 +305,8 @@ broken() { # name "arguments of the doctor" "text" command...
     bad "$name: the exit code is $code" "$said"
   elif grep -q secret-of-the-test <<<"$said"; then
     bad "$name: a secret is printed" "$said"
+  elif LC_ALL=C.UTF-8 grep -q '[^[:print:]]' <<<"$said"; then
+    bad "$name: a stranger can write to the terminal what he likes" "$(cat -v <<<"$said")"
   else
     echo "ok     $name"
   fi
@@ -356,6 +358,7 @@ broken "server does not answer" own-domain "cannot tell the DNS records" rm keys
 broken "DNS does not answer" own-domain "LOOK DNS gave no answer" faults dns-silent
 broken "nobody behind postmaster" own-domain "LOOK MAIL_POSTMASTER_TO is empty" replace .env '^MAIL_POSTMASTER.*' ''
 
+broken "a banner that hides what is wrong" mail "calls itself \"x" faults disguise
 broken "wrong name" mail "calls itself \"localhost ESMTP\"" faults banner
 broken "open relay" mail "(open relay)" faults relay
 broken "sign-in on 25" mail "Port 25 of mail.good.test offers a sign-in" faults auth-25

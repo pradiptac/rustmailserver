@@ -331,6 +331,18 @@ def senders():
         said = send(anna, "x@outside.test", text(to="x@outside.test", subject=RUN, **case), envelope, port)
         wanted = "" if name in good else SENDER
         check(f"{port}: {name} is {'sent' if name in good else 'refused'}", said if said else "sent", wanted or "sent")
+    # Some mail programs show these too. To somebody else, because of the limit for each.
+    more = {
+        "own address also as Resent-From": (f"Resent-From: {other}\r\nResent-Sender: {other}\r\n", "sent"),
+        "somebody else as Resent-From": (f"Resent-From: {boss}\r\n", SENDER),
+        "somebody outside as Resent-Sender": ("Resent-Sender: Bank <boss@bank.test>\r\n", SENDER),
+        "two Resent-From, own one first": (f"Resent-From: {other}\r\nResent-From: {boss}\r\n", SENDER),
+        "a Sender that is only a name": ("Sender: The bank\r\n", SENDER),
+        "a Resent-From that is only a name": ("Resent-From: The bank\r\n", SENDER),
+    }
+    for name, (extra, wanted) in more.items():
+        said = send(other, "y@outside.test", text(to="y@outside.test", subject=RUN, sender=other, extra=extra), other)
+        check(f"{name} is {'sent' if wanted == 'sent' else 'refused'}", said or "sent", wanted)
     check("an envelope that is not one's own is refused",
           send(anna, "x@outside.test", text(anna, "x", RUN), boss), "not allowed to send from this address")
     long = ", ".join(f"p{i}@{ONE}" for i in range(20000))

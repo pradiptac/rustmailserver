@@ -26,9 +26,12 @@ self="$(cd "$(dirname "$0")" && pwd)"
 wrong=0 look=0
 # What sets up the mail server again, and what makes a change of .env count.
 set_up=scripts/add-node.sh apply=scripts/render-monitoring.py
-ok() { echo "ok     $*"; }
-WRONG() { echo "WRONG  $*"; wrong=$((wrong + 1)); }
-LOOK() { echo "LOOK   $*"; look=$((look + 1)); }
+# Names, records and greetings come from strangers. Without control characters they cannot
+# change what stands in the terminal of root.
+plain() { printf '%s\n' "${*//$'\n'/ }" | LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\x8e\x8f\xaa-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g'; }
+ok() { plain "ok     $*"; }
+WRONG() { plain "WRONG  $*"; wrong=$((wrong + 1)); }
+LOOK() { plain "LOOK   $*"; look=$((look + 1)); }
 title() { printf '\n%s\n' "$*"; }
 has() { command -v "$1" >/dev/null 2>&1; }
 

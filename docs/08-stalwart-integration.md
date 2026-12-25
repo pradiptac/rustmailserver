@@ -90,9 +90,9 @@ The webmail does not learn that a limit was reached: it shows a message as sent,
 
 `scripts/stalwart_bootstrap.py sending` sets this up on every server, through `scripts/add-node.sh`. `scripts/test-delivery.py` proves it over SMTP on 465 and 587, over JMAP and with people's own filters.
 
-- **People write only as themselves.** The address in `From`, and in `Sender` if there is one, must belong to the mailbox: its own, or an alias. Otherwise the message is refused with a sentence that says so. The sender of the envelope was always checked by Stalwart; the visible one was not, and the message even got our signature.
+- **People write only as themselves.** The address in `From`, and in `Sender`, `Resent-From` and `Resent-Sender` if they are there, must belong to the mailbox: its own, or an alias. Otherwise the message is refused with a sentence that says so. The sender of the envelope was always checked by Stalwart; the visible one was not, and the message even got our signature.
 - **If the rule itself fails,** the message is refused for now and the program tries again. Forged mail never gets through because of an error.
-- **Own filters** cannot change `From` and `Sender`. The commands `replace`, `enclose` and `enotify` are switched off, because they write new messages with any sender. Known gap: a holiday reply can carry another name in `From`. It goes only to somebody who wrote, and without our signature.
+- **Own filters** cannot change these headers. The commands `replace`, `enclose` and `enotify` are switched off, because they write new messages with any sender. Known gap: a holiday reply can carry another name in `From`. It goes only to somebody who wrote, and without our signature.
 - **Date and Message-ID** are added if a program leaves them out.
 - **A blocked mailbox** answers `550 5.2.1` at once. So the other server tells the sender, and we send no messages of our own to forged addresses.
 
