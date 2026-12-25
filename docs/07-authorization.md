@@ -136,7 +136,7 @@ The usage worker does the work within minutes, in small pieces, and goes on afte
 | Names of deleted mailboxes, forwarding addresses and domains | Usage in numbers |
 | Notes about abuse, reasons of support, messages of the payment provider | Invoices, credit notes, payments, ledger, and the billing address if there is an invoice |
 
-Backups still have the data until they expire. **After a restore of the platform from a backup from before,** erase the customer again: the audit log of that time does not know about it.
+Backups still have the data until they expire. **After a restore from a backup from before,** the customer is erased again by itself, because its ID is also kept outside of the database, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased). Read the report of `after-restore` nevertheless: it says until when that list knows everybody.
 
 ## Names in lists
 

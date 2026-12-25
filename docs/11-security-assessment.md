@@ -59,7 +59,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Data of PostgreSQL and Redis on the way | Private network of Docker on one machine; elsewhere only with a checked certificate. A private address of another machine is not noticed | Accepted for one server |
 | A web page of another origin sets or reads the sign-in cookie | `__Host-` in its name, `HttpOnly`, `Secure`, `SameSite=Strict`; portals refuse to be framed, answers with data are never cached | Done |
 | A container is taken over | No root rights that it does not need, read-only files, no new privileges, limits of memory, processor and processes; `scripts/check-containers.py` tests all of them | Done; see [10](10-docker-deployment.md) for the few exceptions |
-| Personal data stays for ever | Old records are deleted every hour, a closed customer can be erased and its data handed out | Done; backups keep it until they expire |
+| Personal data stays for ever | Old records are deleted every hour, a closed customer can be erased and its data handed out | Done; backups keep it until they expire, and a restore erases it again |
 | A strange message or report stops the work behind it | Everything that comes from outside is tested with thousands of random inputs; what cannot be stored is left out | Done |
 | XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded, names that look alike refused | Done, see the review of Phase 7 |
@@ -228,7 +228,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Storage per mailbox | Per day | 90 days, and gone with the mailbox |
 | Deleted mailboxes and forwarding addresses | Address, name, destinations | 1 year, then only the ID stays. Longer while a case about it is open |
 | Messages of the payment provider | Email address and phone number of the payer | 1 year, then empty |
-| Reports of a restore | Addresses | 1 year |
+| Reports of a restore | Addresses | 1 year, also those of an erased customer |
+| List of closed and erased customers, outside of the database | ID and time, no name | Never deleted: without it, a restore brings them back |
 | Usage per customer and day | Numbers only | 3 years |
 | Failed attempts to sign in | A hash | A day after the last one |
 | Invoices, credit notes, payments, ledger, versions of billing addresses | Name and address of the buyer | Never deleted here: tax law |
@@ -269,4 +270,4 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Upgrade of PostgreSQL to another main version, or change to a second copy | It looks like a restore and locks the platform | Developer, before the first such upgrade |
 | Whoever has the key of the move worker reads all mail of its server | Stalwart has no narrower permission | Operator: the worker runs only during moves |
 | Request smuggling at the gateway, large mailboxes over a real network, a full disk during a move | Not tried | Developer, before mail servers stand at different places |
-| Erased data is still in backups | A backup that can be changed is none | Operator: it ends with the time that backups are kept. After a restore from before the erasure, erase again |
+| Erased data is still in backups | A backup that can be changed is none | Operator: it ends with the time that backups are kept. After a restore from before the erasure, `after-restore` erases again, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased). A copy of an old database that somebody took elsewhere is not found |

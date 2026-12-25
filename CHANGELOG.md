@@ -33,6 +33,7 @@ Ready for a real server.
 - The first setup of two-step sign-in needs a code from an email.
 - A customer gets an email when the reseller changes a password.
 - Sign-ins and sent emails are deleted after one year, the audit log after three. A closed customer can be erased; invoices stay.
+- After a restore, customers who were erased since the backup are erased again, and those who were closed are named.
 - An export of all data about a customer, by command.
 - A page with all licences and the source of the mail server and the webmail.
 - Repaired: a webmail session that was open could go on reading for up to an hour after its domain was switched off.

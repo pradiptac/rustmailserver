@@ -34,6 +34,7 @@ python3 scripts/test-abuse.py # a stolen mailbox is blocked, a busy one is not
 scripts/test-recovery.sh     # destroys and brings back databases, in a system of its own
 scripts/test-failover.sh     # every part killed, stopped and hanging while people work; 90 minutes, parts run alone
 scripts/test-split.sh        # upgrade from 0.8: moving the mail databases, killed and started again
+scripts/test-gone-list.sh    # the list of erased customers: only grows, writer killed, full disk
 scripts/test-restore-mailbox.sh # brings lost mail back into one mailbox
 scripts/test-deploy.sh       # a whole production system with simulated internet: install, upgrade, way back, renewal, restore
 scripts/check-migrations.py  # migrations since the last release only add
