@@ -187,6 +187,27 @@ Known and accepted for now:
 - **A backup container that somebody has taken over can end the lock of its own server** by reporting an old state.
 - **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both would lock the platform. Think of it before the first one.
 
+## Review of Phase 10
+
+### Attack
+
+Two reviewers who had built none of it attacked a complete production setup with a simulated internet: from outside, as customer, reseller and support, as owner of a mailbox, and from inside captured containers. No attack got to the data of somebody else, to a secret of another program or past the sign-in. Found and repaired, each with a test that failed first:
+
+| Finding | Severity | Now |
+|---|---|---|
+| Four workers were in the network whose programs the API believes about the address of a visitor. Whoever took over one could get around the limits for one address and write wrong ones into the records | Medium | They have a network of their own, `way-out`. `scripts/check-containers.py` allows only portals, proxy and API in `edge`. In production the portals have no way out |
+| A mailbox could name somebody else in `Resent-From` and `Resent-Sender`, which some mail programs show | Low | The rule for the visible sender covers both. `scripts/test-delivery.py` |
+| `scripts/doctor.sh` printed greetings and DNS records of strangers with their control characters. A server could hide in the terminal of root what is wrong with it | Low | They are removed. `scripts/test-doctor.sh` |
+
+What held, among others:
+
+- **Proxy and gateway:** contradictory lengths and encodings of requests, also with HTTP/2; forged addresses of visitors; names of other hosts; the administration of the mail server through any name.
+- **Mail:** forged senders in twelve forms, relaying for strangers, a second message hidden in the first, bans used against another customer.
+- **Platform:** IDs of others on the routes of this phase, codes from emails (guessed, used twice, in parallel), cookies, requests from foreign pages, sessions after a block. Sign-in takes as long for an unknown address as for a known one: 80 and 84 ms.
+- **Containers:** each sees only its own secrets. The database shows no row of a customer to a program that names none.
+
+Read in the code or covered by other tests, but not attacked by hand: `BDAT`, how alarms by Telegram show texts of customers. An attack test by an outside company is still recommended before there are many customers.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
