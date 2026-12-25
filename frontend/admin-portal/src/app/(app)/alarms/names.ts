@@ -37,6 +37,8 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     ApiDown: "API down",
     MonitoringWorkerDown: "Monitoring worker down",
     ProcessDown: "Process down",
+    PortalsUnreachable: "Portals and webmail not reached",
+    PortalCertificate: "Wrong certificate of the portals",
     DatabaseDown: "Database of the platform down",
     RedisDown: "Redis down",
     ComponentUnreachable: "Part of the platform not reached",

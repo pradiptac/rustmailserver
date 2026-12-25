@@ -742,15 +742,16 @@ def own_certificate(zone, token_file, host, *more):
 
 
 def covered(names):
-    """Whether a certificate for exactly these names has at least a week left, or a third
-    of its time."""
+    """Whether a certificate for exactly these names has at least three weeks left, or a third
+    of its time. More than the 14 days of the alarm CertificateEnds: who follows it wants a
+    new one, and by then the server should have renewed it long ago."""
     now = datetime.datetime.now(datetime.timezone.utc)
     for entry in call("x:Certificate/get", {"ids": None})["list"]:
         begin, end = (
             datetime.datetime.fromisoformat(entry[when].replace("Z", "+00:00"))
             for when in ("notValidBefore", "notValidAfter")
         )
-        enough = min(datetime.timedelta(days=7), (end - begin) / 3)
+        enough = min(datetime.timedelta(days=21), (end - begin) / 3)
         if set(entry["subjectAlternativeNames"]) == set(names) and end - now > enough:
             return True
     return False

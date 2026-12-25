@@ -5,6 +5,7 @@ pub mod abuse;
 pub mod certificates;
 pub mod conditions;
 pub mod hooks;
+pub mod portals;
 
 use std::{
     sync::Arc,

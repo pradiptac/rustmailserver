@@ -9,7 +9,7 @@ Ready for a real server.
 **Deployment**
 
 - `scripts/deploy.sh` installs, upgrades, rolls back and shows the state of a server. An upgrade makes a backup first. If the new version does not work, the old one runs again by itself.
-- HTTPS for all portals, brands and the webmail, with certificates that renew themselves. The mail server renews its own, without a restart.
+- HTTPS for all portals, brands and the webmail, with certificates that renew themselves. The mail server renews its own, without a restart. An alarm comes if browsers would refuse the portals, or if the proxy does not answer.
 - Secrets are files. Each part gets only its own, and `docker inspect` does not show them.
 - A firewall that also covers the ports of Docker, and `scripts/doctor.sh`: says whether a server is ready, from inside and from outside.
 - Repaired: if nobody had decided yet where a domain belongs after a restore, the next restore forgot the question and advised to delete a copy, which could have the newer mail.

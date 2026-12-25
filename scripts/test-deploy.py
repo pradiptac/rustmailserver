@@ -433,6 +433,13 @@ def web():
     except (ssl.SSLError, OSError):
         pass
     ok("web: portals, webmail and brands have a valid certificate; old TLS and other names are refused")
+
+    def watched():
+        figures = on_server("docker", "compose", "exec", "-T", "monitoring-worker", "curl", "-s", "http://127.0.0.1:9000/metrics")
+        return [re.findall(rf"^resellermail_portal_{figure}{{.*}} (\S+)$", figures, re.M) for figure in ("answers", "certificate_right")]
+    # It looks once a minute, and at first there was no certificate.
+    until("the monitoring worker sees the certificates", lambda: watched() == [["1"] * 5] * 2, 90)
+    ok("web: the monitoring worker sees that the proxy has the right certificate for all five names")
     sign_in()
     expect("who signed in", call("GET", "/me")["email"], "admin@partner.example.org")
     ip = sql("SELECT host(ip) FROM identity.user_sessions ORDER BY created_at DESC LIMIT 1")

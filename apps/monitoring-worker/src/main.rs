@@ -10,7 +10,9 @@ use resellermail_mail_engine::{MailQueue, MailReports, StalwartQueue, StalwartRe
 use resellermail_monitoring_worker::{
     Pace, abuse,
     certificates::{Server, keep_looking},
-    hooks, work,
+    hooks,
+    portals::{self, Proxy},
+    work,
 };
 use resellermail_nodes::Node;
 use resellermail_rbac::Db;
@@ -62,6 +64,9 @@ async fn main() -> anyhow::Result<()> {
                 reports.push((name.clone(), Arc::new(found) as Arc<dyn MailReports>));
             }
         }
+        let addresses = settings.portals()?;
+        let proxy = settings.monitoring.proxy_address.clone();
+        let proxy = proxy.map(|address| Proxy::new(address, &addresses));
         let emails = settings.emails()?;
         let resolver = Resolver::new(&DnsSettings {
             endpoints: settings.dns.resolver_urls()?,
@@ -72,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
             detector: Detector::new(
                 db.clone(),
                 Sealer::new(&emails.encryption_keys)?,
-                settings.portals()?,
+                addresses,
                 settings.abuse.clone(),
             ),
             reports,
@@ -96,6 +101,7 @@ async fn main() -> anyhow::Result<()> {
                     ended = work(db.clone(), nodes, Pace::default()) => ended,
                     ended = abuse::work(watch) => ended,
                     () = keep_looking(db, servers) => Ok(()),
+                    () = portals::keep_looking(proxy) => Ok(()),
                     () = inbox.keep_storing() => Ok(()),
                 }
             })

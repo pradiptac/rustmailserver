@@ -359,6 +359,10 @@ pub struct MonitoringSettings {
     /// Only for the monitoring worker: the Alertmanager names it when it reports
     /// alarms. Absent: there is no history of alarms.
     pub alerts_secret: Option<SecretString>,
+    /// Only for the monitoring worker: host and port where the proxy speaks HTTPS inside of
+    /// Docker. It looks there at the certificate that browsers get for the portals. Absent:
+    /// nobody looks, as in development, where there is none.
+    pub proxy_address: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

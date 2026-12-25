@@ -198,6 +198,20 @@ impl Portals {
             .chain([self.base_host()])
     }
 
+    /// For what the proxy needs a certificate: a word for each, and the name. That of the
+    /// brands stands for all of them.
+    pub fn certificate_names(&self) -> impl Iterator<Item = (&'static str, String)> {
+        [
+            ("admin", &self.admin),
+            ("reseller", &self.reseller),
+            ("customer", &self.customer),
+            ("webmail", &self.webmail),
+        ]
+        .into_iter()
+        .filter_map(|(word, url)| Some((word, url.host_str()?.to_owned())))
+        .chain([("brands", format!("any-brand.{}", self.base_host))])
+    }
+
     /// The label right below the base in this host name: a brand with that
     /// subdomain would take the name over, or stand above it.
     pub fn label_of<'a>(&self, host: &'a str) -> Option<&'a str> {
@@ -318,6 +332,16 @@ mod tests {
                 "my.example.com",
                 "webmail.example.com",
                 "example.com"
+            ]
+        );
+        assert_eq!(
+            portals.certificate_names().collect::<Vec<_>>(),
+            [
+                ("admin", "admin.example.com".to_owned()),
+                ("reseller", "reseller.example.com".to_owned()),
+                ("customer", "my.example.com".to_owned()),
+                ("webmail", "webmail.example.com".to_owned()),
+                ("brands", "any-brand.example.com".to_owned()),
             ]
         );
     }

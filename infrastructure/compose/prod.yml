@@ -192,6 +192,9 @@ services:
       RM__MONITORING__ALERTS_SECRET: !reset null
       RM__MONITORING__ALERTS_SECRET__FILE: ${ALERTS_SECRET:+/run/secrets/alerts_secret}
       RM__ABUSE__BLOCKLIST_RESOLVER: ${DOCKER_SUBNET:-10.213}.1.253:53
+      # Looks there at the certificate that browsers get for the portals.
+      RM__MONITORING__PROXY_ADDRESS: proxy:8443
+    networks: { to-proxy: }
     secrets: [database_url, emails_encryption_keys, node01_monitor_key, node02_monitor_key, node01_event_secret,
       node02_event_secret, node01_reports_key, node02_reports_key, alerts_secret]
   usage-worker:
@@ -268,7 +271,7 @@ services:
       - ../traefik/portals.yml:/etc/traefik/dynamic/portals.yml:ro
       - proxy-config:/etc/traefik/dynamic/webmail:ro
       - acme:/acme
-    networks: { edge: }
+    networks: { edge: , to-proxy: }
     ports: ["80:8080", "443:8443"]
 
   prometheus:
@@ -358,6 +361,9 @@ networks:
   edge:
     internal: true
     ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.7.0/24" }] }
+  # For the monitoring worker, which looks at the certificates of the proxy. Only these two:
+  # in `edge` the API would believe the worker about the address of a visitor.
+  to-proxy: { internal: true }
   # The way out of the resolver.
   resolver:
 

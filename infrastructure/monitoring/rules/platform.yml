@@ -56,6 +56,29 @@ groups:
           summary: "Nothing is measured at {{ $labels.instance }}, so alarms about it cannot come."
           action: Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh.
 
+  # The monitoring worker opens each portal, the webmail and the name of a brand every minute,
+  # as a browser would, but only as far as the certificate. In development nobody looks.
+  - name: portals
+    rules:
+      # A new proxy needs a minute for its first certificate, `deploy.sh install` waits for five.
+      - alert: PortalCertificate
+        # Of a proxy that is away nobody knows what it would show.
+        expr: count(resellermail_portal_certificate_right == 0 and resellermail_portal_answers == 1) > 0
+        for: 10m
+        labels: { severity: urgent }
+        annotations:
+          summary: "The proxy shows a wrong certificate for {{ $value }} of the addresses of the portals and the webmail, so browsers refuse to open them."
+          action: 'Read the log of the container proxy, then do what "Certificates" in docs/10-docker-deployment.md says. Do not order new ones again and again: the authority gives only a few a week.'
+
+      # An upgrade starts the proxy as the last part.
+      - alert: PortalsUnreachable
+        expr: count(resellermail_portal_answers == 0) > 0
+        for: 5m
+        labels: { severity: urgent }
+        annotations:
+          summary: "The proxy does not answer for {{ $value }} of the addresses of the portals and the webmail, so nobody can open them."
+          action: Look at the state and the log of the container proxy, then start it again.
+
   - name: databases
     rules:
       # All processes together say so. The exporter alone may just have a wrong password,

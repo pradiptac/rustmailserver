@@ -14,6 +14,7 @@
 | `mail-web` | Gateway, Stalwart | no |
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
 | `edge` | Portals, API, in production the proxy. The API believes them about the address of a visitor, so nobody else is here | only in development, for the ports on `127.0.0.1` |
+| `to-proxy` | Only in production: proxy, monitoring worker, which looks at the certificates of the portals | no |
 | `way-out` | API, provisioning, billing and monitoring workers, in production the notification worker | yes, no ports |
 
 `dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
@@ -429,7 +430,47 @@ Everything else listens on `127.0.0.1` or not at all. To look at the charts from
 | Proxy (Traefik) | `example.com`, `*.example.com`, and portals in another domain | DNS challenge with `WEB_DNS_TOKEN` |
 | Mail server (Stalwart) | Its own name and `*.<zone>` of the permanent names | DNS challenge with `MAIL_DNS_TOKEN` |
 
-Both renew them by themselves when a third of the time is left, without starting again. An alarm (`CertificateEnds`) comes 14 days before the end of that of the mail server. If the mail server could not renew, find out why (`docker compose logs stalwart`), then run `scripts/deploy.sh certificate`: after a refusal it does not try again by itself. This takes the mail server away for some seconds.
+Both renew them by themselves when a third of the time is left, without starting again.
+
+| Alarm | Means | Do |
+|---|---|---|
+| `CertificateEnds`, mail server | It ends in 14 days: the renewal did not work | Find out why (`docker compose logs stalwart`), then `scripts/deploy.sh certificate`: after a refusal it does not try again by itself. This takes the mail server away for some seconds |
+| `CertificateEnds`, portals | The same for the proxy | `docker compose logs proxy`. Mostly `WEB_DNS_TOKEN` in `.env` is wrong. Correct it, then `scripts/deploy.sh apply` |
+| `PortalCertificate` | Browsers refuse the portals and the webmail, because the proxy shows a certificate of its own or one for other names. Mail works | [See below](#the-proxy-lost-its-certificate) |
+| `PortalsUnreachable` | The proxy does not answer | `docker compose logs proxy`, then `docker compose restart proxy` |
+
+The monitoring worker looks every minute at what the proxy shows for the three portals, the webmail and one brand. It checks the names and the end, not the authority. So with the certificates of a [test authority](#a-first-try) no alarm comes, although no browser believes them.
+
+#### The proxy lost its certificate
+
+The proxy keeps its certificates in the file `acme.json` in the volume `acme`. If it cannot use this file, it makes a certificate of its own, "TRAEFIK DEFAULT CERT". It works on, `docker compose ps` calls it healthy, and it **does not repair this by itself**.
+
+1. Look for the reason:
+
+   ```bash
+   docker compose logs proxy | grep -aiE 'acme|certificate' | tail
+   ```
+
+   | Message | Means |
+   |---|---|
+   | `The ACME resolve is skipped from the resolvers list` | The file is cut off, or its rights are wrong. Go on with step 2 |
+   | `Unable to parse certificate`, `Failed to load TLS key pair from ACME certificate` | The certificate in it is damaged. Go on with step 2 |
+   | Something else, such as an error of Cloudflare | The authority or the DNS refused. The file is good, so **leave it**. Correct the cause, mostly `WEB_DNS_TOKEN`, and run `scripts/deploy.sh apply` |
+2. Put the file away. The second command also corrects the rights of the volume:
+
+   ```bash
+   docker compose stop proxy
+   docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+     --entrypoint sh proxy -c 'mv /acme/acme.json /acme/acme.json.old; chown 65532:65532 /acme && chmod 700 /acme'
+   docker compose up -d --no-deps proxy
+   ```
+
+   It opens a new account and orders a new certificate. In the simulation that took a minute; with real DNS wait for five. The alarm ends a minute later.
+3. **Do this once, not again and again.** Let's Encrypt gives only five certificates for the same names within seven days, and then you wait for more than a day for the next one. If it did not work, read the log again first.
+
+`acme.json.old` holds the old private key. Delete it when all is well: `docker compose exec proxy rm /acme/acme.json.old`.
+
+#### A first try
 
 `ACME_DIRECTORY` names another authority. For a first try use `https://acme-staging-v02.api.letsencrypt.org/directory`; its certificates are not valid for anybody, but it does not count against the limits of Let's Encrypt. `install` then stops at the certificate of the portals.
 
