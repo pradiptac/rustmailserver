@@ -360,7 +360,7 @@ if [[ -f .mail-nodes ]]; then
   done <.mail-nodes
 fi
 MAIL_AUTHORITY="$(setting MAIL_AUTHORITY)"
-if production; then set_up="scripts/deploy.sh mail-settings" apply="scripts/deploy.sh apply"; fi
+if production; then set_up="scripts/deploy.sh mail" apply="scripts/deploy.sh apply"; fi
 project() { compose ps -q 2>/dev/null; }
 
 # Names of the portals and the webmail, from the settings that the API runs with.

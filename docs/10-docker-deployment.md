@@ -272,6 +272,15 @@ It looks at the machine and says what is missing; it installs no packages. Then 
 4. It starts the databases, sets up the mail server, waits for the certificates and starts everything.
 5. It shows a link for the first administrator, and the DNS records to set.
 
+Then set the DNS records, and look from both sides whether the server is [ready](#is-the-server-ready):
+
+```bash
+docker compose exec backup-platform backup.sh test_restore   # the first one would come on Sunday
+docker compose exec backup-node01 backup.sh test_restore
+scripts/doctor.sh                                            # on the server
+./doctor.sh --outside mail1.example.com post.example.com     # on another machine
+```
+
 If it stops or is cut off, start the same command again. What is done stays done. Answers are in `.env`; to change one, change it there, or remove the line and it asks again.
 
 **A server that cannot reach the registry:** on another machine, `scripts/release.sh save VERSION FOLDER` writes `images-VERSION.tar.gz`. Bring it with the archive and `SHA256SUMS` in one folder, and add `--from FOLDER` to `install` or `upgrade`.
@@ -283,6 +292,7 @@ If it stops or is cut off, start the same command again. What is done stays done
 | `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Ends with an error if something is wrong |
 | `scripts/deploy.sh apply` | After a change in `.env`. Only programs that use what has changed start again |
 | `scripts/deploy.sh records` | The DNS records once more |
+| `scripts/deploy.sh mail` | Gives the mail server all its settings and new keys again. It is away for a minute |
 | `scripts/deploy.sh certificate` | The mail server tries again to get a certificate |
 | `docker compose logs -f api` | What a program says. 500 MB are kept for each |
 

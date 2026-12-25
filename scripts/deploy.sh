@@ -7,6 +7,7 @@
 #   scripts/deploy.sh rollback                   back to the version before
 #   scripts/deploy.sh status
 #   scripts/deploy.sh apply                      after a change in .env
+#   scripts/deploy.sh mail                       gives the mail server all settings and new keys again
 #   scripts/deploy.sh certificate                the mail server tries again to get one
 #   scripts/deploy.sh records                    the DNS records to set
 #
@@ -20,7 +21,7 @@ umask 077
 . scripts/lib.sh
 fail() { echo; echo "$*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
-usage() { sed -n '2,17p' "$0" >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" >&2; exit 2; }
 
 # --- Settings
 
@@ -614,7 +615,8 @@ install() {
 Version $version is installed.
   Admin portal   https://$(setting ADMIN_HOST)
   Next           set the DNS records above, then look at everything:
-                 scripts/deploy.sh status$([[ ! -x scripts/doctor.sh ]] || echo "
+                 scripts/deploy.sh status
+                 scripts/doctor.sh$([[ ! -x scripts/doctor.sh ]] || echo "
                  scripts/doctor.sh")
   First backup   runs now: docker compose logs -f backup-platform backup-node01
 TEXT
@@ -851,6 +853,7 @@ case "$command" in
   install) install "$from" ;;
   upgrade) upgrade "$version" "$from" ;;
   finish-upgrade) finish_upgrade ;;
+  mail) lock; with_administrator set_up_mail_server; apply ;;
   mail-settings) with_administrator set_up_mail_server; scripts/render-secrets.py >/dev/null ;;
   rollback) rollback ;;
   status) status ;;

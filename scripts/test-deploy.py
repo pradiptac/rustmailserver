@@ -40,7 +40,7 @@ def until(what, check, seconds=60):
 
 def cloudflare():
     """Zones and records in memory, written as zone files. Each token may see its own zones."""
-    zones = ["example.com", "example.net", "example.org", "cloudflare.com"]
+    zones = ["example.com", "example.net", "example.org", "cloudflare.com", "100.51.198.in-addr.arpa"]
     tokens = {"web-token-1234567": ["example.com"], "mail-token-1234567": ["example.com", "example.net"],
               "names-token-1234567": ["example.net"]}
     fixed = [f"*.example.com. A {SERVER}", f"mail1.example.com. A {SERVER}", "api.cloudflare.com. A 198.51.100.4",
@@ -50,11 +50,22 @@ def cloudflare():
              "post.example.com. MX 10 mail1.example.com.", f"{DOMAIN}. MX 10 mail1.example.com."]
     records, lock, count = {}, threading.Lock(), [int(time.time())]
 
+    def own():
+        """What the person enters by hand: the output of `deploy.sh records`."""
+        try:
+            with open(f"{WORLD}/own") as file:
+                lines = [line.rstrip("\n").split("\t") for line in file]
+        except FileNotFoundError:
+            return []
+        return [f"{name}. {kind} " + (" ".join(json.dumps(value[i:i + 250]) for i in range(0, len(value), 250)) if kind == "TXT"
+                                      else value + "." * (kind in ("MX", "PTR"))) for name, kind, value in lines]
+
     def write():
         count[0] += 1
+        by_hand = own()
         for zone in zones:
             lines = [f"$ORIGIN {zone}.", "$TTL 5", f"@ SOA ns hostmaster {count[0]} 60 60 600 1", "@ NS ns", "ns A 198.51.100.53"]
-            lines += [line for line in fixed if line.split()[0].endswith(zone + ".")]
+            lines += [line for line in dict.fromkeys(fixed + by_hand) if line.split()[0].endswith(zone + ".")]
             for one in records.values():
                 if one["zone_id"] == zone:
                     text = one["content"]
@@ -117,6 +128,31 @@ def cloudflare():
     tls.load_cert_chain(f"{WORLD}/api.cloudflare.com.crt", f"{WORLD}/api.cloudflare.com.key")
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     server.serve_forever()
+
+
+def enter(file):
+    """The person enters the records at Cloudflare."""
+    with open(file) as said:
+        lines = [line for line in said if line.count("\t") == 2]
+    with open(f"{WORLD}/own", "w") as own:
+        own.writelines(lines)
+    # Any change through the API makes the zones anew.
+    api = http.client.HTTPSConnection("api.cloudflare.com", context=ssl.create_default_context(cafile=f"{WORLD}/ca.crt"))
+    api.sock = api._context.wrap_socket(socket.create_connection(("198.51.100.4", 443)), server_hostname="api.cloudflare.com")
+    api.request("DELETE", "/client/v4/zones/example.com/dns_records/none", headers={"authorization": "Bearer web-token-1234567"})
+    expect("the DNS", api.getresponse().status, 200)
+    time.sleep(6)
+    ok(f"records: {len(lines)} lines of deploy.sh records are in the DNS")
+
+
+def doctor(file, *known):
+    """Everything is right, except for what the simulation cannot do better."""
+    with open(file) as said:
+        text = said.read()
+    print(text)
+    wrong = [line for line in text.splitlines() if line.startswith("WRONG") and not any(re.search(one, line) for one in known)]
+    expect("what the doctor finds wrong", wrong, [])
+    expect("things that are right", len(re.findall("^ok ", text, re.M)) > 10, True)
 
 
 def storage():
@@ -501,13 +537,12 @@ def mail():
         link.close()
     # The permanent name of a customer has a valid certificate as well.
     connect(993, "any-code.names.example.net").close()
-    try:
-        with Smtp("mail1.example.com", 587, "laptop", 30) as server:
-            server.starttls(context=TLS)
-            server.login(ANNA, PASSWORD)
-        ok("mail: POP3, filters, permanent names, and port 587")
-    except ConnectionError:
-        ok("mail: POP3, filters, permanent names. NOBODY LISTENS ON PORT 587")
+    with Smtp("mail1.example.com", 587, "laptop", 30) as server:
+        server.ehlo()
+        expect("sign-in before the encryption", server.has_extn("auth"), False)
+        server.starttls(context=TLS)
+        server.login(ANNA, PASSWORD)
+    ok("mail: port 587, POP3, filters, permanent names")
 
 
 async def reachable(address):
@@ -534,8 +569,7 @@ def scan(*more):
     for address in addresses:
         found = asyncio.run(reachable(address))
         wanted = OPEN | {int(port) for port in more}
-        # It has no listener before version 0.10.
-        expect(f"open ports of {address}", sorted(found - {587}), sorted(wanted - {587}))
+        expect(f"open ports of {address}", sorted(found), sorted(wanted))
         ok(f"scan of all ports of {address}: open are {' '.join(map(str, sorted(found)))}")
 
 
@@ -608,4 +642,4 @@ def renew():
 
 
 {"cloudflare": cloudflare, "storage": storage, "override": override, "person": person, "old": old, "web": web, "mail": mail,
- "scan": scan, "secrets": secrets, "note": note, "same": same, "renew": renew}[sys.argv[1]](*sys.argv[2:])
+ "scan": scan, "secrets": secrets, "note": note, "same": same, "renew": renew, "enter": enter, "doctor": doctor}[sys.argv[1]](*sys.argv[2:])

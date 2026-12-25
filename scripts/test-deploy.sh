@@ -6,7 +6,7 @@
 #                                             stays, so that further parts can follow
 #   scripts/test-deploy.sh down               removes it
 #   scripts/test-deploy.sh server COMMAND...  runs something on the "server"
-# Parts: lab install web mail secrets scan settings upgrade offline renew restore machine down
+# Parts: lab install web mail secrets scan settings doctor upgrade offline renew restore machine down
 #
 # The server is a network of its own with a Docker of its own, so it has the real ports and a
 # firewall. The other side of its cable is the "internet" with, as simulations: DNS and the
@@ -295,6 +295,7 @@ ACME_DIRECTORY=https://acme.example.org:14000/dir
 ACME_HOURS=1
 ACME_RENEW_BEFORE=R12
 BACKUP_S3_CA_FILE=/etc/resellermail/test/bundle.crt
+MAIL_AUTHORITY=/etc/resellermail/test/bundle.crt
 DOCKER_SUBNET=10.234
 ENV
   [[ -z "${TEST_WITHOUT_GRAFANA:-}" ]] || echo COMPOSE_PROFILES=monitoring,backup >> "$folder/server/opt/.env"
@@ -416,6 +417,24 @@ part_upgrade() {
   sql "DELETE FROM _sqlx_migrations WHERE version = 9999"
   ok "rollback to 0.90.0: also cut off, on a database with a newer migration, all data there"
 }
+part_doctor() {
+  local known=(
+    # The certificates of the simulation last an hour, and there is no watchdog.
+    ' ends in 0 days' 'ALERT_WATCHDOG_URL'
+    # Those of the machine on which this runs.
+    'The disk of' 'MB memory are free')
+  deploy mail > "$folder/log/mail" 2>&1 || { tail -20 "$folder/log/mail"; fail "deploy.sh mail"; }
+  deploy records > "$folder/log/records" 2>&1 || { cat "$folder/log/records"; fail "records"; }
+  check enter "$folder/log/records"
+  # The first test restore is due only on Sunday.
+  server docker compose exec -T backup-platform backup.sh test_restore >/dev/null 2>&1 || fail "test restore of the platform"
+  server docker compose exec -T backup-node01 backup.sh test_restore >/dev/null 2>&1 || fail "test restore of node01"
+  server env DOCTOR_FOREIGN=partner.example.org scripts/doctor.sh > "$folder/log/doctor" 2>&1 || true
+  check doctor "$folder/log/doctor" "${known[@]}"
+  world env DOCTOR_DNS=198.51.100.53:53 bash "$PWD/scripts/doctor.sh" --outside mail1.example.com post.example.com > "$folder/log/doctor-outside" 2>&1 || true
+  check doctor "$folder/log/doctor-outside" "${known[@]}"
+  ok "doctor: from the server and from outside, nothing is wrong that the simulation could have right"
+}
 part_offline() {
   # Without the registry, from files.
   local files="$folder/server/etc/files"
@@ -502,7 +521,7 @@ part_machine() {
   ok "machine: an empty server has everything again, from the archive, the storage and the key"
 }
 
-(($#)) || set -- down lab install web mail secrets scan settings upgrade offline renew restore machine down
+(($#)) || set -- down lab install web mail secrets scan settings doctor upgrade offline renew restore machine down
 if [[ "$1" == server ]]; then shift; server "$@"; exit; fi
 for part in "$@"; do
   case "$part" in
