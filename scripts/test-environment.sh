@@ -245,6 +245,9 @@ if [[ -n "$backup" ]]; then
       out="$(report "$query")" && fail "the role for reports of $server can: $query"
       grep -q 'permission denied' <<<"$out" || fail "unexpected refusal: $out"
     done
+    # IDs of closed customers, for the one that keeps them outside of the database.
+    out="$(report 'SELECT infrastructure.gone_customers()')" && can=yes || can=''
+    [[ "$can" == "$([[ "$server" != files ]] || echo yes)" ]] || fail "the list of erased customers, asked by $server: $out"
   done
   roles="$(compose exec -T postgres psql -XAtq -U postgres -c "SELECT count(*) FROM pg_roles WHERE rolname = 'backup_reporter'")"
   [[ "$roles" == 0 ]] || fail "the role that all backup containers shared still exists"
