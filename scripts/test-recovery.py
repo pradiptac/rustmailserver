@@ -699,7 +699,8 @@ class Running:
             self.said += line
 
     def reaches(self, words):
-        until(f"{words!r} of {self.command}", lambda: words in self.said, 120, lambda: self.said[-3000:])
+        # Without old data restore.sh first looks for two minutes whether another machine writes.
+        until(f"{words!r} of {self.command}", lambda: words in self.said, 300, lambda: self.said[-3000:])
 
     def ends(self, good):
         code = self.process.wait(timeout=600)
