@@ -450,7 +450,7 @@ scripts/test-recovery.sh platform node   # only these parts
 
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
-Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
+Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. The part `faults` ran again on that day with the damaged files, and passed in 39 minutes on a busy machine. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
 
 #### Practise
 
