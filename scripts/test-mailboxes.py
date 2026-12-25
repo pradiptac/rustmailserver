@@ -148,6 +148,16 @@ def main(customer):
     expect("the list", call("GET", path)["items"], [])
     ok("app passwords are listed and revoked")
 
+    def own_password(new, current):
+        change = {"singleton": {"currentSecret": current, "secret": new}}
+        done = jmap(anna, "x:AccountPassword/set", {"update": change}, password=current)
+        return "singleton" in (done.get("updated") or {})
+
+    expect("eleven characters, set by the owner", own_password("k7#Qz9!xWp2", PASSWORD), False)
+    expect("twelve characters", own_password("k7#Qz9!xWp2m", PASSWORD), True)
+    expect("the way back", own_password(PASSWORD, "k7#Qz9!xWp2m"), True)
+    ok("a password set in the webmail is as long as one set in our portals")
+
     key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
     url = f"otpauth://totp/Mail:{anna}?secret={key}&issuer=Mail&algorithm=SHA1&digits=6&period=30"
     otp = {"otpUrl": url, "otpCode": totp(key)}
