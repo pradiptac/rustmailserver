@@ -3474,6 +3474,7 @@ dependencies = [
  "resellermail-monitoring-worker",
  "resellermail-move-worker",
  "resellermail-nodes",
+ "resellermail-notification-worker",
  "resellermail-notifications",
  "resellermail-payments",
  "resellermail-provisioning-worker",
@@ -3921,6 +3922,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "thiserror",
+ "tokio",
  "tracing",
  "uuid",
 ]

@@ -1,0 +1,68 @@
+//! The work of the notification worker.
+
+use std::time::Duration;
+
+use anyhow::Context;
+use resellermail_auth::AccountEmails;
+use resellermail_mailboxes::tell_lost_passwords;
+use resellermail_notifications::{Claimed, Job, Mailer, Unsent, claim, fail, finish};
+use resellermail_runtime::repeat;
+
+const IDLE: Duration = Duration::from_secs(2);
+const TELL_EVERY: Duration = Duration::from_secs(60);
+
+pub async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
+    tokio::select! {
+        ended = send(&emails, &mailer) => ended,
+        ended = repeat("lost_passwords", TELL_EVERY, || tell_lost_passwords(&emails)) => ended,
+    }
+}
+
+async fn send(emails: &AccountEmails, mailer: &Mailer) -> anyhow::Result<()> {
+    repeat("emails", IDLE, || send_next(emails, mailer)).await
+}
+
+/// `false`: nothing is due.
+pub async fn send_next(emails: &AccountEmails, mailer: &Mailer) -> anyhow::Result<bool> {
+    let claimed = claim(emails.db(), emails.sealer()).await;
+    let Some(claimed) = claimed.context("cannot read the email queue")? else {
+        return Ok(false);
+    };
+    let handled = handle(emails, mailer, claimed).await;
+    handled.context("cannot update the email queue")?;
+    Ok(true)
+}
+
+/// `Err` means that the outcome could not be stored; the job comes back.
+async fn handle(emails: &AccountEmails, mailer: &Mailer, claimed: Claimed) -> anyhow::Result<()> {
+    let id = claimed.id;
+    let unsent = match &claimed.job {
+        Ok(Job::Message(message)) => match mailer.send(id, message.clone()).await {
+            Ok(()) => {
+                let mut tx = emails.db().begin_system().await?;
+                finish(&mut tx, id).await?;
+                tx.commit().await?;
+                tracing::info!(email_id = %id, "email sent");
+                return Ok(());
+            }
+            Err(unsent) => unsent,
+        },
+        // The reset email is queued in the transaction that finishes the request.
+        Ok(Job::ResetRequest { email }) => {
+            let mut tx = emails.db().begin_system().await?;
+            match emails.handle_reset_request(&mut tx, email).await {
+                Ok(()) => {
+                    finish(&mut tx, id).await?;
+                    tx.commit().await?;
+                    return Ok(());
+                }
+                Err(error) => Unsent::Later(error.to_string()),
+            }
+        }
+        // Damaged. One with a key that we do not have is never claimed.
+        Err(error) => Unsent::Later(error.to_string()),
+    };
+    let given_up = fail(emails.db(), &claimed, &unsent).await?;
+    tracing::warn!(email_id = %id, attempt = claimed.attempt, given_up, %unsent, "email not sent");
+    Ok(())
+}

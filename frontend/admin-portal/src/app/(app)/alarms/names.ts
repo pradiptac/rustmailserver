@@ -45,6 +45,7 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     JobLate: "Job does not run",
     WorkKeepsFailing: "Work keeps failing",
     EmailsFailing: "Emails do not leave",
+    EmailProviderRefuses: "Email provider refuses us",
   }],
   ["Payments", {
     WalletBooksDiffer: "Balance of a wallet is wrong",

@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_auth::{Auth, Renewed};
 use resellermail_core::Client;
 use resellermail_crypto::Sealer;
-use resellermail_notifications::{Job, Message, Resealed, claim, enqueue, fail};
+use resellermail_notifications::{Job, Message, Resealed, Unsent, claim, enqueue, fail};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 
@@ -161,7 +161,8 @@ async fn a_key_of_emails_can_be_replaced_while_they_wait() {
     let both = keys(&[&new, encryption_keys().expose_secret()]);
     let auth = w.auth_with(&two_step_keys(), &both);
     assert_eq!(auth.renew_encryption().await.unwrap().emails, done(2, 0));
-    fail(w.auth.db(), &claimed, "busy", false).await.unwrap();
+    let busy = Unsent::Later("busy".into());
+    assert!(!fail(w.auth.db(), &claimed, &busy).await.unwrap());
     w.sql("UPDATE identity.outgoing_emails SET next_attempt_at = now()")
         .await;
 

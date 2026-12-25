@@ -61,6 +61,7 @@ resellermail-crypto.workspace = true
 resellermail-metrics.workspace = true
 resellermail-monitoring-worker.workspace = true
 resellermail-move-worker.workspace = true
+resellermail-notification-worker.workspace = true
 resellermail-notifications.workspace = true
 resellermail-provisioning-worker.workspace = true
 sqlx.workspace = true

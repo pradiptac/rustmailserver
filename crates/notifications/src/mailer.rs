@@ -7,18 +7,29 @@ use lettre::{
 };
 use resellermail_config::{SmtpSettings, SmtpTls};
 use secrecy::ExposeSecret;
+use uuid::Uuid;
 
 use crate::Message;
 
+/// For everything that is said during one email. Less than a claimed one stays hidden.
+const AT_MOST: Duration = Duration::from_secs(100);
+
 #[derive(Debug, thiserror::Error)]
-pub enum MailerError {
-    #[error("invalid SMTP settings: {0}")]
-    Settings(String),
-    /// Trying again will not help.
+#[error("invalid SMTP settings: {0}")]
+pub struct WrongSettings(String);
+
+/// Why an email did not leave.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Unsent {
+    /// The address is wrong. Trying again will not help.
+    #[error("wrong address: {0}")]
+    Address(String),
+    /// Refused for good, but it may be about us and not about this email.
     #[error("refused: {0}")]
-    Permanent(String),
+    Refused(String),
+    /// The provider does not answer, is busy, or does not let us in.
     #[error("not delivered: {0}")]
-    Temporary(String),
+    Later(String),
 }
 
 pub struct Mailer {
@@ -27,8 +38,8 @@ pub struct Mailer {
 }
 
 impl Mailer {
-    pub fn new(settings: &SmtpSettings) -> Result<Self, MailerError> {
-        let invalid = |e: lettre::transport::smtp::Error| MailerError::Settings(e.to_string());
+    pub fn new(settings: &SmtpSettings) -> Result<Self, WrongSettings> {
+        let invalid = |e: lettre::transport::smtp::Error| WrongSettings(e.to_string());
         type Smtp = AsyncSmtpTransport<Tokio1Executor>;
         let mut builder = match settings.tls {
             SmtpTls::Implicit => Smtp::relay(&settings.host).map_err(invalid)?,
@@ -48,17 +59,39 @@ impl Mailer {
             from: settings
                 .from
                 .parse()
-                .map_err(|_| MailerError::Settings("smtp.from is not an address".into()))?,
+                .map_err(|_| WrongSettings("smtp.from is not an address".into()))?,
         })
     }
 
-    pub async fn send(&self, message: Message) -> Result<(), MailerError> {
-        let email = build(&self.from, message)?;
-        match self.transport.send(email).await {
-            Ok(_) => Ok(()),
-            Err(e) if e.is_permanent() => Err(MailerError::Permanent(e.to_string())),
-            Err(e) => Err(MailerError::Temporary(e.to_string())),
+    /// `id` tells mail programs that a second copy is the same email: one goes out if the
+    /// worker ends after the provider took it and before that is stored.
+    pub async fn send(&self, id: Uuid, message: Message) -> Result<(), Unsent> {
+        let email = build(&self.from, id, message)?;
+        match tokio::time::timeout(AT_MOST, self.transport.send(email)).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(e)) => Err(unsent(e.status().map(u16::from), e.to_string())),
+            Err(_) => Err(Unsent::Later("the provider is too slow".into())),
         }
+    }
+}
+
+/// `text` is "permanent error (550): 5.1.1 No such user", as the library writes it.
+fn unsent(code: Option<u16>, text: String) -> Unsent {
+    match code {
+        // About our sign-in.
+        Some(530 | 534 | 535 | 538) => Unsent::Later(text),
+        Some(500..) => {
+            let said = text.split_once("): ").map_or("", |(_, said)| said);
+            let detail = said.split([' ', '\n', '-']).next().unwrap_or_default();
+            let mut parts = detail.split('.');
+            match (parts.next(), parts.next(), parts.next()) {
+                // Those about the address of the sender.
+                (Some("5"), Some("1"), Some("7" | "8" | "9")) => Unsent::Refused(text),
+                (Some("5"), Some("1" | "2"), Some(_)) => Unsent::Address(text),
+                _ => Unsent::Refused(text),
+            }
+        }
+        _ => Unsent::Later(text),
     }
 }
 
@@ -68,20 +101,22 @@ fn one_line(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
-fn build(from: &Mailbox, message: Message) -> Result<lettre::Message, MailerError> {
+fn build(from: &Mailbox, id: Uuid, message: Message) -> Result<lettre::Message, Unsent> {
     let to = message
         .to
         .parse()
-        .map_err(|_| MailerError::Permanent("recipient is not an address".into()))?;
+        .map_err(|_| Unsent::Address("recipient is not an address".into()))?;
     let name = message.from_name.map(|name| one_line(&name));
     let from = Mailbox::new(name.or_else(|| from.name.clone()), from.email.clone());
+    let domain = from.email.domain();
     lettre::Message::builder()
+        .message_id(Some(format!("<{id}@{domain}>")))
         .from(from)
         .to(Mailbox::new(None, to))
         .subject(one_line(&message.subject))
         .header(ContentType::TEXT_PLAIN)
         .body(message.text)
-        .map_err(|_| MailerError::Permanent("cannot build the message".into()))
+        .map_err(|_| Unsent::Address("cannot build the message".into()))
 }
 
 #[cfg(test)]
@@ -96,7 +131,7 @@ mod tests {
             from_name: from_name.map(str::to_owned),
         };
         let from = "ResellerMail <no-reply@platform.test>".parse().unwrap();
-        let email = build(&from, message).unwrap().formatted();
+        let email = build(&from, Uuid::nil(), message).unwrap().formatted();
         let text = String::from_utf8(email).unwrap();
         text.split_once("\r\n\r\n").unwrap().0.to_owned()
     }
@@ -117,6 +152,37 @@ mod tests {
         assert!(!branded.contains("ResellerMail"), "{branded}");
         let foreign = headers(Some("\u{921}\u{93e}\u{915}"), "Hi");
         assert!(foreign.contains("<no-reply@platform.test>") && foreign.is_ascii());
+    }
+
+    #[test]
+    fn a_second_copy_has_the_same_number() {
+        let text = headers(None, "Hi");
+        let wanted = "Message-ID: <00000000-0000-0000-0000-000000000000@platform.test>";
+        assert!(text.contains(wanted), "{text}");
+    }
+
+    #[test]
+    fn a_wrong_address_is_told_apart_from_a_provider_that_refuses_us() {
+        type Kind = fn(String) -> Unsent;
+        let (address, refused, later): (Kind, Kind, Kind) =
+            (Unsent::Address, Unsent::Refused, Unsent::Later);
+        for (code, said, wanted) in [
+            (550, "5.1.1 No such user", address),
+            (550, "5.1.10 No such domain", address),
+            (550, "5.2.1 Mailbox disabled", address),
+            (553, "5.1.8 Sender rejected", refused),
+            (550, "5.7.1 Account suspended", refused),
+            (550, "No such user here", refused),
+            (554, "no SMTP service here", refused),
+            (535, "5.7.8 Wrong password", later),
+            (530, "5.7.0 Authentication required", later),
+            (451, "4.3.0 Busy", later),
+        ] {
+            let text = format!("permanent error ({code}): {said}");
+            assert_eq!(unsent(Some(code), text.clone()), wanted(text));
+        }
+        let text = "Connection error: refused".to_owned();
+        assert_eq!(unsent(None, text.clone()), later(text));
     }
 
     #[test]

@@ -182,8 +182,8 @@ tests:
         exp_alerts:
           - exp_labels: { severity: urgent, causes: redis }
             exp_annotations:
-              summary: "Redis is down, so nobody can sign in to the portals."
-              action: "Look at the state and the log of the container redis, then start it again."
+              summary: "Redis is down. The portals work on, but everybody can try to sign in only half as often."
+              action: "Look at the state and the log of the container redis, and at the free disk space, then start it again."
   - name: the log of a database grows
     interval: 15s
     input_series:
@@ -214,7 +214,7 @@ tests:
       - eval_time: 5m
         alertname: JobFails
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list }
+          - exp_labels: { severity: important, hidden_by: database recovery, service: usage-worker, task: domain_list }
             exp_annotations:
               summary: "The job domain_list of usage-worker fails again and again."
               action: "Read the errors in the log of the container usage-worker."
@@ -283,7 +283,7 @@ tests:
       - eval_time: 6m
         alertname: JobFails
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list }
+          - exp_labels: { severity: important, hidden_by: database recovery, service: usage-worker, task: domain_list }
             exp_annotations:
               summary: "The job domain_list of usage-worker fails again and again."
               action: "Read the errors in the log of the container usage-worker."
@@ -298,7 +298,7 @@ tests:
       - eval_time: 6m
         alertname: JobFails
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis recovery, service: monitoring-worker, task: abuse_reports }
+          - exp_labels: { severity: important, hidden_by: database recovery, service: monitoring-worker, task: abuse_reports }
             exp_annotations:
               summary: "The job abuse_reports of monitoring-worker fails again and again."
               action: "Read the errors in the log of the container monitoring-worker."
@@ -317,7 +317,7 @@ tests:
       - eval_time: 7m
         alertname: JobLate
         exp_alerts:
-          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list, lane: "1" }
+          - exp_labels: { severity: important, hidden_by: database recovery, service: usage-worker, task: domain_list, lane: "1" }
             exp_annotations:
               summary: "The job domain_list of usage-worker has done nothing for 7m 0s."
               action: "Read the log of the container usage-worker. If it is silent, start the container again."
@@ -405,6 +405,39 @@ tests:
             exp_annotations:
               summary: "Emails of the platform to its users do not leave (late: 1), such as links for passwords."
               action: "Read the log of the container notification-worker, and check the account at the email provider."
+  - name: a link ended before its email left, and wrong addresses
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_emails{state="outdated"}', values: "0x20 1x20" }
+      - { series: 'resellermail_emails{state="wrong_address"}', values: "50x40" }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: EmailsFailing, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: EmailsFailing
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database recovery, state: outdated }
+            exp_annotations:
+              summary: "Emails of the platform to its users do not leave (outdated: 1), such as links for passwords."
+              action: "Read the log of the container notification-worker, and check the account at the email provider."
+  - name: the email provider refuses one address
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_emails{state="refused"}', values: "1x200" }
+    alert_rule_test:
+      - { eval_time: 40m, alertname: EmailProviderRefuses, exp_alerts: [] }
+  - name: the email provider refuses every address
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_emails{state="refused"}', values: "0x4 3x100" }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: EmailProviderRefuses, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: EmailProviderRefuses
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database recovery, state: refused }
+            exp_annotations:
+              summary: "The email provider refuses every email of the platform (3 wait)."
+              action: "Read its answer in the log of the container notification-worker, then sign in at the provider. The emails wait for a day and leave by themselves."
   - name: moves that do not end
     interval: 15s
     input_series:

@@ -1,7 +1,7 @@
 use resellermail_config::{EmailSettings, Portals};
 use resellermail_core::UserId;
 use resellermail_crypto::Sealer;
-use resellermail_notifications::{Envelope, Job, enqueue};
+use resellermail_notifications::{Envelope, Job, enqueue_valid};
 use resellermail_rbac::{Db, SystemTx};
 use secrecy::ExposeSecret;
 use sqlx::PgConnection;
@@ -50,7 +50,8 @@ impl AccountEmails {
     ) -> Result<(), AuthError> {
         let envelope = Envelope::of(conn, &self.portals, user).await?;
         let message = notice.message(email, &envelope);
-        enqueue(conn, &self.sealer, Some(user), &Job::Message(message)).await?;
+        let job = Job::Message(message);
+        enqueue_valid(conn, &self.sealer, Some(user), &job, notice.validity()).await?;
         Ok(())
     }
 
