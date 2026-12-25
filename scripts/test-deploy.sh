@@ -15,7 +15,8 @@
 #
 # Needs root, about 12 GB of disk and 6 GB of memory, iproute2, nftables, and Go for Pebble and
 # the registry. TEST_IMAGE_TAG: tag of our images, see scripts/build-images.sh.
-# TEST_WITHOUT_GRAFANA=yes: saves 2 GB of disk.
+# TEST_WITHOUT_GRAFANA=yes: saves 2 GB of disk. TEST_DOCTOR_KNOWS: something that the doctor may find
+# wrong, as a regular expression.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name="${TEST_NAME:-deploy-test}" tag="${TEST_IMAGE_TAG:-dev}"
@@ -423,6 +424,7 @@ part_doctor() {
     ' ends in 0 days' 'ALERT_WATCHDOG_URL'
     # Those of the machine on which this runs.
     'The disk of' 'MB memory are free')
+  [[ -z "${TEST_DOCTOR_KNOWS:-}" ]] || known+=("$TEST_DOCTOR_KNOWS")
   deploy mail > "$folder/log/mail" 2>&1 || { tail -20 "$folder/log/mail"; fail "deploy.sh mail"; }
   deploy records > "$folder/log/records" 2>&1 || { cat "$folder/log/records"; fail "records"; }
   check enter "$folder/log/records"

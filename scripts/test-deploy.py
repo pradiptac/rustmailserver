@@ -48,6 +48,7 @@ def cloudflare():
              "smtp.example.org. A 198.51.100.8", "mx.example.org. A 198.51.100.25",
              "partner.example.org. MX 10 mx.example.org.", f'partner.example.org. TXT "v=spf1 ip4:{VISITOR} -all"',
              "post.example.com. MX 10 mail1.example.com.", f"{DOMAIN}. MX 10 mail1.example.com."]
+    ids = {hashlib.md5(zone.encode()).hexdigest(): zone for zone in zones}
     records, lock, count = {}, threading.Lock(), [int(time.time())]
 
     def own():
@@ -77,6 +78,17 @@ def cloudflare():
                 file.write("\n".join(lines) + "\n")
             os.replace(f"{WORLD}/{zone}.new", path)
 
+    def make(zone, body):
+        count[0] += 1
+        one = {**body, "id": f"{count[0]:032x}", "zone_id": zone, "name": body["name"].rstrip(".")}
+        records[one["id"]] = one
+        return one
+
+    def matches(one, query):
+        name = query.get("name") or query.get("name.exact") or one["name"]
+        return (name.rstrip(".") == one["name"] and query.get("type", one["type"]) == one["type"]
+                and one["name"].endswith(query.get("name.endswith", "")))
+
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -90,26 +102,31 @@ def cloudflare():
             query, path = dict(urllib.parse.parse_qsl(url.query)), url.path.split("/")[3:]
             allowed = tokens.get(self.headers.get("authorization", "").removeprefix("Bearer "))
             status, result = 200, None
+            zone = ids.get(path[1]) if len(path) > 1 else None
             with lock:
                 if allowed is None:
                     status = 403
                 elif len(path) == 1:
-                    result = [{"id": z, "name": z, "status": "active"} for z in zones if z in allowed and query.get("name", z) == z]
-                elif path[1] not in allowed:
+                    result = [{"id": i, "name": z, "status": "active"} for i, z in ids.items() if z in allowed and query.get("name", z) == z]
+                elif zone not in allowed:
                     status = 403
                 elif self.command == "GET":
-                    result = [r for r in records.values() if r["zone_id"] == path[1]
-                              and query.get("name", r["name"]).rstrip(".") == r["name"] and query.get("type", r["type"]) == r["type"]]
+                    result = [r for r in records.values() if r["zone_id"] == zone and matches(r, query)]
+                elif self.command == "POST" and path[-1] == "batch":
+                    for one in body.get("deletes", []):
+                        records.pop(one["id"], None)
+                    for one in body.get("patches", []):
+                        records[one["id"]].update(one)
+                    result = {"posts": [make(zone, one) for one in body.get("posts", [])]}
+                    write()
                 elif self.command == "POST":
-                    count[0] += 1
-                    result = {**body, "id": f"r{count[0]}", "zone_id": path[1], "name": body["name"].rstrip(".")}
-                    records[result["id"]] = result
+                    result = make(zone, body)
                     write()
                 elif self.command == "DELETE":
                     records.pop(path[3], None)
                     result = {"id": path[3]}
                     write()
-            print(self.command, self.path, body and (body["type"], body["name"]), status, flush=True)
+            print(self.command, self.path, body and (body.get("type"), body.get("name")), status, flush=True)
             many = len(result) if isinstance(result, list) else 1
             data = json.dumps({"success": status == 200, "messages": [], "result": result,
                                "errors": [] if status == 200 else [{"code": 10000, "message": "Authentication error"}],
@@ -139,7 +156,8 @@ def enter(file):
     # Any change through the API makes the zones anew.
     api = http.client.HTTPSConnection("api.cloudflare.com", context=ssl.create_default_context(cafile=f"{WORLD}/ca.crt"))
     api.sock = api._context.wrap_socket(socket.create_connection(("198.51.100.4", 443)), server_hostname="api.cloudflare.com")
-    api.request("DELETE", "/client/v4/zones/example.com/dns_records/none", headers={"authorization": "Bearer web-token-1234567"})
+    zone = hashlib.md5(b"example.com").hexdigest()
+    api.request("DELETE", f"/client/v4/zones/{zone}/dns_records/none", headers={"authorization": "Bearer web-token-1234567"})
     expect("the DNS", api.getresponse().status, 200)
     time.sleep(6)
     ok(f"records: {len(lines)} lines of deploy.sh records are in the DNS")
