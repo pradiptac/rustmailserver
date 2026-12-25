@@ -669,7 +669,7 @@ impl Abuse {
             return Err(AbuseError::Conflict("This mailbox already cannot send."));
         }
         let outbox = Outbox {
-            sealer: self.auth.sealer(),
+            sealer: self.auth.email_sealer(),
             portals: self.auth.portals(),
         };
         let request = Block {

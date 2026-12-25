@@ -7,13 +7,14 @@
 
 use std::sync::Arc;
 
-use anyhow::Context;
 use resellermail_crypto::Sealer;
 use resellermail_mail_engine::{MoveNode, StalwartMovers};
 use resellermail_mail_moves::{Pace, Worker};
 use resellermail_move_worker::{Waits, restore_mailbox, work};
 use resellermail_rbac::Db;
 use resellermail_runtime::{Parts, Settings};
+
+const NODES: &str = "move_nodes";
 
 fn nodes(settings: &Settings) -> anyhow::Result<Vec<MoveNode>> {
     let mut nodes = Vec::new();
@@ -35,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
         None => false,
         Some("--wait") => true,
         Some("redirections") => {
-            return resellermail_runtime::run_command(async |settings, _| {
+            return resellermail_runtime::run_command(&[NODES], async |settings, _| {
                 for (node, domains) in StalwartMovers::new(nodes(settings)?)?
                     .redirections()
                     .await?
@@ -48,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some("restore-mailbox") => {
             let command = restore_mailbox::Command::parse(std::env::args().skip(2))?;
-            return resellermail_runtime::run_command(async |settings, pool| {
+            return resellermail_runtime::run_command(&[NODES], async |settings, pool| {
                 command.run(settings, Db::new(pool)).await
             })
             .await;
@@ -60,11 +61,9 @@ async fn main() -> anyhow::Result<()> {
             )
         }
     };
-    resellermail_runtime::run_worker_until_done("move-worker", |settings, pool| {
-        let emails = settings
-            .emails
-            .as_ref()
-            .context("the worker needs emails.encryption_keys")?;
+    let secrets = [NODES, "emails.encryption_keys"];
+    resellermail_runtime::run_worker_until_done("move-worker", &secrets, |settings, pool| {
+        let emails = settings.emails()?;
         let nodes = nodes(settings)?;
         let names = nodes.iter().map(|node| node.name.clone()).collect();
         let worker = Worker::new(

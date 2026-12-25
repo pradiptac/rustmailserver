@@ -45,7 +45,7 @@ fn now() -> Result<u64, AuthError> {
         .map_err(|_| AuthError::Internal("system clock"))
 }
 
-fn context(user: UserId) -> String {
+pub(crate) fn context(user: UserId) -> String {
     format!("totp:{user}")
 }
 
@@ -213,7 +213,7 @@ impl Auth {
         let secret = random_bytes::<20>()?;
         let sealed = self.sealer.seal(&context(identity.user_id), &secret)?;
         let mut tx = self.db.begin_system().await?;
-        let envelope = Envelope::of(tx.conn(), &self.portals, identity.user_id).await?;
+        let envelope = Envelope::of(tx.conn(), self.portals(), identity.user_id).await?;
         let totp = totp(&secret, &identity.email, &envelope.product)?;
         sqlx::query!(
             "INSERT INTO identity.mfa_settings (user_id, pending_secret, pending_expires_at)

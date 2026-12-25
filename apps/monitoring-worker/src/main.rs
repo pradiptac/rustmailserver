@@ -3,7 +3,6 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use anyhow::Context;
 use resellermail_abuse::Detector;
 use resellermail_crypto::Sealer;
 use resellermail_dns::{DnsSettings, Resolver};
@@ -19,7 +18,14 @@ use resellermail_runtime::Parts;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker("monitoring-worker", |settings, pool| {
+    let secrets = [
+        "emails.encryption_keys",
+        "mail_nodes.api_key",
+        "mail_nodes.event_secret",
+        "mail_nodes.reports_key",
+        "monitoring.alerts_secret",
+    ];
+    resellermail_runtime::run_worker("monitoring-worker", &secrets, |settings, pool| {
         let db = Db::new(pool);
         let mut nodes = Vec::new();
         let mut secrets = BTreeMap::new();
@@ -56,10 +62,7 @@ async fn main() -> anyhow::Result<()> {
                 reports.push((name.clone(), Arc::new(found) as Arc<dyn MailReports>));
             }
         }
-        let emails = settings
-            .emails
-            .as_ref()
-            .context("the worker needs emails.encryption_keys")?;
+        let emails = settings.emails()?;
         let resolver = Resolver::new(&DnsSettings {
             endpoints: settings.dns.resolver_urls()?,
             ..DnsSettings::default()

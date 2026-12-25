@@ -76,7 +76,10 @@ pub fn database_pool(settings: &Settings) -> anyhow::Result<PgPool> {
 }
 
 pub fn redis_client(settings: &Settings) -> anyhow::Result<redis::Client> {
-    redis::Client::open(settings.redis.url.expose_secret())
+    // For `rediss://`. Two are in the tree, so the library cannot choose. An error means that
+    // one was chosen before.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    redis::Client::open(settings.redis()?.url.expose_secret())
         .map_err(|_| anyhow::anyhow!("redis.url is not a valid Redis URL"))
 }
 
@@ -90,9 +93,13 @@ pub fn ca(path: Option<&Path>) -> anyhow::Result<Option<Vec<u8>>> {
         .transpose()
 }
 
-/// PostgreSQL and Redis checks, which every process needs.
-pub fn base_checks(pool: PgPool, redis: redis::Client) -> Vec<Box<dyn HealthCheck>> {
-    vec![Box::new(PostgresCheck(pool)), Box::new(RedisCheck(redis))]
+/// The check of PostgreSQL, which every process needs, and of Redis for the API.
+pub fn base_checks(pool: PgPool, redis: Option<redis::Client>) -> Vec<Box<dyn HealthCheck>> {
+    let mut checks: Vec<Box<dyn HealthCheck>> = vec![Box::new(PostgresCheck(pool))];
+    if let Some(redis) = redis {
+        checks.push(Box::new(RedisCheck(redis)));
+    }
+    checks
 }
 
 static COMPONENTS: LazyLock<Gauges> = LazyLock::new(|| {
@@ -221,7 +228,7 @@ where
 /// What a worker consists of.
 pub struct Parts<F> {
     pub jobs: F,
-    /// Readiness checks besides PostgreSQL and Redis.
+    /// Readiness checks besides PostgreSQL.
     pub checks: Vec<Box<dyn HealthCheck>>,
     /// What it offers to our other services, besides its health.
     pub routes: Router,
@@ -238,11 +245,13 @@ impl<F> Parts<F> {
 }
 
 /// Entry point of a command that a person runs and that ends. It works also while the
-/// workers are locked after a restore.
+/// workers are locked after a restore. `secrets` as for [`run_worker`].
 pub async fn run_command(
+    secrets: &[&str],
     work: impl AsyncFnOnce(&Settings, PgPool) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let settings = Settings::load()?;
+    settings.refuse_secrets_except(secrets)?;
     init_logging(settings.environment);
     let pool = resellermail_database::connect_lazy(&settings.database.url, 4)?;
     work(&settings, pool).await
@@ -250,15 +259,17 @@ pub async fn run_command(
 
 /// Entry point of a background worker. `start` builds the job loop, which is
 /// dropped at an await point on shutdown: jobs must survive that. It does not run
-/// after a database was restored, until `after-restore` has finished.
+/// after a database was restored, until `after-restore` has finished. With other secrets
+/// than those in `secrets` it does not start.
 pub async fn run_worker<F>(
     name: &'static str,
+    secrets: &[&str],
     start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<Parts<F>>,
 ) -> anyhow::Result<()>
 where
     F: Future<Output = anyhow::Result<()>>,
 {
-    run_worker_until_done(name, |settings, pool| {
+    run_worker_until_done(name, secrets, |settings, pool| {
         let parts = start(settings, pool)?;
         let jobs = async move {
             parts
@@ -278,12 +289,14 @@ where
 /// The same for a worker that ends by itself when its jobs end.
 pub async fn run_worker_until_done<F>(
     name: &'static str,
+    secrets: &[&str],
     start: impl FnOnce(&Settings, PgPool) -> anyhow::Result<Parts<F>>,
 ) -> anyhow::Result<()>
 where
     F: Future<Output = anyhow::Result<()>>,
 {
     let settings = Settings::load()?;
+    settings.refuse_secrets_except(secrets)?;
     init_logging(settings.environment);
     tracing::info!(worker = name, "starting");
     // The checks and the comparison must work while the jobs get no connection.
@@ -294,7 +307,7 @@ where
         settings.database.max_connections,
     )?;
     let parts = start(&settings, pool)?;
-    let mut checks = base_checks(own_pool.clone(), redis_client(&settings)?);
+    let mut checks = base_checks(own_pool.clone(), None);
     checks.push(Box::new(recovery.clone()));
     checks.extend(parts.checks);
     let checks = Arc::new(checks);

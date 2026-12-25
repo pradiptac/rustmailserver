@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use resellermail_auth::Auth;
+use resellermail_auth::AccountEmails;
 use resellermail_notifications::{Claimed, Job, Mailer, MailerError, claim, fail, finish};
 use resellermail_rbac::Db;
 use resellermail_runtime::{Parts, repeat};
@@ -12,29 +12,26 @@ const IDLE: Duration = Duration::from_secs(2);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker("notification-worker", |settings, pool| {
-        let auth = settings
-            .auth
-            .as_ref()
-            .context("the worker needs auth settings")?;
+    let secrets = ["emails.encryption_keys", "smtp"];
+    resellermail_runtime::run_worker("notification-worker", &secrets, |settings, pool| {
         let smtp = settings
             .smtp
             .as_ref()
             .context("the worker needs smtp settings")?;
         let mailer = Mailer::new(smtp)?;
-        let auth = Auth::new(Db::new(pool), auth, settings.portals()?)?;
-        Ok(Parts::jobs(work(auth, mailer)))
+        let emails = AccountEmails::new(Db::new(pool), settings.emails()?, settings.portals()?)?;
+        Ok(Parts::jobs(work(emails, mailer)))
     })
     .await
 }
 
-async fn work(auth: Auth, mailer: Mailer) -> anyhow::Result<()> {
+async fn work(emails: AccountEmails, mailer: Mailer) -> anyhow::Result<()> {
     repeat("emails", IDLE, async || -> anyhow::Result<bool> {
-        let claimed = claim(auth.db(), auth.sealer()).await;
+        let claimed = claim(emails.db(), emails.sealer()).await;
         let Some(claimed) = claimed.context("cannot read the email queue")? else {
             return Ok(false);
         };
-        let handled = handle(&auth, &mailer, claimed).await;
+        let handled = handle(&emails, &mailer, claimed).await;
         handled.context("cannot update the email queue")?;
         Ok(true)
     })
@@ -42,12 +39,12 @@ async fn work(auth: Auth, mailer: Mailer) -> anyhow::Result<()> {
 }
 
 /// `Err` means that the outcome could not be stored; the job comes back.
-async fn handle(auth: &Auth, mailer: &Mailer, claimed: Claimed) -> anyhow::Result<()> {
+async fn handle(emails: &AccountEmails, mailer: &Mailer, claimed: Claimed) -> anyhow::Result<()> {
     let id = claimed.id;
     let (error, permanent) = match &claimed.job {
         Ok(Job::Message(message)) => match mailer.send(message.clone()).await {
             Ok(()) => {
-                let mut tx = auth.db().begin_system().await?;
+                let mut tx = emails.db().begin_system().await?;
                 finish(&mut tx, id).await?;
                 tx.commit().await?;
                 tracing::info!(email_id = %id, "email sent");
@@ -60,8 +57,8 @@ async fn handle(auth: &Auth, mailer: &Mailer, claimed: Claimed) -> anyhow::Resul
         },
         // The reset email is queued in the transaction that finishes the request.
         Ok(Job::ResetRequest { email }) => {
-            let mut tx = auth.db().begin_system().await?;
-            match auth.handle_reset_request(&mut tx, email).await {
+            let mut tx = emails.db().begin_system().await?;
+            match emails.handle_reset_request(&mut tx, email).await {
                 Ok(()) => {
                     finish(&mut tx, id).await?;
                     tx.commit().await?;
@@ -70,11 +67,10 @@ async fn handle(auth: &Auth, mailer: &Mailer, claimed: Claimed) -> anyhow::Resul
                 Err(error) => (error.to_string(), false),
             }
         }
-        // For example during a key rotation, while this process does not know the
-        // new key yet.
+        // Damaged. One with a key that we do not have is never claimed.
         Err(error) => (error.to_string(), false),
     };
     tracing::warn!(email_id = %id, attempt = claimed.attempt, permanent, %error, "email not sent");
-    fail(auth.db(), &claimed, &error, permanent).await?;
+    fail(emails.db(), &claimed, &error, permanent).await?;
     Ok(())
 }

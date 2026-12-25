@@ -14,10 +14,10 @@ use crate::{
 };
 
 const INVITATION_DAYS: i32 = 3;
-const RESET_MINUTES: i32 = 30;
+pub(crate) const RESET_MINUTES: i32 = 30;
 /// Usable reset links one user can have. Used and expired ones do not count:
 /// strangers who ask for links cannot leave the user without one.
-const MAX_OPEN_RESETS: i64 = 3;
+pub(crate) const MAX_OPEN_RESETS: i64 = 3;
 
 pub(crate) async fn store_password(
     conn: &mut PgConnection,
@@ -109,7 +109,7 @@ impl Auth {
         user: UserId,
     ) -> Result<SecretString, AuthError> {
         let token = self.new_invitation(conn, user).await?;
-        let portal = Envelope::of(conn, &self.portals, user).await?.portal;
+        let portal = Envelope::of(conn, self.portals(), user).await?.portal;
         Ok(emails::link(&portal, "accept-invitation", token.expose_secret()).into())
     }
 
@@ -119,38 +119,9 @@ impl Auth {
         let email = normalize_email(email).unwrap_or_else(|| "invalid".into());
         let mut tx = self.db.begin_system().await?;
         let job = Job::ResetRequest { email };
-        resellermail_notifications::enqueue(tx.conn(), &self.sealer, None, &job).await?;
+        resellermail_notifications::enqueue(tx.conn(), self.email_sealer(), None, &job).await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    /// Worker side of [`Auth::request_password_reset`].
-    pub async fn handle_reset_request(
-        &self,
-        tx: &mut SystemTx,
-        email: &str,
-    ) -> Result<(), AuthError> {
-        let user = sqlx::query!(
-            r#"SELECT u.id,
-                      (SELECT count(*) FROM identity.user_tokens t
-                       WHERE t.user_id = u.id AND t.purpose = 'password_reset'
-                         AND t.used_at IS NULL AND t.expires_at > now()) AS "open!"
-               FROM identity.users u
-               WHERE u.email = $1 AND u.status = 'active' FOR UPDATE"#,
-            email
-        )
-        .fetch_optional(tx.conn())
-        .await?;
-        let Some(user) = user.filter(|user| user.open < MAX_OPEN_RESETS) else {
-            return Ok(());
-        };
-        let id = UserId::from_uuid(user.id);
-        let token = insert_token(tx.conn(), id, "password_reset", RESET_MINUTES, None).await?;
-        let notice = Notice::PasswordReset {
-            token: token.expose_secret(),
-            minutes: RESET_MINUTES,
-        };
-        self.notify(tx.conn(), id, email, notice).await
     }
 
     /// Looks at a link without using it, to check the new password first.

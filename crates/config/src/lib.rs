@@ -1,9 +1,12 @@
-//! Typed configuration, read from `RM__SECTION__KEY` environment variables.
+//! Typed configuration, read from `RM__SECTION__KEY` environment variables, or from the
+//! files that `RM__SECTION__KEY__FILE` names.
 
 mod abuse;
+mod files;
 mod portals;
+mod production;
 
-use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
+use std::{collections::BTreeMap, ffi::OsString, net::SocketAddr, path::PathBuf};
 
 pub use abuse::AbuseSettings;
 pub use portals::{Place, PortalSettings, Portals};
@@ -14,9 +17,25 @@ use serde::Deserialize;
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("invalid configuration: {0}")]
-    Load(#[from] config::ConfigError),
+    Load(config::ConfigError),
     #[error("invalid configuration: {0}")]
     Invalid(&'static str),
+    /// Names the setting, never its value.
+    #[error("invalid configuration: {0}")]
+    Setting(String),
+}
+
+impl From<config::ConfigError> for ConfigError {
+    fn from(error: config::ConfigError) -> Self {
+        match error {
+            // Its text shows the value, which can be a secret in the wrong place.
+            config::ConfigError::Type { expected, key, .. } => Self::Setting(format!(
+                "{} must be {expected}",
+                key.as_deref().unwrap_or("a setting")
+            )),
+            other => Self::Load(other),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -32,7 +51,8 @@ pub struct Settings {
     pub environment: Environment,
     pub http: HttpSettings,
     pub database: DatabaseSettings,
-    pub redis: RedisSettings,
+    /// Only the API, which counts requests in it.
+    pub redis: Option<RedisSettings>,
     /// The mail servers by name: `RM__MAIL_NODES__NODE01__BASE_URL`. Only processes
     /// that talk to them need this section.
     #[serde(default)]
@@ -46,9 +66,9 @@ pub struct Settings {
     /// Whoever sends emails to users: the API, the notification worker and the
     /// billing worker. Also the usage worker, for the hosts of the webmail.
     pub portals: Option<PortalSettings>,
-    /// The API and the notification worker.
+    /// The API alone: it signs people in.
     pub auth: Option<AuthSettings>,
-    /// The billing worker.
+    /// Whoever queues emails to users, and the notification worker, which sends them.
     pub emails: Option<EmailSettings>,
     /// The notification worker.
     pub smtp: Option<SmtpSettings>,
@@ -349,17 +369,18 @@ pub struct AuthSettings {
     /// after a rotation.
     #[serde(default)]
     pub previous_public_keys: String,
-    /// `id:base64` pairs, comma-separated. The first encrypts; all decrypt.
+    /// For the secrets of two-step sign-in: `id:base64` pairs, comma-separated. The first
+    /// encrypts; all decrypt.
     pub encryption_keys: SecretString,
     /// Replaced by `portals`. Only here to say so.
     pub portal_url: Option<String>,
 }
 
-/// For a process that queues emails to users, but signs nobody in.
+/// For emails to users that wait to be sent. They hold links that sign a person in.
 #[derive(Clone, Debug, Deserialize)]
 pub struct EmailSettings {
-    /// The same as `auth.encryption_keys`: the notification worker has to read
-    /// what this process writes.
+    /// As in `auth`, but other keys: the workers need these, and must not be able to read
+    /// the secrets of two-step sign-in.
     pub encryption_keys: SecretString,
     /// Replaced by `portals`. Only here to say so.
     pub portal_url: Option<String>,
@@ -389,15 +410,16 @@ pub struct SmtpSettings {
 
 impl Settings {
     pub fn load() -> Result<Self, ConfigError> {
-        Self::from_source(
-            config::Environment::with_prefix("RM")
-                .prefix_separator("__")
-                .separator("__")
-                .ignore_empty(true),
-        )
+        Self::from_variables(std::env::vars_os())
     }
 
-    fn from_source(source: config::Environment) -> Result<Self, ConfigError> {
+    fn from_variables(
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Result<Self, ConfigError> {
+        let source = config::Environment::with_prefix("RM")
+            .prefix_separator("__")
+            .separator("__")
+            .source(Some(files::resolve(variables)?));
         let settings: Self = config::Config::builder()
             .set_default("http.bind", "0.0.0.0:8000")?
             .set_default("database.max_connections", 10)?
@@ -429,6 +451,123 @@ impl Settings {
             ));
         }
         Ok(&self.move_nodes)
+    }
+
+    /// For the API.
+    pub fn redis(&self) -> Result<&RedisSettings, ConfigError> {
+        self.redis
+            .as_ref()
+            .ok_or(ConfigError::Invalid("set redis.url"))
+    }
+
+    /// For the API.
+    pub fn auth(&self) -> Result<&AuthSettings, ConfigError> {
+        self.auth.as_ref().ok_or(ConfigError::Invalid(
+            "set auth.signing_key and auth.encryption_keys (docs/06-authentication.md)",
+        ))
+    }
+
+    /// For every process that queues or sends emails to users.
+    pub fn emails(&self) -> Result<&EmailSettings, ConfigError> {
+        self.emails.as_ref().ok_or(ConfigError::Invalid(
+            "set emails.encryption_keys. Since version 0.10 it is a key of its own, not that of \
+             auth.encryption_keys (docs/06-authentication.md)",
+        ))
+    }
+
+    /// Whoever takes over a process has all it holds. So it refuses to start with a secret
+    /// that it does not need. `needed` names those that it does.
+    pub fn refuse_secrets_except(&self, needed: &[&str]) -> Result<(), ConfigError> {
+        let nodes = || self.mail_nodes.values();
+        let secrets = [
+            (
+                "database.migration_url",
+                self.database.migration_url.is_some(),
+            ),
+            ("auth", self.auth.is_some()),
+            ("emails.encryption_keys", self.emails.is_some()),
+            ("mail_nodes.api_key", !self.mail_nodes.is_empty()),
+            (
+                "mail_nodes.event_secret",
+                nodes().any(|node| node.event_secret.is_some()),
+            ),
+            (
+                "mail_nodes.reports_key",
+                nodes().any(|node| node.reports_key.is_some()),
+            ),
+            ("move_nodes", !self.move_nodes.is_empty()),
+            (
+                "mail_names.cloudflare_token",
+                self.mail_names.cloudflare_token.is_some(),
+            ),
+            ("razorpay.key_secret", self.razorpay.key_secret.is_some()),
+            (
+                "razorpay.webhook_secret",
+                self.razorpay.webhook_secret.is_some(),
+            ),
+            (
+                "monitoring.alerts_secret",
+                self.monitoring.alerts_secret.is_some(),
+            ),
+            ("smtp", self.smtp.is_some()),
+        ];
+        for (name, is_set) in secrets {
+            if is_set && !needed.contains(&name) {
+                return Err(ConfigError::Setting(format!(
+                    "{name} is a secret of another process. Remove it from the settings of this \
+                     one (docs/10-docker-deployment.md)"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// What only a real platform needs, besides the rules that stand with their settings.
+    fn validate_production(&self) -> Result<(), ConfigError> {
+        production::postgres("database.url", &self.database.url)?;
+        if let Some(url) = &self.database.migration_url {
+            production::postgres("database.migration_url", url)?;
+        }
+        if let Some(redis) = &self.redis {
+            production::redis("redis.url", &redis.url)?;
+        }
+        for (name, node) in &self.mail_nodes {
+            let setting = |key| format!("mail_nodes.{name}.{key}");
+            production::real_host(&setting("base_url"), &node.base_url)?;
+            production::not_guessable(&setting("api_key"), &node.api_key)?;
+            for (key, value) in [
+                ("hostname", &node.hostname),
+                ("certificate_address", &node.certificate_address),
+            ] {
+                if let Some(value) = value {
+                    production::real_name(&setting(key), value)?;
+                }
+            }
+        }
+        for (name, node) in &self.move_nodes {
+            let setting = |key| format!("move_nodes.{name}.{key}");
+            production::real_host(&setting("base_url"), &node.base_url)?;
+            production::not_guessable(&setting("api_key"), &node.api_key)?;
+            production::not_guessable(&setting("provisioning_key"), &node.provisioning_key)?;
+        }
+        if let Some(zone) = &self.mail_names.zone {
+            production::real_name("mail_names.zone", zone)?;
+        }
+        if let Some(portals) = &self.portals {
+            for (key, address) in [
+                ("admin_url", &portals.admin_url),
+                ("reseller_url", &portals.reseller_url),
+                ("customer_url", &portals.customer_url),
+                ("brand_url", &portals.brand_url),
+                ("webmail_url", &portals.webmail_url),
+                ("brand_webmail_url", &portals.brand_webmail_url),
+            ] {
+                // The placeholder is no part of a host name.
+                let address = address.replace("{brand}", "brand");
+                production::real_host(&format!("portals.{key}"), &address)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn portals(&self) -> Result<Portals, ConfigError> {
@@ -519,6 +658,14 @@ impl Settings {
         if self.portals.is_some() || self.auth.is_some() || self.emails.is_some() {
             self.portals()?;
         }
+        if let (Some(auth), Some(emails)) = (&self.auth, &self.emails)
+            && shares_a_key(&auth.encryption_keys, &emails.encryption_keys)
+        {
+            return Err(ConfigError::Invalid(
+                "auth.encryption_keys and emails.encryption_keys must have no key and no name of \
+                 a key in common: the workers would hold the key of two-step sign-in",
+            ));
+        }
         self.mail_names.validate()?;
         self.razorpay.validate(production)?;
         // Anybody could guess a short one and report alarms.
@@ -534,8 +681,25 @@ impl Settings {
         {
             return Err(ConfigError::Invalid("smtp.tls must be on in production"));
         }
+        if production {
+            self.validate_production()?;
+        }
         Ok(())
     }
+}
+
+fn shares_a_key(one: &SecretString, other: &SecretString) -> bool {
+    // The name in front of the first colon, and the key behind it.
+    let parts = |keys: &str| -> Vec<(String, String)> {
+        keys.split(',')
+            .filter_map(|entry| entry.trim().split_once(':'))
+            .map(|(id, key)| (id.to_owned(), key.to_owned()))
+            .collect()
+    };
+    let other = parts(other.expose_secret());
+    parts(one.expose_secret())
+        .iter()
+        .any(|(id, key)| other.iter().any(|(a, b)| a == id || b == key))
 }
 
 #[cfg(test)]
@@ -543,22 +707,16 @@ mod tests {
     use super::*;
 
     fn load(vars: &[(&str, &str)]) -> Result<Settings, ConfigError> {
-        let vars = vars
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        Settings::from_source(
-            config::Environment::with_prefix("RM")
-                .prefix_separator("__")
-                .separator("__")
-                .source(Some(vars)),
-        )
+        Settings::from_variables(vars.iter().map(|(k, v)| (k.into(), v.into())))
     }
 
     const BASE: [(&str, &str); 3] = [
         ("RM__ENVIRONMENT", "development"),
-        ("RM__DATABASE__URL", "postgres://app:hunter2@db/platform"),
-        ("RM__REDIS__URL", "redis://cache"),
+        (
+            "RM__DATABASE__URL",
+            "postgres://app:hunter2-hunter2-hunter2@db/platform",
+        ),
+        ("RM__REDIS__URL", "redis://:hunter2-hunter2-hunter2@cache"),
     ];
 
     #[test]
@@ -574,7 +732,193 @@ mod tests {
         for (index, missing) in BASE.iter().enumerate() {
             let mut vars = BASE.to_vec();
             vars.remove(index);
-            assert!(load(&vars).is_err(), "{missing:?}");
+            // Redis is for the API only, which asks for it.
+            let missed = load(&vars).and_then(|settings| settings.redis().map(drop));
+            assert!(missed.is_err(), "{missing:?}");
+        }
+        assert!(load(&BASE).unwrap().redis().is_ok());
+    }
+
+    #[test]
+    fn a_message_does_not_show_a_secret_in_the_wrong_place() {
+        let mut vars = BASE.to_vec();
+        vars.push(("RM__DATABASE__MAX_CONNECTIONS", "hunter2"));
+        let error = load(&vars).unwrap_err();
+        for text in [error.to_string(), format!("{error:?}")] {
+            assert!(text.contains("database.max_connections"), "{text}");
+            assert!(!text.contains("hunter2"), "{text}");
+        }
+    }
+
+    #[test]
+    fn secrets_come_from_files() {
+        let folder = std::env::temp_dir().join(format!("resellermail-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str, content: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, content).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let (url, key, event) = (
+            file("url", "postgres://app:from-a-file@db/platform\n"),
+            file("key", "API_from-a-file\n"),
+            file("event", &"e".repeat(32)),
+        );
+        let settings = load(&[
+            ("RM__ENVIRONMENT", "development"),
+            ("RM__DATABASE__URL__FILE", &url),
+            ("RM__MAIL_NODES__NODE01__BASE_URL", "http://mail"),
+            ("RM__MAIL_NODES__NODE01__API_KEY__FILE", &key),
+            ("RM__MAIL_NODES__NODE01__EVENT_SECRET__FILE", &event),
+            // Only empty: there is no second server.
+            ("RM__MAIL_NODES__NODE02__API_KEY__FILE", ""),
+        ]);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let settings = settings.unwrap();
+        assert!(
+            settings
+                .database
+                .url
+                .expose_secret()
+                .ends_with("@db/platform")
+        );
+        assert_eq!(settings.mail_nodes.len(), 1);
+        let node = &settings.mail_nodes["node01"];
+        assert_eq!(node.api_key.expose_secret(), "API_from-a-file");
+        assert!(node.event_secret.is_some());
+        assert!(!format!("{settings:?}").contains("from-a-file"));
+    }
+
+    const PRODUCTION: [(&str, &str); 14] = [
+        ("RM__ENVIRONMENT", "production"),
+        BASE[1],
+        BASE[2],
+        ("RM__MAIL_NODES__NODE01__BASE_URL", "https://stalwart"),
+        ("RM__MAIL_NODES__NODE01__API_KEY", "API_0123456789abcdef"),
+        ("RM__MAIL_NODES__NODE01__HOSTNAME", "mail.example.com"),
+        ("RM__MAIL_NAMES__ZONE", "mailzone.example.com"),
+        ("RM__EMAILS__ENCRYPTION_KEYS", "k1:x"),
+        ("RM__PORTALS__ADMIN_URL", "https://admin.example.com"),
+        ("RM__PORTALS__RESELLER_URL", "https://reseller.example.com"),
+        ("RM__PORTALS__CUSTOMER_URL", "https://my.example.com"),
+        ("RM__PORTALS__BRAND_URL", "https://{brand}.example.com"),
+        ("RM__PORTALS__WEBMAIL_URL", "https://webmail.example.com"),
+        (
+            "RM__PORTALS__BRAND_WEBMAIL_URL",
+            "https://{brand}-mail.example.com",
+        ),
+    ];
+
+    #[test]
+    fn production_refuses_what_is_only_for_development() {
+        load(&PRODUCTION).unwrap();
+        for (name, value) in [
+            ("RM__DATABASE__URL", "postgres://platform_app:test@db/x"),
+            (
+                "RM__DATABASE__MIGRATION_URL",
+                "postgres://platform_owner:test@db/x",
+            ),
+            (
+                "RM__DATABASE__URL",
+                "postgres://app:hunter2-hunter2-hunter2@db.example.com/x",
+            ),
+            ("RM__REDIS__URL", "redis://redis/0"),
+            ("RM__MAIL_NODES__NODE01__BASE_URL", "https://mail.localhost"),
+            ("RM__MAIL_NODES__NODE01__HOSTNAME", "mail.platform.test"),
+            ("RM__MAIL_NODES__NODE01__API_KEY", "none"),
+            (
+                "RM__MAIL_NODES__NODE01__CERTIFICATE_ADDRESS",
+                "mail.platform.test:993",
+            ),
+            ("RM__MAIL_NAMES__ZONE", "mailzone.test"),
+            ("RM__PORTALS__ADMIN_URL", "https://localhost"),
+            ("RM__PORTALS__RESELLER_URL", "https://reseller.test"),
+            ("RM__PORTALS__CUSTOMER_URL", "https://my.example"),
+            ("RM__PORTALS__WEBMAIL_URL", "https://webmail.localhost"),
+        ] {
+            let mut vars = PRODUCTION.to_vec();
+            vars.push((name, value));
+            assert!(load(&vars).is_err(), "{name}={value}");
+            // As before in development.
+            vars.push(("RM__ENVIRONMENT", "development"));
+            assert!(load(&vars).is_ok(), "{name}={value}");
+        }
+        // Both have the same domain, so they are wrong together.
+        let mut vars = PRODUCTION.to_vec();
+        vars.push(("RM__PORTALS__BRAND_URL", "https://{brand}.brands.test"));
+        vars.push((
+            "RM__PORTALS__BRAND_WEBMAIL_URL",
+            "https://{brand}-mail.brands.test",
+        ));
+        let text = load(&vars).unwrap_err().to_string();
+        assert!(text.contains("portals.brand_url"), "{text}");
+    }
+
+    #[test]
+    fn keys_of_emails_and_of_two_step_sign_in_are_different() {
+        let with = |auth: &str, emails: &str| {
+            let mut vars = BASE.to_vec();
+            vars.extend(PORTALS);
+            vars.extend([
+                ("RM__AUTH__SIGNING_KEY", "x"),
+                ("RM__AUTH__ENCRYPTION_KEYS", auth),
+                ("RM__EMAILS__ENCRYPTION_KEYS", emails),
+            ]);
+            load(&vars)
+        };
+        assert!(with("a1:x,a0:y", "m1:z,m0:w").is_ok());
+        for (auth, emails) in [
+            ("a1:x", "a1:x"),
+            ("a1:x", "m1:x"),
+            ("a1:x", "a1:z"),
+            ("a1:x,a0:y", "m1:z, a0:y"),
+        ] {
+            let text = with(auth, emails).unwrap_err().to_string();
+            assert!(text.contains("in common"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_process_refuses_the_secrets_of_others() {
+        let mut vars = BASE.to_vec();
+        vars.extend(PORTALS);
+        vars.push(("RM__EMAILS__ENCRYPTION_KEYS", "m1:x"));
+        let emails = ["emails.encryption_keys"];
+        assert!(load(&vars).unwrap().refuse_secrets_except(&emails).is_ok());
+        for (needed, name, value) in [
+            ("auth", "RM__AUTH__ENCRYPTION_KEYS", "a1:hunter3"),
+            (
+                "database.migration_url",
+                "RM__DATABASE__MIGRATION_URL",
+                "postgres://hunter3",
+            ),
+            (
+                "mail_names.cloudflare_token",
+                "RM__MAIL_NAMES__CLOUDFLARE_TOKEN",
+                "hunter3",
+            ),
+            (
+                "razorpay.webhook_secret",
+                "RM__RAZORPAY__WEBHOOK_SECRET",
+                "hunter3-hunter3-hunter3",
+            ),
+            (
+                "monitoring.alerts_secret",
+                "RM__MONITORING__ALERTS_SECRET",
+                "hunter3-hunter3-hunter3",
+            ),
+        ] {
+            let mut vars = vars.clone();
+            vars.extend([(name, value), ("RM__MAIL_NAMES__ZONE", "mail.example.com")]);
+            if needed == "auth" {
+                vars.push(("RM__AUTH__SIGNING_KEY", "x"));
+            }
+            let settings = load(&vars).unwrap();
+            let refused = settings.refuse_secrets_except(&emails).unwrap_err();
+            let text = refused.to_string();
+            assert!(text.contains(needed) && !text.contains("hunter3"), "{text}");
+            let all = [emails[0], needed];
+            assert!(settings.refuse_secrets_except(&all).is_ok(), "{needed}");
         }
     }
 
@@ -775,14 +1119,20 @@ mod tests {
     }
 
     const PORTALS: [(&str, &str); 6] = [
-        ("RM__PORTALS__ADMIN_URL", "https://admin.test"),
-        ("RM__PORTALS__RESELLER_URL", "https://reseller.test"),
-        ("RM__PORTALS__CUSTOMER_URL", "https://my.test"),
-        ("RM__PORTALS__BRAND_URL", "https://{brand}.brands.test"),
-        ("RM__PORTALS__WEBMAIL_URL", "https://webmail.brands.test"),
+        ("RM__PORTALS__ADMIN_URL", "https://admin.example.com"),
+        ("RM__PORTALS__RESELLER_URL", "https://reseller.example.com"),
+        ("RM__PORTALS__CUSTOMER_URL", "https://my.example.com"),
+        (
+            "RM__PORTALS__BRAND_URL",
+            "https://{brand}.brands.example.com",
+        ),
+        (
+            "RM__PORTALS__WEBMAIL_URL",
+            "https://webmail.brands.example.com",
+        ),
         (
             "RM__PORTALS__BRAND_WEBMAIL_URL",
-            "https://{brand}-mail.brands.test",
+            "https://{brand}-mail.brands.example.com",
         ),
     ];
 
@@ -796,11 +1146,11 @@ mod tests {
             vars.push(("RM__PORTALS__CUSTOMER_URL", customer));
             load(&vars)
         };
-        let settings = load_in("production", "https://portal.test").unwrap();
+        let settings = load_in("production", "https://portal.example.com").unwrap();
         assert!(settings.auth.is_none() && settings.emails.is_some());
         assert!(!format!("{settings:?}").contains("hunter3"));
-        assert!(load_in("production", "http://portal.test").is_err());
-        assert!(load_in("development", "http://portal.test").is_ok());
+        assert!(load_in("production", "http://portal.example.com").is_err());
+        assert!(load_in("development", "http://portal.example.com").is_ok());
     }
 
     #[test]
