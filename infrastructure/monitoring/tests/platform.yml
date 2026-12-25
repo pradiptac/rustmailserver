@@ -258,6 +258,40 @@ tests:
       - { eval_time: 9m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 15m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 30m, alertname: JobFails, exp_alerts: [] }
+  # Also in a planned maintenance, when nobody hears of the server either.
+  - name: reports cannot be read from a mail server that is down
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x130" }
+      - { series: 'resellermail_mail_server_up{node="node02"}', values: "1x8 0x20 1x100" }
+      - { series: 'resellermail_mail_server_watched{node="node02"}', values: "0x130" }
+      - { series: 'resellermail_job_failures_total{service="monitoring-worker",task="abuse_reports"}', values: "0x4 1+1x20 21x100" }
+      - { series: 'resellermail_job_interval_seconds{service="monitoring-worker",task="abuse_reports",lane="1"}', values: "10x130" }
+      - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x4 1+1x20 21x100" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "10x130" }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: JobFails
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database redis recovery, service: usage-worker, task: domain_list }
+            exp_annotations:
+              summary: "The job domain_list of usage-worker fails again and again."
+              action: "Read the errors in the log of the container usage-worker."
+      - { eval_time: 25m, alertname: JobFails, exp_alerts: [] }
+  - name: reports cannot be read although the mail servers run
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_mail_server_up{node="node01"}', values: "1x130" }
+      - { series: 'resellermail_job_failures_total{service="monitoring-worker",task="abuse_reports"}', values: "0x4 1+1x20 21x100" }
+      - { series: 'resellermail_job_interval_seconds{service="monitoring-worker",task="abuse_reports",lane="1"}', values: "10x130" }
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: JobFails
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database redis recovery, service: monitoring-worker, task: abuse_reports }
+            exp_annotations:
+              summary: "The job abuse_reports of monitoring-worker fails again and again."
+              action: "Read the errors in the log of the container monitoring-worker."
   - name: a job hangs
     interval: 15s
     input_series:

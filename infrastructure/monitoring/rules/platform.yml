@@ -116,6 +116,12 @@ groups:
           / on (service, task) group_left () count by (service, task) (resellermail_job_interval_seconds) >= 5
           unless on () (
             count(count_over_time(ALERTS{alertname=~"DatabaseDown|RedisDown", alertstate="firing"}[20m])) > 0)
+          unless on (task) label_replace(
+            count(min_over_time(resellermail_mail_server_up[20m]) == 0
+              or min_over_time(up{job="mail_servers"}[20m]) == 0) > 0,
+            "task", "abuse_reports", "", "")
+        # The check of the mail servers may come a minute after the first failure.
+        for: 2m
         labels: { severity: important, hidden_by: database redis recovery }
         annotations:
           summary: "The job {{ $labels.task }} of {{ $labels.service }} fails again and again."
