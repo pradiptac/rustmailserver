@@ -360,33 +360,6 @@ async fn many_attempts_from_one_address_are_limited() {
 
 #[tokio::test]
 #[ignore = "needs services"]
-async fn without_redis_nobody_signs_in_but_sessions_continue() {
-    let w = World::with_redis(redis::Client::open("redis://127.0.0.1:1/").unwrap()).await;
-    let tree = w.tree().await;
-    w.login(&tree.customer_admin.email, PASSWORD)
-        .await
-        .expect_error(503, "SERVICE_UNAVAILABLE");
-    let client = resellermail_core::Client {
-        ip: w.ip,
-        user_agent: String::new(),
-        request_id: None,
-    };
-    let session = w
-        .auth
-        .login(&tree.customer_admin.email, &PASSWORD.into(), &client)
-        .await
-        .unwrap();
-    let tokens = session.tokens;
-    w.get("/api/v1/me")
-        .token(&tokens.access)
-        .send()
-        .await
-        .expect(200);
-    w.refresh(tokens.refresh_str().unwrap()).await.expect(200);
-}
-
-#[tokio::test]
-#[ignore = "needs services"]
 async fn unknown_addresses_look_like_known_ones() {
     let w = World::new().await;
     let customer = w.customer(None).await;

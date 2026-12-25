@@ -86,7 +86,7 @@ Every setting can come from a file: `RM__DATABASE__URL__FILE=/run/secrets/databa
 
 ### Each process has only its own secrets
 
-A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it.
+A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it. The API works without it too, see [06](06-authentication.md): its state is shown, but nothing waits for it to start.
 
 ### Rights and limits of the containers
 
@@ -103,6 +103,18 @@ Every container starts with nothing: no rights of root (`cap_drop: [ALL]`), no w
 PostgreSQL and Redis need no right at all: they start as their own user. Volumes from before 0.10 work without a change.
 
 The databases and the mail server get 4 GB of memory each, `docker compose config` shows the others. With many mailboxes, set `LIMIT_POSTGRES_MEMORY`, which counts for each database, and `LIMIT_STALWART_MEMORY` in `.env`, for example `8g`. Together they may be more than the machine has. **A program that reaches its limit is ended and starts again,** so watch the memory in the charts and raise a limit in time.
+
+### Stopping
+
+Docker asks a process to end, and kills it when its time (`stop_grace_period`) is over.
+
+| Service | Time | What it does with it |
+|---|---|---|
+| API, workers | 30 s | Open requests get 20 s, then they are cut off and undone. A job is dropped where it is, and the next start does it again |
+| PostgreSQL | 60 s | Hands over the last piece of its log |
+| Others | 10 s | |
+
+`scripts/test-failover.sh shutdown` measures every one of them, with people who stay connected.
 
 ### Rules of production
 

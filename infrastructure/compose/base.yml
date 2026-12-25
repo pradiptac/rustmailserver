@@ -30,10 +30,11 @@ x-rust: &rust
   pids_limit: 200
   image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
   restart: unless-stopped
+  # Open requests get 20 seconds of it; see `serve` in crates/runtime.
+  stop_grace_period: 30s
   networks: [data, monitoring]
   depends_on: &data-ready
     postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
     migrate: { condition: service_completed_successfully }
 
 x-portal: &portal
@@ -318,6 +319,8 @@ services:
     networks: [data, mail-admin, edge, monitoring]
     depends_on:
       <<: *data-ready
+      # It works without.
+      redis: { condition: service_started }
       stalwart: { condition: service_healthy }
 
   provisioning-worker:

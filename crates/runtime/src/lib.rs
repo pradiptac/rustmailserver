@@ -55,6 +55,10 @@ impl HealthCheck for RedisCheck {
     fn name(&self) -> &'static str {
         "redis"
     }
+    /// Without it the API counts requests itself, see its `limits.rs`.
+    fn needed(&self) -> bool {
+        false
+    }
     async fn check(&self) -> Result<(), String> {
         let mut connection = self
             .0
@@ -160,18 +164,47 @@ pub async fn serve(settings: &Settings, router: Router, checks: Checks) -> anyho
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     tracing::info!(%address, "listening");
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
+    let stop = async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
         tracing::info!("shutting down");
-    })
-    .await?;
+    };
+    serve_until(listener, router, stop, OPEN_REQUESTS).await
+}
+
+/// How long open requests may take after the end was asked for. `stop_grace_period` in
+/// infrastructure/compose is longer, so that Docker never has to kill.
+const OPEN_REQUESTS: Duration = Duration::from_secs(20);
+
+/// A request that is still open after `patience` is cut off: one browser that does not read
+/// its answer must not hold up an upgrade. Its transaction is rolled back, as after a kill.
+async fn serve_until(
+    listener: tokio::net::TcpListener,
+    router: Router,
+    stop: impl Future<Output = ()> + Send + 'static,
+    patience: Duration,
+) -> anyhow::Result<()> {
+    let (told, asked) = tokio::sync::oneshot::channel();
+    let all_done = axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        stop.await;
+        let _ = told.send(());
+    });
+    let too_late = async {
+        if asked.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(patience).await;
+    };
+    tokio::select! {
+        ended = all_done.into_future() => ended?,
+        () = too_late => tracing::warn!("open requests were cut off"),
+    }
     Ok(())
 }
 
@@ -333,6 +366,46 @@ mod tests {
         }
         async fn check(&self) -> Result<(), String> {
             self.1.then_some(()).ok_or_else(|| "secret-host".into())
+        }
+    }
+
+    /// One request that ends in time, and one that never ends.
+    #[tokio::test]
+    async fn open_requests_are_finished_but_not_waited_for_without_end() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let router = Router::new()
+            .route(
+                "/slow",
+                axum::routing::get(async || {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    "done"
+                }),
+            )
+            .route("/never", axum::routing::get(std::future::pending::<()>));
+        for (path, answer) in [("/slow", "done"), ("/never", "")] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (stop, asked) = tokio::sync::oneshot::channel::<()>();
+            let server = tokio::spawn(serve_until(
+                listener,
+                router.clone(),
+                async move { asked.await.unwrap() },
+                Duration::from_secs(1),
+            ));
+            let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+            let request = format!("GET {path} HTTP/1.1\r\nhost: a\r\n\r\n");
+            client.write_all(request.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.send(()).unwrap();
+            let began = std::time::Instant::now();
+            server.await.unwrap().unwrap();
+            assert!(began.elapsed() < Duration::from_secs(3), "{path}");
+            if !answer.is_empty() {
+                assert!(began.elapsed() < Duration::from_secs(1), "{path}");
+                let mut all = String::new();
+                client.read_to_string(&mut all).await.unwrap();
+                assert!(all.ends_with(answer), "{all}");
+            }
         }
     }
 
