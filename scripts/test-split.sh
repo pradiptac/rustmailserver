@@ -22,6 +22,7 @@ trap 'compose --profile "*" down -v --remove-orphans >/dev/null 2>&1; cd ../..; 
 old_environment() {
   [[ ! -e .env ]] || compose --profile '*' down -v --remove-orphans >/dev/null 2>&1
   {
+    echo COMPOSE_FILE=infrastructure/compose/base.yml:infrastructure/compose/dev.yml
     printf 'COMPOSE_PROJECT_NAME=%s\nDOCKER_SUBNET=%s\nCOMPOSE_PROFILES=node02\n' "$name" "${SPLIT_SUBNET:-10.229}"
     for variable in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD STALWART_DB_PASSWORD \
       STALWART_NODE02_DB_PASSWORD MAIL_POSTGRES_PASSWORD MAIL_POSTGRES2_PASSWORD REDIS_PASSWORD \
