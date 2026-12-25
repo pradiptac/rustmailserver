@@ -411,6 +411,8 @@ part_upgrade() {
   [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == 91 ]] || fail "The mail server did not get the settings of the new version"
   [[ "$(server sed -n 's/^STALWART_API_KEY=//p' .env)" != "$key" ]] || fail "The mail server was not set up again"
   check mail
+  # With the message that this has brought.
+  check note
   ok "upgrade to 0.90.1: killed twice, started again, all data there, the mail server set up again"
 
   # As if 0.90.1 had added a migration: the program before would refuse this database.

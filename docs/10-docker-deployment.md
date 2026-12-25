@@ -396,7 +396,7 @@ In [Replacing secrets](#replacing-secrets), `scripts/deploy.sh apply` does what 
 - **No host below the domain of the brands may serve content of others** or set cookies with `Domain`. Put further names that you use there into `RESERVED_NAMES`, or a reseller can take them for a brand.
 - **No load balancer before it.** All visitors would have one address, and a ban would hit everybody.
 - **Mail server:** its ports are published without the proxy, because its protection needs the real address of each visitor. Our programs reach its management over HTTPS with its public name, but inside of Docker. Its ports 443 and 8080 are never published.
-- **Its own resolver (Unbound):** blocklists do not answer the big public ones. The monitoring worker asks it for the blocklists too.
+- **Its own resolver (Unbound):** blocklists do not answer the big public ones. The monitoring worker asks it for the blocklists too (`RM__ABUSE__BLOCKLIST_RESOLVER`).
 - **Customer portal:** it asks for the brand with the host that Traefik received, never with one from the visitor, and redirects to the right address.
 
 ### Making a release
