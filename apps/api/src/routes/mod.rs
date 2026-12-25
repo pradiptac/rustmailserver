@@ -81,6 +81,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::suspend))
         .routes(routes!(customers::restore))
         .routes(routes!(customers::close))
+        .routes(routes!(customers::erase))
         .routes(routes!(customers::move_to))
         .routes(routes!(domains::list, domains::add))
         .routes(routes!(domains::get, domains::delete))

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                    c.suspension_reason, c.sending_blocked_at, c.created_at,\n                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n             FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n             WHERE ($1::text IS NULL OR c.status = $1)\n               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)\n               AND ($3::uuid IS NULL OR c.id < $3)\n             ORDER BY c.id DESC LIMIT $4",
+  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                    c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,\n                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n             FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n             WHERE ($1::text IS NULL OR c.status = $1)\n               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)\n               AND ($3::uuid IS NULL OR c.id < $3)\n             ORDER BY c.id DESC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,28 @@
       },
       {
         "ordinal": 8,
+        "name": "erase_requested_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "erase_requested_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "erased_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "erased_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,19 +125,19 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "reseller_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "plan_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "subscription_state?",
         "type_info": "Text",
         "origin": {
@@ -144,11 +166,13 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       null,
       null,
       false
     ]
   },
-  "hash": "866d09e232134150661e73f3a9bff847dc4e071c351840d99a04a7dcfb1406fc"
+  "hash": "d7d0040c2f512ef2c932d0acddd034cc748655e00736d01dc030898399bcb0aa"
 }

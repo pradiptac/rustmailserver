@@ -18,7 +18,7 @@ use crate::{
 const GIB: i64 = 1024 * 1024 * 1024;
 
 /// `body`: `Value::Null` for none.
-async fn call(w: &World, token: &str, method: &str, path: &str, body: Value) -> Reply {
+pub async fn call(w: &World, token: &str, method: &str, path: &str, body: Value) -> Reply {
     let mut call = w.call(method, &format!("/api/v1{path}")).token(token);
     if !body.is_null() {
         call = call.json(body);

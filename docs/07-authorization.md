@@ -118,6 +118,26 @@ Authority is the rank of the role, except for staff of a master. They act for th
 
 The reason does not decide who can lift a suspension. One for `abuse` set by the platform can be lifted only by a super administrator; one set by a reseller can be lifted by that reseller.
 
+## Erasing a customer
+
+For somebody who asks to have their data deleted.
+
+1. If they want a copy: `docker compose exec -T api resellermail-api export-customer <ID> > customer.json`. The ID is in the address of the customer's page. It is one JSON object with a list for each kind of record. It has no passwords, keys or other secrets, and no mail: people take that with a mail program. It is written to the audit log. The file has personal data, so delete it when you have handed it over.
+2. Delete the domains, mailboxes and forwarding addresses, and close the customer. Deleted mailboxes can be brought back for some days, see [09](09-provisioning-workflow.md). Until they are gone, nothing is erased.
+3. On the page of the customer: "Erase data". It asks for the name and a reason. Only an administrator of the platform can do it. A second person is not needed.
+
+The usage worker does the work within minutes, in small pieces, and goes on after a break.
+
+| Goes | Stays |
+|---|---|
+| Name and contact of the customer | Its ID, so that invoices and history still belong together |
+| Email addresses and names of its users, sign-ins, sessions, API keys, second factors | The users as "Erased user" |
+| Names, addresses and network addresses in the audit log | What happened, when, by which ID, and entries of the erasure itself |
+| Names of deleted mailboxes, forwarding addresses and domains | Usage in numbers |
+| Notes about abuse, reasons of support, messages of the payment provider | Invoices, credit notes, payments, ledger, and the billing address if there is an invoice |
+
+Backups still have the data until they expire. **After a restore of the platform from a backup from before,** erase the customer again: the audit log of that time does not know about it.
+
 ## Names in lists
 
 A name says as much as an ID, so it follows the same scope, at the time of the request:

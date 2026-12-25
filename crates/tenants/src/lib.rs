@@ -7,6 +7,7 @@
 //! shared lock on the parent keeps it from being closed in the meantime.
 
 mod customers;
+mod export;
 mod forget;
 mod moving;
 mod own;
@@ -19,7 +20,8 @@ mod usage;
 use std::sync::Arc;
 
 pub use customers::{Customer, CustomerFilter, NewCustomer, SubscriptionState};
-pub use forget::forget_old;
+pub use export::{ExportError, export_customer};
+pub use forget::{erase_customers, forget_old};
 pub use moving::refuse_while_moving;
 pub use own::{BillingState, OwnTenant};
 pub use resellers::{NewReseller, Reseller, ResellerFilter, ResellerKind};
@@ -37,6 +39,9 @@ use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, Tenan
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
+
+/// Rank of the administrators of the platform.
+pub(crate) const PLATFORM: i16 = 90;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TenantError {

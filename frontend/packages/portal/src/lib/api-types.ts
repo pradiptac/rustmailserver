@@ -576,6 +576,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase the personal data of a closed customer. Only for the platform, and for good.
+         * @description Its name, contact, users and their sign-ins go, and the names in the audit log. Invoices,
+         *     payments and the addresses on them stay, because the law wants them kept. The customer
+         *     must have no domain, mailbox or forwarding address any more. It is done within minutes:
+         *     `erased_at` says when.
+         */
+        post: operations["post_customers_id_erase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/move": {
         parameters: {
             query?: never;
@@ -3021,6 +3044,16 @@ export interface components {
                 contact_phone?: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * Format: date-time
+                 * @description Since then nothing about it can be changed, and its personal data is being erased.
+                 */
+                erase_requested_at?: string | null;
+                /**
+                 * Format: date-time
+                 * @description Name, contact, users and everything else that is personal is gone. Invoices stay.
+                 */
+                erased_at?: string | null;
                 /** Format: uuid */
                 id: string;
                 name: string;
@@ -4500,6 +4533,16 @@ export interface components {
             contact_phone?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description Since then nothing about it can be changed, and its personal data is being erased.
+             */
+            erase_requested_at?: string | null;
+            /**
+             * Format: date-time
+             * @description Name, contact, users and everything else that is personal is gone. Invoices stay.
+             */
+            erased_at?: string | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -4829,6 +4872,12 @@ export interface components {
              */
             ended: number;
             sign_in?: components["schemas"]["SignIn"] | null;
+        };
+        EraseCustomer: {
+            /** @description Its name exactly as shown, to be sure. */
+            name: string;
+            /** @description For the audit log, 10 to 500 characters. It stays, so it names nobody. */
+            reason: string;
         };
         ErrorBody: {
             code: components["schemas"]["ErrorCode"];
@@ -5219,6 +5268,16 @@ export interface components {
                 contact_phone?: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * Format: date-time
+                 * @description Since then nothing about it can be changed, and its personal data is being erased.
+                 */
+                erase_requested_at?: string | null;
+                /**
+                 * Format: date-time
+                 * @description Name, contact, users and everything else that is personal is gone. Invoices stay.
+                 */
+                erased_at?: string | null;
                 /** Format: uuid */
                 id: string;
                 name: string;
@@ -7891,6 +7950,7 @@ export type DrainMailNode = components['schemas']['DrainMailNode'];
 export type Effect = components['schemas']['Effect'];
 export type Ended = components['schemas']['Ended'];
 export type EndedOwn = components['schemas']['EndedOwn'];
+export type EraseCustomer = components['schemas']['EraseCustomer'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type ErrorCode = components['schemas']['ErrorCode'];
 export type Figure = components['schemas']['Figure'];
@@ -9795,6 +9855,63 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_customers_id_erase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EraseCustomer"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Customer"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -177,6 +177,40 @@ pub async fn close(
 }
 
 #[derive(Deserialize, ToSchema)]
+pub struct EraseCustomer {
+    /// Its name exactly as shown, to be sure.
+    name: String,
+    /// For the audit log, 10 to 500 characters. It stays, so it names nobody.
+    reason: String,
+}
+
+/// Erase the personal data of a closed customer. Only for the platform, and for good.
+///
+/// Its name, contact, users and their sign-ins go, and the names in the audit log. Invoices,
+/// payments and the addresses on them stay, because the law wants them kept. The customer
+/// must have no domain, mailbox or forwarding address any more. It is done within minutes:
+/// `erased_at` says when.
+#[utoipa::path(post, path = "/api/v1/customers/{id}/erase", tag = "customers",
+    params(("id" = Uuid, Path)), request_body = EraseCustomer, security(("access_token" = [])),
+    responses((status = 202, body = ApiResponse<Customer>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn erase(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<EraseCustomer>,
+) -> Result<(StatusCode, ApiResponse<Customer>)> {
+    let id = CustomerId::from_uuid(id);
+    let data = state
+        .tenants
+        .erase_customer(&actor, id, &body.name, &body.reason, &client)
+        .await?;
+    Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+#[derive(Deserialize, ToSchema)]
 pub struct MoveCustomer {
     /// New reseller, or `null` for the platform. Must be present, so that a
     /// forgotten field does not move anything.

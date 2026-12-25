@@ -166,3 +166,33 @@ export function MoveCustomer({ customer, close, done }: { customer: Customer; cl
     </FormDialog>
   );
 }
+
+/** Second confirmation: whoever erases types the name. */
+export function EraseCustomer({ customer, close, done }: { customer: Customer; close: () => void; done: () => unknown }) {
+  const notify = useNotice();
+  return (
+    <FormDialog title={`Erase the data of ${customer.name}?`} submit="Erase for good" danger close={close} action={async (data) => {
+      await api("post", "/api/v1/customers/{id}/erase", {
+        path: { id: customer.id },
+        body: { name: text(data, "name"), reason: text(data, "reason") },
+      });
+      await done();
+      notify("The data is being erased. This takes a few minutes.");
+    }}>
+      {(fields) => (
+        <>
+          <p>Do this when the customer asks for it. It cannot be taken back, and the customer cannot be reopened.</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Its name, contact, users, their sign-ins and API keys go. In the history only what happened and when stays, without names.</li>
+            <li>Invoices, payments and the address on them stay, because the law wants them kept.</li>
+            <li>Its domains, mailboxes and forwarding addresses must be deleted before, and gone.</li>
+            <li>Backups keep the data until they expire.</li>
+            <li>If the customer wants a copy of the data, export it first. The operator does that with a command on the server.</li>
+          </ul>
+          <Field label="Name of the customer" name="name" hint={`Type “${customer.name}”, to be sure.`} error={fields.name} autoComplete="off" required />
+          <Field label="Reason" name="reason" hint="10 to 500 characters. It stays in the history, so do not name anybody." error={fields.reason} minLength={10} maxLength={500} required />
+        </>
+      )}
+    </FormDialog>
+  );
+}

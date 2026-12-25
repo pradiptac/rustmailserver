@@ -13,6 +13,7 @@ use resellermail_runtime::{Parts, repeat};
 
 /// The figures of a day are those of its last run.
 const USAGE_EVERY: Duration = Duration::from_secs(3600);
+const ERASE_EVERY: Duration = Duration::from_secs(60);
 const FORGET_EVERY: Duration = Duration::from_secs(3600);
 
 #[tokio::main]
@@ -37,6 +38,9 @@ async fn main() -> anyhow::Result<()> {
                     resellermail_tenants::record_usage(&db)
                         .await
                         .map(|()| false)
+                }),
+                repeat::<_, _, anyhow::Result<()>, _>("erasure", ERASE_EVERY, async || {
+                    resellermail_tenants::erase_customers(&db).await
                 }),
                 repeat::<_, _, anyhow::Result<()>, _>("old_records", FORGET_EVERY, async || {
                     let deleted = resellermail_tenants::forget_old(&db).await?;

@@ -89,10 +89,19 @@ async fn main() -> anyhow::Result<()> {
             )?;
             Ok(())
         }
+        Some("export-customer") => {
+            let id = argument.context("usage: export-customer <ID of the customer>")?;
+            let id = id.parse().context("this is not an ID")?;
+            let db = Db::new(resellermail_runtime::database_pool(&settings)?);
+            let mut out = std::io::BufWriter::new(std::io::stdout());
+            resellermail_tenants::export_customer(&db, id, &mut out).await?;
+            Ok(())
+        }
         Some("renew-encryption") => renew_encryption(&auth(&settings)?).await,
         Some(other) => bail!(
             "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
-             `create-admin`, `reset-admin-mfa`, `mfa-setup-code` or `renew-encryption`"
+             `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, \
+             `export-customer` or `renew-encryption`"
         ),
     }
 }

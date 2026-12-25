@@ -2622,6 +2622,89 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/erase": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Erase the personal data of a closed customer. Only for the platform, and for good.",
+        "description": "Its name, contact, users and their sign-ins go, and the names in the audit log. Invoices,\npayments and the addresses on them stay, because the law wants them kept. The customer\nmust have no domain, mailbox or forwarding address any more. It is done within minutes:\n`erased_at` says when.",
+        "operationId": "post_customers_id_erase",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseCustomer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Customer"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{id}/move": {
       "post": {
         "tags": [
@@ -13277,6 +13360,22 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "erase_requested_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Since then nothing about it can be changed, and its personal data is being erased."
+              },
+              "erased_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Name, contact, users and everything else that is personal is gone. Invoices stay."
+              },
               "id": {
                 "type": "string",
                 "format": "uuid"
@@ -17403,6 +17502,22 @@
             "type": "string",
             "format": "date-time"
           },
+          "erase_requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since then nothing about it can be changed, and its personal data is being erased."
+          },
+          "erased_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Name, contact, users and everything else that is personal is gone. Invoices stay."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -18206,6 +18321,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "EraseCustomer": {
+        "type": "object",
+        "required": [
+          "name",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name exactly as shown, to be sure."
+          },
+          "reason": {
+            "type": "string",
+            "description": "For the audit log, 10 to 500 characters. It stays, so it names nobody."
           }
         }
       },
@@ -19305,6 +19437,22 @@
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "erase_requested_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Since then nothing about it can be changed, and its personal data is being erased."
+                },
+                "erased_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Name, contact, users and everything else that is personal is gone. Invoices stay."
                 },
                 "id": {
                   "type": "string",

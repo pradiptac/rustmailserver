@@ -76,6 +76,7 @@ Paths are below `/api/v1`.
 | `GET /customers` | Filters `status`, `reseller` (directly under it), `search` |
 | `POST /customers` | `reseller` is the caller's own tenant if absent |
 | `GET`, `PATCH /customers/{id}`, `POST .../suspend`, `/restore`, `/close` | As for resellers |
+| `POST /customers/{id}/erase` | `202`. Only the platform, only when it is closed and has no domain, mailbox or forwarding address. `name` as shown and `reason`. Cannot be taken back. `erased_at` says when it was done |
 | `POST /customers/{id}/move` | `{"reseller": "<id>"}`, or `null` for the platform. The field must be present, so that a forgotten one moves nothing |
 
 ### Users of a tenant

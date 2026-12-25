@@ -228,6 +228,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Customer, "customers:manage", none.clone()),
         ),
         (
+            "POST /api/v1/customers/{id}/erase",
+            On(
+                Customer,
+                "customers:manage",
+                json!({"name": "A name", "reason": "The customer asked for it"}),
+            ),
+        ),
+        (
             "POST /api/v1/customers/{id}/move",
             On(Customer, "customers:manage", json!({"reseller": "{home}"})),
         ),
@@ -2572,7 +2580,8 @@ async fn the_same_requests_work_inside_the_scope() {
             let before = state_of(&w).await;
             let reply = send(&w, &route, id, Some(&token), &body).await;
             // Sees the customer, but only the platform decides this.
-            if kind == Kind::Customer && route.ends_with("/sending-block") {
+            let platform_only = ["/sending-block", "/erase"];
+            if kind == Kind::Customer && platform_only.iter().any(|end| route.ends_with(end)) {
                 reply.expect_error(403, "FORBIDDEN");
                 continue;
             }

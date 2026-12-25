@@ -6,8 +6,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    Changes, Current, Entry, SuspensionReason, TenantError, TenantStatus, Tenants, active_parent,
-    moving::refuse_while_any_moves, open_parent, page_of, resolve_reseller, valid_name,
+    Changes, Current, Entry, PLATFORM, SuspensionReason, TenantError, TenantStatus, Tenants,
+    active_parent, moving::refuse_while_any_moves, open_parent, page_of, resolve_reseller,
+    valid_name,
 };
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -25,6 +26,12 @@ pub struct Customer {
     /// mailboxes look stolen. Only the platform ends it.
     #[serde(with = "time::serde::rfc3339::option")]
     pub sending_blocked_at: Option<time::OffsetDateTime>,
+    /// Since then nothing about it can be changed, and its personal data is being erased.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub erase_requested_at: Option<time::OffsetDateTime>,
+    /// Name, contact, users and everything else that is personal is gone. Invoices stay.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub erased_at: Option<time::OffsetDateTime>,
     /// Of the subscription that has not ended, as your seller calls it. Absent,
     /// like its state, if there is none or you may not see bills.
     pub plan_name: Option<String>,
@@ -70,6 +77,8 @@ struct Row {
     status: String,
     suspension_reason: Option<String>,
     sending_blocked_at: Option<time::OffsetDateTime>,
+    erase_requested_at: Option<time::OffsetDateTime>,
+    erased_at: Option<time::OffsetDateTime>,
     created_at: time::OffsetDateTime,
 }
 
@@ -98,6 +107,8 @@ impl TryFrom<Row> for Customer {
                 .map(SuspensionReason::parse)
                 .transpose()?,
             sending_blocked_at: row.sending_blocked_at,
+            erase_requested_at: row.erase_requested_at,
+            erased_at: row.erased_at,
             created_at: row.created_at,
         })
     }
@@ -125,7 +136,7 @@ async fn find(tx: &mut ScopedTx, actor: &Identity, id: Uuid) -> Result<Customer,
     sqlx::query_as!(
         Row,
         r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                c.suspension_reason, c.sending_blocked_at, c.created_at,
+                c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,
                 (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
          FROM customer.customers c LEFT JOIN billing.subscriptions s
@@ -160,7 +171,7 @@ async fn select(
         return sqlx::query_as!(
             Row,
             r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                    c.suspension_reason, c.sending_blocked_at, c.created_at,
+                    c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at,
                     (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
              FROM customer.customers c LEFT JOIN billing.subscriptions s
@@ -188,7 +199,7 @@ async fn select(
               AND ($3::uuid IS NULL OR r.id = $3)
         )
         SELECT c.id AS "id!", c.reseller_id, c.name AS "name!", c.contact_email, c.contact_phone,
-               c.status AS "status!", c.suspension_reason, c.sending_blocked_at, c.created_at AS "created_at!",
+               c.status AS "status!", c.suspension_reason, c.sending_blocked_at, c.erase_requested_at, c.erased_at, c.created_at AS "created_at!",
                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
         FROM resellers t CROSS JOIN LATERAL (
@@ -237,7 +248,13 @@ async fn target(
         status: TenantStatus::parse(&row.status)?,
         rank: row.status_rank,
     };
-    Ok((find(tx, actor, id).await?, current))
+    let customer = find(tx, actor, id).await?;
+    if customer.erase_requested_at.is_some() {
+        return Err(TenantError::Conflict(
+            "The data of this customer is erased, so nothing about it can be changed.",
+        ));
+    }
+    Ok((customer, current))
 }
 
 const fn entry<'a>(actor: &'a Identity, id: CustomerId, client: &'a Client) -> Entry<'a> {
@@ -420,6 +437,76 @@ impl Tenants {
         self.billing
             .customer_closed(tx.conn(), id.as_uuid())
             .await?;
+        tx.commit().await?;
+        Ok(customer)
+    }
+
+    /// Has the personal data of a closed customer erased, which cannot be taken back. The
+    /// usage worker does it. `name` is the second confirmation: whoever asks typed it.
+    pub async fn erase_customer(
+        &self,
+        actor: &Identity,
+        id: CustomerId,
+        name: &str,
+        reason: &str,
+        client: &Client,
+    ) -> Result<Customer, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersManage).await?;
+        let reason = reason.trim();
+        if !(10..=500).contains(&reason.chars().count()) || reason.chars().any(char::is_control) {
+            return Err(TenantError::Invalid {
+                field: "reason",
+                message: "Enter a reason of 10 to 500 characters.",
+            });
+        }
+        // First, so that a customer outside the scope is not found.
+        find(&mut tx, actor, id.as_uuid()).await?;
+        if actor.authority() < PLATFORM {
+            return Err(TenantError::Forbidden(
+                "Only the platform can erase the data of a customer.",
+            ));
+        }
+        let (customer, current) = target(&mut tx, actor, id).await?;
+        current.may_change(actor)?;
+        if customer.status != TenantStatus::Closed {
+            return Err(TenantError::Conflict("Close the customer first."));
+        }
+        if name.trim() != customer.name {
+            return Err(TenantError::Invalid {
+                field: "name",
+                message: "This is not the name of the customer.",
+            });
+        }
+        let mail = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM mail.domains
+                              WHERE customer_id = $1 AND status <> 'deleted')
+                   OR EXISTS (SELECT 1 FROM mail.mailboxes
+                              WHERE customer_id = $1 AND status <> 'deleted')
+                   OR EXISTS (SELECT 1 FROM mail.mail_forwarders
+                              WHERE customer_id = $1 AND status <> 'deleted') AS "mail!""#,
+            id.as_uuid()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if mail {
+            return Err(TenantError::Conflict(
+                "This customer still has mail. Delete its domains, mailboxes and forwarding \
+                 addresses first and wait until they are gone.",
+            ));
+        }
+        sqlx::query!(
+            "UPDATE customer.customers SET erase_requested_at = now(), updated_at = now()
+             WHERE id = $1",
+            id.as_uuid()
+        )
+        .execute(tx.conn())
+        .await?;
+        // Without the name, because this entry is not changed any more.
+        let detail = json!({"name": "Erased customer", "reason": reason});
+        entry(actor, id, client)
+            .record(&mut tx, Action::CustomerErasureRequested, detail)
+            .await?;
+        let customer = find(&mut tx, actor, id.as_uuid()).await?;
         tx.commit().await?;
         Ok(customer)
     }

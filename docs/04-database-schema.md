@@ -186,6 +186,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `0034_old_records.sql`. `audit.forget_entries()`, `identity.forget_sign_ins()` and others delete what is older than the time written in them, at most 10,000 rows in one call. They run as the owner; the application role may call them, but cannot delete those rows itself. The usage worker calls them every hour. How long each record is kept is in [11](11-security-assessment.md#how-long-records-are-kept). A table with a time and personal data needs a line there and a place in `crates/tenants/src/forget.rs`.
 
+`0035_erasure.sql`: `customer.erase_step()` erases a closed customer for which `erase_requested_at` is set, one piece in each call, and sets `erased_at` at the end. It is the only way to change an audit entry. A new table with names or addresses of customers needs a line in it; the test `a_closed_customer_is_erased_everywhere` searches every table.
+
 ## Row-level security
 
 A second line of defence behind the checks in [07](07-authorization.md). Every transaction of the application sets `app.scope`, and policies compare ownership columns with it:

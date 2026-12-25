@@ -36,6 +36,16 @@ const ALL: [Old; 11] = [
     Old::Recoveries,
 ];
 
+/// Does the next piece of erasing a closed customer. `false`: nobody waits.
+pub async fn erase_customers(db: &Db) -> Result<bool, sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    let more = sqlx::query_scalar!(r#"SELECT customer.erase_step($1) AS "more!""#, AT_ONCE / 5)
+        .fetch_one(tx.conn())
+        .await?;
+    tx.commit().await?;
+    Ok(more)
+}
+
 /// Returns how many rows went. A kind that fails does not stop the others.
 pub async fn forget_old(db: &Db) -> Result<i64, sqlx::Error> {
     let mut total = 0;

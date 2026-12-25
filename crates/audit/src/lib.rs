@@ -61,6 +61,10 @@ actions! {
     CustomerSendingBlocked = "customer.sending_blocked", "admin";
     CustomerSendingAllowed = "customer.sending_allowed", "admin";
     CustomerClosed = "customer.closed", "admin";
+    CustomerErasureRequested = "customer.erasure_requested", "security";
+    // The database writes it when it is done.
+    CustomerErased = "customer.erased", "security";
+    CustomerExported = "customer.exported", "security";
     CustomerMoved = "customer.moved", "admin";
     CustomerMovedAway = "customer.moved_away", "admin";
     DomainAdded = "domain.added", "admin";

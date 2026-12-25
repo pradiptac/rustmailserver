@@ -1,0 +1,217 @@
+//! Everything the platform stores about a customer, as JSON for whoever asks for their data.
+
+use std::io::Write;
+
+use futures_util::TryStreamExt;
+use resellermail_audit::{Action, Event, record};
+use resellermail_core::CustomerId;
+use resellermail_rbac::{Db, Tenant};
+use serde_json::json;
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error("there is no customer with this ID")]
+    NotFound,
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("cannot write: {0}")]
+    Write(#[from] std::io::Error),
+}
+
+/// Each names its columns, so that a new secret does not get in by itself. `$1` is the
+/// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
+const PARTS: [(&str, &str); 22] = [
+    (
+        "customer",
+        "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
+                sending_blocked_at, erased_at, created_at, updated_at
+         FROM customer.customers WHERE id = $1",
+    ),
+    (
+        "billing_profile",
+        "SELECT legal_name, address, state_code, gstin, updated_at
+         FROM billing.profiles WHERE customer_id = $1",
+    ),
+    (
+        "former_billing_profiles",
+        "SELECT v.legal_name, v.address, v.state_code, v.gstin, v.created_at
+         FROM billing.profile_versions v JOIN billing.profiles p ON p.id = v.profile_id
+         WHERE p.customer_id = $1 ORDER BY v.created_at",
+    ),
+    (
+        "users",
+        "SELECT u.id, u.email, u.display_name, u.status, u.created_at, u.password_changed_at,
+                ARRAY(SELECT r.role FROM identity.user_roles r WHERE r.user_id = u.id) AS roles,
+                ARRAY(SELECT p.permission FROM identity.user_permissions p
+                      WHERE p.user_id = u.id) AS permissions,
+                (SELECT m.confirmed_at FROM identity.mfa_settings m
+                 WHERE m.user_id = u.id) AS two_step_since
+         FROM identity.users u WHERE u.customer_id = $1 ORDER BY u.id",
+    ),
+    (
+        "sessions",
+        "SELECT s.id, s.user_id, s.ip, s.user_agent, s.created_at, s.last_seen_at, s.expires_at,
+                s.revoked_at
+         FROM identity.user_sessions s JOIN identity.users u ON u.id = s.user_id
+         WHERE u.customer_id = $1 ORDER BY s.id",
+    ),
+    (
+        "sign_ins",
+        "SELECT h.user_id, h.outcome, h.ip, h.user_agent, h.created_at
+         FROM identity.login_history h JOIN identity.users u ON u.id = h.user_id
+         WHERE u.customer_id = $1 ORDER BY h.id",
+    ),
+    (
+        "emails_to_users",
+        "SELECT e.user_id, e.status, e.created_at, e.finished_at
+         FROM identity.outgoing_emails e JOIN identity.users u ON u.id = e.user_id
+         WHERE u.customer_id = $1 ORDER BY e.id",
+    ),
+    (
+        "api_keys",
+        "SELECT k.id, k.user_id, k.name, k.permissions, k.networks, k.created_at, k.expires_at,
+                k.last_used_at, k.revoked_at
+         FROM identity.api_keys k JOIN identity.users u ON u.id = k.user_id
+         WHERE u.customer_id = $1 ORDER BY k.id",
+    ),
+    (
+        "domains",
+        "SELECT id, name, status, suspension_reason, created_at, verified_at, sending_since,
+                deleted_at
+         FROM mail.domains WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "mailboxes",
+        "SELECT m.id, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
+                m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
+                m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
+                m.created_at, m.deleted_at,
+                ARRAY(SELECT a.local_part FROM mail.addresses a
+                      WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS aliases
+         FROM mail.mailboxes m WHERE m.customer_id = $1 ORDER BY m.id",
+    ),
+    (
+        "forwarding_addresses",
+        "SELECT id, domain_id, local_part, destinations, status, created_at, deleted_at
+         FROM mail.mail_forwarders WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "sending_per_hour",
+        "SELECT mailbox_id, hour, messages, recipients, refused, unknown, sign_ins,
+                failed_sign_ins
+         FROM abuse.sending_counts WHERE customer_id = $1 ORDER BY mailbox_id, hour",
+    ),
+    (
+        "networks_of_sign_ins",
+        "SELECT mailbox_id, day, network, sign_ins
+         FROM abuse.sign_in_networks WHERE customer_id = $1 ORDER BY mailbox_id, day",
+    ),
+    (
+        "blocks_of_sending",
+        "SELECT id, mailbox_id, kind, severity, state, signs, opened_at, closed_at
+         FROM abuse.cases WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "subscriptions",
+        "SELECT s.id, p.name AS plan, s.interval, s.extra_mailboxes, s.status, s.period_start,
+                s.period_end, s.created_at, s.ended_at
+         FROM billing.subscriptions s JOIN billing.plans p ON p.id = s.plan_id
+         WHERE s.customer_id = $1 ORDER BY s.id",
+    ),
+    (
+        "invoices",
+        "SELECT d.id, d.kind, d.number, d.issued_on, d.buyer, d.seller, d.currency, d.net_minor,
+                d.cgst_minor, d.sgst_minor, d.igst_minor, d.total_minor, d.reason,
+                (SELECT jsonb_agg(jsonb_build_object('description', i.description,
+                            'net_minor', i.net_minor) ORDER BY i.position)
+                 FROM billing.document_items i WHERE i.document_id = d.id) AS items
+         FROM billing.documents d WHERE d.buyer_customer_id = $1 ORDER BY d.id",
+    ),
+    (
+        "payments",
+        "SELECT id, provider, provider_payment_id, amount_minor, currency, outcome, created_at
+         FROM billing.payments WHERE buyer_customer_id = $1 ORDER BY id",
+    ),
+    (
+        "refunds",
+        "SELECT r.id, r.payment_id, r.amount_minor, r.status, r.created_at, r.finished_at
+         FROM billing.refunds r JOIN billing.payments p ON p.id = r.payment_id
+         WHERE p.buyer_customer_id = $1 ORDER BY r.id",
+    ),
+    (
+        "usage_per_day",
+        "SELECT day, domains, mailboxes, storage_used_bytes, storage_booked_bytes, messages_sent
+         FROM tenant.usage_daily WHERE customer_id = $1 ORDER BY day",
+    ),
+    (
+        "storage_per_mailbox",
+        "SELECT mailbox_id, day, used_bytes, quota_bytes
+         FROM mail.mailbox_usage_snapshots WHERE customer_id = $1 ORDER BY mailbox_id, day",
+    ),
+    (
+        "visits_of_support",
+        "SELECT created_at, expires_at, ended_at, reason
+         FROM identity.support_grants WHERE customer_id = $1 ORDER BY id",
+    ),
+    // Whoever of the platform or the reseller did something is shown to the customer in the
+    // portal as well, but their network address is their own.
+    (
+        "audit_log",
+        "SELECT a.created_at, a.action, a.actor_user_id, a.resource_type, a.resource_id, a.detail,
+                CASE WHEN u.customer_id = $1 THEN a.ip END AS ip
+         FROM audit.audit_logs a LEFT JOIN identity.users u ON u.id = a.actor_user_id
+         WHERE a.customer_id = $1 ORDER BY a.id",
+    ),
+];
+
+/// Writes one JSON object with a list for each kind of record. Mail itself is not in it:
+/// its owner reads it with any mail program. Leaves an audit entry.
+pub async fn export_customer(
+    db: &Db,
+    id: Uuid,
+    out: &mut (impl Write + Send),
+) -> Result<(), ExportError> {
+    let mut tx = db.begin_system().await?;
+    // Everything of a large customer takes longer than a request may.
+    sqlx::query!("SET LOCAL statement_timeout = 0")
+        .execute(tx.conn())
+        .await?;
+    let known = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM customer.customers WHERE id = $1) AS "known!""#,
+        id
+    )
+    .fetch_one(tx.conn())
+    .await?;
+    if !known {
+        return Err(ExportError::NotFound);
+    }
+    let event = Event {
+        action: Action::CustomerExported,
+        actor: None,
+        resource: ("customer", id),
+        tenant: Tenant::Customer(CustomerId::from_uuid(id)),
+        client: None,
+        detail: json!({}),
+    };
+    record(tx.conn(), event).await?;
+    write!(out, "{{\"format\": 1")?;
+    for (name, sql) in PARTS {
+        write!(out, ",\n\"{name}\": [")?;
+        // One row at a time, so that the size does not matter.
+        let sql = sqlx::AssertSqlSafe(format!("SELECT row_to_json(part)::text FROM ({sql}) part"));
+        let mut rows = sqlx::query_scalar::<_, String>(sql)
+            .bind(id)
+            .fetch(tx.conn());
+        let mut before = "\n";
+        while let Some(row) = rows.try_next().await? {
+            write!(out, "{before}{row}")?;
+            before = ",\n";
+        }
+        write!(out, "]")?;
+    }
+    writeln!(out, "\n}}")?;
+    out.flush()?;
+    tx.commit().await?;
+    Ok(())
+}

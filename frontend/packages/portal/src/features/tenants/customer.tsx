@@ -22,7 +22,7 @@ import { UsageOf } from "../usage/usage";
 import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { StaffList } from "./staff";
-import { CloseTenant, EditTenant, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
+import { CloseTenant, EditTenant, EraseCustomer, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
 
 /** Everything about one customer, for whoever sells to it or stands above. */
@@ -30,10 +30,11 @@ export function CustomerDetails({ id }: { id: string }) {
   const me = useMe();
   const links = useLinks();
   const customer = useApi("/api/v1/customers/{id}", { path: { id } });
-  const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | "block" | "allow" | null>(null);
+  const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | "block" | "allow" | "erase" | null>(null);
   const dialog = { close: () => setOpen(null), done: customer.reload };
   const back = links.customers ? { href: links.customers, label: "Customers" } : undefined;
-  const manage = may(me, "customers:manage");
+  // After its data was erased, nothing about it can be changed.
+  const manage = may(me, "customers:manage") && !customer.data?.erase_requested_at;
   // A reseller cannot give a customer away: there is nobody in its reach.
   const move = manage && (me.tenant.kind === "platform" || me.tenant.kind === "master");
   if (!customer.data || gone(customer.error)) return <DetailPage kind="Customer" back={back} from={customer}>{() => null}</DetailPage>;
@@ -59,10 +60,20 @@ export function CustomerDetails({ id }: { id: string }) {
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</button>
             )}
             {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
+            {data.status === "closed" && me.tenant.kind === "platform" && (
+              <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("erase")}>Erase data</button>
+            )}
           </>
         )}
       </DetailHeader>
       <Loaded from={customer}>{() => null}</Loaded>
+      {data.erase_requested_at && (
+        <p role="status" className="alert alert-soft">
+          {data.erased_at
+            ? `The personal data of this customer was erased on ${date(data.erased_at)}. Invoices and payments stay.`
+            : "The personal data of this customer is being erased. This takes a few minutes."}
+        </p>
+      )}
       {data.status !== "closed" && <CustomerSendingBlocked since={data.sending_blocked_at} />}
       <Tabs label={data.name} tabs={[
         {
@@ -126,6 +137,7 @@ export function CustomerDetails({ id }: { id: string }) {
       {open === "restore" && <RestoreTenant of={of} {...dialog} />}
       {open === "block" && <BlockCustomerSending customer={data} {...dialog} />}
       {open === "allow" && <AllowCustomerSending customer={data} {...dialog} />}
+      {open === "erase" && <EraseCustomer customer={data} {...dialog} />}
       {open === "close" && <CloseTenant of={of} {...dialog} />}
     </>
   );
