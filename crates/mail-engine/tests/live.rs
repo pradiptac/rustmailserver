@@ -556,7 +556,7 @@ async fn domain_and_mailbox_lifecycle() {
     send(&alice, PASSWORD, &bob, "three".into()).unwrap();
     settle();
 
-    // Refused: mail bounces to the sender. An alias that cannot be set does
+    // Refused: the sender is told at once. An alias that cannot be set does
     // not stop the change of access.
     let bad = AccountSettings {
         aliases: vec!["alice".into()],
@@ -564,8 +564,10 @@ async fn domain_and_mailbox_lifecycle() {
     };
     assert!(engine.configure_account(&bob_account, &bad).await.is_err());
     assert!(inbox(&bob, PASSWORD).is_err());
-    let _ = send(&alice, PASSWORD, &bob, "lost".into());
-    wait_for_inbox(&alice, PASSWORD, 1);
+    let refused = send(&alice, PASSWORD, &bob, "lost".into()).unwrap_err();
+    assert!(refused.contains("5.2.1"), "{refused}");
+    settle();
+    assert_eq!(inbox(&alice, PASSWORD), Ok(0), "told at once, not by mail");
 
     // Restore: mail from the blocked time is there, refused mail is not.
     set_access(AccountAccess::Full).await.unwrap();
