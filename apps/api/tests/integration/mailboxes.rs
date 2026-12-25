@@ -2031,17 +2031,12 @@ async fn strangers_reach_somebody_in_every_domain() {
         contacts(&w).await;
         assert_eq!(contacts(&w).await, [to(ANNA), to("it@example.org")]);
     }
-    let aliases = json!({"aliases": ["postmaster"]});
-    call(
-        &w,
-        &token,
-        "PUT",
-        &format!("/mailboxes/{anna}/aliases"),
-        aliases,
-    )
-    .await
-    .expect(200);
-    assert_eq!(contacts(&w).await, [None, to("it@example.org")]);
+    let path = format!("/mailboxes/{anna}/aliases");
+    for (aliases, wanted) in [(json!(["postmaster"]), None), (json!([]), to(ANNA))] {
+        let body = json!({"aliases": aliases});
+        call(&w, &token, "PUT", &path, body).await.expect(200);
+        assert_eq!(contacts(&w).await, [wanted, to("it@example.org")]);
+    }
 
     // During a move nothing changes on either server.
     w.sql("UPDATE mail.domains SET moving_since = now()").await;
