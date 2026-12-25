@@ -23,7 +23,7 @@ impl Conditions for Clock {
         "clock"
     }
 
-    /// The only place that looks at the clock. If it stops, nothing old is destroyed either.
+    /// The billing worker looks as well. If nobody does, nothing old is destroyed either.
     async fn collect(&self, tx: &mut SystemTx) -> Result<(), sqlx::Error> {
         let until = sqlx::query_scalar!(
             r#"SELECT coalesce(extract(epoch FROM infrastructure.clock_seen()), 0)::float8 AS "until!""#
