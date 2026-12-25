@@ -147,7 +147,7 @@ exists() { docker image inspect "$1" >/dev/null 2>&1; }
 exists resellermail/stalwart:1.3.2-agpl || scripts/build-images.sh stalwart
 exists resellermail/webmail:1.25.1 || scripts/build-images.sh webmail
 if [[ -n "$monitoring" ]]; then
-  exists resellermail/monitoring:3.17.0 || scripts/build-images.sh monitoring
+  exists resellermail/monitoring:3.17.0-2 || scripts/build-images.sh monitoring
   # Only for looking at charts: all alarms work without it.
   grafana=docker.io/grafana/grafana:13.4.1
   if exists "$grafana" || { [[ "$(setting DEV_GRAFANA yes)" == yes ]] && docker pull -q "$grafana"; }; then
