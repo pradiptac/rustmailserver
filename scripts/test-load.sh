@@ -76,7 +76,7 @@ system() { # argument of dev-up.sh...
       echo "DOCKER_SUBNET=$SUBNET"
       env | grep -E '^(LIMIT_|POSTGRES_(BUFFERS|CACHE)=)' || true
       i=1
-      for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT SUBMISSION; do
+      for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT STORAGE SUBMISSION; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$PORTS" "$i"
         i=$((i + 1))
       done

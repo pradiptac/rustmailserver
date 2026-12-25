@@ -124,8 +124,8 @@ New domains then go to the mail server with the least load by themselves, see [1
 ## Run it again
 
 ```bash
-scripts/test-load.sh                 # about 20 minutes, 12 GB of disk
-SMALL=1 scripts/test-load.sh         # a fifth of an hour less, small data, only shows that all works
+scripts/test-load.sh                 # about 25 minutes, 10 GB of disk
+SMALL=1 scripts/test-load.sh         # 5 minutes, little data: shows that all works, not how fast
 scripts/test-load.sh restore 1500    # a mail server with 1,500 MB of mail goes back
 ```
 
