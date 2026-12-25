@@ -50,20 +50,19 @@ impl FromRequestParts<AppState> for ClientInfo {
 fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpNet]) -> IpAddr {
     let trusts = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));
     let mut current = peer.to_canonical();
-    let hops: Vec<&str> = headers
+    // By bytes: one that is no text must not hide what our proxy added to the same line.
+    let hops: Vec<&[u8]> = headers
         .get_all("x-forwarded-for")
         .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
+        .flat_map(|value| value.as_bytes().split(|byte| *byte == b','))
         .collect();
     for hop in hops.iter().rev() {
         if !trusts(&current) {
             break;
         }
-        match hop.trim().parse::<IpAddr>() {
-            Ok(ip) => current = ip.to_canonical(),
-            Err(_) => break,
-        }
+        let address = std::str::from_utf8(hop).map(|hop| hop.trim().parse::<IpAddr>());
+        let Ok(Ok(address)) = address else { break };
+        current = address.to_canonical();
     }
     current
 }
@@ -324,5 +323,45 @@ mod tests {
         );
         assert_eq!(ip("10.0.0.1", &["nonsense"]), "10.0.0.1");
         assert_eq!(ip("::ffff:10.0.0.1", &["198.51.100.7"]), "198.51.100.7");
+    }
+
+    /// Bytes that are no text could hide the address that our proxy added.
+    #[test]
+    fn strange_bytes_of_the_client_hide_nothing() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            "x-forwarded-for",
+            axum::http::HeaderValue::from_bytes(b"\xff, 198.51.100.7").unwrap(),
+        );
+        let trusted = ["10.0.0.0/8".parse().unwrap()];
+        assert_eq!(
+            client_ip("10.0.0.1".parse().unwrap(), &headers, &trusted).to_string(),
+            "198.51.100.7"
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn nothing_that_a_client_writes_changes_its_address(
+            written in proptest::collection::vec(proptest::collection::vec(0x20_u8..=0xff, 0..40), 0..4),
+            client in proptest::prelude::any::<std::net::IpAddr>(), same_line in proptest::bool::ANY,
+        ) {
+            let trusted: Vec<IpNet> = vec!["10.0.0.0/8".parse().unwrap()];
+            let client = client.to_canonical();
+            proptest::prop_assume!(!trusted[0].contains(&client));
+            let mut lines: Vec<Vec<u8>> = written.into_iter().map(|mut line| { line.retain(|b| *b != 0x7f); line }).collect();
+            // Straight to us, without our proxy.
+            let headers = |lines: &[Vec<u8>]| lines.iter()
+                .map(|line| ("x-forwarded-for".parse().unwrap(), axum::http::HeaderValue::from_bytes(line).unwrap()))
+                .collect::<HeaderMap>();
+            assert_eq!(client_ip(client, &headers(&lines), &trusted), client);
+            // Our proxy adds the address at the end, on a line of its own or not.
+            match lines.last_mut().filter(|_| same_line) {
+                Some(line) => line.extend(format!(", {client}").bytes()),
+                None => lines.push(client.to_string().into_bytes()),
+            }
+            let peer = "10.0.0.1".parse().unwrap();
+            assert_eq!(client_ip(peer, &headers(&lines), &trusted), client);
+        }
     }
 }

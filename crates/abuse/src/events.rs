@@ -136,6 +136,10 @@ fn network(address: IpAddr) -> Option<IpNetwork> {
 
 /// `Name+tag@Domain` is delivered as, and sent by, `name@domain`.
 pub(crate) fn split(address: &str) -> Option<(String, String)> {
+    // PostgreSQL refuses a NUL, and with it the whole batch, which would come again and again.
+    if address.contains(char::is_control) {
+        return None;
+    }
     let (local, domain) = address.trim_matches(['<', '>']).rsplit_once('@')?;
     let local = local.split_once('+').map_or(local, |(name, _)| name);
     Some((local.to_lowercase(), domain.to_lowercase()))
@@ -625,6 +629,8 @@ async fn cancel_late_mail(tx: &mut SystemTx, senders: &[Uuid]) -> Result<(), sql
 
 #[cfg(test)]
 mod tests {
+    use proptest::strategy::Strategy as _;
+
     use super::*;
 
     #[test]
@@ -672,5 +678,35 @@ mod tests {
     fn hours_begin_at_the_full_hour() {
         let time = OffsetDateTime::from_unix_timestamp(1_798_126_883).unwrap();
         assert_eq!(hour_of(time).unix_timestamp(), 1_798_124_400);
+    }
+
+    #[test]
+    fn a_name_that_the_database_refuses_is_no_sender() {
+        assert!(split("a\0b@example.com").is_none());
+        assert!(split("a@exam\0ple.com").is_none());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn strange_fields_never_spoil_a_batch(
+            data in proptest::collection::btree_map(
+                "accountId|spanId|queueId|listenerId|remoteIp|from|to|expires|other",
+                proptest::prop_oneof![
+                    proptest::prelude::any::<i64>().prop_map(serde_json::Value::from),
+                    "\\PC{0,20}|[\\x00-\\x7f]{0,20}".prop_map(serde_json::Value::from),
+                    proptest::collection::vec("[\\x00-\\x7f]{0,20}", 0..4).prop_map(serde_json::Value::from),
+                    proptest::prelude::Just(serde_json::json!({"a": [null]})),
+                ], 0..9),
+        ) {
+            let body = serde_json::json!({"events": [{"id": "1", "type": "auth.success", "createdAt": "2026-12-25T00:00:00Z", "data": data}]});
+            let batch: Batch = serde_json::from_slice(&serde_json::to_vec(&body).unwrap()).unwrap();
+            let data = &batch.events[0].data;
+            data.network();
+            for address in data.recipients().iter().chain(&data.from) {
+                if let Some((local, domain)) = split(address) {
+                    assert!(![local, domain].concat().contains('\0'));
+                }
+            }
+        }
     }
 }

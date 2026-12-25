@@ -31,3 +31,6 @@ tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

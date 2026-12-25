@@ -116,4 +116,46 @@ mod tests {
         storable(&mut value);
         assert_eq!(value, serde_json::json!({"a": ["xy", {"c": ""}], "d": 1}));
     }
+
+    fn json() -> impl proptest::strategy::Strategy<Value = Value> {
+        use proptest::prelude::*;
+        let text = || "[\\x00-\\x03a-c\"é]{0,5}";
+        let leaf = prop_oneof![
+            Just(Value::Null),
+            any::<bool>().prop_map(Value::from),
+            any::<i64>().prop_map(Value::from),
+            any::<f64>().prop_map(Value::from),
+            text().prop_map(Value::from),
+        ];
+        leaf.prop_recursive(4, 40, 5, move |inner| {
+            prop_oneof![
+                prop::collection::vec(inner.clone(), 0..5).prop_map(Value::from),
+                prop::collection::btree_map(text(), inner, 0..5)
+                    .prop_map(|fields| Value::Object(fields.into_iter().collect())),
+            ]
+        })
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_database_can_store_every_notification(mut content in json()) {
+            let before = content.clone();
+            storable(&mut content);
+            let text = content.to_string();
+            assert!(!text.contains("\\u0000"), "{text}");
+            if !before.to_string().contains("\\u0000") {
+                assert_eq!(content, before);
+            }
+        }
+
+        #[test]
+        fn a_signature_is_for_one_body_only(body in "\\PC{0,60}", other in "\\PC{0,60}", signature in "\\PC{0,70}|[0-9a-f]{64}") {
+            let secrets = WebhookSecrets { current: "secret".into(), previous: None };
+            assert!(!secrets.signed(body.as_bytes(), &signature));
+            let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"secret");
+            let right: String = aws_lc_rs::hmac::sign(&key, body.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
+            assert!(secrets.signed(body.as_bytes(), &right));
+            assert_eq!(secrets.signed(other.as_bytes(), &right), other == body);
+        }
+    }
 }

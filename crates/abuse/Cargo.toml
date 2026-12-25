@@ -33,4 +33,5 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 tokio.workspace = true

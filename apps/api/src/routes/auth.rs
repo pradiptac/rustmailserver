@@ -56,9 +56,7 @@ pub struct SignIn {
 fn set_cookie(value: &str, max_age: i64) -> AppendHeaders<[(header::HeaderName, String); 1]> {
     AppendHeaders([(
         header::SET_COOKIE,
-        format!(
-            "{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
-        ),
+        format!("{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"),
     )])
 }
 
@@ -276,8 +274,14 @@ mod tests {
             headers.insert(header::COOKIE, text.parse().unwrap());
             cookie(&headers).map(str::to_owned)
         };
-        assert_eq!(read("a=1; __Host-rm_refresh=abc; b=2").as_deref(), Some("abc"));
-        assert_eq!(read("__Host-rm_refresh_x=abc; x__Host-rm_refresh=1; rm_refresh=1"), None);
+        assert_eq!(
+            read("a=1; __Host-rm_refresh=abc; b=2").as_deref(),
+            Some("abc")
+        );
+        assert_eq!(
+            read("__Host-rm_refresh_x=abc; x__Host-rm_refresh=1; rm_refresh=1"),
+            None
+        );
         assert_eq!(read("__Host-rm_refresh="), None);
     }
 }

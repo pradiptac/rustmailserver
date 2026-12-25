@@ -531,4 +531,43 @@ mod tests {
         assert_eq!(passwords.len(), 50);
         assert!(passwords.iter().all(|password| password.len() == 23));
     }
+
+    proptest::proptest! {
+        #[test]
+        fn no_file_breaks_the_import(
+            text in "\\PC{0,200}|(address|name|password|quota_mb|aliases|[,;\"\n\r\t@. a-z0-9-]){0,60}",
+        ) {
+            for text in [text.clone(), format!("address,name,quota_mb,aliases\n{text}")] {
+                let Ok((lines, _)) = parse(&text) else { continue };
+                assert!(lines.len() <= MAX_ROWS);
+                for Line { spec, .. } in lines {
+                    assert_eq!(crate::address::Address::parse(&spec.address.to_string()).unwrap(), spec.address);
+                }
+            }
+        }
+
+        #[test]
+        fn every_right_file_is_read_as_it_was_written(
+            rows in proptest::collection::btree_map(
+                "[a-z][a-z0-9]{0,20}", ("[^\\p{C}\\s][^\\p{C}]{0,30}[^\\p{C}\\s]", 10_i64..1000, "[!-~]{12,40}"), 1..20),
+            semicolons in proptest::bool::ANY,
+        ) {
+            let mut file = csv::WriterBuilder::new()
+                .delimiter(if semicolons { b';' } else { b',' })
+                .from_writer(Vec::new());
+            file.write_record(["address", "name", "quota_mb", "password"]).unwrap();
+            for (local, (name, quota, password)) in &rows {
+                file.write_record([&format!("{local}@example.com"), name, &quota.to_string(), password]).unwrap();
+            }
+            let text = String::from_utf8(file.into_inner().unwrap()).unwrap();
+            let (lines, problems) = parse(&text).unwrap();
+            assert!(problems.0.is_empty(), "{:?}", problems.0);
+            assert_eq!(lines.len(), rows.len());
+            for (line, (local, (_, quota, password))) in lines.iter().zip(&rows) {
+                assert_eq!(&line.spec.address.local_part, local);
+                assert_eq!(line.spec.quota_bytes, Some(quota * MIB));
+                assert_eq!(line.password.expose_secret(), password);
+            }
+        }
+    }
 }

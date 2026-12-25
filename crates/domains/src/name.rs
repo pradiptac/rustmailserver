@@ -149,4 +149,28 @@ mod tests {
         assert!(!ReservedNames::default().contains("example.com"));
         assert!(ReservedNames::new(["not a name"]).is_err());
     }
+
+    proptest::proptest! {
+        #[test]
+        fn whatever_is_accepted_has_one_form(input in "\\PC{0,40}|[a-zA-Z0-9.ü-]{1,30}\\.[a-z]{2,8}\\.?") {
+            if let Ok(name) = normalize(&input) {
+                assert_eq!(normalize(&name).unwrap(), name);
+                assert!(name.len() <= MAX_LENGTH && name.contains('.'));
+                assert!(name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-".contains(&b)));
+            }
+        }
+
+        #[test]
+        fn no_spelling_gets_around_a_reserved_name(
+            below in "([a-zA-Z0-9]{1,8}\\.){0,3}", capitals in proptest::collection::vec(proptest::bool::ANY, 16), dot in proptest::bool::ANY,
+        ) {
+            let reserved = ReservedNames::new(["bücher.example"]).unwrap();
+            for name in ["bücher.example", "xn--bcher-kva.example"] {
+                let spelled: String = name.chars().zip(capitals.iter().cycle())
+                    .map(|(c, up)| if *up { c.to_uppercase().next().unwrap() } else { c }).collect();
+                let input = format!("{below}{spelled}{}", if dot { "." } else { "" });
+                assert!(reserved.contains(&normalize(&input).unwrap()), "{input}");
+            }
+        }
+    }
 }

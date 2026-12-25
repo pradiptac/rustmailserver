@@ -22,4 +22,5 @@ url.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 wiremock = "0.6"

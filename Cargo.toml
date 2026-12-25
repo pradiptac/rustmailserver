@@ -58,6 +58,8 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport"] }
 # Only for tests: reads the text of the PDF files that we write.
 pdf-extract = "0.12.1"
+# Tests only: makes up input that nobody thought of, and shortens what fails.
+proptest = { version = "1", default-features = false, features = ["std"] }
 prometheus = { version = "0.14", default-features = false }
 # TLS with the rustls that is in the tree anyway, for a Redis on another machine.
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager", "tokio-rustls-comp"] }

@@ -658,4 +658,24 @@ mod tests {
             ],
         );
     }
+
+    proptest::proptest! {
+        /// Strangers write what DNS answers.
+        #[test]
+        fn a_merged_record_allows_us_and_can_be_read_again(
+            theirs in proptest::collection::vec(
+                "v=spf1( [+~?-]?(a|mx|ptr|all|include:[a-z.]{1,9}|a:x/24//64|ip4:192\\.0\\.2\\.[0-9]{1,3}(/[0-9]{1,2})?|ip6:::1|exp=x|redirect=[a-z.]{0,5}|\\PC{0,6})){0,6}|\\PC{0,30}",
+                1..4),
+        ) {
+            let ours = "v=spf1 include:spf.platform.test ~all";
+            let theirs: Vec<&str> = theirs.iter().map(String::as_str).collect();
+            for value in &theirs {
+                spf_allows(ours, value);
+            }
+            if let Some(merged) = merge_spf(ours, &theirs) {
+                assert!(spf_allows(ours, &merged), "{merged}");
+                assert_eq!(merge_spf(ours, &[&merged]).as_deref(), Some(merged.as_str()));
+            }
+        }
+    }
 }
