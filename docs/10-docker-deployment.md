@@ -70,9 +70,39 @@ The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, t
 
 **Razorpay** is optional: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (billing worker only) and `RAZORPAY_WEBHOOK_SECRET` (API only) in `.env`, see [13](13-billing.md#setting-it-up). Razorpay cannot reach a development machine; the worker then finds payments by asking, within minutes.
 
-The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. Configuration refuses plain HTTP when it is `production`, as well as a portal address without HTTPS and SMTP without TLS.
+The management API uses plain HTTP inside the development network. `RM__ENVIRONMENT` has no default, so it cannot be forgotten. What it changes: [below](#rules-of-production).
 
 Bootstrap: PostgreSQL and Stalwart start with a random recovery administrator → the script selects the PostgreSQL store → restart → outside mail is routed to Mailpit → it sets the sending limits → it creates the restricted keys → the container is recreated without the recovery administrator.
+
+## Settings and secrets
+
+### Secrets as files
+
+Every setting can come from a file: `RM__DATABASE__URL__FILE=/run/secrets/database_url` in place of `RM__DATABASE__URL`. It works for the mail servers as well: `RM__MAIL_NODES__NODE01__API_KEY__FILE`. A variable can be seen with `docker inspect`, a file cannot.
+
+- One line break at the end of the file does not count.
+- A process does not start if the file is missing, empty, unreadable or longer than 64 KB, or if the setting is there twice. The message names the setting, never its content.
+- An empty variable counts as absent, with `__FILE` as well as without.
+
+### Each process has only its own secrets
+
+A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it.
+
+### Rules of production
+
+With `RM__ENVIRONMENT=production`, a process refuses to start with:
+
+- names that end in `.test`, `.localhost`, `.example` or `.invalid`, for portals, mail servers and the zone of the permanent names
+- an address of a portal or a mail server without HTTPS, SMTP without TLS, a test key of Razorpay
+- a password of PostgreSQL or Redis, or a key of a mail server, with fewer than 16 characters
+- a connection to PostgreSQL or Redis that leaves the machine without a checked certificate
+
+**PostgreSQL and Redis on the same machine are reached without encryption.** The platform runs on one server, and they are in a private network of Docker that nobody else is in. A host name without a dot, such as `postgres`, or a private address counts as near. **So never put a private address of another machine there:** the program cannot see the difference, and passwords and data would cross the cable in plain text. Everything else needs:
+
+| | Address | Which authority counts |
+|---|---|---|
+| PostgreSQL | `postgres://...?sslmode=verify-full` | Public ones, or the file in `&sslrootcert=/ca.crt` |
+| Redis | `rediss://...` | Those of the system, or the file in `SSL_CERT_FILE` |
 
 ## Addresses of the portals
 
@@ -190,10 +220,61 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: without permanent names, customers copy it into their mail programs. It must be the name in the server's certificate.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
-- Secrets come from a secret manager, not an `.env` file.
+- Secrets are files, one set for each process, see [above](#secrets-as-files).
 - PostgreSQL: one server for the platform and one for each mail server, each with a backup of its own. If that of the platform fails, mail goes on. See [Upgrade from 0.8](#upgrade-from-08).
 - **Metrics:** every process of ours offers them on `RM__HTTP__METRICS_BIND`, a port of its own without a sign-in. Only the monitoring may reach it. Absent: no metrics.
 - Every service has resource limits, which are measured before they are set.
+
+## Replacing secrets
+
+**Tried** means that `scripts/test-keys.py` does exactly this on a platform of its own, with somebody signed in and an email that waits. What is **not tried** is known from the code or from the maker only. Names are those in `.env` of the development environment. After a change there, `scripts/dev-up.sh` starts the processes that it concerns again; for some seconds the portals show an error.
+
+| Secret | Who holds it | How to replace it | What users notice | Tried |
+|---|---|---|---|---|
+| `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
+| `AUTH_ENCRYPTION_KEYS` | API | [Below](#encryption-keys) | Nothing | Yes |
+| `EMAILS_ENCRYPTION_KEYS` | API; notification, billing, monitoring and move worker | [Below](#encryption-keys) | Nothing | Yes |
+| `PLATFORM_APP_PASSWORD` | API and all workers | `ALTER ROLE platform_app PASSWORD '...'` as `postgres`, then the new one into the settings and start them again. Connections that are open stay | Nothing | Yes |
+| `PLATFORM_OWNER_PASSWORD` | The one-time process `migrate` | The same with `platform_owner` | Nothing | Yes |
+| `REDIS_PASSWORD` | API, Redis | `redis-cli CONFIG SET requirepass ...`, then the new one into the settings and start both again | Nothing. If Redis starts without its data: limits begin anew | Yes, without starting Redis again |
+| `POSTGRES_PASSWORD`, `MAIL_POSTGRES_PASSWORD`, `..2_PASSWORD` | Only the PostgreSQL itself, for administrators | `ALTER ROLE postgres PASSWORD '...'` | Nothing | No |
+| `STALWART_DB_PASSWORD`, `STALWART_NODE02_DB_PASSWORD` | One mail server | `ALTER ROLE stalwart_node01 PASSWORD '...'` in its PostgreSQL, then start the mail server with the new one | Mail programs connect again | No |
+| `STALWART_..._API_KEY`, `_QUEUE_KEY`, `_MONITOR_KEY`, `_REPORTS_KEY` and the keys in `.env.move` | One process each: provisioning worker, API, monitoring worker (two), move worker | All together: `scripts/add-node.sh <name>` issues new ones, the old ones stop at once. In development, remove the line `STALWART_SETUP` and run `scripts/dev-up.sh` | Portals and mail servers are away for a minute or two. Work that waits goes on | Not in Phase 10 |
+| `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line, then as above | As above | No |
+| `RAZORPAY_KEY_ID`, `_SECRET` | Billing worker | New key in the dashboard of Razorpay, into the settings, then switch the old one off there | Nothing | No |
+| `RAZORPAY_WEBHOOK_SECRET` | API | The old one becomes `RAZORPAY_PREVIOUS_WEBHOOK_SECRET`. Change it at Razorpay, remove the old one after a day | Nothing | In the integration tests |
+| `MAIL_NAMES_CLOUDFLARE_TOKEN` | Provisioning worker | New token at Cloudflare for this zone only, into the settings, then delete the old one there | Nothing | No |
+| `RM__SMTP__PASSWORD` | Notification worker | New one at the provider, into the settings. Emails wait meanwhile | Emails of the platform come later | No |
+| `WEBMAIL_SESSION_SECRET` | Webmail | Another random one | Everybody with "stay signed in" signs in again | No |
+| `ALERTS_SECRET`; `METRICS_DB_PASSWORD` and those of the mail servers; `GRAFANA_PASSWORD` | Alertmanager and monitoring worker; the exporters; Grafana | A new one into `.env`, then `scripts/dev-up.sh`. Grafana keeps its first one: change it there | Nothing | No |
+| `BACKUP_REPORT_PASSWORD_...` | One backup container each | A new one into `.env`, then `scripts/backup-reporters.sh` and `scripts/dev-up.sh` | Nothing | No |
+| `BACKUP_S3_KEY_SECRET` | The backup containers | New key at the storage, into the settings, then delete the old one there | Nothing | No |
+| `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new path in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old path when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |
+| Private half of `BACKUP_AGE_RECIPIENT` | Two people, on no server | `age-keygen` on another computer, the new public half into the settings. Keep the old one for 16 days | Nothing | No |
+
+`backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users.
+
+### Encryption keys
+
+For `AUTH_ENCRYPTION_KEYS` and `EMAILS_ENCRYPTION_KEYS`, one after the other:
+
+1. Make a key: `openssl rand -base64 32`. Give it a name that was never used, such as `emails2`.
+2. Put it **in front**: `EMAILS_ENCRYPTION_KEYS=emails2:<new>,emails1:<old>`. Run `scripts/dev-up.sh`.
+3. `docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api renew-encryption`. If it says that nothing uses an older key, go on. If it ends with an error, **remove no key:** one is missing.
+4. Remove the old key from the setting, and run `scripts/dev-up.sh` again.
+5. Keep an old key of **two-step sign-in** for 35 days with the key of the backup, on no server. If the platform goes back to a moment before the change, put it behind the new one again; the API does the rest. Without it, everybody has to set up two-step sign-in again.
+
+An email that a process cannot read, because it does not have the key yet, waits and loses no attempt. If several APIs run side by side, put the new key of two-step sign-in **behind** the old one first, start all of them, and begin with step 2 then. Otherwise some sign-ins fail while the first one has the new key and the second one does not.
+
+**After a leak** this ends what the key opens in the database from now on. Whoever has the old key **and** an old copy of the database still has the secrets of two-step sign-in. Then these people have to set it up again as well.
+
+### The key that signs sessions
+
+1. The public half of the present key: `sed -n 's/^AUTH_SIGNING_KEY=//p' .env | openssl base64 -d -A | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | openssl base64 -A`. Put it into `AUTH_PREVIOUS_PUBLIC_KEYS`.
+2. The new key: `openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A`. Put it into `AUTH_SIGNING_KEY` and run `scripts/dev-up.sh`.
+3. After ten minutes, empty `AUTH_PREVIOUS_PUBLIC_KEYS`.
+
+**After a leak leave out step 1.** All access tokens end at once, also those that somebody made with the key. The portals get new ones by themselves, so nobody has to sign in again.
 
 ## Upgrade from 0.8
 

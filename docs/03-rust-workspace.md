@@ -5,7 +5,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | Crate | Phase | Responsibility |
 |---|---|---|
 | `core` | 0 | Typed IDs. No I/O. |
-| `config` | 0 | `RM__SECTION__KEY` environment variables into typed settings |
+| `config` | 0 | `RM__SECTION__KEY` environment variables, or files, into typed settings; rules for production |
 | `database` | 0 | Pool, migrations |
 | `api-common` | 0 | Response and error envelopes, request IDs, health endpoints |
 | `runtime` | 0 | Logging, health checks, shutdown, worker entry point |
