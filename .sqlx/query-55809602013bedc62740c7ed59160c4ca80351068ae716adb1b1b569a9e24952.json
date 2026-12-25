@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id AS customer, d.name, d.status, n.name AS \"node?\", d.engine_id,\n               d.engine_enabled, d.suspension_reason IS NOT NULL AS \"suspended!\",\n               EXISTS (SELECT 1 FROM mail.domains o WHERE o.name = d.name AND o.id <> d.id\n                       AND (o.status IN ('verified', 'active', 'deleting')\n                            OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))\n                   AS \"name_in_use!\",\n               EXISTS (SELECT 1 FROM customer.customers c WHERE c.id = d.customer_id\n                       AND c.erase_requested_at IS NOT NULL) AS \"erasing!\",\n               (SELECT max(m.opened_at) FROM infrastructure.mail_moves m\n                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at\n           FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id",
+  "query": "SELECT d.id, d.customer_id AS customer, d.name, d.status, n.name AS \"node?\", d.engine_id,\n               d.engine_enabled, d.suspension_reason IS NOT NULL AS \"suspended!\",\n               EXISTS (SELECT 1 FROM mail.domains o WHERE o.name = d.name AND o.id <> d.id\n                       AND (o.status IN ('verified', 'active', 'deleting')\n                            OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))\n                   AS \"name_in_use!\",\n               EXISTS (SELECT 1 FROM customer.customers c WHERE c.id = d.customer_id\n                       AND c.erase_requested_at IS NOT NULL) AS \"erasing!\",\n               (SELECT max(m.opened_at) FROM infrastructure.mail_moves m\n                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at,\n               -- As `settle` sees it.\n               coalesce(d.next_run_at > now() + interval '1 year', false)\n                   OR (d.moving_since IS NOT NULL AND NOT EXISTS (\n                       SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = d.id\n                       AND m.status IN ('closing', 'redirecting'))) AS \"undecided!\",\n               EXISTS (SELECT 1 FROM infrastructure.mail_moves m\n                       WHERE m.domain_id = d.id AND m.held_since IS NOT NULL) AS \"move_held!\"\n           FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id",
   "describe": {
     "columns": [
       {
@@ -103,6 +103,18 @@
         "name": "arrived_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "undecided!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "move_held!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -121,8 +133,10 @@
       null,
       null,
       null,
+      null,
+      null,
       null
     ]
   },
-  "hash": "f732c2d146fdd10a7eda77777f46b6ee6158111ce5a7540c5320830e57a025e3"
+  "hash": "55809602013bedc62740c7ed59160c4ca80351068ae716adb1b1b569a9e24952"
 }

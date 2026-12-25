@@ -1511,6 +1511,41 @@ async fn a_domain_on_two_servers_waits_for_a_person() {
     assert!(target.account("new@example.com").is_some());
 }
 
+/// Nobody has decided yet when another server is restored. The question stays open: one of
+/// the copies has the newer mail, and only a person can say which.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_open_decision_survives_the_next_restore() {
+    let (lab, target, went) = on_two().await;
+    let w = &lab.w;
+    w.engine
+        .domains
+        .lock()
+        .unwrap()
+        .get_mut("example.com")
+        .unwrap()
+        .enabled = false;
+    platform_was_restored(w).await;
+    let told = went.finish(w).await;
+    assert_eq!(told.about("example.com", "settle"), NoteKind::Decide);
+
+    for restored in [TARGET, NODE] {
+        node_reports(w, restored, Some(now(w).await)).await;
+        let told = went.finish(w).await;
+        assert_eq!(told.about("example.com", "settle"), NoteKind::Decide);
+        let advice = told.0.iter().find(|note| note.text.contains("delete it"));
+        assert!(advice.is_none(), "{restored}: {advice:?}");
+        // It still takes mail where it did.
+        assert_eq!(target.has("example.com"), Some(true), "{restored}");
+    }
+    let all = went.all(w);
+    all.settle("example.com", Place::On(TARGET)).await.unwrap();
+    // Decided: a copy that comes back now is only a copy.
+    node_reports(w, NODE, Some(now(w).await)).await;
+    let told = went.finish(w).await;
+    assert!(!told.0.iter().any(|note| note.kind == NoteKind::Decide));
+}
+
 /// The copy from before a move has the passwords from before it.
 #[tokio::test]
 #[ignore = "needs services"]

@@ -404,7 +404,7 @@ After a restore of a **mail server**:
 - **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost. If their domain came from another mail server after the moment, the report has a command that brings most of it back from the backup of that server.
 - **Domains made again:** they have new keys for signing. The customer has to change the DKIM records.
 
-For a domain that is held:
+For a domain that is held. It stays so until you say where it belongs, and each further restore asks again:
 
 ```bash
 scripts/after-restore.sh settle example.com --on node01   # it belongs there

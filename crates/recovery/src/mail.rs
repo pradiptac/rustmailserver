@@ -38,6 +38,10 @@ pub(crate) struct Domain {
     erasing: bool,
     /// When it last moved to its server.
     arrived_at: Option<OffsetDateTime>,
+    /// An earlier run left it to a person where it belongs, and nobody has said it yet.
+    undecided: bool,
+    /// The same for a move of it.
+    move_held: bool,
 }
 
 /// A domain on a mail server.
@@ -315,7 +319,14 @@ async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Dom
                EXISTS (SELECT 1 FROM customer.customers c WHERE c.id = d.customer_id
                        AND c.erase_requested_at IS NOT NULL) AS "erasing!",
                (SELECT max(m.opened_at) FROM infrastructure.mail_moves m
-                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at
+                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at,
+               -- As `settle` sees it.
+               coalesce(d.next_run_at > now() + interval '1 year', false)
+                   OR (d.moving_since IS NOT NULL AND NOT EXISTS (
+                       SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = d.id
+                       AND m.status IN ('closing', 'redirecting'))) AS "undecided!",
+               EXISTS (SELECT 1 FROM infrastructure.mail_moves m
+                       WHERE m.domain_id = d.id AND m.held_since IS NOT NULL) AS "move_held!"
            FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
            WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id"#,
         also
@@ -650,7 +661,9 @@ impl Work<'_> {
         let left_over = domain.arrived_at.is_some()
             && home.is_some_and(|home| home.domain.enabled)
             && elsewhere.iter().all(|other| !other.domain.enabled);
-        let doubtful = if self.situation.platform().is_some() {
+        let doubtful = if domain.undecided {
+            !found.is_empty()
+        } else if self.situation.platform().is_some() || domain.move_held {
             !elsewhere.is_empty() && !left_over
         } else if let Some(Server::Older(until)) = server {
             !elsewhere.is_empty()
