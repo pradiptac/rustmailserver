@@ -588,7 +588,7 @@ install() {
     start_all
   fi
   # They read their settings again. A mistake there is only in their log.
-  compose kill -s HUP prometheus alertmanager 2>/dev/null
+  reload_monitoring
   wait_for_web_certificate
   know_mail_server
   healthy || fail "Not everything works yet. Start this again when the cause is gone."
@@ -817,7 +817,7 @@ apply() {
   scripts/render-secrets.py >/dev/null
   scripts/render-monitoring.py
   start_all || fail "Not everything works yet: docker compose ps -a"
-  compose kill -s HUP prometheus alertmanager 2>/dev/null
+  reload_monitoring
   healthy || exit 1
   echo "The settings in .env are in use."
 }

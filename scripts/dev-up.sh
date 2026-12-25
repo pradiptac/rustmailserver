@@ -323,7 +323,7 @@ fi
 
 if [[ -n "$monitoring" ]]; then
   # They read their settings again. A mistake there is only in their log.
-  compose kill -s HUP prometheus alertmanager
+  reload_monitoring
 fi
 
 cat <<EOF

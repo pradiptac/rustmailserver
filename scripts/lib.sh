@@ -17,6 +17,12 @@ mail_service() { echo "stalwart$(number_of "$1")"; }
 mail_database() { echo "mail-postgres$(number_of "$1")"; }
 # Compose tells on the error output what it does with containers. Nobody needs that.
 without_progress() { grep -vE '^ *(Container|Volume|Network) ' || true; }
+# From inside: `docker compose kill -s HUP` counts as a stop by hand. Such a container goes on,
+# but it does not come back when the machine starts again, and then nobody hears of an alarm.
+reload_monitoring() {
+  local name
+  for name in prometheus alertmanager; do compose exec -T "$name" bash -c 'kill -HUP 1'; done
+}
 
 # --- Production only
 
