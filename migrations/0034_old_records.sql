@@ -4,6 +4,7 @@
 
 -- A session goes soon after its end, the reason for a visit of support stays as long as
 -- the audit log.
+-- The version before goes on: it always writes a session, and finds grants by it.
 ALTER TABLE identity.support_grants ALTER COLUMN session_id DROP NOT NULL,
     DROP CONSTRAINT support_grants_session_id_fkey,
     ADD CONSTRAINT support_grants_session_id_fkey FOREIGN KEY (session_id)

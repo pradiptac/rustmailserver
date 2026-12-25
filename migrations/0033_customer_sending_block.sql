@@ -35,7 +35,9 @@ JOIN mail.domains d ON d.id = m.domain_id
 JOIN customer.customers c ON c.id = m.customer_id
 WHERE m.status <> 'deleted';
 
+-- The version before goes on: the same trigger comes back in the next statement.
 DROP TRIGGER mail_follows ON customer.customers;
+-- The version before goes on: it also fires for a column that is new.
 CREATE TRIGGER mail_follows
     AFTER UPDATE OF status, suspension_reason, billing_blocked_at, sending_blocked_at
     ON customer.customers
@@ -46,6 +48,7 @@ CREATE TRIGGER mail_follows
     EXECUTE FUNCTION mail.apply_customer_status();
 
 -- A case without a mailbox can also be a block now.
+-- The version before goes on: it still writes a mailbox, the rule below only asks for less.
 DO $$
 DECLARE
     name text;
@@ -56,5 +59,6 @@ BEGIN
     EXECUTE format('ALTER TABLE abuse.cases DROP CONSTRAINT %I', name);
 END
 $$;
+-- The version before goes on: it was a part of the rule before.
 ALTER TABLE abuse.cases ADD CHECK (state <> 'blocked' OR kind = 'sending');
 CREATE INDEX ON abuse.case_events (at) WHERE kind = 'blocked';

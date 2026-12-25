@@ -357,7 +357,7 @@ If it was cut off, start the same command again. Only one can run at a time.
 scripts/deploy.sh rollback
 ```
 
-This starts the images and files of the version before. The databases stay, so nothing is lost that people have done since. This is possible because migrations only add; a check on GitHub (`scripts/check-migrations.py`) refuses others.
+This starts the images and files of the version before. The databases stay, so nothing is lost that people have done since. This is possible because migrations only add; a check on GitHub (`scripts/check-migrations.py`) refuses others. Where a person has made sure that the version before goes on, the migration says why in a comment, and the check shows it.
 
 - **One step only.** For an older version you need a [restore](15-monitoring-and-recovery.md).
 - **The mail server and PostgreSQL keep their new version:** they may have changed their own files, and the old one could not read them.

@@ -7,7 +7,12 @@
     scripts/check-migrations.py --test         checks itself
 
 Only statements of a short list are taken: they add something that the program before does
-not know. Everything else takes two releases: first nobody uses it, then it is removed."""
+not know. Everything else takes two releases: first nobody uses it, then it is removed.
+
+Where a person has made sure that the version before goes on, for example because a rule only
+becomes looser, the statement gets a comment with the reason. The reasons are shown:
+
+    -- The version before goes on: it never writes this column."""
 
 import pathlib
 import re
@@ -20,21 +25,24 @@ NAME = r'((?:"?\w+"?\.)?"?\w+"?)'
 
 
 def statements(text):
-    """Without comments. What stands in quotes stays together."""
+    """Each with the reason for an exception, if there is one. Without other comments. What
+    stands in quotes stays together."""
     token = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:[^']|'')*'|\"[^\"]*\"|(\$\w*\$).*?\1|;|[^;'\"$/-]+|.", re.S)
-    now = ""
+    now, reason = "", None
     for found in token.finditer(text):
         part = found[0]
         if part.startswith(("--", "/*")):
             now += " "
+            if given := re.match(r"-- The version before goes on: (\S.*)", part):
+                reason = given[1]
         elif part == ";":
-            yield now
-            now = ""
+            yield now, reason
+            now, reason = "", None
         elif found[1]:
             now += " $$ "  # the text of a function
         else:
             now += part
-    yield now
+    yield now, reason
 
 
 def parts(text):
@@ -51,16 +59,19 @@ def parts(text):
     yield now.strip()
 
 
-def problems(text):
-    tables, columns = set(), {}
-    for statement in statements(text):
+def problems(text, exceptions=None):
+    tables, columns, functions = set(), {}, set()
+    for statement, reason in statements(text):
         statement = " ".join(statement.split())
-        if statement and (why := problem(statement, tables, columns)):
-            yield f"{why}: {statement[:110]}"
+        if statement and (why := problem(statement, tables, columns, functions)):
+            if not reason:
+                yield f"{why}: {statement[:110]}"
+            elif exceptions is not None:
+                exceptions.append(f"{reason} ({statement[:60]})")
 
 
-def problem(statement, tables, columns):
-    """`tables` and `columns` are those that this file has added."""
+def problem(statement, tables, columns, functions):
+    """`tables`, `columns` and `functions` are those that this file has added."""
     def starts(pattern):
         return re.match(pattern, statement, re.I)
 
@@ -75,6 +86,11 @@ def problem(statement, tables, columns):
         return None if trigger[1].lower() in tables else "changes what the version before writes"
     if policy := starts(rf"CREATE POLICY .*?\bON {NAME}"):
         return None if policy[1].lower() in tables else "changes what the version before sees"
+    if made := starts(rf"CREATE FUNCTION {NAME}"):
+        functions.add(made[1].lower())
+        return None
+    if taken := starts(r"REVOKE EXECUTE ON FUNCTION (.*) FROM PUBLIC$"):
+        return None if {name.lower() for name in parts(taken[1])} <= functions else "takes a right away"
     # PostgreSQL itself refuses to replace a view or a function by one with other columns.
     if starts(r"CREATE (OR REPLACE )?(VIEW|FUNCTION)\b") or starts(r"CREATE (SCHEMA|TYPE|SEQUENCE|DOMAIN)\b"):
         return None
@@ -122,13 +138,18 @@ def test():
         ALTER TABLE a.old ADD COLUMN b boolean NOT NULL DEFAULT false, ADD COLUMN c numeric(10, 2);
         ALTER TABLE a.old ADD CONSTRAINT rule CHECK (NOT b OR c > 0); UPDATE a.old SET b = c > 0, c = 1 WHERE d = 2;
         CREATE INDEX name ON a.old (b) WHERE b; -- DROP TABLE a.old;
-        CREATE FUNCTION a.f() RETURNS int LANGUAGE sql AS $$ DELETE FROM a.old; SELECT 1 $$;"""
+        CREATE FUNCTION a.f() RETURNS int LANGUAGE sql AS $$ DELETE FROM a.old; SELECT 1 $$;
+        REVOKE EXECUTE ON FUNCTION a.f FROM PUBLIC;
+        -- The version before goes on: nobody uses it.
+        DROP TABLE a.unused;"""
     bad = ["DROP TABLE a.old", "ALTER TABLE a.old DROP COLUMN b", "ALTER TABLE a.old RENAME TO older", "DELETE FROM a.old",
            "ALTER TABLE a.old ADD COLUMN b int NOT NULL", "ALTER TABLE a.old ALTER COLUMN b SET NOT NULL", "TRUNCATE a.old",
            "ALTER TABLE a.old ADD COLUMN b int, DROP COLUMN c", "CREATE UNIQUE INDEX ON a.old (b)", "REVOKE ALL ON a.old FROM x",
            "UPDATE a.old SET b = 1", "ALTER TABLE a.old ADD CHECK (b > 0)", "DO $$ BEGIN DROP TABLE a.old; END $$",
            "CREATE TRIGGER t BEFORE INSERT ON a.old EXECUTE FUNCTION f()", "/* x */ drop view a.v", "CREATE POLICY p ON a.old USING (true)",
-           "CREATE TABLE a.new (id int); ALTER TABLE a.old ADD UNIQUE (b)"]
+           "CREATE TABLE a.new (id int); ALTER TABLE a.old ADD UNIQUE (b)",
+           "REVOKE EXECUTE ON FUNCTION a.g FROM PUBLIC", "-- The version before goes on:\nDROP TABLE a.old",
+           "-- The version before goes on: true of this one.\nDROP TABLE a.unused; DROP TABLE a.old"]
     if found := list(problems(fine)):
         sys.exit(f"FAIL  refused: {found}")
     if missed := [text for text in bad if not list(problems(text))]:
@@ -146,7 +167,10 @@ def main():
         sys.exit(__doc__)
     files = [file for file in sorted(FOLDER.glob("*.sql")) if int(file.name[:4]) >= FIRST]
     for file in files:
-        found += [f"{file.name}: {text}" for text in problems(file.read_text())]
+        exceptions = []
+        found += [f"{file.name}: {text}" for text in problems(file.read_text(), exceptions)]
+        for reason in exceptions:
+            print(f"{file.name}: taken, because {reason}")
     if found:
         sys.exit("\n".join(found))
     print(f"The version before can go on after {len(files)} new migrations.")
