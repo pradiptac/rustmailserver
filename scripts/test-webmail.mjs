@@ -499,7 +499,9 @@ async function nodes() {
     });
     sql(`UPDATE mail.domains SET mail_node_id =
          (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02') WHERE name = '${domain}'`);
-    await until("the new server", async () => (await subjects(FAY)).length === 0, 15);
+    // The switch can fall between two requests; the second one then names an unknown account.
+    const now = () => subjects(FAY).catch(() => undefined);
+    await until("the new server", async () => (await now())?.length === 0, 15);
     await put(FAY, "Only on the new server");
     finish();
     assert.equal(await upload, 200);
