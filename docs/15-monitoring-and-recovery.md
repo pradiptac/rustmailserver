@@ -384,7 +384,7 @@ Write down what you did and when. If mail or personal data was lost, somebody ha
 
 `scripts/deploy.sh upgrade` never changes the main version of PostgreSQL (from 18 to 19). You do that by hand, one server at a time, and nobody can use it meanwhile.
 
-**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same.
+**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same. It also compares what protects them: rights, rules for rows, constraints and triggers.
 
 ```bash
 scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, counts, stops the database

@@ -56,7 +56,8 @@ identity() {
   [[ -z "$id" ]] || who+=(--restore-id "$id")
 }
 # Every table: how many rows, and the sum of a number made of each of them, so that their
-# order does not matter. And every counter. Without the tables that change meanwhile.
+# order does not matter. And every counter. Without the tables that change meanwhile. Then what
+# protects them.
 contents() {
   local name
   while IFS= read -r name; do
@@ -72,6 +73,7 @@ WHERE relkind IN ('r', 'S') AND relpersistence = 'p' AND nspname !~ '^pg_' AND n
       'infrastructure.backup_servers', 'infrastructure.backup_jobs')
 ORDER BY nspname, relname \gexec
 SQL
+    sql -d "$name" < scripts/database-protection.sql || return 1
   done < <(sql -c "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1") || return 1
   echo complete
 }
