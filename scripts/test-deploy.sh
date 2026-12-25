@@ -15,6 +15,7 @@
 #
 # Needs root, about 12 GB of disk and 6 GB of memory, iproute2, nftables, and Go for Pebble and
 # the registry. TEST_IMAGE_TAG: tag of our images, see scripts/build-images.sh.
+# TEST_WITHOUT_GRAFANA=yes: saves 2 GB of disk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name="${TEST_NAME:-deploy-test}" tag="${TEST_IMAGE_TAG:-dev}"
@@ -186,6 +187,8 @@ images_and_releases() {
   local all=() others=() variable image version source="$folder/world/source"
   while read -r variable image; do
     # With a name of the lab, because this machine may know it only by its digest.
+    # Its container is not started then, see part_install.
+    [[ "$variable" != IMAGE_GRAFANA || -z "${TEST_WITHOUT_GRAFANA:-}" ]] || image=resellermail/unbound:1.22-1
     docker image inspect "$image" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$image" >/dev/null
     docker tag "$image" "$name/${variable,,}:test"
     others+=("$variable=$name/${variable,,}:test")
@@ -281,6 +284,7 @@ ACME_RENEW_BEFORE=R12
 BACKUP_S3_CA_FILE=/etc/resellermail/test/bundle.crt
 DOCKER_SUBNET=10.234
 ENV
+  [[ -z "${TEST_WITHOUT_GRAFANA:-}" ]] || echo COMPOSE_PROFILES=monitoring,backup >> "$folder/server/opt/.env"
   local moment
   # Cut off at many moments with a kill that nothing can catch.
   if [[ -z "${TEST_SMOOTH:-}" ]]; then
