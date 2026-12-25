@@ -4,14 +4,15 @@ Measured with `scripts/test-load.sh` on 25 December 2026, before and after the r
 
 ## What was measured
 
-A whole platform of its own, with the limits of production for each container, filled with a month of work:
+A whole platform of its own, with the limits of production for each container, filled with a month of mail and a good half year of usage:
 
 | | |
 |---|---:|
 | Resellers, customers | 100, 5,000 |
 | Domains, mailboxes | 10,000, 100,000 on two mail servers |
 | Hours with sent mail, networks of sign-ins | 8.6 million, 2.9 million |
-| Days of usage, audit entries | 3 million, 620,000 |
+| Days of storage for each mailbox, days of usage for each customer | 3 million, 1 million |
+| Entries of sign-ins, audit entries | 540,000, 620,000 |
 | Entries in wallets, invoices and vouchers | 52,000, 3,800 |
 | Size of the platform's database | 4 GB |
 
@@ -21,7 +22,23 @@ A whole platform of its own, with the limits of production for each container, f
 
 ## Portals and API
 
-@@API@@
+People of all kinds read lists, further pages and single items: administrators, resellers, and customers with 1 to 500 mailboxes. "95 %" is the time within which 95 of 100 calls had their answer.
+
+| | Target | Before, 95 % | Load average | After, 95 % | Load average |
+|---|---:|---:|---:|---:|---:|
+| Each of 241 calls alone | 0.2 s | 0.031 s | 4.7 | 0.019 s | 11.9 falling |
+| Lists and single items, 50 a second | 0.2 s | 0.022 s | 3.4 | 0.016 s | 5.7 |
+| Search, 5 a second | 0.5 s | 0.084 s | 3.0 | 0.086 s | 4.1 |
+| First page of the portals, 5 a second | 1 s | 0.121 s | 2.4 | 0.138 s | 4.9 |
+| Sign-in, 10 a second | 0.5 s | 0.057 s | 2.6 | 0.072 s | 4.8 |
+| Export of the usage of two weeks, 70,000 lines | 5 s | not measured | | 0.46 s | 4.3 |
+| Lists and single items, 200 a second | 0.2 s | 0.034 s | 3.0 | 0.044 s, in another run 0.060 s | 3.3, 3.9 |
+| 300 a second | 0.2 s | not measured | | 0.047 s, **in another run 0.391 s** | 4.0, 5.8 |
+| 400 a second | 0.2 s | **0.876 s** | 5.3 | 0.117 s | 7.1 |
+
+- **The slowest call** is the usage of all resellers by month: 0.45 s, before 0.5 s. All others are below 0.1 s when the machine is not full.
+- **What stops it is the processor.** At 400 a second the machine was 90 % busy, PostgreSQL alone used two of four cores. The API used a third of its one core.
+- **Differences below 0.05 s mean nothing here.** They come from the other systems on the machine, as the two runs with 200 and 300 show.
 
 ## Regular jobs
 
@@ -75,13 +92,34 @@ One mail server, 200 mailboxes, messages of 20 KB from outside, with all checks 
 
 **With 4 cores and 16 GB:** the platform itself was fast with 5,000 customers and 100,000 mailboxes. That is not a promise for the mail in them:
 
-@@CAPACITY@@
+| What | One machine carries | How we know |
+|---|---|---|
+| People in the portals | 200 calls a second. A page needs 2 to 5 calls, so 40 to 100 opened pages each second | Measured |
+| Incoming mail | 200 small messages a second. With 50 messages a day for each mailbox and a rush hour four times the average, that is about 85,000 mailboxes | Measured, then calculated |
+| Mail programs | 3,000 open connections. A person has 2 to 5, so 600 to 1,500 people at the same time. The memory would allow many more | Measured up to there |
+| Mail on the disk | **This ends first.** 1 TB, of which half has to stay free for a restore, holds 500 mailboxes of 1 GB, or 5,000 of 100 MB | Calculated |
+
+**What breaks first,** in this order:
+
+1. **The disk,** and with it the time of a restore. Count both before you sell large mailboxes.
+2. **The processors,** when much mail comes in while many people use the portals. Both share four cores.
+3. Memory only much later: PostgreSQL used 2.8 of its 4 GB, most of it only to keep what it read, and Stalwart 0.2 of 4.
+
+**Buy a second machine** for mail when one of these is true:
+
+- Half of the disk is full of mail.
+- A restore of the mail server takes longer than you promised.
+- The processors are busier than 70 % in the rush hour, for several days.
+- More than 3,000 mail programs are connected at the same time, because nobody has measured more.
+
+New domains then go to the mail server with the least load by themselves, see [10](10-docker-deployment.md#a-further-mail-server). **More cores** for the first machine help when only the portals are slow.
 
 ## Settings
 
 - The sizes of memory for 16 and 32 GB are in [10](10-docker-deployment.md#settings-for-the-size-of-the-machine). The machine with 8 cores and 32 GB is calculated, not measured.
 - **Connections:** the platform opens 82 at most, and PostgreSQL allows 150. In the test 54 were open and 15 worked at the same time. More would not help: the processors were busy first.
-- **Each query is planned for its own values** (`plan_cache_mode`, in `crates/database`). Otherwise PostgreSQL keeps one plan for everybody after five runs, and that one read the usage of all customers to show the usage of one.
+- **The new settings of PostgreSQL alone made the API not measurably faster:** at 200 and 300 calls a second old and new are the same, at 400 it was 0.117 s with the new and 0.374 s with the old ones, one run each. They are there for more data than this test has, and for large imports.
+- **One plan for everybody:** after five runs PostgreSQL keeps one plan for a query, whatever the values. For the usage of one customer that plan read the days of all customers, 133 ms instead of 1 ms. This query is now planned anew each time (`plan_cache_mode` in `crates/tenants/src/usage.rs`). For all queries together that was worse: half of the calls took twice as long.
 
 ## Run it again
 
