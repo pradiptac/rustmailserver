@@ -130,7 +130,8 @@ impl Scene {
         let mut all = self.everything().await;
         all.retain(|(_, row)| {
             let row = row.to_lowercase();
-            ["quillon", "zorbax", "203.0.113.77", "7654"]
+            // Fewer digits of the phone number would also be found in hashes and times.
+            ["quillon", "zorbax", "203.0.113.77", "98 7654", "9876543"]
                 .iter()
                 .any(|name| row.contains(name))
         });
@@ -162,6 +163,12 @@ impl Scene {
     }
 
     async fn work(&self) {
+        // A refused request gives its lock back shortly after its answer, and the work
+        // leaves out a customer that is locked. This waits for the lock.
+        sqlx::query("SELECT FROM customer.customers FOR NO KEY UPDATE")
+            .execute(&self.w.root)
+            .await
+            .unwrap();
         let mut pieces = 0;
         while erase_customers(&self.db).await.unwrap() {
             pieces += 1;

@@ -140,14 +140,22 @@ async fn renew(w: &World) {
 
 /// Lets time pass for what resellers are told.
 async fn later(w: &World, time: &str) {
+    let mut tx = w.root.begin().await.unwrap();
+    // Like the worker, which writes one summary at a time. Without it, both change the same
+    // rows in a different order: that was the deadlock seen here now and then.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('billing.summaries', 0))")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE billing.summary_entries SET created_at = created_at - $1::text::interval,
              sent_at = sent_at - $1::text::interval",
     )
     .bind(time)
-    .execute(&w.root)
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn summarize(w: &World) {
