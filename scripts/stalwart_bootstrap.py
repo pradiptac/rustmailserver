@@ -20,7 +20,14 @@ peers       makes the other mail servers known, each given as
             them, and neither bans nor slows them down. Always after relay and
             dns. The certificate of HOST must be valid, except with
             STALWART_PEER_CERTIFICATES=any
+resolver    asks the DNS server with the given address, and no other
 certificate installs a certificate from the PEM files CERTIFICATE KEY
+own-certificate  lets the server get its certificate itself, and renew it: ZONE at
+            Cloudflare in which it proves that the names are ours, TOKEN-FILE with the
+            token for it as the server sees the file, the name of the server, and more
+            names. Waits until the certificate is there. Starts a new attempt if the
+            last one has failed. Reads ACME_DIRECTORY and ACME_EMAIL. Never beside
+            `certificate`, which removes all others
 webmail     lets the webmail sign people in who use a second step
 metrics     offers figures at /metrics/prometheus to who knows the password in
             STALWART_METRICS_PASSWORD, and only those
@@ -44,6 +51,7 @@ STALWART_DB_HOST and STALWART_DB_PORT.
 """
 
 import base64
+import datetime
 import ipaddress
 import json
 import os
@@ -503,6 +511,86 @@ def certificate(chain, key):
     print("certificate installed")
 
 
+def resolver(address):
+    server = {"address": address, "port": 53, "protocol": "udp"}
+    settings = {"@type": "Custom", "servers": {"0": server}, "tcpOnError": True}
+    call("x:DnsResolver/set", {"update": {"singleton": settings}})
+    print("asks the DNS server", address)
+
+
+def own_certificate(zone, token_file, host, *more):
+    description = "ResellerMail: own certificate"
+    authority = {
+        "directory": os.environ.get("ACME_DIRECTORY") or "https://acme-v02.api.letsencrypt.org/directory",
+        "challengeType": "Dns01",
+        "contact": {os.environ["ACME_EMAIL"]: True},
+        # Then a third of its time is left to find out why it does not work.
+        "renewBefore": os.environ.get("ACME_RENEW_BEFORE") or "R23",
+    }
+    provide("AcmeProvider", description, authority, by="description")
+    access = {"secret": {"@type": "File", "filePath": token_file}}
+    provide("DnsServer", description, access, by="description", **{"@type": "Cloudflare"})
+    found = {}
+    for kind in ("AcmeProvider", "DnsServer"):
+        known = call(f"x:{kind}/get", {"ids": None})["list"]
+        found[kind] = next(entry["id"] for entry in known if entry["description"] == description)
+    # A domain of its own, so that nothing else depends on it. Nobody has an address there.
+    names = {host: True, **dict.fromkeys(more, True)}
+    automatic = {
+        "certificateManagement": {
+            "@type": "Automatic",
+            "acmeProviderId": found["AcmeProvider"],
+            "subjectAlternativeNames": names,
+        },
+        "dnsManagement": {
+            "@type": "Automatic",
+            "dnsServerId": found["DnsServer"],
+            "origin": zone,
+            # It wants to write at least one record. This one says where to report
+            # connections to this name that were not protected.
+            "publishRecords": {"tlsRpt": True},
+        },
+    }
+    if not covered(names):
+        known = call("x:Domain/query", {"filter": {"name": host}})["ids"]
+        if known:
+            # Only a change makes it try again: a task that has failed stays so for good.
+            call("x:Domain/set", {"update": {known[0]: {"certificateManagement": {"@type": "Manual"}}}})
+            call("x:Domain/set", {"update": {known[0]: automatic}})
+        else:
+            manual = {"@type": "Manual"}
+            call("x:Domain/set", {"create": {"new": {"name": host, "dkimManagement": manual, **automatic}}})
+    print("waiting for the certificate of", ", ".join(names), flush=True)
+    for _ in range(150):
+        if covered(names):
+            print("the server has its certificate and renews it itself")
+            return
+        # Tasks that wait for their next attempt say why the last one did not work.
+        for task in call("x:Task/get", {"ids": None})["list"]:
+            if task["@type"] == "AcmeRenewal" and task["status"]["@type"] == "Failed":
+                sys.exit(f"The certificate cannot be had: {json.dumps(task['status'])}")
+        time.sleep(2)
+    waiting = [
+        task["status"] for task in call("x:Task/get", {"ids": None})["list"] if task["@type"] == "AcmeRenewal"
+    ]
+    sys.exit(f"There is no certificate after five minutes: {json.dumps(waiting)}")
+
+
+def covered(names):
+    """Whether a certificate for exactly these names has at least a week left, or a third
+    of its time."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for entry in call("x:Certificate/get", {"ids": None})["list"]:
+        begin, end = (
+            datetime.datetime.fromisoformat(entry[when].replace("Z", "+00:00"))
+            for when in ("notValidBefore", "notValidAfter")
+        )
+        enough = min(datetime.timedelta(days=7), (end - begin) / 3)
+        if set(entry["subjectAlternativeNames"]) == set(names) and end - now > enough:
+            return True
+    return False
+
+
 def webmail():
     client = {
         "description": "ResellerMail webmail",
@@ -740,7 +828,9 @@ if __name__ == "__main__":
         "reports": (reports, None),
         "bans": (bans, None),
         "peers": (peers, None),
+        "resolver": (resolver, 1),
         "certificate": (certificate, 2),
+        "own-certificate": (own_certificate, None),
         "webmail": (webmail, 0),
         "metrics": (metrics, 0),
         "create-keys": (create_keys, 0),
