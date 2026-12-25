@@ -73,7 +73,11 @@ groups:
           action: Look at the state and the log of the container postgres, and at the free disk space.
 
       - alert: MailDatabaseDown
-        expr: pg_up{node!=""} == 0 unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        # If it hangs, its exporter hangs too, and there is no pg_up.
+        expr: >
+          (pg_up{node!=""} == 0
+          or up{job="databases",node!=""} == 0 and on (node) resellermail_mail_server_up == 0)
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
         for: 1m
         keep_firing_for: 4m
         labels: { severity: urgent, causes: mail_database }

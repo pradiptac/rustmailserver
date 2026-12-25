@@ -50,6 +50,16 @@ make() {
   remove
   mkdir -p "$folder/disks"
   cp -a scripts infrastructure "$folder/"
+  # What the outside got must survive the outside, and all of it.
+  cat > "$folder/infrastructure/compose/failover.yml" <<'YAML'
+services:
+  mailpit:
+    user: "0:0"
+    environment: { MP_DATABASE: /mails/mailpit.db, MP_MAX_MESSAGES: "0" }
+    volumes: ["mailpit:/mails"]
+volumes:
+  mailpit:
+YAML
   # Disks that can be filled without filling that of this machine.
   for name in "${small[@]}"; do
     truncate -s 1500M "$folder/disks/$name"
@@ -69,6 +79,7 @@ make() {
       echo "IMAGE_TAG=$TAG"
       echo "DOCKER_SUBNET=$SUBNET"
       echo "DEV_GRAFANA=no"
+      echo "COMPOSE_FILE=infrastructure/compose/base.yml:infrastructure/compose/dev.yml:infrastructure/compose/failover.yml"
       for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAIL2_ADMIN SMTPS2 IMAPS2 MAILPIT \
         STORAGE SUBMISSION SUBMISSION2 PROMETHEUS ALERTMANAGER GRAFANA; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$PORTS" "$i"

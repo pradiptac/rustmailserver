@@ -10,14 +10,16 @@ import live_tests as live
 from live_tests import *
 
 PARTS = sys.argv[1:]
-DOMAIN, SECOND = f"a{RUN}.example", f"b{RUN}.example"
+DOMAIN = f"a{RUN}.example"
 ADMIN = f"failover-{RUN}@platform.test"
 # Several, because each may order only so much in an hour, and half of it without Redis.
+# Each has a customer of their own, because one may have 200 mailboxes.
 CHIEFS = [f"chief{n}-{RUN}@customer.test" for n in range(4)]
+ORDERED = [f"b{n}{RUN}.example" for n in range(len(CHIEFS))]
 SENDERS = [f"s{n}@{DOMAIN}" for n in range(12)]
 READERS = [f"r{n}@{DOMAIN}" for n in range(2)]
 WORKERS = ["provisioning-worker", "billing-worker", "monitoring-worker", "usage-worker", "notification-worker"]
-world, tokens, table = {}, {}, []
+world, tokens, customers, table = {}, {}, [], []
 
 
 def setting(name):
@@ -193,7 +195,7 @@ class Life:
         return f"status {status}"
 
     def order(self, number):
-        address = f"m{number}@{SECOND}"
+        address = f"m{number}@{ORDERED[number % len(ORDERED)]}"
         status, data = self.request("POST", "/mailboxes", {"address": address, "password": PASSWORD}, number)
         if status == 202:
             with self.lock:
@@ -204,7 +206,7 @@ class Life:
     def invite(self, number):
         address = f"u{number}-{RUN}@guest.test"
         body = {"email": address, "display_name": "Guest", "role": "CUSTOMER_ADMIN",
-                "tenant": {"kind": "customer", "id": world["customer"]}}
+                "tenant": {"kind": "customer", "id": customers[number % len(CHIEFS)]}}
         status, data = self.request("POST", "/users", body, number)
         if status == 201:
             with self.lock:
@@ -270,11 +272,11 @@ def count(patience=240):
 
     names = ", ".join(f"'{a.split('@')[0]}'" for a in ordered) or "''"
     ready = f"""SELECT count(*) FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
-                WHERE d.name = '{SECOND}' AND m.status = 'active' AND m.engine_id IS NOT NULL
+                WHERE d.name LIKE 'b%{RUN}.example' AND m.status = 'active' AND m.engine_id IS NOT NULL
                   AND NOT m.server_work AND m.local_part IN ({names})"""
     until("ordered mailboxes", lambda: int(sql(ready)) == len(ordered), patience)
     # On the mail server itself, by name: neither missing nor there twice.
-    there = collections.Counter(accounts(SECOND))
+    there = collections.Counter(accounts(ORDERED))
     expect("mailboxes that the mail server lacks", [a for a in ordered if there[a] == 0], [])
     expect("mailboxes that are there twice", [a for a, n in there.items() if n > 1], [])
 
@@ -288,11 +290,10 @@ def count(patience=240):
             if len(page) < 500:
                 return found
     lost = lambda: [a for a in invited if got()[a] == 0]
-    if not world.get("no invitations"):
-        try:
-            until("invitations", lambda: not lost(), max(patience, 300))
-        except SystemExit:
-            sys.exit(f"FAIL  LOST: invitations {lost()[:5]}")
+    try:
+        until("invitations", lambda: not lost(), max(patience, 300))
+    except SystemExit:
+        sys.exit(f"FAIL  LOST: invitations {lost()[:5]}")
     again = sum(n - 1 for a, n in got().items() if n > 1 and a in invited)
     new = again - world.get("again", 0)
     world["again"] = again
@@ -301,7 +302,7 @@ def count(patience=240):
             "sent": len(sent), "ordered": len(ordered), "invited": len(invited)}
 
 
-def accounts(domain):
+def accounts(domains):
     key = setting("STALWART_API_KEY")
     using = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
     found, position = [], 0
@@ -315,7 +316,7 @@ def accounts(domain):
         with NO_PROXY.open(request, timeout=30) as reply:
             answers = json.load(reply)["methodResponses"]
         page = answers[1][1]["list"]
-        found += [entry["emailAddress"] for entry in page if (entry.get("emailAddress") or "").endswith("@" + domain)]
+        found += [entry["emailAddress"] for entry in page if (entry.get("emailAddress") or "").split("@")[-1] in domains]
         position += len(answers[0][1]["ids"])
         if not answers[0][1]["ids"]:
             return found
@@ -343,6 +344,11 @@ def well(name, since, seconds=120):
 @contextlib.contextmanager
 def broken(title, alarm=None, wait=150, least=15, patience=240):
     """What is inside breaks something and gives back how to repair it."""
+    # Alarms stay for some minutes after their reason. Those that never end are not ours,
+    # such as the disk of the machine for tests.
+    if alarm:
+        until(f"the end of the alarm {alarm}", lambda: (alarm, "firing") not in firing(), 600)
+    before = {name for name, _ in firing()} if "alarms" not in life.quiet else set()
     with life.lock:
         life.alarms.clear()
         life.words.clear()
@@ -368,7 +374,7 @@ def broken(title, alarm=None, wait=150, least=15, patience=240):
     if alarm:
         said = f"{alarm} after {alarmed} s"
     else:
-        names = sorted({name for name, state in life.alarms if state == "firing"} - {"Watchdog"})
+        names = sorted({name for name, state in life.alarms if state == "firing"} - before)
         said = ", ".join(names) or "none"
     table.append(f"| {title} | {round(repaired - began)} s | {', '.join(felt) or 'nothing'} | {said} | "
                  f"nothing | {result['again'] or 'nothing'} | {back} s, all work done after {result['took']} s |")
@@ -405,7 +411,8 @@ def redis():
     for how, breaks, repairs in (("stopped", stop, start), ("hangs", hang, go_on)):
         with broken(f"Redis: {how}", "RedisDown", 200, least=90) as repair:
             breaks("redis")
-            repair.append(guesses_are_limited)
+            if how == "hangs":
+                repair.append(guesses_are_limited)
             repair.append(lambda: repairs("redis"))
             repair.append(lambda: life.quiet.discard("people sign in"))
             time.sleep(10)
@@ -572,10 +579,6 @@ def provider():
     with broken("Email provider: stopped", least=90, patience=400) as repair:
         stop("mailpit")
         repair.append(lambda: start("mailpit"))
-        # It forgets everything when it stops; what came before is counted already.
-        with life.lock:
-            life.invited.clear()
-        world["again"] = 0
     with broken("Email provider: hangs", least=90, patience=400) as repair:
         hang("mailpit")
         repair.append(lambda: go_on("mailpit"))
@@ -818,15 +821,16 @@ def upgrade():
 
 def prepare():
     sign_in(ADMIN)
-    customer = call("POST", "/customers", {"name": f"Failover {RUN}"}, 201)["id"]
-    world["customer"] = customer
-    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
-    for name in (DOMAIN, SECOND):
+    for name in ORDERED:
+        customer = call("POST", "/customers", {"name": f"Failover {name}"}, 201)["id"]
+        customers.append(customer)
+        sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
         make_domain(customer, name)
-    sql(f"UPDATE mail.domains SET sending_since = now() - interval '90 days' WHERE customer_id = '{customer}'")
+    make_domain(customers[0], DOMAIN)
+    sql(f"UPDATE mail.domains SET sending_since = now() - interval '90 days' WHERE name = '{DOMAIN}'")
     for address in SENDERS + READERS:
         make_mailbox(address)
-    for address in CHIEFS:
+    for address, customer in zip(CHIEFS, customers):
         call("POST", "/users", {"email": address, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
                                 "tenant": {"kind": "customer", "id": customer}}, 201)
     sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
