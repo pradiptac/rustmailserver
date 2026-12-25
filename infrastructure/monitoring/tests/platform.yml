@@ -258,6 +258,16 @@ tests:
       - { eval_time: 9m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 15m, alertname: JobFails, exp_alerts: [] }
       - { eval_time: 30m, alertname: JobFails, exp_alerts: [] }
+  - name: a job fails while its database starts again, and works afterwards
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_job_failures_total{service="usage-worker",task="domain_list"}', values: "0x4 2 4 6 8x100" }
+      - { series: 'resellermail_job_interval_seconds{service="usage-worker",task="domain_list",lane="1"}', values: "3x130" }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: JobFails, exp_alerts: [] }
+      - { eval_time: 4m, alertname: JobFails, exp_alerts: [] }
+      - { eval_time: 5m, alertname: JobFails, exp_alerts: [] }
+      - { eval_time: 10m, alertname: JobFails, exp_alerts: [] }
   # Also in a planned maintenance, when nobody hears of the server either.
   - name: reports cannot be read from a mail server that is down
     interval: 15s
