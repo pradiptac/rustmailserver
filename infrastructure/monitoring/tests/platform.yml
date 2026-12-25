@@ -460,6 +460,20 @@ tests:
             exp_annotations:
               summary: "The email provider refuses every email of the platform (3 wait)."
               action: "Read its answer in the log of the container notification-worker, then sign in at the provider. The emails wait for a day and leave by themselves."
+  - name: the clock jumped, and is set right
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_clock_waits_until_timestamp_seconds', values: "0x4 1798459200x10 0x10" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: ClockJumped, exp_alerts: [] }
+      - eval_time: 2m
+        alertname: ClockJumped
+        exp_alerts:
+          - exp_labels: { severity: urgent }
+            exp_annotations:
+              summary: "The clock of the platform jumped, or nothing ran for more than a day. Until 2026-12-28 12:00:00 +0000 UTC nothing old is deleted, and nobody pays or is blocked because of the time."
+              action: "Compare timedatectl with the real time first, and set it right: with a wrong clock, mail would be deleted and money taken too early after that. If the clock is right, do nothing."
+      - { eval_time: 5m, alertname: ClockJumped, exp_alerts: [] }
   - name: moves that do not end
     interval: 15s
     input_series:
