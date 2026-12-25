@@ -19,12 +19,13 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 - **What only follows from another alarm stays quiet:** while the platform database is down, nobody hears about each job that fails because of it. In the rules, an alarm with `causes: <word>` hides those with the same word in `hidden_by`.
 - **A mail server in planned maintenance** raises no alarm.
 - **If the whole machine is gone,** nothing there can send. The Alertmanager therefore calls an address outside every minute (`ALERT_WATCHDOG_URL`). Use a service that calls you when these calls stop.
+- **Portals and webmail have no alarm of their own.** The same service must open these addresses every minute and call you if one does not answer: the sign-in pages of the admin, reseller and customer portal, and the webmail. From outside it also sees faults of the network, of Traefik and of the certificate.
 
 | Setting in `.env` | Meaning |
 |---|---|
 | `ALERT_EMAIL_TO`, `ALERT_EMAIL_HOST`, `ALERT_EMAIL_USERNAME`, `ALERT_EMAIL_PASSWORD` | Must not be one of our own mail servers |
 | `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` | Bot and group |
-| `ALERT_WATCHDOG_URL` | Outside service, see above |
+| `ALERT_WATCHDOG_URL` | Outside service, see above. It also watches the portals and the webmail; that is set there, not here |
 | `ALERT_REPEAT` | How often an open alarm is repeated |
 | `MONITOR_HOSTS` | Machines whose processor, memory and disk are watched |
 

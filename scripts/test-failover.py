@@ -852,9 +852,12 @@ try:
     life.begin()
     # The first look at each page takes long.
     time.sleep(20)
-    life.words.clear()
-    time.sleep(15)
-    expect("all is well before", {name: dict(words) for name, words in life.words.items()}, {})
+
+    def quiet():
+        life.words.clear()
+        time.sleep(15)
+        return not any(life.words.values())
+    until("everybody can work before the first part", quiet, 180)
     failed = []
     for part in PARTS:
         print(f"==> {part}", flush=True)
