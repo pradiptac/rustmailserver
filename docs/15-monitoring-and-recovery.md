@@ -87,7 +87,7 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 
 **Two at once:** with two of every worker nothing is done twice. With two APIs, one of them killed again and again, a sign-in at one is good at the other. In production there is one of each; the test shows that it does no harm if a second one runs for a moment.
 
-**Not tried:** a real power cut: every process was killed at once, but the disk kept what it had taken. the resolver of production (Unbound) and its certificates while mail flows; only that Unbound starts and stops within its limits. The DNS server of the test stands for it. Times of alarms about backups and full disks are those of the rules (`scripts/test-alerts.sh`), not measured here. Nor a mail server that is damaged but answers.
+**Not tried:** a real power cut: every process was killed at once, but the disk kept what it had taken. The resolver of production (Unbound) and its certificates while mail flows: only that Unbound starts and stops within its limits. The DNS server of the test stands for it. A mail server that is damaged but answers. The times of the alarms about backups, full disks and late emails are those of the rules (`scripts/test-alerts.sh`), not measured here.
 
 ### What to do
 
@@ -106,7 +106,7 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 | Email provider | Read its answer in the log of `notification-worker`. Emails wait for a day and leave by themselves, see below |
 | `resolver` | `docker compose restart resolver`. Mail to outside waits in the queue |
 | The whole machine | Start it. Everything starts by itself, in any order. Then `scripts/deploy.sh status` |
-| A full disk | Make room: old images (`docker image prune -a`), never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
+| A full disk | Make room: `docker system df` shows what is large. Delete images of old versions by name, but keep those of the version before, because `rollback` needs them. Never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
 | A wrong clock | `timedatectl`, then see [below](#a-wrong-clock) |
 
 ### A wrong clock
@@ -473,6 +473,8 @@ scripts/test-recovery.sh platform node   # only these parts
 ```
 
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+
+`scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
 Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
 
