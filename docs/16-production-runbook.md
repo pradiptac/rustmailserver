@@ -22,7 +22,7 @@ Take the steps in this order. Some need days, because others have to answer.
 - [ ] **Domains:** one for the portals and brands. Another one, neutral, for the permanent mail names, so that no customer sees the name of a competitor.
 - [ ] **Cloudflare tokens,** one for each use, each for its own domain only.
 - [ ] **Backup storage** at another company, [with versions switched on](15-monitoring-and-recovery.md#settings).
-- [ ] **Alarms:** an email account that is not ours, a Telegram bot and group, and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** nothing inside tells you when they are down.
+- [ ] **Alarms:** an email account that is not ours, a Telegram bot and group, and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** inside, only a fault of the proxy or its certificate is noticed, not a portal that is down.
 - [ ] **Two people** who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) at different places.
 
 ### 2. The day of the installation
@@ -88,7 +88,7 @@ Tell customers before planned work, in the admin portal under maintenance.
 | One mailbox lost mail | All others | [One mailbox](15-monitoring-and-recovery.md#one-mailbox) |
 | `ClockJumped`, or the time is wrong | Most. For three days nothing old is destroyed, and nobody pays or is blocked | `timedatectl`, then [A wrong clock](15-monitoring-and-recovery.md#a-wrong-clock) |
 | The disk is full | Little | Find what grows: `docker system df`. Delete old images, never volumes. Then enlarge the disk |
-| Browsers warn about the certificate | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
+| Browsers warn about the certificate, or `PortalCertificate` | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
 
 What users notice when a single part fails, measured, and what to do: [15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
 

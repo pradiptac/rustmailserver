@@ -14,13 +14,13 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 | A database went back in time | Moves wait for a decision after a restore |
 | The clock jumped, or everything was off for more than a day | |
 | One of our addresses is on a blocklist, a mail server reports no events | Mailbox blocked for sending, spam complaint |
-| | A certificate ends within 14 days |
+| The proxy does not answer, or shows a certificate that browsers refuse | A certificate of a mail server or of the portals ends within 14 days |
 
 - **Each alarm says what to do first.** A second message tells when it is over.
 - **What only follows from another alarm stays quiet:** while the platform database is down, nobody hears about each job that fails because of it. In the rules, an alarm with `causes: <word>` hides those with the same word in `hidden_by`.
 - **A mail server in planned maintenance** raises no alarm.
 - **If the whole machine is gone,** nothing there can send. The Alertmanager therefore calls an address outside every minute (`ALERT_WATCHDOG_URL`). Use a service that calls you when these calls stop.
-- **Portals and webmail have no alarm of their own.** The same service must open these addresses every minute and call you if one does not answer: the sign-in pages of the admin, reseller and customer portal, and the webmail. From outside it also sees faults of the network, of Traefik and of the certificate.
+- **For portals and webmail, only the way in has an alarm:** `PortalsUnreachable` and `PortalCertificate`, about Traefik and its certificate, in production only. **If a portal, the webmail or HAProxy itself is away, no alarm comes.** So the same service must open these addresses every minute and call you if one does not answer: the sign-in pages of the admin, reseller and customer portal, and the webmail. From outside it also sees faults of the network.
 
 | Setting in `.env` | Meaning |
 |---|---|
@@ -69,7 +69,8 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | A worker, stopped or hangs | Orders, emails or figures wait | `ProcessDown` or `MonitoringWorkerDown`, 2.5 min | Within 1 min |
 | API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
 | the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
-| Traefik, stopped | Webmail away, in production also all portals. Mail programs work | **none,** only the outside service | At once |
+| Traefik, stopped | Webmail away, in production also all portals. Mail programs work | In production `PortalsUnreachable`, 6 min. In development none | At once |
+| Traefik lost its certificate | Browsers refuse all portals and the webmail. Mail programs work | `PortalCertificate`, 11 min | It **does not** come back by itself, see [10](10-docker-deployment.md#the-proxy-lost-its-certificate) |
 | HAProxy, stopped | The webmail opens but shows no mail | **none** | At once |
 | Webmail or a portal, stopped | Only this one is away | **none,** only the outside service | At once |
 | One of these four, killed | 3 to 8 seconds | none | By itself |
@@ -84,6 +85,8 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
 | Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
 | Everything killed at once, then started | Everything away for 15 to 60 seconds, the webmail longest | none | By itself, in any order. All work done within 1 min |
+
+**The two alarms about Traefik in production** were measured with the settings of production, but only with Traefik, the monitoring worker, Prometheus and a simulated authority.
 
 **Two at once:** with two of every worker nothing is done twice. With two APIs, one of them killed again and again, a sign-in at one is good at the other. In production there is one of each; the test shows that it does no harm if a second one runs for a moment.
 
@@ -100,7 +103,8 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 | `redis` | Not in a hurry: everything works, only every limit is half as high. `docker compose restart redis` |
 | `stalwart` | See that `monitoring-worker` runs, then `docker compose restart stalwart`. Other servers keep their mail for days |
 | A worker | `docker compose restart <worker>`. Work that was begun is done again, not twice |
-| `api`, `proxy`, a portal, `webmail`, `webmail-gateway` | `docker compose restart <part>` |
+| `proxy` | `docker compose restart proxy`. If browsers warn about the certificate: [10](10-docker-deployment.md#the-proxy-lost-its-certificate) |
+| `api`, a portal, `webmail`, `webmail-gateway` | `docker compose restart <part>` |
 | Backup storage | Look at the provider of the storage. The databases keep their log until it answers and **need disk space for that**. Afterwards: `docker compose exec backup-platform backup.sh log_check` |
 | `prometheus`, `alertmanager` | Nobody is warned meanwhile, except by the service that waits for the watchdog. `docker compose restart prometheus alertmanager` |
 | Email provider | Read its answer in the log of `notification-worker`. Emails wait for a day and leave by themselves, see below |
