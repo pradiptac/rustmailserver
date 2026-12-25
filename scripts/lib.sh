@@ -76,3 +76,9 @@ restart_outdated() {
   ((${#mail[@]} == 0)) || compose restart "${mail[@]}" 2> >(without_progress >&2) || return
   ((${#others[@]} == 0)) || compose restart "${others[@]}" 2> >(without_progress >&2)
 }
+
+# Starts these parts and waits until all are well. Twice, because the workers begin anew by
+# themselves when a lock ends, and Compose gives up if one of them does so while it waits.
+start_and_wait() {
+  compose up -d --wait "$@" >/dev/null 2>&1 || { sleep 5; compose up -d --wait "$@" >/dev/null 2>&1; }
+}

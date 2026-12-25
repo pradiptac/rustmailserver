@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     RecoveryError,
-    after::{NoteKind, Run, Server, Step},
+    after::{NoteKind, Run, Server, Step, unhurried},
     gone::erase_again,
 };
 
@@ -264,7 +264,7 @@ impl Run<'_> {
 
     async fn known(&self, servers: &Servers) -> Result<BTreeSet<Uuid>, RecoveryError> {
         let marks = marks(servers);
-        let mut tx = self.all.db.begin_system().await?;
+        let mut tx = unhurried(&self.all.db).await?;
         let known = sqlx::query_scalar!("SELECT id FROM mail.domains WHERE id = ANY($1)", &marks)
             .fetch_all(tx.conn())
             .await?;
@@ -273,7 +273,7 @@ impl Run<'_> {
 
     /// Those that the platform knows and that a restored server has or should have.
     async fn domains(&self, servers: &Servers) -> Result<Vec<Domain>, RecoveryError> {
-        let mut tx = self.all.db.begin_system().await?;
+        let mut tx = unhurried(&self.all.db).await?;
         let all = domains(tx.conn(), &marks(servers)).await?;
         let concerned = |node: &str| self.situation.compare(node).is_some();
         Ok(all

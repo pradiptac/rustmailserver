@@ -52,6 +52,13 @@ if [[ "$(sql "SELECT 'platform' = ANY (infrastructure.recovery_needed())")" == t
   once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
   scripts/backup-reporters.sh || fail "The backup containers get no way to report."
 fi
+# Before anything is touched: a new database that nobody has compared yet would get new keys,
+# and the old one, if it comes back, would not know them.
+announced="$(sql "SELECT coalesce(min(server), '') FROM infrastructure.planned_upgrades WHERE ended_at IS NULL")"
+[[ -z "$announced" ]] || fail "Nothing was changed: an upgrade of the database of $announced was announced. End it with one of these:
+  scripts/accept-database.sh accept $announced   after the upgrade
+  scripts/accept-database.sh cancel $announced   if nothing was upgraded, or the old database is back
+  scripts/accept-database.sh lost $announced     if something is missing or it was restored, then this again"
 for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|files'); do
   grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
   compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
@@ -85,10 +92,10 @@ open_all() {
   done
   mapfile -t all < <(compose config --services | grep -vx migrate)
   # So that no process waits for its next look.
-  compose up -d --wait "${all[@]}" >/dev/null 2>&1 ||
+  start_and_wait "${all[@]}" ||
     fail "The platform is set right, but not everything runs yet: docker compose ps -a"
   # Those that ran all the time still have the old keys.
-  ! production || { restart_outdated && compose up -d --wait "${all[@]}" >/dev/null 2>&1; } ||
+  ! production || { restart_outdated && start_and_wait "${all[@]}"; } ||
     fail "The platform is set right, but not everything runs yet: docker compose ps -a"
   echo "Everything works again."
 }

@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use resellermail_mail_engine::{
     AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
 };
+use resellermail_rbac::Db;
 use resellermail_recovery::{
     AfterRestore, Gone, Note, NoteKind, Options, Outcome, Place, Report, payments_due,
     store_payments,
@@ -1633,4 +1634,32 @@ async fn a_held_move_can_go_on() {
     // The domain is on both servers, so it is not only the move that waits.
     all.settle("example.com", Place::GoOn).await.unwrap_err();
     assert!(lab.one::<bool>(held).await);
+}
+
+/// Ending the sessions of a large platform takes longer than a request may.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_large_platform_has_time_to_come_back() {
+    let (lab, _, went) = on_two().await;
+    let w = &lab.w;
+    sqlx::raw_sql(
+        "CREATE FUNCTION public.slowly() RETURNS trigger LANGUAGE plpgsql AS
+             'BEGIN PERFORM pg_sleep(1); RETURN NULL; END';
+         CREATE TRIGGER slowly AFTER UPDATE ON identity.user_sessions
+             FOR EACH STATEMENT EXECUTE FUNCTION public.slowly()",
+    )
+    .execute(&w.root)
+    .await
+    .unwrap();
+    platform_was_restored(w).await;
+    let options = w.app.connect_options().as_ref().clone();
+    let hurried = sqlx::postgres::PgPoolOptions::new()
+        .connect_with(options.options([("statement_timeout", "500ms")]))
+        .await
+        .unwrap();
+    let all = AfterRestore::new(Db::new(hurried), went.engines.clone());
+    let outcome = all.run(&went.options(true), &mut |_: &Report| ()).await;
+    assert!(matches!(outcome, Ok(Outcome::Waits(_))), "{outcome:?}");
+    let open = "SELECT count(*) FROM identity.user_sessions WHERE revoked_at IS NULL";
+    assert_eq!(lab.one::<i64>(open).await, 0);
 }

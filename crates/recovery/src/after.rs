@@ -447,6 +447,16 @@ pub(crate) struct Run<'a> {
     tell: &'a mut (dyn FnMut(&Report) + Send),
 }
 
+/// For whole tables. Nobody waits for this connection: the platform is locked, and a
+/// person looks on.
+pub async fn unhurried(db: &Db) -> Result<SystemTx, sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    sqlx::query!("SET LOCAL statement_timeout = 0")
+        .execute(tx.conn())
+        .await?;
+    Ok(tx)
+}
+
 impl Run<'_> {
     /// Finds the recovery that was begun, or begins one.
     async fn open(&mut self) -> Result<(), RecoveryError> {
@@ -507,7 +517,7 @@ impl Run<'_> {
             notes.clone()
         } else {
             let mut step = Step {
-                tx: self.all.db.begin_system().await?,
+                tx: unhurried(&self.all.db).await?,
                 name: name.to_owned(),
                 apply: self.options.apply,
                 notes: Vec::new(),

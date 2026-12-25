@@ -92,6 +92,13 @@ nobody_uses_it() {
   compose stop "${others[@]}" >/dev/null 2>&1 || fail "What uses the database of $server does not stop."
 }
 
+new_backup() {
+  [[ -n "$backup" ]] || return 0
+  echo "==> A new full backup, because the old ones are of the old database"
+  compose exec -T "$backup" bash -c '. storage.sh; pgbackrest stanza-upgrade' && compose exec -T "$backup" backup.sh full
+}
+backup_failed="THE NEW BACKUP FAILED. It is tried again every half hour: docker compose logs $backup"
+
 start postgres
 case "$what" in
   before)
@@ -137,6 +144,10 @@ that they are lost:  scripts/accept-database.sh lost $server"
     ;;
   lost)
     platform_says lost || fail "Nothing was changed."
+    # `before` stopped them, and scripts/after-restore.sh needs both.
+    start "$database"
+    [[ -z "$backup" ]] || start "$backup"
+    new_backup || echo "$backup_failed" >&2
     echo "Now compare both sides. The time is that of its last change, in UTC:
   scripts/after-restore.sh --since $server=$(date -u +%FT%TZ)"
     exit
@@ -146,11 +157,7 @@ esac
 if [[ "$what" != before ]]; then
   echo "==> Starting"
   mapfile -t all < <(grep -vx migrate <<<"$known")
-  compose up -d --wait "${all[@]}" >/dev/null 2>&1 || fail "Not everything runs yet: docker compose ps -a"
+  start_and_wait "${all[@]}" || fail "Not everything runs yet: docker compose ps -a"
   echo "Everything works again."
 fi
-if [[ "$what" == accept && -n "$backup" ]]; then
-  echo "==> A new full backup, because the old ones are of the old database"
-  compose exec -T -u postgres "$backup" pgbackrest stanza-upgrade && compose exec -T "$backup" backup.sh full ||
-    fail "THE NEW BACKUP FAILED. It is tried again every half hour: docker compose logs $backup"
-fi
+[[ "$what" != accept ]] || new_backup || fail "$backup_failed"

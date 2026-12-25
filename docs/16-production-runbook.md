@@ -22,7 +22,7 @@ Take the steps in this order. Some need days, because others have to answer.
 - [ ] **Domains:** one for the portals and brands. Another one, neutral, for the permanent mail names, so that no customer sees the name of a competitor.
 - [ ] **Cloudflare tokens,** one for each use, each for its own domain only.
 - [ ] **Backup storage** at another company, [with versions switched on](15-monitoring-and-recovery.md#settings).
-- [ ] **Alarms:** an email account that is not ours, a Telegram bot and group, and an outside service that calls when the server is silent.
+- [ ] **Alarms:** an email account that is not ours, a Telegram bot and group, and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** nothing inside tells you when they are down.
 - [ ] **Two people** who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) at different places.
 
 ### 2. The day of the installation
@@ -150,6 +150,6 @@ The list of the blueprint, line by line. **Do not take money from a customer bef
 | Ledger of the wallets | Proven | |
 | Failure of a mail server | Proven | |
 | Disaster recovery documented | Proven | Practise it with real sizes |
-| Monitoring and alarms | Simulated | One real alarm by email, one by Telegram, and the call of the watchdog |
+| Monitoring and alarms | Simulated | One real alarm by email, one by Telegram, and the call of the watchdog. The outside service watches the addresses of the three portals and of the webmail: stop each once and wait for its call |
 
 An attack test by an outside company is not on the list. Have one done before you have many customers.

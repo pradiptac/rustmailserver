@@ -20,12 +20,13 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 - **What only follows from another alarm stays quiet:** while the platform database is down, nobody hears about each job that fails because of it. In the rules, an alarm with `causes: <word>` hides those with the same word in `hidden_by`.
 - **A mail server in planned maintenance** raises no alarm.
 - **If the whole machine is gone,** nothing there can send. The Alertmanager therefore calls an address outside every minute (`ALERT_WATCHDOG_URL`). Use a service that calls you when these calls stop.
+- **Portals and webmail have no alarm of their own.** The same service must open these addresses every minute and call you if one does not answer: the sign-in pages of the admin, reseller and customer portal, and the webmail. From outside it also sees faults of the network, of Traefik and of the certificate.
 
 | Setting in `.env` | Meaning |
 |---|---|
 | `ALERT_EMAIL_TO`, `ALERT_EMAIL_HOST`, `ALERT_EMAIL_USERNAME`, `ALERT_EMAIL_PASSWORD` | Must not be one of our own mail servers |
 | `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` | Bot and group |
-| `ALERT_WATCHDOG_URL` | Outside service, see above |
+| `ALERT_WATCHDOG_URL` | Outside service, see above. It also watches the portals and the webmail; that is set there, not here |
 | `ALERT_REPEAT` | How often an open alarm is repeated |
 | `MONITOR_HOSTS` | Machines whose processor, memory and disk are watched |
 
@@ -68,8 +69,25 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | A worker, stopped or hangs | Orders, emails or figures wait | `ProcessDown` or `MonitoringWorkerDown`, 2.5 min | Within 1 min |
 | API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
 | the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
-| A portal, Traefik, HAProxy or the webmail | FRONT | **none,** see below | By itself, or after `docker compose up -d` |
-MORE
+| Traefik, stopped | Webmail away, in production also all portals. Mail programs work | **none,** only the outside service | At once |
+| HAProxy, stopped | The webmail opens but shows no mail | **none** | At once |
+| Webmail or a portal, stopped | Only this one is away | **none,** only the outside service | At once |
+| One of these four, killed | 3 to 8 seconds | none | By itself |
+| Email provider of the platform, stopped, hangs or too busy | Invitations and links come late | `EmailsFailing`: five late emails after 16 min, a single one after 65 min | All within 1 min after 90 s |
+| the same, refuses every address | The same | `EmailProviderRefuses`, 11 min | All within 10 min after 11 min |
+| DNS server | Mail to outside waits. Inside, mail works | none | It leaves by itself, once |
+| Backup storage | Nothing | `BackupLogLate`, 17 min | The log is handed over within 3 min, without a gap |
+| Prometheus and Alertmanager | Nothing, **but no alarm comes** | only by the outside service | By itself |
+| Disk of the platform's database, full | No sign-in, no order: "internal error". Mail works | `DiskFilling`, long before | By itself as soon as there is room |
+| Disk of a mail server's database, full | Reading works. Sending says "try again" | `DiskFilling`, long before | By itself |
+| Disk of the mail server itself, full | Nothing in 2 minutes. Mail is in the database | `DiskFilling`, long before | By itself |
+| `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
+| Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
+| Everything killed at once, then started | Everything away for 15 to 60 seconds, the webmail longest | none | By itself, in any order. All work done within 1 min |
+
+**Two at once:** with two of every worker nothing is done twice. With two APIs, one of them killed again and again, a sign-in at one is good at the other. In production there is one of each; the test shows that it does no harm if a second one runs for a moment.
+
+**Not tried:** a real power cut: every process was killed at once, but the disk kept what it had taken. The resolver of production (Unbound) and its certificates while mail flows: only that Unbound starts and stops within its limits. The DNS server of the test stands for it. A mail server that is damaged but answers. The times of the alarms about backups, full disks and late emails are those of the rules (`scripts/test-alerts.sh`), not measured here.
 
 ### What to do
 
@@ -88,7 +106,7 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 | Email provider | Read its answer in the log of `notification-worker`. Emails wait for a day and leave by themselves, see below |
 | `resolver` | `docker compose restart resolver`. Mail to outside waits in the queue |
 | The whole machine | Start it. Everything starts by itself, in any order. Then `scripts/deploy.sh status` |
-| A full disk | Make room: old images (`docker image prune -a`), never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
+| A full disk | Make room: `docker system df` shows what is large. Delete images of old versions by name, but keep those of the version before, because `rollback` needs them. Never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
 | A wrong clock | `timedatectl`, then see [below](#a-wrong-clock) |
 
 ### A wrong clock
@@ -149,7 +167,12 @@ Invitations, links for a new password and notices are tried for at least 24 hour
 
 The mail server tells the monitoring worker what is sent and who signs in. What it could not tell yet waits in its memory: for an hour at most, and at most 65,536 events. **If the mail server stops before the worker has them, they are gone,** and nobody can find them out later: it keeps no figures for each mailbox. A stolen mailbox is then noticed later. Its limits hold all the same, because the mail server itself watches them.
 
-EVENTS
+| What restarts | Of 24 messages, the platform counted |
+|---|---|
+| Only `monitoring-worker` | 24. The mail server tells the rest afterwards |
+| Only the mail server, 3 seconds after the last message | 24 |
+| Only the mail server, at once after the last message | 23 |
+| The mail server while `monitoring-worker` is away | **0** |
 
 So **never stop both at once**: first bring `monitoring-worker` up, wait ten seconds, then restart the mail server. `deploy.sh` keeps to this.
 
@@ -402,6 +425,23 @@ scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, c
 scripts/accept-database.sh accept platform                            # counts again, then opens and makes a new backup
 ```
 
+The upgrade itself, for a volume with the folder `18/docker`. IMAGE is an image that has the programs of **both** versions; the official ones have one each, so build it from `postgres:19` with the package `postgresql-18`:
+
+```bash
+docker run --rm -it --network none --user postgres -v resellermail_postgres:/var/lib/postgresql --entrypoint bash IMAGE
+cd /var/lib/postgresql && mkdir 19 && /usr/lib/postgresql/19/bin/initdb -D 19/docker -U postgres --auth-host=scram-sha-256 --auth-local=trust
+cd /tmp && /usr/lib/postgresql/19/bin/pg_upgrade -U postgres \
+  -b /usr/lib/postgresql/18/bin -B /usr/lib/postgresql/19/bin \
+  -d /var/lib/postgresql/18/docker -D /var/lib/postgresql/19/docker
+cp /var/lib/postgresql/18/docker/pg_hba.conf /var/lib/postgresql/19/docker/
+```
+
+- **Needs a release of ours that knows 19:** the folder `18/docker` and the image of the database stand in `infrastructure/compose/base.yml`, `infrastructure/backup` and `scripts/restore.sh`. Install that release between `before` and `accept`, not earlier.
+- `docker volume ls` shows the name of the volume.
+- **After `accept`** the database is slow until it knows its tables again: `docker compose exec postgres vacuumdb -U postgres --all --analyze-in-stages`.
+- **The way back:** the folder of 18 stays as it was. Put the old image back and run `cancel`. If `18/docker/global/pg_control.old` exists, rename it to `pg_control` first. Delete the old folder after a week.
+- **Tested** with `scripts/test-failover.sh upgrade`, with 18 on both sides, because no 19 was at hand. So the way is proven, and what changes between 18 and 19 is not.
+
 `node01` instead of `platform` for a mail server. Nothing works in the portals from `before` to `accept`, and the mail server of that database stands still; other servers wait with their mail. Counting reads everything once before and once after. **Try it on a copy first** to know how long it takes with your size.
 
 | It says | Do |
@@ -410,6 +450,8 @@ scripts/accept-database.sh accept platform                            # counts a
 | `no upgrade of ... was announced` | Nobody said `before`, or an older copy of the platform came back. Nothing can be proven then: `scripts/after-restore.sh --since platform=TIME`, with the time of the last change |
 | You changed your mind | `scripts/accept-database.sh cancel platform`, while the old database is in place |
 | Rows are gone, and no old folder is left | `scripts/accept-database.sh lost platform`, then `scripts/after-restore.sh --since ...` as it says |
+
+While an upgrade is announced, `scripts/after-restore.sh` does nothing and says so. The alarm `RecoveryNotFinished` can come meanwhile.
 
 Every step is in the audit log with your reason. The backups from before belong to the old database, and stay restorable for their time.
 
@@ -441,6 +483,8 @@ scripts/test-recovery.sh platform node   # only these parts
 ```
 
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+
+`scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
 Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
 
