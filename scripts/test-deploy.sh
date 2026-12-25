@@ -222,7 +222,8 @@ images_and_releases() {
       } | server docker build -q --label "org.opencontainers.image.version=$version" -t "resellermail/$image:$version" - \
         >"$folder/log/build" 2>&1 || { cat "$folder/log/build"; fail "$image cannot be built"; }
     done
-    # Something in the files changes as well.
+    # Something in the files changes as well, and the mail server needs its settings again.
+    [[ "$version" == 0.90.0 ]] || sed -i "s/^mail_setup=.*/mail_setup=9${version##*.}/" "$source/scripts/dev-up.sh"
     [[ "$version" == 0.90.0 ]] || { echo "# $version" >> "$source/infrastructure/monitoring/prometheus.yml" && "${git[@]}" commit -qam "$version"; }
     on_server --wdns="$source" "${clean[@]}" HOME=/root "${others[@]}" bash -ec "
       [[ ! -e images.lock ]] || rm images.lock
@@ -374,8 +375,10 @@ is_version() { # version when
   [[ "$now $runs" == "$1 $1" ]] || fail "$2: this is version $now, and $runs runs, not $1"
 }
 part_upgrade() {
-  local holder version moment
+  local holder version moment key
   is_version 0.90.0 "before"
+  key="$(server sed -n 's/^STALWART_API_KEY=//p' .env)"
+  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == "$(sed -n 's/^mail_setup=//p' "$folder/server/opt/scripts/dev-up.sh")" ]] || fail "The mail server does not have the settings of this version"
   check note
   ! deploy upgrade 0.90.0 >"$folder/log/upgrade" 2>&1 || fail "An upgrade to the same version"
   # One at a time.
@@ -405,7 +408,10 @@ part_upgrade() {
   is_version 0.90.1 "after the upgrade"
   all_well
   check same
-  ok "upgrade to 0.90.1: killed twice, started again, all data there"
+  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == 91 ]] || fail "The mail server did not get the settings of the new version"
+  [[ "$(server sed -n 's/^STALWART_API_KEY=//p' .env)" != "$key" ]] || fail "The mail server was not set up again"
+  check mail
+  ok "upgrade to 0.90.1: killed twice, started again, all data there, the mail server set up again"
 
   # As if 0.90.1 had added a migration: the program before would refuse this database.
   sql "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, 'test', true, '', 1)"
