@@ -27,8 +27,10 @@ export function signsInWords(signs: Signs): string[] {
   const {
     hours_at_limit: hours, hourly_limit: limit, refused_recipients: refused, refused_percent: percent,
     networks_in_an_hour: networks, recipients_in_a_day: day, recipients_elsewhere_in_a_day: elsewhere, complaints,
+    stolen_mailboxes: stolen, mailboxes: all, within_hours: within,
   } = signs;
   return [
+    stolen && `${some(stolen, "mailbox", "mailboxes")} of ${number(all ?? 0)} looked stolen and were blocked automatically within ${some(within ?? 0, "hour", "hours")}.`,
     hours && `It reached the limit of ${number(limit ?? 0)} recipients an hour in ${some(hours, "hour", "hours")} of a day.`,
     refused && `${some(refused, "recipient was", "recipients were")} refused within six hours${percent === undefined ? "" : `, ${number(percent)}% of all`}. Bought or guessed addresses look like that.`,
     networks && `Mail programs signed in from ${some(networks, "network", "different networks")} within one hour.`,
@@ -39,7 +41,8 @@ export function signsInWords(signs: Signs): string[] {
 
 /** The first sign, for a list. */
 export const mainSign = ({ signs, kind }: Pick<AbuseCase, "signs" | "kind">) =>
-  signs.hours_at_limit ? "Sending limit reached"
+  signs.stolen_mailboxes ? "Several stolen mailboxes"
+  : signs.hours_at_limit ? "Sending limit reached"
   : signs.refused_recipients ? "Many refused recipients"
   : signs.networks_in_an_hour ? "Sign-ins from many networks"
   : signs.complaints ? some(signs.complaints, "complaint", "complaints")

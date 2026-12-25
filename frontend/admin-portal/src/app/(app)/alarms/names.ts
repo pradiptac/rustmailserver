@@ -18,6 +18,7 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
   }],
   ["Abuse", {
     AddressOnBlocklist: "Mail server on a blocklist",
+    CustomerBlocked: "Customers stopped from sending",
     MailboxBlocked: "Mailboxes stopped from sending",
     ComplaintAboutMail: "Complaints about our mail",
     MailEventsMissing: "No reports from a mail server",

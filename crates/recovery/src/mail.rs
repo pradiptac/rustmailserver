@@ -697,7 +697,8 @@ impl Work<'_> {
     ) -> Result<(), RecoveryError> {
         let wanted = sqlx::query!(
             r#"SELECT m.id, m.local_part, v.access AS "access!", v.state AS "state!",
-                   m.sending_blocked_at IS NOT NULL AS "no_sending!",
+                   (m.sending_blocked_at IS NOT NULL OR v.customer_sending_blocked_at IS NOT NULL)
+                       AS "no_sending!",
                    m.revoke_requested_at IS NOT NULL AS "revoke!",
                    m.cancel_mail_requested_at IS NOT NULL AS "cancel!", v.aliases AS "aliases!"
                FROM mail.mailboxes m JOIN mail.mailbox_details v ON v.id = m.id
@@ -889,8 +890,8 @@ impl Work<'_> {
             };
             let wanted = sqlx::query!(
                 r#"SELECT f.local_part, f.destinations, f.status = 'active'
-                       AND mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false,
-                                               true) <> 'refused' AS "wanted!"
+                       AND mail.customer_forwards(c.status, c.suspension_reason,
+                                                  c.sending_blocked_at) AS "wanted!"
                    FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id
                    WHERE f.id = $1 AND f.domain_id = $2"#,
                 owner_ref,
@@ -1097,6 +1098,7 @@ pub(crate) async fn keep_blocks_of_sending(
         r#"SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS "address!",
                d.sending_since IS NOT NULL AS "ready!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+           JOIN customer.customers c ON c.id = m.customer_id AND c.sending_blocked_at IS NULL
            WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)
              AND m.allow_sending AND m.sending_blocked_at IS NULL
            ORDER BY m.id"#,

@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                    c.suspension_reason, c.created_at,\n                    (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n             FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n             WHERE ($1::text IS NULL OR c.status = $1)\n               AND ($2::text IS NULL OR strpos(lower(c.name), lower($2)) > 0)\n               AND ($3::uuid IS NULL OR c.id < $3)\n             ORDER BY c.id DESC LIMIT $4",
+  "query": "\n        WITH resellers AS MATERIALIZED (\n            SELECT r.id FROM reseller.resellers r\n            WHERE ($1 OR r.id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                  WHERE ancestor_id = $2))\n              AND ($3::uuid IS NULL OR r.id = $3)\n        )\n        SELECT c.id AS \"id!\", c.reseller_id, c.name AS \"name!\", c.contact_email, c.contact_phone,\n               c.status AS \"status!\", c.suspension_reason, c.sending_blocked_at, c.created_at AS \"created_at!\",\n               (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n        FROM resellers t CROSS JOIN LATERAL (\n            SELECT * FROM customer.customers c\n            WHERE c.reseller_id = t.id\n              AND ($4::text IS NULL OR c.status = $4)\n              AND ($5::text IS NULL OR strpos(lower(c.name), lower($5)) > 0)\n              AND ($6::uuid IS NULL OR c.id < $6)\n            ORDER BY c.id DESC LIMIT $7) c\n        LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $8\n        ORDER BY c.id DESC LIMIT $7\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "name",
+        "name": "name!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "status",
+        "name": "status!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +82,18 @@
       },
       {
         "ordinal": 7,
-        "name": "created_at",
+        "name": "sending_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "sending_blocked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -92,19 +103,19 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "reseller_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "plan_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "subscription_state?",
         "type_info": "Text",
         "origin": {
@@ -117,6 +128,9 @@
     ],
     "parameters": {
       "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
         "Text",
         "Text",
         "Uuid",
@@ -132,11 +146,12 @@
       true,
       false,
       true,
+      true,
       false,
       null,
       null,
       false
     ]
   },
-  "hash": "51c653639aabbc2b60b4b80c455d7b58ba7dd1690ed3de341bf9ccbc3df9d740"
+  "hash": "337944e673385f6792748b144f6e3ba11cff47a0975d5afdbafd50477d73b1bc"
 }

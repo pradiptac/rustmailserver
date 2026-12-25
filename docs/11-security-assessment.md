@@ -37,7 +37,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | API key leaks | Limited permissions, never money, users or keys; expiry, networks, email to the owner, revocation at once | Done |
 | Notification lost during an outage of Razorpay | Open links are asked for; what was given up can be sent again from Razorpay's dashboard | Done against a simulated Razorpay |
 | Fault in calculation goes unnoticed | Balances are compared with the ledger; the readiness check reports a difference | Done; alert in 9 |
-| Outbound spam from one customer hurts everyone | 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, enforced by the mail server; no sending before SPF and DKIM were right; suspension for abuse stops mail in both directions | Done; signals planned, 9 |
+| Outbound spam from one customer hurts everyone | A mailbox that looks stolen is stopped, and all of a customer if several do; 100 recipients an hour and 500 a day per mailbox, 1,000 an hour per domain, enforced by the mail server; no sending before SPF and DKIM were right; suspension for abuse stops mail in both directions | Done |
 | One customer keeps the mail server busy so that others wait | Changes limited per user, repeated suspensions do nothing, blocking has its own loop, all others take turns | Done |
 | Forwarding addresses pass spam on or are used to send in bulk | Five destinations, 20 addresses per domain, no chains inside a customer, also not through `name+anything`. Forwarded mail is not covered by the sending limits, and loops through other servers end only by hop counts | Partly; 9 |
 | Credential stuffing | Delay per account, limit per address, MFA | Done |

@@ -19,6 +19,15 @@ groups:
           summary: "Mailboxes that were stopped from sending within the last hour: {{ $value }}."
           action: "Open the cases. One mailbox is nearly always a stolen password. Many of one customer or reseller need a call."
 
+      # Until somebody of the platform decides, because nobody else can.
+      - alert: CustomerBlocked
+        expr: max(resellermail_abuse_customers_blocked) > 0
+        labels:
+          severity: urgent
+        annotations:
+          summary: "Customers of which no mailbox may send, because several look stolen: {{ $value }}."
+          action: "Open the cases about whole customers and call them. Allow sending again when the reason is found and the stolen mailboxes have new passwords."
+
       - alert: ComplaintAboutMail
         expr: max(resellermail_abuse_complaints) > 0
         labels:

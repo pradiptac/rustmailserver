@@ -15,7 +15,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
 import { BlockSending } from "../abuse/block";
-import { SendingBlocked, Sent } from "../abuse/sending";
+import { CustomerSendingBlocked, SendingBlocked, Sent } from "../abuse/sending";
 import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
 import { CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
@@ -73,6 +73,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       </DetailHeader>
 
       {box.moving && <MovingNote mailbox suspend={manage} />}
+      {!deleted && <CustomerSendingBlocked since={box.customer_sending_blocked_at} />}
       {!deleted && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
       <Situation box={box} />
       {!deleted && box.password_lost_at && (
@@ -179,7 +180,7 @@ function Situation({ box }: { box: Mailbox }) {
       </>,
     );
   }
-  if (box.access === "no_sending" && box.allowed.sending && !box.sending_block) {
+  if (box.access === "no_sending" && box.allowed.sending && !box.sending_block && !box.customer_sending_blocked_at) {
     return note(
       "alert-warning",
       <>

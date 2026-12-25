@@ -19,6 +19,8 @@ import { ForwarderList } from "../mail/forwarder-list";
 import { MailboxList } from "../mail/mailbox-list";
 import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
+import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
+import { CustomerSendingBlocked } from "../abuse/sending";
 import { StaffList } from "./staff";
 import { CloseTenant, EditTenant, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
@@ -28,7 +30,7 @@ export function CustomerDetails({ id }: { id: string }) {
   const me = useMe();
   const links = useLinks();
   const customer = useApi("/api/v1/customers/{id}", { path: { id } });
-  const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | null>(null);
+  const [open, setOpen] = useState<"edit" | "move" | "suspend" | "restore" | "close" | "block" | "allow" | null>(null);
   const dialog = { close: () => setOpen(null), done: customer.reload };
   const back = links.customers ? { href: links.customers, label: "Customers" } : undefined;
   const manage = may(me, "customers:manage");
@@ -42,6 +44,11 @@ export function CustomerDetails({ id }: { id: string }) {
   return (
     <>
       <DetailHeader name={data.name} back={back}>
+        {me.tenant.kind === "platform" && may(me, "abuse:manage") && data.status !== "closed" && (
+          <button type="button" className="btn btn-sm" onClick={() => setOpen(data.sending_blocked_at ? "allow" : "block")}>
+            {data.sending_blocked_at ? "Allow sending" : "Block sending"}
+          </button>
+        )}
         {manage && (
           <>
             <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
@@ -56,6 +63,7 @@ export function CustomerDetails({ id }: { id: string }) {
         )}
       </DetailHeader>
       <Loaded from={customer}>{() => null}</Loaded>
+      {data.status !== "closed" && <CustomerSendingBlocked since={data.sending_blocked_at} />}
       <Tabs label={data.name} tabs={[
         {
           id: "overview",
@@ -116,6 +124,8 @@ export function CustomerDetails({ id }: { id: string }) {
       {open === "move" && <MoveCustomer customer={data} {...dialog} />}
       {open === "suspend" && <SuspendTenant of={of} {...dialog} />}
       {open === "restore" && <RestoreTenant of={of} {...dialog} />}
+      {open === "block" && <BlockCustomerSending customer={data} {...dialog} />}
+      {open === "allow" && <AllowCustomerSending customer={data} {...dialog} />}
       {open === "close" && <CloseTenant of={of} {...dialog} />}
     </>
   );

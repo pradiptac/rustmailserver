@@ -1007,8 +1007,8 @@ impl Worker {
                LEFT JOIN customer.customers c ON c.id = f.customer_id
                WHERE i.move_id = $1
                  AND ($3::boolean IS NULL OR $3 = NOT coalesce(b.status = 'active', f.status = 'active'
-                      AND mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
-                          <> 'refused', false))
+                      AND mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at),
+                      false))
                ORDER BY 6, i.item_id"#,
             claimed.id,
             since,

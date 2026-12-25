@@ -613,6 +613,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/{id}/sending-block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop everything that leaves a customer. Only for the platform.
+         * @description None of its mailboxes can send, and its forwarding addresses do not pass mail on. Mail
+         *     still arrives, and people can sign in. It also happens automatically when several of
+         *     its mailboxes look stolen. The administrators of the customer and of its reseller get
+         *     an email.
+         */
+        post: operations["post_customers_id_sending_block"];
+        /**
+         * Allow a customer to send again and close the case. Only for the platform.
+         * @description Mailboxes with a block of their own stay blocked.
+         */
+        delete: operations["delete_customers_id_sending_block"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customers/{id}/suspend": {
         parameters: {
             query?: never;
@@ -2706,7 +2733,8 @@ export interface components {
              * @description Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,
              *     `refused_recipients`, `refused_percent`, `networks_in_an_hour`,
              *     `recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if
-             *     somebody blocked the mailbox without any.
+             *     somebody blocked the mailbox without any. Of a customer as a whole:
+             *     `stolen_mailboxes`, `mailboxes`, `within_hours`.
              */
             signs: {
                 [key: string]: number;
@@ -3007,6 +3035,12 @@ export interface components {
                  */
                 reseller?: string | null;
                 reseller_name?: string | null;
+                /**
+                 * Format: date-time
+                 * @description None of its mailboxes can send and it forwards nothing, because several of its
+                 *     mailboxes look stolen. Only the platform ends it.
+                 */
+                sending_blocked_at?: string | null;
                 status: components["schemas"]["TenantStatus"];
                 subscription_state?: components["schemas"]["SubscriptionState"] | null;
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -3089,6 +3123,12 @@ export interface components {
                 /** Format: uuid */
                 customer: string;
                 customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description It passes nothing on, because several mailboxes of the customer look stolen. Only the
+                 *     platform ends it.
+                 */
+                customer_sending_blocked_at?: string | null;
                 destinations: string[];
                 /** Format: uuid */
                 domain: string;
@@ -3150,6 +3190,12 @@ export interface components {
                 /** Format: uuid */
                 customer: string;
                 customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description None of the customer's mailboxes can send, because several look stolen. Only the
+                 *     platform ends it.
+                 */
+                customer_sending_blocked_at?: string | null;
                 display_name?: string | null;
                 /** Format: uuid */
                 domain: string;
@@ -4077,6 +4123,10 @@ export interface components {
         };
         /** @enum {string} */
         BillingState: "exempt" | "paid" | "unpaid" | "none";
+        BlockCustomerSending: {
+            /** @description For the history of the case, 1 to 2000 characters. The customer does not see it. */
+            reason: string;
+        };
         /** @description An answer that is true now, or was until `ended_at`. */
         BlocklistEntry: {
             address: string;
@@ -4464,6 +4514,12 @@ export interface components {
              */
             reseller?: string | null;
             reseller_name?: string | null;
+            /**
+             * Format: date-time
+             * @description None of its mailboxes can send and it forwards nothing, because several of its
+             *     mailboxes look stolen. Only the platform ends it.
+             */
+            sending_blocked_at?: string | null;
             status: components["schemas"]["TenantStatus"];
             subscription_state?: components["schemas"]["SubscriptionState"] | null;
             suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -4833,6 +4889,12 @@ export interface components {
             /** Format: uuid */
             customer: string;
             customer_name: string;
+            /**
+             * Format: date-time
+             * @description It passes nothing on, because several mailboxes of the customer look stolen. Only the
+             *     platform ends it.
+             */
+            customer_sending_blocked_at?: string | null;
             destinations: string[];
             /** Format: uuid */
             domain: string;
@@ -4954,7 +5016,8 @@ export interface components {
                  * @description Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,
                  *     `refused_recipients`, `refused_percent`, `networks_in_an_hour`,
                  *     `recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if
-                 *     somebody blocked the mailbox without any.
+                 *     somebody blocked the mailbox without any. Of a customer as a whole:
+                 *     `stolen_mailboxes`, `mailboxes`, `within_hours`.
                  */
                 signs: {
                     [key: string]: number;
@@ -5170,6 +5233,12 @@ export interface components {
                  */
                 reseller?: string | null;
                 reseller_name?: string | null;
+                /**
+                 * Format: date-time
+                 * @description None of its mailboxes can send and it forwards nothing, because several of its
+                 *     mailboxes look stolen. Only the platform ends it.
+                 */
+                sending_blocked_at?: string | null;
                 status: components["schemas"]["TenantStatus"];
                 subscription_state?: components["schemas"]["SubscriptionState"] | null;
                 suspension_reason?: components["schemas"]["SuspensionReason"] | null;
@@ -5349,6 +5418,12 @@ export interface components {
                 /** Format: uuid */
                 customer: string;
                 customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description It passes nothing on, because several mailboxes of the customer look stolen. Only the
+                 *     platform ends it.
+                 */
+                customer_sending_blocked_at?: string | null;
                 destinations: string[];
                 /** Format: uuid */
                 domain: string;
@@ -5398,6 +5473,12 @@ export interface components {
                 /** Format: uuid */
                 customer: string;
                 customer_name: string;
+                /**
+                 * Format: date-time
+                 * @description None of the customer's mailboxes can send, because several look stolen. Only the
+                 *     platform ends it.
+                 */
+                customer_sending_blocked_at?: string | null;
                 display_name?: string | null;
                 /** Format: uuid */
                 domain: string;
@@ -6051,6 +6132,12 @@ export interface components {
             /** Format: uuid */
             customer: string;
             customer_name: string;
+            /**
+             * Format: date-time
+             * @description None of the customer's mailboxes can send, because several look stolen. Only the
+             *     platform ends it.
+             */
+            customer_sending_blocked_at?: string | null;
             display_name?: string | null;
             /** Format: uuid */
             domain: string;
@@ -7742,6 +7829,7 @@ export type BackupResult = components['schemas']['BackupResult'];
 export type BackupServer = components['schemas']['BackupServer'];
 export type BeginMfaSetup = components['schemas']['BeginMfaSetup'];
 export type BillingState = components['schemas']['BillingState'];
+export type BlockCustomerSending = components['schemas']['BlockCustomerSending'];
 export type BlocklistEntry = components['schemas']['BlocklistEntry'];
 export type BlocklistState = components['schemas']['BlocklistState'];
 export type BlockSending = components['schemas']['BlockSending'];
@@ -9801,6 +9889,117 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_customers_id_sending_block: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlockCustomerSending"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AbuseCaseDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_customers_id_sending_block: {
+        parameters: {
+            query?: {
+                /** @description For the history of the case, up to 2000 characters. */
+                reason?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

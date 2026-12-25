@@ -22,6 +22,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get, change))
         .routes(routes!(close))
         .routes(routes!(block, lift))
+        .routes(routes!(block_customer, lift_customer))
         .routes(routes!(sending))
         .routes(routes!(dmarc))
         .routes(routes!(blocklists))
@@ -214,6 +215,63 @@ pub async fn lift(
     state
         .abuse
         .lift(&actor, id, params.reason.as_deref(), &client)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BlockCustomerSending {
+    /// For the history of the case, 1 to 2000 characters. The customer does not see it.
+    reason: String,
+}
+
+/// Stop everything that leaves a customer. Only for the platform.
+///
+/// None of its mailboxes can send, and its forwarding addresses do not pass mail on. Mail
+/// still arrives, and people can sign in. It also happens automatically when several of
+/// its mailboxes look stolen. The administrators of the customer and of its reseller get
+/// an email.
+#[utoipa::path(post, path = "/api/v1/customers/{id}/sending-block", tag = "abuse",
+    params(("id" = Uuid, Path)), request_body = BlockCustomerSending,
+    security(("access_token" = [])),
+    responses((status = 200, body = ApiResponse<CaseDetail>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn block_customer(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<BlockCustomerSending>,
+) -> Result<ApiResponse<CaseDetail>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::ABUSE, &who).await?;
+    let data = state
+        .abuse
+        .block_customer(&actor, id, &body.reason, &client)
+        .await?;
+    Ok(ApiResponse { data })
+}
+
+/// Allow a customer to send again and close the case. Only for the platform.
+///
+/// Mailboxes with a block of their own stay blocked.
+#[utoipa::path(delete, path = "/api/v1/customers/{id}/sending-block", tag = "abuse",
+    params(("id" = Uuid, Path), LiftParams), security(("access_token" = [])),
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError),
+              (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn lift_customer(
+    State(state): State<AppState>,
+    SignedIn(actor): SignedIn,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Params(params): Params<LiftParams>,
+) -> Result<StatusCode> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::ABUSE, &who).await?;
+    state
+        .abuse
+        .lift_customer(&actor, id, params.reason.as_deref(), &client)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

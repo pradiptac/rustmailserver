@@ -160,6 +160,7 @@ A destination cannot be a forwarding address of the same customer, so that mail 
 | `PATCH /abuse-cases/{id}` | Adds a note, or keeps the decision for the platform (only the platform) |
 | `POST /abuse-cases/{id}/close` | What was counted until now opens no new case. `409` while the mailbox is blocked |
 | `POST /mailboxes/{id}/sending-block` | Stops sending. Mail still arrives and can be read, app passwords end, waiting mail is cancelled. Administrators of the customer and the reseller get an email |
+| `POST /customers/{id}/sending-block`, `DELETE` | Only the platform. Stops all mailboxes and forwarding addresses of a customer, or ends that. It also happens automatically. Customers, mailboxes and forwarding addresses show since when |
 | `DELETE /mailboxes/{id}/sending-block` | `409` until the mailbox has a new password. Who may do it is in [07](07-authorization.md#mailboxes) |
 | `GET /mailboxes/{id}/sending` | The last 24 hours and 30 days, also for the customer |
 | `GET /domains/{id}/dmarc` | Reports of other providers, 90 days. Anybody can send such a report |

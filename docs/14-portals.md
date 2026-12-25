@@ -71,7 +71,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **A domain without a place** on a mail server is "being prepared" in every portal. Only the admin portal says why, and names servers at all.
 - **Monitoring:** what is out of order comes first, then mail, servers and portals over 24 hours, 7 or 30 days. Without Prometheus the page says how to switch it on.
 - **Alarms:** urgent before important, each with what to do first. A new alarm rule needs a name in `alarms/names.ts`; the test compares them.
-- **Abuse:** cases with their history, "Block sending" and "Allow sending again". Resellers have the same page for their own customers. What the platform blocks, only the platform ends, until it chooses "Let the reseller decide".
+- **Abuse:** cases with their history, "Block sending" and "Allow sending again". Resellers have the same page for their own customers. What the platform blocks, only the platform ends, until it chooses "Let the reseller decide". A whole customer is blocked and allowed again only by the platform, on the page of the customer or in the case; all three portals show it and say what to do.
 - **Usage:** days or months for each reseller or customer, also as CSV. What was not counted is a gap or "Not counted", never 0.
 - **Backups:** problems first. The limits in `backups/states.ts` are those of the alarm rules. There is no button to restore, only the commands. While a restore is not finished, every page of the admin portal says so.
 - **Mail queue:** every look at it is written to the audit log, so the page does not refresh itself.

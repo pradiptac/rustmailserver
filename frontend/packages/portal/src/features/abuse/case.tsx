@@ -16,7 +16,7 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
 import { TENANT_STATUS } from "../tenants/labels";
-import { AllowSending, BlockSending } from "./block";
+import { AllowCustomerSending, AllowSending, BlockSending } from "./block";
 import { blockedAbove, eventText, everyHour, KIND, SEVERITY, signsInWords, STATE } from "./words";
 
 /** One case: why it is there, what happened, and what to do now. */
@@ -54,8 +54,9 @@ function Details({ of, back, changed, reload }: {
   const platform = me.tenant.kind === "platform";
   const manage = may(me, "abuse:manage");
   const above = !platform && (of.platform_only || blockedAbove(of.history));
-  const blocked = of.state === "blocked" && box !== null;
-  const allow = blocked && !above && box.password_changed;
+  // A case without a mailbox is about the whole customer.
+  const blocked = of.state === "blocked" && (box !== null || !mailbox);
+  const allow = blocked && !above && (mailbox ? box?.password_changed : platform);
   const button = (what: Exclude<Open, null>, label: string, look = "") => (
     <button type="button" className={`btn btn-sm ${look}`} onClick={() => setOpen(what)}>{label}</button>
   );
@@ -74,7 +75,7 @@ function Details({ of, back, changed, reload }: {
         {manage && (
           <>
             {allow && button("allow", "Allow sending", "btn-primary")}
-            {platform && customer.reseller && of.kind === "sending" && of.state !== "closed" &&
+            {platform && mailbox && customer.reseller && of.kind === "sending" && of.state !== "closed" &&
               button("decide", of.platform_only ? "Let the reseller decide" : "Only the platform decides")}
             {of.state !== "closed" && box && !box.sending_blocked_at && button("block", "Block sending", "btn-outline btn-error")}
             {of.state !== "closed" && !blocked && button("close", "Close case")}
@@ -82,14 +83,14 @@ function Details({ of, back, changed, reload }: {
         )}
       </DetailHeader>
 
-      <Now of={of} above={above} manage={manage} />
+      <Now of={of} above={above} manage={manage} platform={platform} />
 
       <Card title="What was noticed">
         <div className="space-y-5">
           {signs.length > 0 ? (
             <ul className="list-disc space-y-1 pl-5">{signs.map((sign) => <li key={sign}>{sign}</li>)}</ul>
           ) : (
-            <p>Nothing by the figures. A person blocked the mailbox and wrote the reason below.</p>
+            <p>Nothing by the figures. A person blocked {mailbox ? "the mailbox" : "the customer"} and wrote the reason below.</p>
           )}
           <Facts items={[
             ["Mailbox", !mailbox ? "All of the customer" : mailbox.deleted ? `${mailbox.address} (destroyed)` : <LinkTo key="box" to="mailbox" id={mailbox.id}>{mailbox.address}</LinkTo>],
@@ -116,6 +117,7 @@ function Details({ of, back, changed, reload }: {
         }} />
       )}
       {box && open === "allow" && <AllowSending box={box} close={close} done={reload} />}
+      {!mailbox && open === "allow" && <AllowCustomerSending customer={customer} close={close} done={reload} />}
       {open === "close" && <CloseCase of={of} close={close} changed={changed} />}
       {open === "decide" && <Decide of={of} close={close} changed={changed} />}
     </>
@@ -123,7 +125,7 @@ function Details({ of, back, changed, reload }: {
 }
 
 /** What has to happen next, and by whom. */
-function Now({ of, above, manage }: { of: AbuseCaseDetail; above: boolean; manage: boolean }) {
+function Now({ of, above, manage, platform }: { of: AbuseCaseDetail; above: boolean; manage: boolean; platform: boolean }) {
   const { mailbox } = of;
   const note = (tone: string, children: ReactNode) => <div className={`alert alert-soft ${tone} block max-w-none space-y-2`}>{children}</div>;
   if (of.state === "closed") return null;
@@ -136,6 +138,16 @@ function Now({ of, above, manage }: { of: AbuseCaseDetail; above: boolean; manag
       <p>
         Nothing is blocked yet. Ask the customer whether this mail is theirs. If it is not, or if you cannot reach anybody,{" "}
         {mailbox ? "block sending" : "suspend the customer or block single mailboxes"}. If all is well, close the case.
+      </p>,
+    );
+  }
+  if (!mailbox) {
+    return note(
+      "alert-error",
+      <p>
+        No mailbox of this customer can send, and its forwarding addresses pass nothing on. Help the customer to set new passwords and to find
+        out how somebody got the old ones.{" "}
+        {platform ? "Then allow sending again." : "Then contact the platform, see “Support”: only the platform can allow sending again."}
       </p>,
     );
   }

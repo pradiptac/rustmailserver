@@ -101,6 +101,16 @@ pub fn judge(
     }
 }
 
+/// How many mailboxes of a customer have to look stolen before all of it is stopped.
+/// Three of five are a break-in at the customer; three of five hundred are three people.
+pub fn needed(mailboxes: i64, limits: &AbuseSettings) -> i64 {
+    let share = (mailboxes * i64::from(limits.customer_percent) + 99) / 100;
+    share.clamp(
+        i64::from(limits.customer_mailboxes),
+        i64::from(limits.customer_mailboxes_most),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +204,22 @@ mod tests {
         assert!(only_a_case(&[], 9));
         // On holiday: the hotel, the phone and home.
         assert_eq!(judged(&[hour(0, 60, 60)], 3), Judgement::Nothing);
+    }
+
+    #[test]
+    fn a_large_customer_needs_more_stolen_mailboxes() {
+        let limits = AbuseSettings::default();
+        for (mailboxes, wanted) in [
+            (0, 3),
+            (5, 3),
+            (30, 3),
+            (31, 4),
+            (100, 10),
+            (500, 20),
+            (100_000, 20),
+        ] {
+            assert_eq!(needed(mailboxes, &limits), wanted, "{mailboxes}");
+        }
     }
 
     #[test]

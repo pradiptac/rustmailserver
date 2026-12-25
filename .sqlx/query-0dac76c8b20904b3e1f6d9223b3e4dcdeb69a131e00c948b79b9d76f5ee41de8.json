@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE abuse.cases SET state = 'closed', closed_at = now(), updated_at = now()\n         WHERE customer_id = $1 AND mailbox_id IS NULL AND kind = 'sending' AND state <> 'closed'\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0dac76c8b20904b3e1f6d9223b3e4dcdeb69a131e00c948b79b9d76f5ee41de8"
+}

@@ -816,8 +816,8 @@ impl Worker {
                     r#"
                     SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS "address!",
                         d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
-                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)
-                            = 'refused' AS "refused!",
+                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at)
+                            AS "refused!",
                         d.engine_id AS "domain_engine_id?", f.engine_id, f.on_server, f.revision,
                         f.failures, $3::boolean AS "unconfirmed!", f.next_run_at, f.leased_until AS "leased_until!"
                     FROM mail.mail_forwarders f

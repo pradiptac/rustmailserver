@@ -278,6 +278,45 @@ def main(customer):
     time.sleep(125)
     expect("access afterwards", call("GET", f"/mailboxes/{ids[anna]}")["access"], "full")
     ok("open again only after a new password and a decision, and it stays open")
+    whole_customer(customer, domain, ids[friend])
+
+
+def whole_customer(customer, domain, friend):
+    """A third stolen mailbox of five stops all of them, and only the platform ends that."""
+    cora, dina, busy = f"cora@{domain}", f"dina@{domain}", f"busy@{domain}"
+    third = make_mailbox(cora)
+    make_mailbox(dina)
+    body = {"address": f"pass-on@{domain}", "destinations": [f"away@f{RUN}.example"]}
+    forwarder = call("POST", "/forwarders", body, 202)["id"]
+    until("forwarder", lambda: call("GET", f"/forwarders/{forwarder}")["pending"] is False)
+    compose("stop", "notification-worker")
+    refuse(100)
+    try:
+        spam(cora, cora, 40, f"spam {RUN}")
+        blocked(third)
+        stopped = lambda: call("GET", f"/customers/{customer}")["sending_blocked_at"]
+        until("block of the customer", stopped, SOON)
+        settled(friend)
+        until("forwarder", lambda: call("GET", f"/forwarders/{forwarder}")["pending"] is False)
+    finally:
+        refuse(0)
+        compose("start", "notification-worker")
+    for address in (busy, dina):
+        expect(f"sending as {address}", send(address, f"x@{OUTSIDE}", "no"), False)
+    from_outside("stranger@stranger.example", dina,
+                 f"From: stranger@stranger.example\nTo: {dina}\nSubject: still arrives\n"
+                 f"Date: {email.utils.formatdate()}\nMessage-ID: <{uuid.uuid4()}@stranger.example>\n\nHello\n")
+    arrives(dina, "still arrives")
+    try:
+        from_outside("stranger@stranger.example", f"pass-on@{domain}", "From: stranger@stranger.example\n\nHello\n")
+        sys.exit("FAIL  the forwarding address still takes mail")
+    except smtplib.SMTPRecipientsRefused:
+        pass
+    call("DELETE", f"/customers/{customer}/sending-block", status=204)
+    settled(friend)
+    until("mail of the busy mailbox", lambda: send(busy, f"x@{OUTSIDE}", f"after all {RUN}"), 60)
+    expect("sending of the third thief", send(cora, f"x@{OUTSIDE}", "no"), False)
+    ok("three stolen mailboxes stop the whole customer until the platform allows it again")
 
 
 def events_are_checked(mailbox, address):

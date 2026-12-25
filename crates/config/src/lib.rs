@@ -1021,6 +1021,10 @@ mod tests {
             ("RM__ABUSE__HOURLY_RECIPIENTS", "0"),
             ("RM__ABUSE__REFUSED_PERCENT", "100"),
             ("RM__ABUSE__BLOCKLISTS", "http://bl.example"),
+            ("RM__ABUSE__CUSTOMER_MAILBOXES", "2"),
+            ("RM__ABUSE__CUSTOMER_MAILBOXES", "21"),
+            ("RM__ABUSE__CUSTOMER_PERCENT", "0"),
+            ("RM__ABUSE__CUSTOMER_HOURS", "169"),
         ] {
             assert!(abuse(name, value).is_err(), "{name}");
         }

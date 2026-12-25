@@ -15,6 +15,7 @@ import { LinkTo } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { CustomerSendingBlocked } from "../abuse/sending";
 import { NoDomain } from "./mailbox-list";
 import { AddressField, Webmail, addressesIn, typedAddress, useActiveDomains, useIsCustomer, type Within } from "./parts";
 
@@ -53,6 +54,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
         )
       }
     >
+      {!section && own && <CustomerSendingBlocked since={list.rows.find((row) => row.customer_sending_blocked_at)?.customer_sending_blocked_at} />}
       <FilterBar>
         <SearchFilter filters={filters} name={name} label="Search addresses" />
       </FilterBar>

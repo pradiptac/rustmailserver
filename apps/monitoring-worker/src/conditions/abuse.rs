@@ -15,6 +15,13 @@ static BLOCKS: LazyLock<Gauges> = LazyLock::new(|| {
         &[],
     )
 });
+static CUSTOMERS: LazyLock<Gauges> = LazyLock::new(|| {
+    Gauges::new(
+        "resellermail_abuse_customers_blocked",
+        "Customers of which nothing may leave, because several mailboxes look stolen",
+        &[],
+    )
+});
 static CASES: LazyLock<Gauges> = LazyLock::new(|| {
     Gauges::new(
         "resellermail_abuse_cases",
@@ -72,6 +79,12 @@ impl Conditions for Abuse {
         )
         .fetch_all(tx.conn())
         .await?;
+        let customers = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM customer.customers
+               WHERE sending_blocked_at IS NOT NULL AND status <> 'closed'"#
+        )
+        .fetch_one(tx.conn())
+        .await?;
         let blocklists = sqlx::query!(
             r#"SELECT n.name, b.list, s.state AS "state!",
                    count(*) FILTER (WHERE b.state = s.state) AS "count!"
@@ -96,6 +109,7 @@ impl Conditions for Abuse {
         .fetch_all(tx.conn())
         .await?;
         BLOCKS.set(&[], recent.blocks as f64);
+        CUSTOMERS.set(&[], customers as f64);
         COMPLAINTS.set(&[], recent.complaints as f64);
         for case in cases {
             CASES.set(&[&case.kind, &case.state], case.count as f64);
@@ -112,7 +126,14 @@ impl Conditions for Abuse {
     }
 
     fn clear(&self) {
-        for gauges in [&BLOCKS, &CASES, &COMPLAINTS, &BLOCKLISTS, &EVENTS_AGE] {
+        for gauges in [
+            &BLOCKS,
+            &CUSTOMERS,
+            &CASES,
+            &COMPLAINTS,
+            &BLOCKLISTS,
+            &EVENTS_AGE,
+        ] {
             gauges.clear();
         }
     }

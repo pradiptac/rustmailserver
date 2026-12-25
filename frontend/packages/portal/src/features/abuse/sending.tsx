@@ -46,6 +46,32 @@ export function SendingBlocked({ box }: { box: Mailbox }) {
   );
 }
 
+/** Wherever mail of a customer is shown of which nothing may leave. */
+export function CustomerSendingBlocked({ since }: { since?: string | null }) {
+  const me = useMe();
+  const links = useLinks();
+  if (!since) return null;
+  const own = me.tenant.kind === "customer";
+  const provider = links.support ? <Link href={links.support} className="link">your provider</Link> : "your provider";
+  return (
+    <div role="group" aria-label="Sending is blocked for all mailboxes" className="alert alert-soft alert-error block space-y-2">
+      <p className="font-semibold">
+        {own ? "None of your mailboxes" : "No mailbox of this customer"} can send mail since {dateTime(since)}, and forwarding addresses pass nothing on.
+      </p>
+      <p>Several mailboxes looked as if somebody else used them. Mail still arrives in all mailboxes, and everybody can sign in and read.</p>
+      <p>
+        {own ? (
+          <>Set new passwords for the mailboxes that were blocked, and find out how somebody got the old ones. Then contact {provider}.</>
+        ) : me.tenant.kind === "platform" && !me.opened ? (
+          <>Find out with the customer how somebody got the passwords. Then allow sending again on the page of the customer or in the case.</>
+        ) : (
+          <>Help the customer to set new passwords and to find the reason. Then contact the platform: only the platform can allow sending again.</>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** How much a mailbox sent, for everybody who may see the mailbox. */
 export function Sent({ box }: { box: Mailbox }) {
   const sending = useApi("/api/v1/mailboxes/{id}/sending", { path: { id: box.id } });

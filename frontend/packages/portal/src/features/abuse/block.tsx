@@ -75,3 +75,49 @@ export function AllowSending({ box, close, done }: { box: Box; close: () => void
     </FormDialog>
   );
 }
+
+type Customer = { id: string; name: string };
+
+/** Stops everything that leaves a customer. Only the platform can. */
+export function BlockCustomerSending({ customer, close, done }: { customer: Customer; close: () => void; done: () => unknown }) {
+  const notify = useNotice();
+  return (
+    <FormDialog title={`Stop all mailboxes of ${customer.name} from sending?`} submit="Block sending" danger close={close} action={async (data) => {
+      await api("post", "/api/v1/customers/{id}/sending-block", { path: { id: customer.id }, body: { reason: text(data, "reason") } });
+      await done();
+      notify(`${customer.name} cannot send any more.`);
+    }}>
+      {(fields) => (
+        <>
+          <p>Do this if somebody has broken in at the customer. What happens:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>None of its mailboxes can send, and its forwarding addresses do not pass mail on: whoever writes to one gets an error.</li>
+            <li>Mail still arrives in the mailboxes, and people can sign in and read.</li>
+            <li>The administrators of the customer and of its reseller get an email that says what to do.</li>
+            <li>Only the platform can allow sending again.</li>
+          </ul>
+          <TextArea label="Reason" name="reason" hint="For the history of the case. The customer does not see it." error={fields.reason} maxLength={2000} required />
+        </>
+      )}
+    </FormDialog>
+  );
+}
+
+export function AllowCustomerSending({ customer, close, done }: { customer: Customer; close: () => void; done: () => unknown }) {
+  const notify = useNotice();
+  return (
+    <FormDialog title={`Allow ${customer.name} to send again?`} submit="Allow sending" close={close} action={async (data) => {
+      await api("delete", "/api/v1/customers/{id}/sending-block", { path: { id: customer.id }, query: { reason: optional(data, "reason") } });
+      await done();
+      notify(`${customer.name} can send again.`);
+    }}>
+      {(fields) => (
+        <>
+          <p>Ask the customer first how somebody got the passwords, and whether that has ended. Otherwise the same happens again.</p>
+          <p>This closes the case. Mailboxes that were blocked themselves stay blocked until each has a new password and is allowed again.</p>
+          <TextArea label="What you found out (optional)" name="reason" hint="For the history of the case. The customer does not see it." error={fields.reason} maxLength={2000} />
+        </>
+      )}
+    </FormDialog>
+  );
+}

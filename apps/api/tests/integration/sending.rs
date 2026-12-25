@@ -897,6 +897,7 @@ async fn abuse_has_figures_for_the_alarms() {
     let text = resellermail_metrics::text();
     for line in [
         "resellermail_abuse_blocks 1",
+        "resellermail_abuse_customers_blocked 0",
         "resellermail_abuse_complaints 0",
         "resellermail_abuse_cases{kind=\"sending\",state=\"blocked\"} 1",
         "resellermail_abuse_cases{kind=\"complaint\",state=\"open\"} 0",
@@ -909,6 +910,149 @@ async fn abuse_has_figures_for_the_alarms() {
         .find_map(|line| line.strip_prefix(&start))
         .unwrap();
     assert!(age.parse::<f64>().unwrap() < 60.0, "{age}");
+}
+
+/// A break-in at a customer: everything that leaves it stops, and only the platform ends that.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn several_stolen_mailboxes_stop_the_whole_customer() {
+    let s = Scene::new().await;
+    for (number, name) in (1001..).zip(["ben", "carl", "dora"]) {
+        s.mailbox(&format!("{name}@example.com"), number).await;
+    }
+    let forwarder = |name: &str| json!({"address": name, "destinations": ["x@elsewhere.test"]});
+    let sales = forwarder("sales@example.com");
+    s.call(&s.owner, "POST", "/forwarders", sales)
+        .await
+        .expect(202);
+    s.w.provision().await;
+    let forwards = |address: &str| {
+        let all = s.w.engine.forwarders.lock().unwrap();
+        all.contains_key(address)
+    };
+    assert!(forwards("sales@example.com"));
+    let access = |name: &str| {
+        let account = s.w.engine.account(&format!("{name}@example.com")).unwrap();
+        account.settings.access
+    };
+    let path = format!("/customers/{}", s.customer);
+    let block = format!("{path}/sending-block");
+
+    // Two mailboxes are two people.
+    s.abuse(ANNA, 100).await;
+    s.abuse("ben@example.com", 200).await;
+    assert_eq!(s.detect().await, 2);
+    assert_eq!(s.detect().await, 0);
+    assert_eq!(access("dora"), AccountAccess::Full);
+    // Somebody who blocks a third one knows what it is about.
+    let boxes = s.read(&s.owner, "/mailboxes").await;
+    let mut boxes = boxes.as_array().unwrap().iter();
+    let carl = boxes.find(|one| one["address"] == "carl@example.com");
+    let by_hand = format!("/mailboxes/{}/sending-block", id_of(carl.unwrap()));
+    let reason = json!({"reason": "Spam"});
+    s.call(&s.platform, "POST", &by_hand, reason.clone())
+        .await
+        .expect(200);
+    s.detect().await;
+    assert_eq!(access("dora"), AccountAccess::Full);
+    s.w.sql(
+        "UPDATE mail.mailboxes SET sending_blocked_at = NULL, sending_block_rank = NULL
+         WHERE local_part = 'carl'",
+    )
+    .await;
+    s.w.deliver().await;
+
+    s.abuse("carl@example.com", 300).await;
+    assert_eq!(s.detect().await, 1);
+    // It still receives, and people can sign in.
+    assert_eq!(access("dora"), AccountAccess::NoSending);
+    assert!(!forwards("sales@example.com"));
+    let emails = s.w.deliver().await;
+    let whole = emails
+        .iter()
+        .filter(|email| email.subject.contains("all mailboxes"));
+    assert_eq!(whole.count(), 2, "customer and reseller");
+    let customer = s.read(&s.seller, &path).await;
+    assert!(customer["sending_blocked_at"].is_string(), "{customer}");
+    let boxes = s.read(&s.owner, "/mailboxes").await;
+    for one in boxes.as_array().unwrap() {
+        assert!(one["customer_sending_blocked_at"].is_string(), "{one}");
+        assert_eq!(one["access"], "no_sending");
+    }
+    let forwarders = s.read(&s.owner, "/forwarders").await;
+    assert!(forwarders[0]["customer_sending_blocked_at"].is_string());
+
+    // What is new begins closed as well.
+    s.mailbox("eva@example.com", 1005).await;
+    assert_eq!(access("eva"), AccountAccess::NoSending);
+    let more = forwarder("more@example.com");
+    s.call(&s.owner, "POST", "/forwarders", more)
+        .await
+        .expect(202);
+    s.w.provision().await;
+    assert!(!forwards("more@example.com"));
+
+    // The reseller sees the case and can end nothing.
+    let cases = s.read(&s.seller, "/abuse-cases?state=blocked").await;
+    let mut cases = cases.as_array().unwrap().iter();
+    let case = cases.find(|case| case["mailbox"].is_null()).unwrap();
+    assert_eq!(case["platform_only"], true);
+    assert_eq!(case["signs"]["stolen_mailboxes"], 3);
+    assert_eq!(case["signs"]["mailboxes"], 4);
+    let at = format!("/abuse-cases/{}", id_of(case));
+    for (method, path, body) in [
+        ("DELETE", &block, Value::Null),
+        ("POST", &block, reason.clone()),
+        ("PATCH", &at, json!({"platform_only": false})),
+    ] {
+        let refused = s.call(&s.seller, method, path, body).await;
+        refused.expect_error(403, "FORBIDDEN");
+    }
+    let close = format!("{at}/close");
+    for token in [&s.seller, &s.platform] {
+        s.call(token, "POST", &close, json!({}))
+            .await
+            .expect_error(409, "CONFLICT");
+    }
+    // Neither suspending and restoring, nor ending the block of a mailbox.
+    let suspend = format!("{path}/suspend");
+    s.call(&s.seller, "POST", &suspend, json!({"reason": "admin"}))
+        .await
+        .expect(200);
+    s.w.provision().await;
+    let restore = format!("{path}/restore");
+    s.call(&s.seller, "POST", &restore, Value::Null)
+        .await
+        .expect(200);
+    s.new_password().await;
+    s.lift(&s.seller).await.expect(204);
+    s.w.provision().await;
+    for name in ["anna", "dora"] {
+        assert_eq!(access(name), AccountAccess::NoSending, "{name}");
+    }
+
+    let end = || s.call(&s.platform, "DELETE", &block, Value::Null);
+    end().await.expect(204);
+    end().await.expect_error(409, "CONFLICT");
+    s.w.provision().await;
+    assert_eq!(access("dora"), AccountAccess::Full);
+    assert_eq!(access("anna"), AccountAccess::Full);
+    // It has a block of its own.
+    assert_eq!(access("ben"), AccountAccess::NoSending);
+    assert!(forwards("sales@example.com") && forwards("more@example.com"));
+    assert_eq!(s.read(&s.seller, &at).await["state"], "closed");
+    // The same three do not count again.
+    s.detect().await;
+    assert_eq!(access("dora"), AccountAccess::Full);
+    for action in ["customer.sending_blocked", "customer.sending_allowed"] {
+        assert!(s.w.audited(action, s.customer).await, "{action}");
+    }
+
+    s.call(&s.platform, "POST", &block, reason)
+        .await
+        .expect(200);
+    s.w.provision().await;
+    assert_eq!(access("dora"), AccountAccess::NoSending);
 }
 
 /// Whoever recorded a signed batch can send it again after the platform has forgotten it.

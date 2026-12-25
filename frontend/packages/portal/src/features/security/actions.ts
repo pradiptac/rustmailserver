@@ -38,6 +38,8 @@ const ACTIONS = {
     "reseller.closed": "Closed a reseller",
     "customer.created": "Created a customer",
     "customer.changed": "Changed a customer",
+    "customer.sending_blocked": "Stopped a customer from sending",
+    "customer.sending_allowed": "Allowed a customer to send again",
     "customer.suspended": "Suspended a customer",
     "customer.restored": "Restored a customer",
     "customer.closed": "Closed a customer",

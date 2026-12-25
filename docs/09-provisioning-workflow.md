@@ -112,7 +112,7 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 |---|---|---|---|---|
 | `refused` | Mailbox deleted; mailbox or customer suspended for `abuse`, also if the customer was closed afterwards | no | no | refused |
 | `blocked` | Mailbox or customer suspended for `billing` or `admin`; subscription blocked or ended; customer closed without a suspension for `abuse` | no | no | stored |
-| `no_sending` | SPF and all DKIM keys of the domain were never right | yes | no | stored |
+| `no_sending` | SPF and all DKIM keys of the domain were never right; mailbox or customer blocked from sending | yes | no | stored |
 | `full` | Otherwise | yes | yes | stored |
 
 - **What the customer switched off** (IMAP, POP3, filters from mail programs, sending) applies besides, and stays when `access` changes. Switching off is urgent, like blocking.

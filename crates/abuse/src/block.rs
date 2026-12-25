@@ -370,3 +370,118 @@ pub(crate) async fn settle(conn: &mut PgConnection, mailbox: Uuid) -> Result<(),
     .await?;
     Ok(())
 }
+
+/// A customer as a whole.
+pub(crate) struct Whole {
+    pub id: Uuid,
+    pub reseller: Option<Uuid>,
+    pub blocked_at: Option<OffsetDateTime>,
+}
+
+/// Finds and locks a customer.
+pub(crate) async fn lock_whole(
+    conn: &mut PgConnection,
+    customer: Uuid,
+) -> Result<Whole, AbuseError> {
+    sqlx::query_as!(
+        Whole,
+        "SELECT id, reseller_id AS reseller, sending_blocked_at AS blocked_at
+         FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
+        customer
+    )
+    .fetch_optional(conn)
+    .await?
+    .ok_or(AbuseError::NotFound)
+}
+
+/// Stops everything that leaves a customer, and tells its administrators. Waiting mail of
+/// mailboxes that do not look stolen still leaves.
+pub(crate) async fn block_whole(
+    conn: &mut PgConnection,
+    outbox: Outbox<'_>,
+    customer: &Whole,
+    actor: Option<Actor<'_>>,
+    reason: Option<&str>,
+    signs: &Signs,
+) -> Result<Uuid, AbuseError> {
+    let signs = json!(signs);
+    sqlx::query!(
+        "UPDATE customer.customers SET sending_blocked_at = now(), updated_at = now()
+         WHERE id = $1",
+        customer.id
+    )
+    .execute(&mut *conn)
+    .await?;
+    let case = sqlx::query_scalar!(
+        "INSERT INTO abuse.cases AS k (id, customer_id, kind, severity, state, signs, platform_only)
+         VALUES ($1, $2, 'sending', 'high', 'blocked', $3, true)
+         ON CONFLICT (customer_id, kind) WHERE state <> 'closed' AND mailbox_id IS NULL DO UPDATE
+             SET severity = 'high', state = 'blocked', updated_at = now(), platform_only = true,
+                 signs = k.signs || excluded.signs
+         RETURNING id",
+        Uuid::now_v7(),
+        customer.id,
+        signs
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let entry = Entry {
+        case,
+        customer: customer.id,
+        kind: "blocked",
+        actor: actor.map(|actor| actor.identity.user_id),
+        text: reason,
+        signs: Some(&signs),
+    };
+    note(conn, entry).await?;
+    let detail = json!({"automatic": actor.is_none()});
+    let resource = ("customer", customer.id);
+    let action = Action::CustomerSendingBlocked;
+    audit(conn, action, actor, resource, customer.id, detail).await?;
+    emails::all_blocked(conn, outbox, customer).await?;
+    Ok(case)
+}
+
+/// Lets a customer send again and closes the case. Mailboxes with a block of their own
+/// stay blocked.
+pub(crate) async fn lift_whole(
+    conn: &mut PgConnection,
+    actor: Actor<'_>,
+    customer: Uuid,
+    reason: Option<&str>,
+) -> Result<(), AbuseError> {
+    let customer = lock_whole(conn, customer).await?;
+    if customer.blocked_at.is_none() {
+        return Err(AbuseError::Conflict("This customer may send."));
+    }
+    sqlx::query!(
+        "UPDATE customer.customers SET sending_blocked_at = NULL, updated_at = now()
+         WHERE id = $1",
+        customer.id
+    )
+    .execute(&mut *conn)
+    .await?;
+    let case = sqlx::query_scalar!(
+        "UPDATE abuse.cases SET state = 'closed', closed_at = now(), updated_at = now()
+         WHERE customer_id = $1 AND mailbox_id IS NULL AND kind = 'sending' AND state <> 'closed'
+         RETURNING id",
+        customer.id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(case) = case {
+        let entry = Entry {
+            case,
+            customer: customer.id,
+            kind: "unblocked",
+            actor: Some(actor.identity.user_id),
+            text: reason,
+            signs: None,
+        };
+        note(conn, entry).await?;
+    }
+    let resource = ("customer", customer.id);
+    let action = Action::CustomerSendingAllowed;
+    audit(conn, action, Some(actor), resource, customer.id, json!({})).await?;
+    Ok(())
+}

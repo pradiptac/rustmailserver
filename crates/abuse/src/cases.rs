@@ -55,7 +55,7 @@ words! {
     CaseState, "state of a case" {
         /// Somebody should look at it. Nothing is blocked.
         Open = "open",
-        /// The mailbox cannot send.
+        /// The mailbox cannot send, or no mailbox at all if it is about the whole customer.
         Blocked = "blocked",
         Closed = "closed"
     }
@@ -111,7 +111,8 @@ pub struct Case {
     /// Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,
     /// `refused_recipients`, `refused_percent`, `networks_in_an_hour`,
     /// `recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if
-    /// somebody blocked the mailbox without any.
+    /// somebody blocked the mailbox without any. Of a customer as a whole:
+    /// `stolen_mailboxes`, `mailboxes`, `within_hours`.
     pub signs: BTreeMap<String, i64>,
     /// Only the platform ends the block.
     pub platform_only: bool,
@@ -495,6 +496,11 @@ impl Abuse {
                     "Only the platform decides who may end the block.",
                 ));
             }
+            if case.mailbox.is_none() {
+                return Err(AbuseError::Conflict(
+                    "Only the platform ends the block of a whole customer.",
+                ));
+            }
             let changed = sqlx::query!(
                 "UPDATE abuse.cases SET platform_only = $2, updated_at = now()
                  WHERE id = $1 AND platform_only <> $2 AND state <> 'closed' AND kind = 'sending'",
@@ -625,7 +631,7 @@ impl Abuse {
         if closed.rows_affected() == 0 {
             return Err(AbuseError::Conflict(match find(&mut tx, id).await?.state {
                 CaseState::Closed => "This case is closed.",
-                _ => "The mailbox is still blocked. Allow it to send, which closes the case.",
+                _ => "Sending is still blocked. Allow it again, which closes the case.",
             }));
         }
         let entry = Entry {
@@ -703,6 +709,74 @@ impl Abuse {
             client,
         };
         block::lift(tx.conn(), actor, mailbox, reason.as_deref()).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Whether the customer is in the scope, and the platform asks. Resellers can only read
+    /// about these blocks.
+    async fn whole(
+        &self,
+        tx: &mut ScopedTx,
+        actor: &Identity,
+        customer: Uuid,
+    ) -> Result<(), AbuseError> {
+        resolve_customer(tx, customer).await?;
+        if actor.authority() < PLATFORM {
+            return Err(AbuseError::Forbidden(
+                "Only the platform stops a whole customer from sending, and allows it again.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Stops everything that leaves a customer: its mailboxes and forwarding addresses.
+    pub async fn block_customer(
+        &self,
+        actor: &Identity,
+        customer: Uuid,
+        reason: &str,
+        client: &Client,
+    ) -> Result<CaseDetail, AbuseError> {
+        let mut tx = self.begin(actor, Permission::AbuseManage).await?;
+        let reason = text("reason", reason)?;
+        self.whole(&mut tx, actor, customer).await?;
+        let found = block::lock_whole(tx.conn(), customer).await?;
+        if found.blocked_at.is_some() {
+            return Err(AbuseError::Conflict("This customer already cannot send."));
+        }
+        let outbox = Outbox {
+            sealer: self.auth.email_sealer(),
+            portals: self.auth.portals(),
+        };
+        let who = Some(Actor {
+            identity: actor,
+            client,
+        });
+        let signs = Signs::new();
+        let case =
+            block::block_whole(tx.conn(), outbox, &found, who, Some(&reason), &signs).await?;
+        let detail = detail(&mut tx, case).await?;
+        tx.commit().await?;
+        Ok(detail)
+    }
+
+    /// Allows a customer to send again and closes the case.
+    pub async fn lift_customer(
+        &self,
+        actor: &Identity,
+        customer: Uuid,
+        reason: Option<&str>,
+        client: &Client,
+    ) -> Result<(), AbuseError> {
+        let mut tx = self.begin(actor, Permission::AbuseManage).await?;
+        let reason = reason.map(|reason| text("reason", reason)).transpose()?;
+        self.whole(&mut tx, actor, customer).await?;
+        let actor = Actor {
+            identity: actor,
+            client,
+        };
+        block::lift_whole(tx.conn(), actor, customer, reason.as_deref()).await?;
         tx.commit().await?;
         Ok(())
     }

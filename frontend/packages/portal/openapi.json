@@ -2761,6 +2761,161 @@
         ]
       }
     },
+    "/api/v1/customers/{id}/sending-block": {
+      "post": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Stop everything that leaves a customer. Only for the platform.",
+        "description": "None of its mailboxes can send, and its forwarding addresses do not pass mail on. Mail\nstill arrives, and people can sign in. It also happens automatically when several of\nits mailboxes look stolen. The administrators of the customer and of its reseller get\nan email.",
+        "operationId": "post_customers_id_sending_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockCustomerSending"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AbuseCaseDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "abuse"
+        ],
+        "summary": "Allow a customer to send again and close the case. Only for the platform.",
+        "description": "Mailboxes with a block of their own stay blocked.",
+        "operationId": "delete_customers_id_sending_block",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "description": "For the history of the case, up to 2000 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{id}/suspend": {
       "post": {
         "tags": [
@@ -12357,7 +12512,7 @@
           },
           "signs": {
             "type": "object",
-            "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any.",
+            "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any. Of a customer as a whole:\n`stolen_mailboxes`, `mailboxes`, `within_hours`.",
             "additionalProperties": {
               "type": "integer",
               "format": "int64"
@@ -13150,6 +13305,14 @@
                   "null"
                 ]
               },
+              "sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "None of its mailboxes can send and it forwards nothing, because several of its\nmailboxes look stolen. Only the platform ends it."
+              },
               "status": {
                 "$ref": "#/components/schemas/TenantStatus"
               },
@@ -13438,6 +13601,14 @@
               },
               "customer_name": {
                 "type": "string"
+              },
+              "customer_sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
               },
               "destinations": {
                 "type": "array",
@@ -13853,6 +14024,14 @@
               },
               "customer_name": {
                 "type": "string"
+              },
+              "customer_sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "None of the customer's mailboxes can send, because several look stolen. Only the\nplatform ends it."
               },
               "display_name": {
                 "type": [
@@ -16165,6 +16344,18 @@
           "none"
         ]
       },
+      "BlockCustomerSending": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "For the history of the case, 1 to 2000 characters. The customer does not see it."
+          }
+        }
+      },
       "BlockSending": {
         "type": "object",
         "required": [
@@ -17240,6 +17431,14 @@
               "null"
             ]
           },
+          "sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "None of its mailboxes can send and it forwards nothing, because several of its\nmailboxes look stolen. Only the platform ends it."
+          },
           "status": {
             "$ref": "#/components/schemas/TenantStatus"
           },
@@ -18202,6 +18401,14 @@
           "customer_name": {
             "type": "string"
           },
+          "customer_sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+          },
           "destinations": {
             "type": "array",
             "items": {
@@ -18539,7 +18746,7 @@
                 },
                 "signs": {
                   "type": "object",
-                  "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any.",
+                  "description": "Figures by the name of the sign: `hours_at_limit`, `hourly_limit`,\n`refused_recipients`, `refused_percent`, `networks_in_an_hour`,\n`recipients_in_a_day`, `recipients_elsewhere_in_a_day`, `complaints`. Empty if\nsomebody blocked the mailbox without any. Of a customer as a whole:\n`stolen_mailboxes`, `mailboxes`, `within_hours`.",
                   "additionalProperties": {
                     "type": "integer",
                     "format": "int64"
@@ -19127,6 +19334,14 @@
                     "null"
                   ]
                 },
+                "sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "None of its mailboxes can send and it forwards nothing, because several of its\nmailboxes look stolen. Only the platform ends it."
+                },
                 "status": {
                   "$ref": "#/components/schemas/TenantStatus"
                 },
@@ -19549,6 +19764,14 @@
                 },
                 "customer_name": {
                   "type": "string"
+                },
+                "customer_sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
                 },
                 "destinations": {
                   "type": "array",
@@ -19997,6 +20220,14 @@
                 },
                 "customer_name": {
                   "type": "string"
+                },
+                "customer_sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "None of the customer's mailboxes can send, because several look stolen. Only the\nplatform ends it."
                 },
                 "display_name": {
                   "type": [
@@ -22384,6 +22615,14 @@
           },
           "customer_name": {
             "type": "string"
+          },
+          "customer_sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "None of the customer's mailboxes can send, because several look stolen. Only the\nplatform ends it."
           },
           "display_name": {
             "type": [

@@ -20,6 +20,14 @@ pub struct AbuseSettings {
     pub networks: u32,
     /// ...block a mailbox that meanwhile writes to so many recipients elsewhere.
     pub networks_recipients: u32,
+    /// So many mailboxes of one customer that were blocked automatically...
+    pub customer_mailboxes: u32,
+    /// ...or this share of all its mailboxes, if that is more...
+    pub customer_percent: u32,
+    /// ...but never more than this number are needed...
+    pub customer_mailboxes_most: u32,
+    /// ...within so many hours, to stop the whole customer from sending.
+    pub customer_hours: u32,
     /// Comma-separated blocklists for addresses of mail servers. Empty: none is asked.
     pub blocklists: String,
 }
@@ -33,6 +41,10 @@ impl Default for AbuseSettings {
             refused_percent: 25,
             networks: 6,
             networks_recipients: 30,
+            customer_mailboxes: 3,
+            customer_percent: 10,
+            customer_mailboxes_most: 20,
+            customer_hours: 24,
             blocklists: "zen.spamhaus.org,bl.spamcop.net,psbl.surriel.com".into(),
         }
     }
@@ -62,6 +74,17 @@ impl AbuseSettings {
         if self.hours_at_limit < 2 || self.networks < 3 {
             return Err(ConfigError::Invalid(
                 "abuse: hours_at_limit is at least 2 and networks at least 3",
+            ));
+        }
+        // Two can be a family with the same password.
+        if self.customer_mailboxes < 3
+            || self.customer_mailboxes_most < self.customer_mailboxes
+            || !(1..=100).contains(&self.customer_percent)
+            || !(1..=168).contains(&self.customer_hours)
+        {
+            return Err(ConfigError::Invalid(
+                "abuse: customer_mailboxes is at least 3 and not above customer_mailboxes_most, \
+                 customer_percent is 1 to 100, and customer_hours 1 to 168",
             ));
         }
         let name = |list: &String| {

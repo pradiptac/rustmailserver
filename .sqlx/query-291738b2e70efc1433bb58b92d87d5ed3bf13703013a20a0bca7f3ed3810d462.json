@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false, true)\n                            = 'refused' AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, $3::boolean AS \"unconfirmed!\", f.next_run_at, f.leased_until AS \"leased_until!\"\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
+  "query": "\n                    SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS \"address!\",\n                        d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS \"deleting!\",\n                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at)\n                            AS \"refused!\",\n                        d.engine_id AS \"domain_engine_id?\", f.engine_id, f.on_server, f.revision,\n                        f.failures, $3::boolean AS \"unconfirmed!\", f.next_run_at, f.leased_until AS \"leased_until!\"\n                    FROM mail.mail_forwarders f\n                    JOIN mail.domains d ON d.id = f.domain_id\n                    JOIN customer.customers c ON c.id = f.customer_id\n                    JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n                    WHERE f.id = $1 AND n.name = $2\n                    ",
   "describe": {
     "columns": [
       {
@@ -198,5 +198,5 @@
       true
     ]
   },
-  "hash": "65e0259778da9bc55ce4741d6405f861b41e12ecdfdbc2a6be9924230ea014ff"
+  "hash": "291738b2e70efc1433bb58b92d87d5ed3bf13703013a20a0bca7f3ed3810d462"
 }

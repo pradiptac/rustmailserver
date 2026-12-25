@@ -396,6 +396,14 @@ fn routes() -> BTreeMap<&'static str, Access> {
             On(Mailbox, "abuse:manage", none.clone()),
         ),
         (
+            "POST /api/v1/customers/{id}/sending-block",
+            On(Customer, "abuse:manage", json!({"reason": "Spam"})),
+        ),
+        (
+            "DELETE /api/v1/customers/{id}/sending-block",
+            On(Customer, "abuse:manage", none.clone()),
+        ),
+        (
             "GET /api/v1/mailboxes/{id}/sending",
             On(Mailbox, "mailboxes:read", none.clone()),
         ),
@@ -2563,6 +2571,11 @@ async fn the_same_requests_work_inside_the_scope() {
             }
             let before = state_of(&w).await;
             let reply = send(&w, &route, id, Some(&token), &body).await;
+            // Sees the customer, but only the platform decides this.
+            if kind == Kind::Customer && route.ends_with("/sending-block") {
+                reply.expect_error(403, "FORBIDDEN");
+                continue;
+            }
             if !reply.status.is_success() {
                 failures.push(format!("{} {route}: {}", caller.user.role, reply.body));
                 continue;

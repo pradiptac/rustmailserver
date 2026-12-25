@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS \"address!\",\n               d.sending_since IS NOT NULL AS \"ready!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)\n             AND m.allow_sending AND m.sending_blocked_at IS NULL\n           ORDER BY m.id",
+  "query": "SELECT m.id, m.customer_id, m.local_part || '@' || d.name AS \"address!\",\n               d.sending_since IS NOT NULL AS \"ready!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           JOIN customer.customers c ON c.id = m.customer_id AND c.sending_blocked_at IS NULL\n           WHERE m.domain_id = $1 AND m.status <> 'deleted' AND m.local_part = ANY($2)\n             AND m.allow_sending AND m.sending_blocked_at IS NULL\n           ORDER BY m.id",
   "describe": {
     "columns": [
       {
@@ -51,5 +51,5 @@
       null
     ]
   },
-  "hash": "aa584baf5e5b1faf48aa12c33e61627d4ec193f7beff322d1e7ed6a3b082c1b4"
+  "hash": "e669fbf344027b65fa45f915eb357a916d8e30d11c4168d1f15003fab5b33399"
 }

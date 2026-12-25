@@ -42,6 +42,10 @@ pub struct Forwarder {
     /// Its domain is closed for up to an hour while it is moved to another
     /// server. All changes answer 409.
     pub moving: bool,
+    /// It passes nothing on, because several mailboxes of the customer look stolen. Only the
+    /// platform ends it.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub customer_sending_blocked_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// Why the last step on the mail server failed; it is repeated. Only for
@@ -74,6 +78,7 @@ struct Row {
     status: String,
     server_work: bool,
     moving: bool,
+    customer_sending_blocked_at: Option<OffsetDateTime>,
     created_at: OffsetDateTime,
     last_error: Option<String>,
 }
@@ -94,6 +99,7 @@ impl Row {
             },
             pending: self.server_work,
             moving: self.moving,
+            customer_sending_blocked_at: self.customer_sending_blocked_at,
             created_at: self.created_at,
             last_error: self
                 .last_error
@@ -111,6 +117,8 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
+               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)
+                   AS customer_sending_blocked_at,
                (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
            WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3
@@ -262,6 +270,8 @@ impl Mailboxes {
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
+               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)
+                   AS customer_sending_blocked_at,
                (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS "customer_name!"
             FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
             WHERE f.status <> 'deleted' AND (($1 AND $9::uuid IS NULL) OR f.customer_id IN (SELECT id FROM customers))

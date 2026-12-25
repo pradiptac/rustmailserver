@@ -165,7 +165,7 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 ## Abuse (Phase 9)
 
-`0025_abuse.sql`, in the schema `abuse`. Everything here comes from events that can be lost, so it is a hint and never a record of what was sent.
+`0025_abuse.sql`, in the schema `abuse`. Everything here comes from events that can be lost, so it is a hint and never a record of what was sent. `0033` adds `customer.customers.sending_blocked_at`: nothing of this customer leaves. The view `mail.mailbox_details` and `mail.customer_forwards()` include it, and a trigger tells the workers.
 
 | Table | Content |
 |---|---|

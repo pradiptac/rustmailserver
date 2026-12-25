@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                c.suspension_reason, c.created_at,\n                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n         FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n         WHERE c.id = $4 AND ($1 OR c.id = $3\n             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                  WHERE ancestor_id = $2))",
+  "query": "SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,\n                c.suspension_reason, c.sending_blocked_at, c.created_at,\n                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,\n                billing.plan_name(s.plan_id) AS plan_name, s.status AS \"subscription_state?\"\n         FROM customer.customers c LEFT JOIN billing.subscriptions s\n             ON s.customer_id = c.id AND s.status <> 'ended' AND $5\n         WHERE c.id = $4 AND ($1 OR c.id = $3\n             OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                  WHERE ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,17 @@
       },
       {
         "ordinal": 7,
+        "name": "sending_blocked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "sending_blocked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,19 +103,19 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "reseller_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "plan_name",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "subscription_state?",
         "type_info": "Text",
         "origin": {
@@ -132,11 +143,12 @@
       true,
       false,
       true,
+      true,
       false,
       null,
       null,
       true
     ]
   },
-  "hash": "a42966bc99f29d83bb185e0b58fd9c723f21cd78239b42ac2b876ee561155b60"
+  "hash": "db7ab57ddeeb657f15093a70f90e7586c1c79bb10038be156ba385104afa45fb"
 }

@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.customer_id, count(DISTINCT k.mailbox_id) AS \"stolen!\",\n                   (SELECT count(*) FROM mail.mailboxes m\n                    WHERE m.customer_id = k.customer_id AND m.status <> 'deleted') AS \"all!\"\n               FROM abuse.case_events e JOIN abuse.cases k ON k.id = e.case_id\n               JOIN customer.customers c ON c.id = k.customer_id\n               WHERE e.kind = 'blocked' AND e.actor_id IS NULL AND e.signs IS NOT NULL\n                 AND e.at > now() - make_interval(hours => $1)\n                 AND k.mailbox_id IS NOT NULL AND c.sending_blocked_at IS NULL\n                 AND ($3::uuid IS NULL OR k.customer_id = $3)\n                 AND NOT EXISTS (SELECT 1 FROM abuse.cases o\n                     WHERE o.customer_id = k.customer_id AND o.mailbox_id IS NULL\n                       AND o.kind = 'sending' AND o.closed_at > e.at)\n               GROUP BY k.customer_id HAVING count(DISTINCT k.mailbox_id) >= $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stolen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "all!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b7c25f68636b7fe99bc1098a215f526feb4accc30445c774f824de76308d4afe"
+}

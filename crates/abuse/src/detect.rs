@@ -12,8 +12,10 @@ use uuid::Uuid;
 
 use crate::{
     AbuseError,
-    block::{Block, Entry, Outbox, Target, block, follow_recreated, lock, note},
-    judge::{Hour, Judgement, Signs, judge},
+    block::{
+        Block, Entry, Outbox, Target, block, block_whole, follow_recreated, lock, lock_whole, note,
+    },
+    judge::{Hour, Judgement, Signs, judge, needed},
 };
 
 #[derive(Clone)]
@@ -53,7 +55,80 @@ impl Detector {
                 }
             }
         }
+        for customer in self.customers_to_stop().await? {
+            if let Err(error) = self.stop_customer(customer).await {
+                tracing::error!(customer_id = %customer, %error, "cannot stop a customer");
+                problem = Some(error);
+            }
+        }
         problem.map_or(Ok(blocked), Err)
+    }
+
+    /// How many mailboxes of a customer were blocked by themselves lately, and how many it
+    /// has. What happened before the platform allowed it to send again is over.
+    async fn stolen(
+        &self,
+        tx: &mut SystemTx,
+        customer: Option<Uuid>,
+    ) -> Result<Vec<(Uuid, i64, i64)>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT k.customer_id, count(DISTINCT k.mailbox_id) AS "stolen!",
+                   (SELECT count(*) FROM mail.mailboxes m
+                    WHERE m.customer_id = k.customer_id AND m.status <> 'deleted') AS "all!"
+               FROM abuse.case_events e JOIN abuse.cases k ON k.id = e.case_id
+               JOIN customer.customers c ON c.id = k.customer_id
+               WHERE e.kind = 'blocked' AND e.actor_id IS NULL AND e.signs IS NOT NULL
+                 AND e.at > now() - make_interval(hours => $1)
+                 AND k.mailbox_id IS NOT NULL AND c.sending_blocked_at IS NULL
+                 AND ($3::uuid IS NULL OR k.customer_id = $3)
+                 AND NOT EXISTS (SELECT 1 FROM abuse.cases o
+                     WHERE o.customer_id = k.customer_id AND o.mailbox_id IS NULL
+                       AND o.kind = 'sending' AND o.closed_at > e.at)
+               GROUP BY k.customer_id HAVING count(DISTINCT k.mailbox_id) >= $2"#,
+            i32::try_from(self.limits.customer_hours).unwrap_or(i32::MAX),
+            i64::from(self.limits.customer_mailboxes),
+            customer
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let rows = rows.into_iter();
+        Ok(rows
+            .map(|row| (row.customer_id, row.stolen, row.all))
+            .filter(|(_, stolen, all)| *stolen >= needed(*all, &self.limits))
+            .collect())
+    }
+
+    async fn customers_to_stop(&self) -> Result<Vec<Uuid>, AbuseError> {
+        let mut tx = self.db.begin_system().await?;
+        let found = self.stolen(&mut tx, None).await?;
+        tx.commit().await?;
+        Ok(found.into_iter().map(|(customer, ..)| customer).collect())
+    }
+
+    async fn stop_customer(&self, id: Uuid) -> Result<(), AbuseError> {
+        let mut tx = self.db.begin_system().await?;
+        let customer = lock_whole(tx.conn(), id).await?;
+        // Somebody may have decided meanwhile.
+        let Some((_, stolen, all)) = self.stolen(&mut tx, Some(id)).await?.pop() else {
+            return Ok(());
+        };
+        let signs = Signs::from([
+            ("stolen_mailboxes", stolen),
+            ("mailboxes", all),
+            ("within_hours", i64::from(self.limits.customer_hours)),
+        ]);
+        let case = block_whole(tx.conn(), self.outbox(), &customer, None, None, &signs).await?;
+        tx.commit().await?;
+        tracing::warn!(customer_id = %id, case_id = %case,
+            "several mailboxes of a customer look stolen, so nothing of it is sent any more");
+        Ok(())
+    }
+
+    fn outbox(&self) -> Outbox<'_> {
+        Outbox {
+            sealer: &self.sealer,
+            portals: &self.portals,
+        }
     }
 
     /// Those with any sign at all.
@@ -121,11 +196,7 @@ impl Detector {
                     signs,
                     platform_only: false,
                 };
-                let outbox = Outbox {
-                    sealer: &self.sealer,
-                    portals: &self.portals,
-                };
-                let case = block(tx.conn(), outbox, &mailbox, request).await?;
+                let case = block(tx.conn(), self.outbox(), &mailbox, request).await?;
                 tracing::warn!(mailbox_id = %id, case_id = %case,
                     "a mailbox looks stolen and can no longer send");
                 true

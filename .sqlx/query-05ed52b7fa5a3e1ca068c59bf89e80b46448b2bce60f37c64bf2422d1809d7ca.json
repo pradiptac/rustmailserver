@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO abuse.cases AS k (id, customer_id, kind, severity, state, signs, platform_only)\n         VALUES ($1, $2, 'sending', 'high', 'blocked', $3, true)\n         ON CONFLICT (customer_id, kind) WHERE state <> 'closed' AND mailbox_id IS NULL DO UPDATE\n             SET severity = 'high', state = 'blocked', updated_at = now(), platform_only = true,\n                 signs = k.signs || excluded.signs\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "abuse.cases",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "05ed52b7fa5a3e1ca068c59bf89e80b46448b2bce60f37c64bf2422d1809d7ca"
+}

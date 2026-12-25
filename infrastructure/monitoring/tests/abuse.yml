@@ -8,6 +8,8 @@ tests:
     input_series:
       - series: 'resellermail_abuse_blocks'
         values: '0x60'
+      - series: 'resellermail_abuse_customers_blocked'
+        values: '0x60'
       - series: 'resellermail_abuse_complaints'
         values: '0x60'
       - series: 'resellermail_abuse_blocklisted{node="node01", list="a.test", state="listed"}'
@@ -22,6 +24,7 @@ tests:
       - {eval_time: 19m, alertname: MailEventsMissing, exp_alerts: []}
       - {eval_time: 45m, alertname: AddressOnBlocklist, exp_alerts: []}
       - {eval_time: 45m, alertname: MailboxBlocked, exp_alerts: []}
+      - {eval_time: 45m, alertname: CustomerBlocked, exp_alerts: []}
       - {eval_time: 45m, alertname: ComplaintAboutMail, exp_alerts: []}
       # No figures at all, as while the worker is down: another rule tells about that.
       - {eval_time: 2h, alertname: MailEventsMissing, exp_alerts: []}
@@ -30,6 +33,8 @@ tests:
     interval: 1m
     input_series:
       - series: 'resellermail_abuse_blocks'
+        values: '0x5 1x60 0x60'
+      - series: 'resellermail_abuse_customers_blocked'
         values: '0x5 1x60 0x60'
       - series: 'resellermail_abuse_complaints'
         values: '0x5 3x60'
@@ -46,6 +51,14 @@ tests:
               summary: "Mailboxes that were stopped from sending within the last hour: 1."
               action: "Open the cases. One mailbox is nearly always a stolen password. Many of one customer or reseller need a call."
       - {eval_time: 70m, alertname: MailboxBlocked, exp_alerts: []}
+      - eval_time: 10m
+        alertname: CustomerBlocked
+        exp_alerts:
+          - exp_labels: {severity: urgent}
+            exp_annotations:
+              summary: "Customers of which no mailbox may send, because several look stolen: 1."
+              action: "Open the cases about whole customers and call them. Allow sending again when the reason is found and the stolen mailboxes have new passwords."
+      - {eval_time: 70m, alertname: CustomerBlocked, exp_alerts: []}
       - eval_time: 10m
         alertname: ComplaintAboutMail
         exp_alerts:

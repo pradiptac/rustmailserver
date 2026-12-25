@@ -21,6 +21,10 @@ pub struct Customer {
     pub contact_phone: Option<String>,
     pub status: TenantStatus,
     pub suspension_reason: Option<SuspensionReason>,
+    /// None of its mailboxes can send and it forwards nothing, because several of its
+    /// mailboxes look stolen. Only the platform ends it.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub sending_blocked_at: Option<time::OffsetDateTime>,
     /// Of the subscription that has not ended, as your seller calls it. Absent,
     /// like its state, if there is none or you may not see bills.
     pub plan_name: Option<String>,
@@ -65,6 +69,7 @@ struct Row {
     contact_phone: Option<String>,
     status: String,
     suspension_reason: Option<String>,
+    sending_blocked_at: Option<time::OffsetDateTime>,
     created_at: time::OffsetDateTime,
 }
 
@@ -92,6 +97,7 @@ impl TryFrom<Row> for Customer {
                 .filter(|_| row.status == "suspended")
                 .map(SuspensionReason::parse)
                 .transpose()?,
+            sending_blocked_at: row.sending_blocked_at,
             created_at: row.created_at,
         })
     }
@@ -119,7 +125,7 @@ async fn find(tx: &mut ScopedTx, actor: &Identity, id: Uuid) -> Result<Customer,
     sqlx::query_as!(
         Row,
         r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                c.suspension_reason, c.created_at,
+                c.suspension_reason, c.sending_blocked_at, c.created_at,
                 (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
          FROM customer.customers c LEFT JOIN billing.subscriptions s
@@ -154,7 +160,7 @@ async fn select(
         return sqlx::query_as!(
             Row,
             r#"SELECT c.id, c.reseller_id, c.name, c.contact_email, c.contact_phone, c.status,
-                    c.suspension_reason, c.created_at,
+                    c.suspension_reason, c.sending_blocked_at, c.created_at,
                     (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
              FROM customer.customers c LEFT JOIN billing.subscriptions s
@@ -182,7 +188,7 @@ async fn select(
               AND ($3::uuid IS NULL OR r.id = $3)
         )
         SELECT c.id AS "id!", c.reseller_id, c.name AS "name!", c.contact_email, c.contact_phone,
-               c.status AS "status!", c.suspension_reason, c.created_at AS "created_at!",
+               c.status AS "status!", c.suspension_reason, c.sending_blocked_at, c.created_at AS "created_at!",
                (SELECT r.name FROM reseller.resellers r WHERE r.id = c.reseller_id) AS reseller_name,
                 billing.plan_name(s.plan_id) AS plan_name, s.status AS "subscription_state?"
         FROM resellers t CROSS JOIN LATERAL (

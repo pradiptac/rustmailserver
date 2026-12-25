@@ -58,6 +58,8 @@ actions! {
     CustomerChanged = "customer.changed", "admin";
     CustomerSuspended = "customer.suspended", "admin";
     CustomerRestored = "customer.restored", "admin";
+    CustomerSendingBlocked = "customer.sending_blocked", "admin";
+    CustomerSendingAllowed = "customer.sending_allowed", "admin";
     CustomerClosed = "customer.closed", "admin";
     CustomerMoved = "customer.moved", "admin";
     CustomerMovedAway = "customer.moved_away", "admin";

@@ -287,6 +287,10 @@ pub struct Mailbox {
     /// Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`
     /// says, neither mail programs nor the webmail can send.
     pub sending_block: Option<SendingBlock>,
+    /// None of the customer's mailboxes can send, because several look stolen. Only the
+    /// platform ends it.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub customer_sending_blocked_at: Option<OffsetDateTime>,
     /// Its mail server was restored to a time before the last new password. As the old one may
     /// be stolen, nobody can sign in until a new one is set. Mail still arrives.
     #[serde(with = "time::serde::rfc3339::option")]

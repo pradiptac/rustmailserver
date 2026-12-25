@@ -4,8 +4,9 @@ use resellermail_core::UserId;
 use resellermail_notifications::{Envelope, Job, QueueError};
 use resellermail_rbac::Role;
 use sqlx::PgConnection;
+use uuid::Uuid;
 
-use crate::block::{Outbox, Target};
+use crate::block::{Outbox, Target, Whole};
 
 fn for_customer(address: &str) -> String {
     format!(
@@ -35,14 +36,45 @@ fn for_reseller(address: &str, customer: &str, can_lift: bool) -> String {
     )
 }
 
-/// Queued in the transaction of the block. `rank` is what it takes to end it.
-pub(crate) async fn blocked(
+fn all_for_customer() -> String {
+    "None of your mailboxes can send mail at the moment, and your forwarding addresses do not pass \
+     mail on, because several of your mailboxes look as if somebody else uses them. Mail still \
+     arrives in all mailboxes, and everybody can sign in and read.\n\n\
+     What to do now:\n\
+     1. Set new passwords for the mailboxes that were stopped. You got an email about each of \
+     them.\n\
+     2. Look for the reason: the same password in several places, a virus on a computer, or an \
+     email that asked for passwords.\n\
+     3. Then contact your provider. Only the operator of the platform can allow sending again."
+        .to_owned()
+}
+
+fn all_for_reseller(customer: &str) -> String {
+    format!(
+        "None of the mailboxes of your customer {customer} can send mail at the moment, and its \
+         forwarding addresses do not pass mail on, because several of its mailboxes look as if \
+         somebody else uses them. Mail still arrives and can be read.\n\n\
+         Your customer was told to set new passwords and to look for the reason. Please help with \
+         that, then contact us: only we can allow this customer to send again."
+    )
+}
+
+struct Admin {
+    id: Uuid,
+    email: String,
+    of_customer: bool,
+    role: String,
+    customer: String,
+}
+
+/// Of the customer, and of the reseller that sells to it.
+async fn admins(
     conn: &mut PgConnection,
-    outbox: Outbox<'_>,
-    mailbox: &Target,
-    rank: i16,
-) -> Result<(), QueueError> {
-    let admins = sqlx::query!(
+    customer: Uuid,
+    reseller: Option<Uuid>,
+) -> Result<Vec<Admin>, sqlx::Error> {
+    sqlx::query_as!(
+        Admin,
         r#"SELECT u.id, u.email, u.customer_id IS NOT NULL AS "of_customer!", r.role,
                (SELECT name FROM customer.customers WHERE id = $1) AS "customer!"
            FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
@@ -50,25 +82,64 @@ pub(crate) async fn blocked(
              AND ((u.customer_id = $1 AND r.role = 'CUSTOMER_ADMIN')
                OR (u.reseller_id = $2 AND r.role IN ('RESELLER_ADMIN', 'MASTER_RESELLER')))
            ORDER BY u.id"#,
-        mailbox.customer,
-        mailbox.reseller
+        customer,
+        reseller
     )
-    .fetch_all(&mut *conn)
-    .await?;
+    .fetch_all(conn)
+    .await
+}
+
+async fn send(
+    conn: &mut PgConnection,
+    outbox: Outbox<'_>,
+    admin: &Admin,
+    subject: &str,
+    text: &str,
+) -> Result<(), QueueError> {
+    let user = UserId::from_uuid(admin.id);
+    let envelope = Envelope::of(conn, outbox.portals, user).await?;
+    let text = format!("{text}\n\n{}\n", envelope.portal);
+    let job = Job::Message(envelope.message(&admin.email, subject, text));
+    resellermail_notifications::enqueue(conn, outbox.sealer, Some(user), &job).await
+}
+
+/// Queued in the transaction of the block of a whole customer.
+pub(crate) async fn all_blocked(
+    conn: &mut PgConnection,
+    outbox: Outbox<'_>,
+    customer: &Whole,
+) -> Result<(), QueueError> {
+    for admin in admins(conn, customer.id, customer.reseller).await? {
+        let mut subject = "Sending stopped for all mailboxes".to_owned();
+        let text = if admin.of_customer {
+            all_for_customer()
+        } else {
+            subject = format!("{subject} of {}", admin.customer);
+            all_for_reseller(&admin.customer)
+        };
+        send(conn, outbox, &admin, &subject, &text).await?;
+    }
+    Ok(())
+}
+
+/// Queued in the transaction of the block. `rank` is what it takes to end it.
+pub(crate) async fn blocked(
+    conn: &mut PgConnection,
+    outbox: Outbox<'_>,
+    mailbox: &Target,
+    rank: i16,
+) -> Result<(), QueueError> {
+    let admins = admins(conn, mailbox.customer, mailbox.reseller).await?;
     let address = &mailbox.address;
     let subject = format!("Sending stopped: {address}");
     for admin in admins {
-        let user = UserId::from_uuid(admin.id);
-        let envelope = Envelope::of(conn, outbox.portals, user).await?;
         let text = if admin.of_customer {
             for_customer(address)
         } else {
             let can_lift = Role::parse(&admin.role).is_some_and(|role| role.rank() >= rank);
             for_reseller(address, &admin.customer, can_lift)
         };
-        let text = format!("{text}\n\n{}\n", envelope.portal);
-        let job = Job::Message(envelope.message(&admin.email, &subject, text));
-        resellermail_notifications::enqueue(conn, outbox.sealer, Some(user), &job).await?;
+        send(conn, outbox, &admin, &subject, &text).await?;
     }
     Ok(())
 }
