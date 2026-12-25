@@ -112,13 +112,13 @@ http:
 auth: { htpasswd: { realm: test, path: $PWD/registry.users } }
 YML
   printf '. {\n  bind 198.51.100.53\n  auto {\n    directory %s\n    reload 1s\n  }\n}\n' "$PWD/zones" > Corefile
+  # The mail server takes no certificate that ends within an hour.
   cat > pebble.json <<JSON
 {"pebble": {"listenAddress": "198.51.100.7:14000", "managementListenAddress": "198.51.100.7:15000",
  "certificate": "$PWD/services.example.org.crt", "privateKey": "$PWD/services.example.org.key",
  "httpPort": 80, "tlsPort": 443, "ocspResponderURL": "", "retryAfter": {"authz": 3, "order": 3},
  "profiles": {"default": {"description": "short", "validityPeriod": ${TEST_CERTIFICATE_SECONDS:-3900}}}}}
 JSON
-  # The mail server takes none that ends within an hour.
   # The password of the provider for email.
   echo "platform:provider-secret" > smtp.users
   in_background cloudflare "TEST_FOLDER=$folder" python3 "$here/scripts/test-deploy.py" cloudflare
