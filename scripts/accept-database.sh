@@ -102,8 +102,9 @@ case "$what" in
     nobody_uses_it
     count
     platform_says count "${who[@]}" < "$counted" || fail "Start this again."
-    [[ -z "$backup" ]] || compose stop "$database" "$backup" >/dev/null 2>&1
+    # First the database: it hands over the last piece of its log to the backup.
     compose stop "$database" >/dev/null 2>&1
+    [[ -z "$backup" ]] || compose stop "$backup" >/dev/null 2>&1
     [[ "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq "$database")")" == 0 ]] ||
       fail "The database did not stop cleanly. Start this again."
     cat <<TEXT

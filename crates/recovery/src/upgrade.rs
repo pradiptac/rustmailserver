@@ -119,14 +119,7 @@ impl Upgrades {
         )
         .fetch_one(tx.conn())
         .await?;
-        audit(
-            &mut tx,
-            Action::DatabaseUpgradeAnnounced,
-            id,
-            server,
-            reason,
-        )
-        .await?;
+        audit(&mut tx, Action::DatabaseUpgradeAnnounced, id, reason).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -211,14 +204,8 @@ impl Upgrades {
             )));
         }
         know(&mut tx, server, &now.timeline, now.restore_id).await?;
-        self.end(
-            tx,
-            &open,
-            server,
-            "accepted",
-            Action::DatabaseUpgradeAccepted,
-        )
-        .await
+        self.end(tx, &open, "accepted", Action::DatabaseUpgradeAccepted)
+            .await
     }
 
     /// Nothing was upgraded. Only for the same database.
@@ -230,14 +217,8 @@ impl Upgrades {
                 "{server} is another database now: accept it, or say that something is lost"
             )));
         }
-        self.end(
-            tx,
-            &open,
-            server,
-            "cancelled",
-            Action::DatabaseUpgradeCancelled,
-        )
-        .await
+        self.end(tx, &open, "cancelled", Action::DatabaseUpgradeCancelled)
+            .await
     }
 
     /// It does not hold what it held. It counts as restored, whatever it says itself, so that
@@ -247,7 +228,7 @@ impl Upgrades {
         let open = announced(&mut tx, server).await?;
         // No database has this one.
         know(&mut tx, server, "00000000", None).await?;
-        self.end(tx, &open, server, "lost", Action::DatabaseUpgradeLost)
+        self.end(tx, &open, "lost", Action::DatabaseUpgradeLost)
             .await
     }
 
@@ -255,7 +236,6 @@ impl Upgrades {
         &self,
         mut tx: SystemTx,
         open: &Planned,
-        server: &str,
         result: &str,
         action: Action,
     ) -> Result<(), RecoveryError> {
@@ -267,7 +247,7 @@ impl Upgrades {
         )
         .execute(tx.conn())
         .await?;
-        audit(&mut tx, action, open.id, server, &open.reason).await?;
+        audit(&mut tx, action, open.id, &open.reason).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -330,7 +310,6 @@ async fn audit(
     tx: &mut SystemTx,
     action: Action,
     id: Uuid,
-    server: &str,
     reason: &str,
 ) -> Result<(), sqlx::Error> {
     let event = Event {
@@ -339,7 +318,7 @@ async fn audit(
         resource: ("planned_upgrade", id),
         tenant: Tenant::Platform,
         client: None,
-        detail: json!({"name": server, "reason": reason}),
+        detail: json!({"reason": reason}),
     };
     resellermail_audit::record(tx.conn(), event).await
 }

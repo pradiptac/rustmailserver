@@ -259,6 +259,29 @@ scripts/after-restore.sh settle example.com --go-on       # its move goes on
 
 Write down what you did and when. If mail or personal data was lost, somebody has to decide whether customers and authorities must be told.
 
+### Upgrading PostgreSQL
+
+`scripts/deploy.sh upgrade` never changes the main version of PostgreSQL (from 18 to 19). You do that by hand, one server at a time, and nobody can use it meanwhile.
+
+**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same.
+
+```bash
+scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, counts, stops the database
+# now the upgrade, see below
+scripts/accept-database.sh accept platform                            # counts again, then opens and makes a new backup
+```
+
+`node01` instead of `platform` for a mail server. Nothing works in the portals from `before` to `accept`, and the mail server of that database stands still; other servers wait with their mail. Counting reads everything once before and once after. **Try it on a copy first** to know how long it takes with your size.
+
+| It says | Do |
+|---|---|
+| `does not hold the same as before`, with names of tables | The upgrade lost something. Put the old folder back and repeat it. Everything stays locked |
+| `no upgrade of ... was announced` | Nobody said `before`, or an older copy of the platform came back. Nothing can be proven then: `scripts/after-restore.sh --since platform=TIME`, with the time of the last change |
+| You changed your mind | `scripts/accept-database.sh cancel platform`, while the old database is in place |
+| Rows are gone, and no old folder is left | `scripts/accept-database.sh lost platform`, then `scripts/after-restore.sh --since ...` as it says |
+
+Every step is in the audit log with your reason. The backups from before belong to the old database, and stay restorable for their time.
+
 ### Never
 
 - **Never start a restored mail server or worker by hand.** It would send old mail again or destroy newer mail. `scripts/dev-up.sh` refuses it too.

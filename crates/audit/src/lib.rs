@@ -266,6 +266,8 @@ pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sql
              WHEN 'recovery' THEN jsonb_build_object('name',
                  (SELECT string_agg(one ->> 'server', ', ') FROM infrastructure.recoveries r,
                       jsonb_array_elements(r.servers) one WHERE r.id = $6))
+             WHEN 'planned_upgrade' THEN jsonb_build_object('name',
+                 (SELECT server FROM infrastructure.planned_upgrades WHERE id = $6))
              WHEN 'platform' THEN jsonb_build_object('name', 'Platform')
              ELSE '{}' END) END
          FROM (SELECT $11::jsonb AS detail) given"#,

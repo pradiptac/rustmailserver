@@ -782,7 +782,7 @@ def upgrade():
         renewed(volume)
         compose("up", "-d", "--no-deps", "--wait", database)
         if server == "platform":
-            on(database, "DELETE FROM audit.audit_logs WHERE id = (SELECT max(id::text)::uuid FROM audit.audit_logs WHERE action = 'mailbox.created')", "resellermail_platform")
+            on(database, "SET session_replication_role = replica; DELETE FROM audit.audit_logs WHERE id = (SELECT max(id::text)::uuid FROM audit.audit_logs WHERE action = 'mailbox.created')", "resellermail_platform")
         else:
             on(database, "DELETE FROM b WHERE ctid = (SELECT max(ctid) FROM b)", "stalwart_mail_node01")
         said = script("scripts/accept-database.sh", "accept", server, good=False)

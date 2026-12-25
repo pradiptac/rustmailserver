@@ -347,7 +347,8 @@ mod tests {
         let new: Vec<u64> = (0..3)
             .map(|number| here.count(LIMIT, &format!("new{number}"), now, 1).0)
             .collect();
-        assert_eq!(new, [3, 4, 5]);
+        // After the last number, which had no room either.
+        assert_eq!(new, [2, 3, 4]);
         assert_eq!(here.count(LIMIT, "known", now, 1).0, 2);
         let sizes = |here: &Here| here.0.lock().unwrap()["test"].len();
         assert!(sizes(&here) <= MOST_COUNTED + 1);
