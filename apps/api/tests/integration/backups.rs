@@ -584,3 +584,56 @@ async fn a_backup_from_the_future_is_refused() {
         "next_backup_at": tomorrow});
     says(&pool, state, job(&now, &now, &now)).await.unwrap();
 }
+
+/// The container that tells what `backup-files` did keeps the list of customers whose data
+/// must not come back with a restore. IDs and times, and never a name.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn the_list_of_gone_customers_has_no_names_and_one_reader() {
+    let w = World::new().await;
+    w.check_node().await;
+    let [open, closed, erased] = [
+        w.customer(None).await,
+        w.customer(None).await,
+        w.customer(None).await,
+    ];
+    w.sql("UPDATE customer.customers SET name = 'Quillon'")
+        .await;
+    for (id, erase) in [(closed, "NULL"), (erased, "'2026-05-01T12:00:00+05:30'")] {
+        let sql = format!(
+            "UPDATE customer.customers SET status = 'closed', erase_requested_at = {erase}
+             WHERE id = '{id}'"
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&w.root)
+            .await
+            .unwrap();
+    }
+    let asks = async |server: &str| {
+        sqlx::query_scalar::<_, String>("SELECT infrastructure.gone_customers()")
+            .fetch_all(&reporter(&w.root, server).await)
+            .await
+    };
+    assert!(asks("files").await.is_err());
+    let grant = REPORTER
+        .lines()
+        .find(|line| line.contains("gone_customers"))
+        .and_then(|line| line.split('\'').nth(1));
+    let grant = grant.unwrap().to_owned();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(grant))
+        .execute(&w.root)
+        .await
+        .unwrap();
+    assert!(asks("node01").await.is_err());
+    let list = asks("files").await.unwrap();
+    assert_eq!(list.len(), 3);
+    assert!(list[0].starts_with("customers 1 20"), "{list:?}");
+    assert!(list.contains(&format!("erased {erased} 2026-05-01T06:30:00.000000Z")));
+    let text = list.join(" ");
+    assert!(text.contains(&format!("closed {closed} ")));
+    assert!(!text.contains("Quillon") && !text.contains(&open.to_string()));
+
+    // Then it knows less than the list.
+    restored(&w).await;
+    assert!(asks("files").await.unwrap().is_empty());
+}

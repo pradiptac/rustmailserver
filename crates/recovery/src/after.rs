@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::RecoveryError;
+use crate::{Gone, RecoveryError};
 
 pub(crate) const PLATFORM: &str = "platform";
 /// Recorded by the billing worker, which alone has the key of the payment provider.
@@ -74,6 +74,8 @@ pub struct Options {
     pub redirected: Option<Redirected>,
     /// Restored mail servers whose accounts have new numbers for IMAP.
     pub renumbered: BTreeSet<String>,
+    /// Customers that the platform must not have any more. `None`: there is no list.
+    pub gone: Option<Gone>,
     /// So many numbers of each series of documents are left out.
     pub series_jump: i32,
 }
@@ -329,7 +331,13 @@ impl AfterRestore {
                 waits.push(format!("new numbers for IMAP on {}", restored.server));
             }
         }
+        if let Some(since) = situation.platform() {
+            run.gone(since).await?;
+        }
         let failed = run.mail().await?;
+        if situation.platform().is_some() && failed.is_empty() {
+            run.mail_of_gone().await?;
+        }
         waits.extend(failed);
         if let Some(since) = situation.platform() {
             run.platform(since).await?;
