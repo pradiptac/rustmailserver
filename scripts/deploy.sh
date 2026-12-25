@@ -512,6 +512,8 @@ first_administrator() {
   question "Email address of the first administrator: "
   [[ "$answer" =~ $email ]] || fail "Not an email address: $answer. Start this again."
   compose exec -T api resellermail-api create-admin "$answer"
+  echo "To set up two-step sign-in, it asks for a code that comes by email. If no email arrives yet:
+  docker compose exec api resellermail-api mfa-setup-code $answer"
 }
 know_mail_server() {
   local ipv6=NULL

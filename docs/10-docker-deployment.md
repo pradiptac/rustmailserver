@@ -286,7 +286,7 @@ It looks at the machine and says what is missing; it installs no packages. Then 
 2. **It shows the key for the backup of the settings, once.** Put it on paper into a safe. It asks for the last six characters.
 3. It shows the rules of the firewall and puts them in place. Open a second connection with SSH before you say `yes`. Without an answer the rules are gone after a minute.
 4. It starts the databases, sets up the mail server, waits for the certificates and starts everything.
-5. It shows a link for the first administrator, and the DNS records to set.
+5. It shows a link for the first administrator, and the DNS records to set. The first sign-in asks for a code that comes by email. If no email arrives yet, `docker compose exec api resellermail-api mfa-setup-code EMAIL` shows one.
 
 Then set the DNS records, and look from both sides whether the server is [ready](#is-the-server-ready):
 

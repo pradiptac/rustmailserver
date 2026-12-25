@@ -379,7 +379,9 @@ def sign_in():
         expect("the link of the first administrator", link.startswith("https://admin.example.com/"), True)
         call("POST", "/auth/invitation/accept", {"token": link.split("#token=")[1], "password": PASSWORD}, 204)
         token = call("POST", "/auth/login", login)["access_token"]
-        secret = call("POST", "/me/mfa/setup", {})["secret"]
+        # As if the email did not arrive: `install` names this command.
+        by_hand = on_server("docker", "compose", "exec", "-T", "api", "resellermail-api", "mfa-setup-code", login["email"]).split()[-1]
+        secret = call("POST", "/me/mfa/setup", {"email_code": by_hand})["secret"]
         token = call("POST", "/me/mfa/confirm", {"code": code(secret)})["sign_in"]["access_token"]
         with open(path, "w") as file:
             file.write(secret)
