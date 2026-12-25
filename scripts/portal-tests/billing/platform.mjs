@@ -58,7 +58,8 @@ function startPlatform() {
   const base = `127.0.0.1:${PG}/resellermail_platform`;
   const secrets = {
     signing: generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64"),
-    encryption: `t1:${randomBytes(32).toString("base64")}`,
+    twoStep: `t1:${randomBytes(32).toString("base64")}`,
+    emails: `e1:${randomBytes(32).toString("base64")}`,
   };
   const common = {
     RM__ENVIRONMENT: "development",
@@ -87,7 +88,8 @@ function startPlatform() {
     ...portals,
     RM__HTTP__BIND: `127.0.0.1:${API_PORT}`,
     RM__AUTH__SIGNING_KEY: secrets.signing,
-    RM__AUTH__ENCRYPTION_KEYS: secrets.encryption,
+    RM__AUTH__ENCRYPTION_KEYS: secrets.twoStep,
+    RM__EMAILS__ENCRYPTION_KEYS: secrets.emails,
     // Nobody is there. Only the mail queue would need it.
     RM__MAIL_NODES__NODE01__BASE_URL: "http://127.0.0.1:9",
     RM__MAIL_NODES__NODE01__API_KEY: "none",
@@ -96,7 +98,7 @@ function startPlatform() {
   run("worker", ["resellermail-billing-worker"], {
     ...portals,
     RM__HTTP__BIND: `127.0.0.1:${API_PORT + 1}`,
-    RM__EMAILS__ENCRYPTION_KEYS: secrets.encryption,
+    RM__EMAILS__ENCRYPTION_KEYS: secrets.emails,
     RM__RAZORPAY__API_URL: `http://127.0.0.1:${RAZORPAY_PORT}/v1`,
     RM__RAZORPAY__KEY_ID: KEY_ID,
     RM__RAZORPAY__KEY_SECRET: KEY_SECRET,

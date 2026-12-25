@@ -160,6 +160,26 @@ if [[ -s .env.move ]]; then
   done < .env.move
   pass "no running process but the move worker holds a key that opens mailboxes"
 fi
+# With them, somebody could make sessions and codes, or read links in emails to users.
+only() { # name service...
+  local secret name="$1" other; shift
+  secret="$(value "$name")"
+  [[ -n "$secret" ]] || fail "no $name"
+  for other in "${!passed[@]}"; do
+    if [[ " $* " == *" $other "* ]]; then
+      [[ "${passed[$other]}" == *"$secret"* ]] || fail "$other lacks $name"
+    else
+      [[ "${passed[$other]}" != *"$secret"* ]] || fail "$other holds $name"
+    fi
+  done
+}
+only AUTH_SIGNING_KEY api
+only AUTH_ENCRYPTION_KEYS api
+only REDIS_PASSWORD api redis
+senders=(api billing-worker monitoring-worker notification-worker)
+[[ -z "${passed[move-worker]:-}" ]] || senders+=(move-worker)
+only EMAILS_ENCRYPTION_KEYS "${senders[@]}"
+pass "only the API holds the keys of sessions and of two-step sign-in; emails have a key of their own"
 # These secrets are optional.
 for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET \
   provisioning-worker:MAIL_NAMES_CLOUDFLARE_TOKEN; do
@@ -420,7 +440,12 @@ while IFS='=' read -r name secret; do
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
 done < <(cat .env .env.move 2>/dev/null)
-grep -qF -- "$(value AUTH_ENCRYPTION_KEYS | cut -d: -f2)" <<<"$logs" && fail "encryption key appears in the logs"
+for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS; do
+  # Without the names of the keys, and each of several.
+  for secret in $(value "$name" | tr ',' '\n' | cut -d: -f2); do
+    grep -qF -- "$secret" <<<"$logs" && fail "a key of $name appears in the logs"
+  done
+done
 grep -q 'live-test-' <<<"$logs" && fail "mailbox password appears in the logs"
 # Passwords, access tokens, links and cookies of scripts/test-portal.mjs and
 # scripts/test-mailboxes.py and scripts/test-webmail.mjs.

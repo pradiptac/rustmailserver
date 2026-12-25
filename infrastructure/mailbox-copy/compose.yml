@@ -86,7 +86,6 @@ services:
     environment:
       RM__ENVIRONMENT: ${RM_ENVIRONMENT:-development}
       RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?}@postgres/resellermail_platform
-      RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
     env_file:
       - { path: ../../.env.move, required: false }
     cap_drop: [ALL]

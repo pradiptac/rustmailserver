@@ -20,14 +20,14 @@ x-rust: &rust
 x-rust-env: &rust-env
   RM__ENVIRONMENT: development
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
-  RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
   # For Prometheus, which comes over the network `monitoring`. Not published, and no
   # proxy leads here.
   RM__HTTP__METRICS_BIND: 0.0.0.0:9000
 
-x-auth-env: &auth-env
-  RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
-  RM__AUTH__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+# For emails to users that wait to be sent. Whoever queues or sends them has it. Not the
+# keys of two-step sign-in and of sessions, which only the API has.
+x-emails-env: &emails-env
+  RM__EMAILS__ENCRYPTION_KEYS: ${EMAILS_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
 
 # For links in emails and the check of `Origin`. `localhost`, not 127.0.0.1: must
 # equal the address in the browser, which finds everything below it by itself.
@@ -314,7 +314,12 @@ services:
     <<: *rust
     command: ["resellermail-api"]
     environment:
-      <<: [*rust-env, *auth-env, *portals-env, *node02-env]
+      <<: [*rust-env, *emails-env, *portals-env, *node02-env]
+      # No other process signs people in, or counts requests in Redis.
+      RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
+      RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
+      RM__AUTH__PREVIOUS_PUBLIC_KEYS: ${AUTH_PREVIOUS_PUBLIC_KEYS:-}
+      RM__AUTH__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
@@ -355,12 +360,10 @@ services:
     # `edge` for the API of Razorpay.
     networks: [data, edge, monitoring]
     environment:
-      <<: [*rust-env, *portals-env]
+      <<: [*rust-env, *emails-env, *portals-env]
       # Moves money, so no other process gets it.
       RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
       RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
-      # Not the key that signs sessions: this process signs nobody in.
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
   # Carries domains to another mail server. Start it for a move, it ends by itself:
   # docker compose --profile moves up move-worker
   move-worker:
@@ -370,8 +373,7 @@ services:
     restart: on-failure
     networks: [data, mail-admin, monitoring]
     environment:
-      <<: [*rust-env, *portals-env]
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+      <<: [*rust-env, *emails-env, *portals-env]
     # Addresses and keys of the mail servers. They can open every mailbox, so no
     # other process gets this file.
     env_file:
@@ -382,9 +384,7 @@ services:
     # `edge` for DNS lookups over HTTPS: is an address of ours on a blocklist?
     networks: [data, mail-admin, edge, monitoring]
     environment:
-      <<: [*rust-env, *portals-env, *node02-env]
-      # For emails about a blocked mailbox. Not the key that signs sessions.
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
+      <<: [*rust-env, *emails-env, *portals-env, *node02-env]
       RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
       RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
@@ -419,7 +419,7 @@ services:
     <<: *rust
     command: ["resellermail-notification-worker"]
     environment:
-      <<: [*rust-env, *auth-env, *portals-env]
+      <<: [*rust-env, *emails-env, *portals-env]
       RM__SMTP__HOST: mailpit
       RM__SMTP__PORT: 1025
       RM__SMTP__TLS: none
