@@ -4,6 +4,12 @@
 \set ON_ERROR_STOP on
 \getenv node MAIL_NODE
 \getenv password MAIL_NODE_PASSWORD
+-- In production it is a file.
+\if :{?password}
+\else
+\set password `cat "$MAIL_NODE_PASSWORD_FILE"`
+\endif
+SELECT 1 / (length(:'password') > 0)::int AS there_is_a_password \gset
 \set role 'stalwart_' :node
 \set database 'stalwart_mail_' :node
 SELECT format('CREATE ROLE %I LOGIN', :'role')

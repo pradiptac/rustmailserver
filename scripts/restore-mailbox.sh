@@ -53,6 +53,12 @@ copy() {
     -f infrastructure/mailbox-copy/compose.yml "$@" 9<&-
 }
 folder="$(mktemp -d)"
+# Only root opens the folder; the user in the container reads the files.
+mkdir "$folder/secrets"
+export COPY_SECRETS="$folder/secrets"
+echo "postgres://platform_app:$(setting PLATFORM_APP_PASSWORD)@postgres/resellermail_platform" > "$COPY_SECRETS/database_url"
+cat .env.move > "$COPY_SECRETS/move_env" 2>/dev/null || true
+chmod 444 "$COPY_SECRETS"/*
 quiet() { without_progress < "$1" | tail -15 | cut -c1-300 >&2; }
 # In the background, so that Ctrl-C is not noticed only when it has finished.
 wait_for() { "$@" < "$folder/in" > "$folder/out" 2> "$folder/said" & wait $!; }
@@ -82,7 +88,7 @@ COPY_NODE="$(tail -1 "$folder/out")"
 mail_nodes 9<&- | grep -qx "$COPY_NODE" || fail "This environment does not run the mail server $COPY_NODE."
 COPY_SETTINGS="$(mail_service "$COPY_NODE")-etc"
 COPY_CIPHER="$(setting "BACKUP_CIPHER_${COPY_NODE^^}")"
-[[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh makes them."
+[[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh or scripts/deploy.sh makes them."
 wait_for copy run --rm -T restore restore-database.sh check ${moment:+"$moment"} ||
   { quiet "$folder/said"; fail "Nothing was changed."; }
 read -r label stop timeline size free _ < "$folder/out"
