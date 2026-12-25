@@ -144,7 +144,7 @@ esac
 if [[ "$what" != before ]]; then
   echo "==> Starting"
   mapfile -t all < <(grep -vx migrate <<<"$known")
-  compose up -d --wait "${all[@]}" >/dev/null 2>&1 || fail "Not everything runs yet: docker compose ps -a"
+  start_and_wait "${all[@]}" || fail "Not everything runs yet: docker compose ps -a"
   echo "Everything works again."
 fi
 if [[ "$what" == accept && -n "$backup" ]]; then

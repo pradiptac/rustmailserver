@@ -812,8 +812,11 @@ def upgrade():
         expect("it names the table", "rows before" in said, True)
         expect("cancel does not open it", "another database now" in script("scripts/accept-database.sh", "cancel", server, good=False), True)
         expect("the platform stays locked", server in needed(), True)
-        said = script("scripts/after-restore.sh", "--show", good=False)
-        expect("after-restore says what to do", "was announced" in said, True)
+        before = open(".env").read()
+        for how in ("--show", "--yes"):
+            said = script("scripts/after-restore.sh", how, good=False)
+            expect("after-restore says what to do", "was announced" in said, True)
+        expect("after-restore changed the keys", open(".env").read() != before, False)
         # The old database is still there: back to it, and nothing is lost.
         stop(database)
         in_volume(volume, "cd /var/lib/postgresql/18; rm -rf docker; mv old docker; rm -f docker/global/pg_control.old.keep; "
@@ -823,6 +826,15 @@ def upgrade():
         healthy()
         print(f"        {count(400)}", flush=True)
         ok(f"{server}: one missing row is found, the platform stays locked, and the way back works")
+    # Without a way back, it counts as restored. Here nothing is missing, so nothing may change.
+    script("scripts/accept-database.sh", "before", "node01", "--reason", "Test without a way back")
+    renewed("mail-postgres")
+    since = script("scripts/accept-database.sh", "lost", "node01").split("--since ")[1].split()[0]
+    script("scripts/after-restore.sh", "--yes", "--since", since)
+    expect("what waits for a comparison", needed(), "{}")
+    healthy()
+    print(f"        {count(400)}", flush=True)
+    ok("node01: lost, then compared with after-restore.sh, and everything works")
 
 
 # --------------------------------------------------------------------------------

@@ -386,6 +386,23 @@ scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, c
 scripts/accept-database.sh accept platform                            # counts again, then opens and makes a new backup
 ```
 
+The upgrade itself, for a volume with the folder `18/docker`. IMAGE is an image that has the programs of **both** versions; the official ones have one each, so build it from `postgres:19` with the package `postgresql-18`:
+
+```bash
+docker run --rm -it --network none --user postgres -v resellermail_postgres:/var/lib/postgresql --entrypoint bash IMAGE
+cd /var/lib/postgresql && mkdir 19 && /usr/lib/postgresql/19/bin/initdb -D 19/docker -U postgres --auth-host=scram-sha-256 --auth-local=trust
+cd /tmp && /usr/lib/postgresql/19/bin/pg_upgrade -U postgres \
+  -b /usr/lib/postgresql/18/bin -B /usr/lib/postgresql/19/bin \
+  -d /var/lib/postgresql/18/docker -D /var/lib/postgresql/19/docker
+cp /var/lib/postgresql/18/docker/pg_hba.conf /var/lib/postgresql/19/docker/
+```
+
+- **Needs a release of ours that knows 19:** the folder `18/docker` and the image of the database stand in `infrastructure/compose/base.yml`, `infrastructure/backup` and `scripts/restore.sh`. Install that release between `before` and `accept`, not earlier.
+- `docker volume ls` shows the name of the volume.
+- **After `accept`** the database is slow until it knows its tables again: `docker compose exec postgres vacuumdb -U postgres --all --analyze-in-stages`.
+- **The way back:** the folder of 18 stays as it was. Put the old image back and run `cancel`. If `18/docker/global/pg_control.old` exists, rename it to `pg_control` first. Delete the old folder after a week.
+- **Tested** with `scripts/test-failover.sh upgrade`, with 18 on both sides, because no 19 was at hand. So the way is proven, and what changes between 18 and 19 is not.
+
 `node01` instead of `platform` for a mail server. Nothing works in the portals from `before` to `accept`, and the mail server of that database stands still; other servers wait with their mail. Counting reads everything once before and once after. **Try it on a copy first** to know how long it takes with your size.
 
 | It says | Do |
@@ -394,6 +411,8 @@ scripts/accept-database.sh accept platform                            # counts a
 | `no upgrade of ... was announced` | Nobody said `before`, or an older copy of the platform came back. Nothing can be proven then: `scripts/after-restore.sh --since platform=TIME`, with the time of the last change |
 | You changed your mind | `scripts/accept-database.sh cancel platform`, while the old database is in place |
 | Rows are gone, and no old folder is left | `scripts/accept-database.sh lost platform`, then `scripts/after-restore.sh --since ...` as it says |
+
+While an upgrade is announced, `scripts/after-restore.sh` does nothing and says so. The alarm `RecoveryNotFinished` can come meanwhile.
 
 Every step is in the audit log with your reason. The backups from before belong to the old database, and stay restorable for their time.
 
