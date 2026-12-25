@@ -52,7 +52,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Stolen database backup | Passwords, tokens and recovery codes hashed; TOTP secrets and queued emails encrypted with a key outside the database | Done |
 | A captured worker reads the secrets of two-step sign-in or makes sessions | Only the API holds these keys. Queued emails have a key of their own, and a process refuses to start with a secret of another one | Done |
 | Leaked encryption key | Everything stored gets the newest key by itself; a command says when the old one can be destroyed. Old copies of the database stay readable with it, see [10](10-docker-deployment.md#encryption-keys) | Done |
-| Secrets visible to whoever may look at containers | Every setting can come from a file | Done; used in production, not in development |
+| Secrets visible to whoever may look at containers | Every setting can come from a file | Possible. The Compose file for production has to use it; development does not |
 | Settings of development on a real platform | Names, short passwords and connections without encryption are refused with `production` | Done |
 | Data of PostgreSQL and Redis on the way | Private network of Docker on one machine; elsewhere only with a checked certificate. A private address of another machine is not noticed | Accepted for one server |
 | XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
