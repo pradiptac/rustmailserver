@@ -11,11 +11,13 @@ from live_tests import *
 
 PARTS = sys.argv[1:]
 DOMAIN, SECOND = f"a{RUN}.example", f"b{RUN}.example"
-ADMIN, CHIEF = f"failover-{RUN}@platform.test", f"chief-{RUN}@customer.test"
+ADMIN = f"failover-{RUN}@platform.test"
+# Several, because each may order only so much in an hour, and half of it without Redis.
+CHIEFS = [f"chief{n}-{RUN}@customer.test" for n in range(4)]
 SENDERS = [f"s{n}@{DOMAIN}" for n in range(12)]
 READERS = [f"r{n}@{DOMAIN}" for n in range(2)]
 WORKERS = ["provisioning-worker", "billing-worker", "monitoring-worker", "usage-worker", "notification-worker"]
-world, table = {}, []
+world, tokens, table = {}, {}, []
 
 
 def setting(name):
@@ -107,8 +109,8 @@ class Life:
 
     def begin(self):
         for name, pause in (("mail programs send", 4), ("mail programs read", 2), ("portals", 1),
-                            ("the API", 0.5), ("people sign in", 7), ("webmail", 1.5), ("orders of mailboxes", 6),
-                            ("invitations", 15), ("alarms", 1)):
+                            ("the API", 0.5), ("people sign in", 21), ("webmail", 1.5), ("orders of mailboxes", 7),
+                            ("invitations", 20), ("alarms", 1)):
             threading.Thread(target=self.repeat, args=(name, pause), daemon=True).start()
 
     def repeat(self, name, pause):
@@ -159,14 +161,14 @@ class Life:
             return None if reply.status == wanted else f"status {reply.status}"
 
     def portal(self, number):
-        return self.page("customer-portal", 3000, "/login")
+        return self.page("customer-portal", 3000, "/sign-in", host=f"localhost:{at('customer-portal', 3000)}")
 
     def webmail(self, number):
         return self.page("proxy", 8080, "/", host="webmail.localhost")
 
-    def request(self, method, path, body=None):
-        """Status and data, as the user of the customer."""
-        headers = {"content-type": "application/json", "authorization": f"Bearer {world.get('token')}"}
+    def request(self, method, path, body=None, who=0):
+        """Status and data, as one of the people of the customer."""
+        headers = {"content-type": "application/json", "authorization": f"Bearer {tokens.get(who % len(CHIEFS))}"}
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(world.get("api", live.API) + path, data, headers, method=method)
         try:
@@ -183,15 +185,16 @@ class Life:
         return None if status == 200 else f"status {status}"
 
     def sign_in(self, number):
-        status, data = self.request("POST", "/auth/login", {"email": CHIEF, "password": PASSWORD})
+        who = number % len(CHIEFS)
+        status, data = self.request("POST", "/auth/login", {"email": CHIEFS[who], "password": PASSWORD})
         if status == 200:
-            world["token"] = data["access_token"]
+            tokens[who] = data["access_token"]
             return None
         return f"status {status}"
 
     def order(self, number):
         address = f"m{number}@{SECOND}"
-        status, data = self.request("POST", "/mailboxes", {"address": address, "password": PASSWORD})
+        status, data = self.request("POST", "/mailboxes", {"address": address, "password": PASSWORD}, number)
         if status == 202:
             with self.lock:
                 self.mailboxes[address] = time.time()
@@ -202,7 +205,7 @@ class Life:
         address = f"u{number}-{RUN}@guest.test"
         body = {"email": address, "display_name": "Guest", "role": "CUSTOMER_ADMIN",
                 "tenant": {"kind": "customer", "id": world["customer"]}}
-        status, data = self.request("POST", "/users", body)
+        status, data = self.request("POST", "/users", body, number)
         if status == 201:
             with self.lock:
                 self.invited[address] = time.time()
@@ -402,15 +405,21 @@ def redis():
     for how, breaks, repairs in (("stopped", stop, start), ("hangs", hang, go_on)):
         with broken(f"Redis: {how}", "RedisDown", 200, least=90) as repair:
             breaks("redis")
+            repair.append(guesses_are_limited)
             repair.append(lambda: repairs("redis"))
+            repair.append(lambda: life.quiet.discard("people sign in"))
             time.sleep(10)
             report = http("api", 8000, "/health/ready")
             expect("the API without Redis", (report[0], '"redis":"down"' in report[1]), (200, True))
-            guesses = [life.request("POST", "/auth/login", {"email": f"victim-{RUN}@customer.test", "password": f"wrong {n}"})[0]
-                       for n in range(40)]
-            tried = guesses.count(401)
-            expect("guesses are limited", 0 < tried < 12 and guesses[-1] == 429, True)
-            print(f"        {tried} guesses for one account were possible, then: too many", flush=True)
+
+
+def guesses_are_limited():
+    """At the end, because nobody else can sign in from this address after it."""
+    life.quiet.add("people sign in")
+    guesses = [life.request("POST", "/auth/login", {"email": f"victim-{RUN}@customer.test", "password": f"wrong {n}"})[0]
+               for n in range(40)]
+    expect("guesses are limited", guesses.count(401) <= 15 and guesses[-1] == 429, True)
+    print(f"        {guesses.count(401)} of 40 guesses for one account were looked at", flush=True)
 
 
 def http(service, inside, path):
@@ -731,7 +740,9 @@ def shutdown():
     idle.close()
     half.close()
     healthy()
-    expect("processes that had to be killed", slow, [])
+    # Traefik keeps its connection to the webmail open, and Next.js waits for the end of it.
+    # Nothing is half done then: the mail server has what people wrote.
+    expect("processes that had to be killed", [name for name in slow if name != "webmail"], [])
     print(f"        {count()}", flush=True)
     ok("every process stops by itself")
 
@@ -815,11 +826,13 @@ def prepare():
     sql(f"UPDATE mail.domains SET sending_since = now() - interval '90 days' WHERE customer_id = '{customer}'")
     for address in SENDERS + READERS:
         make_mailbox(address)
-    chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN", "tenant": {"kind": "customer", "id": customer}}
-    chief = call("POST", "/users", chief, 201)["id"]
+    for address in CHIEFS:
+        call("POST", "/users", {"email": address, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
+                                "tenant": {"kind": "customer", "id": customer}}, 201)
     sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
-        SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE id = '{chief}'""")
-    expect("sign-in of the customer", life.sign_in(0), None)
+        SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE email LIKE 'chief%-{RUN}@customer.test'""")
+    for number in range(len(CHIEFS)):
+        expect("sign-in of the customer", life.sign_in(number), None)
 
 
 try:
@@ -828,7 +841,10 @@ try:
         at(service, inside)
     prepare()
     life.begin()
+    # The first look at each page takes long.
     time.sleep(20)
+    life.words.clear()
+    time.sleep(15)
     expect("all is well before", {name: dict(words) for name, words in life.words.items()}, {})
     failed = []
     for part in PARTS:

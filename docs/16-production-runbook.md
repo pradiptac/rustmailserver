@@ -73,7 +73,7 @@ Tell customers before planned work, in the admin portal under maintenance.
 2. `scripts/deploy.sh status` shows which part is broken.
 3. `df -h`. A full disk looks like twenty other faults.
 4. `docker compose logs --tail 100 <part>`.
-5. **Starting one part again is safe:** `docker compose restart <part>`. Every job goes on where it stopped.
+5. **Starting one part again is safe:** `docker compose restart <part>`. Every job goes on where it stopped. The mail server last, and only while `monitoring-worker` runs: [why](15-monitoring-and-recovery.md#events-that-are-lost).
 
 **Never** `docker compose down -v`, never delete files of a database, never change balances or rows by hand.
 
@@ -81,7 +81,7 @@ Tell customers before planned work, in the admin portal under maintenance.
 
 | You see | What still works | Do |
 |---|---|---|
-| Portals do not open, mail works | Mail | Parts `proxy`, `api`, `postgres`, `redis`. After an upgrade: `scripts/deploy.sh rollback` |
+| Portals do not open, mail works | Mail | Parts `proxy`, `api`, `postgres`. After an upgrade: `scripts/deploy.sh rollback` |
 | Nobody can read or send mail | Portals | Parts `stalwart`, `mail-postgres`. Other servers try again for days, so no mail is lost |
 | Nothing answers | Nothing | The console of the provider. If the machine is gone: [a new machine](15-monitoring-and-recovery.md#a-new-machine) |
 | Data is missing or wrong | Perhaps much | **Change nothing more.** [Recovery](15-monitoring-and-recovery.md#recovery): begin with "First" |
@@ -89,7 +89,7 @@ Tell customers before planned work, in the admin portal under maintenance.
 | The disk is full | Little | Find what grows: `docker system df`. Delete old images, never volumes. Then enlarge the disk |
 | Browsers warn about the certificate | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
 
-What users notice when a single part fails, measured: [15](15-monitoring-and-recovery.md).
+What users notice when a single part fails, measured, and what to do: [15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
 
 ### Mail does not arrive elsewhere
 

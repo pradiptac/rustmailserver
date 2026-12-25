@@ -112,7 +112,8 @@ Docker asks a process to end, and kills it when its time (`stop_grace_period`) i
 |---|---|---|
 | API, workers | 30 s | Open requests get 20 s, then they are cut off and undone. A job is dropped where it is, and the next start does it again |
 | PostgreSQL | 60 s | Hands over the last piece of its log |
-| Others | 10 s | |
+| Traefik | 20 s | Open requests get 10 s |
+| Others | 10 s | The webmail is ended after it while people use it. It holds no work of its own |
 
 `scripts/test-failover.sh shutdown` measures every one of them, with people who stay connected.
 

@@ -75,6 +75,8 @@ services:
     restart: unless-stopped
     init: true
     entrypoint: ["/records.sh"]
+    # That of the image is for PostgreSQL.
+    stop_signal: SIGTERM
     environment:
       PGHOST: postgres
       PGDATABASE: resellermail_platform
