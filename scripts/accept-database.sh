@@ -149,6 +149,6 @@ if [[ "$what" != before ]]; then
 fi
 if [[ "$what" == accept && -n "$backup" ]]; then
   echo "==> A new full backup, because the old ones are of the old database"
-  compose exec -T -u postgres "$backup" pgbackrest stanza-upgrade && compose exec -T "$backup" backup.sh full ||
+  compose exec -T "$backup" bash -c '. storage.sh; pgbackrest stanza-upgrade' && compose exec -T "$backup" backup.sh full ||
     fail "THE NEW BACKUP FAILED. It is tried again every half hour: docker compose logs $backup"
 fi
