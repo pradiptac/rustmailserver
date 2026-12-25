@@ -814,6 +814,17 @@ async fn a_forgotten_block_of_sending_stays() {
     assert_eq!(row("gina@example.com").await, "suspended 90 t blocked true");
     // Lifted in the gap: nobody knows that any more.
     assert_eq!(row("eva@example.com").await, blocked);
+    let blocks_of_eva: i64 = lab
+        .one(
+            "SELECT count(*) FROM abuse.case_events e JOIN abuse.cases k ON k.id = e.case_id
+             JOIN mail.mailbox_details d ON d.id = k.mailbox_id
+             WHERE d.address = 'eva@example.com' AND e.kind = 'blocked'",
+        )
+        .await;
+    assert_eq!(
+        blocks_of_eva, 1,
+        "the block from before counts, not a new one"
+    );
     assert_eq!(lab.access("eva"), Some(AccountAccess::NoSending));
     for name in ["ben", "fred", "gina"] {
         let kind = told.about(&format!("{name}@example.com"), "cannot send on node01");
