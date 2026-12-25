@@ -181,6 +181,8 @@ restore() { # megabytes
   echo "load average $(cut -d' ' -f1 /proc/loadavg)"
   inside python3 scripts/test-load.py fill "$1"
   size="$(inside docker compose exec -T mail-postgres du -sm /var/lib/postgresql/18/docker/base | cut -f1)"
+  # Less only means that something was sent, but not so much.
+  ((size > $1 / 2)) || { echo "FAILED: only $size of $1 MB arrived" >&2; exit 1; }
   timed() { # name command...
     began="$(date +%s)"
     "${@:2}" >"$folder/step.log" 2>&1 || { tail -20 "$folder/step.log" >&2; exit 1; }

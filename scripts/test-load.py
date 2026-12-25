@@ -490,9 +490,15 @@ class Sender:
                 return reply
         await self.say("DATA")
         text = f"From: Person <{sender}>\r\nTo: {to}\r\nSubject: Notes {number}\r\nDate: {email.utils.formatdate()}\r\n"
-        text += f"Message-ID: <{uuid.uuid4()}@company{number % 997}.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n"
+        text += f"Message-ID: <{uuid.uuid4()}@company{number % 997}.test>\r\nMIME-Version: 1.0\r\n"
+        text += 'Content-Type: multipart/mixed; boundary="part"\r\n\r\n--part\r\n' if attachment else ""
+        text += "Content-Type: text/plain\r\n\r\n"
         words = random.choices(["meeting", "invoice", "project", "customer", "Monday", "report", "order", "price", "team", "delivery"], k=2500)
         text += "\r\n".join(" ".join(words[at : at + 10]) for at in range(0, len(words), 10))
+        if attachment:  # Like a picture: nothing makes it smaller.
+            lines = base64.encodebytes(random.randbytes(attachment * 3 // 4)).decode().replace("\n", "\r\n")
+            text += "\r\n--part\r\nContent-Type: image/jpeg\r\nContent-Transfer-Encoding: base64\r\n" \
+                    f'Content-Disposition: attachment; filename="{number}.jpg"\r\n\r\n{lines}--part--'
         reply = await self.say(text + "\r\n.")
         return None if reply.startswith("250") else reply
 
