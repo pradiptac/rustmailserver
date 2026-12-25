@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT infrastructure.time_is_sure() AS \"sure!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sure!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ae3bbfacfaac5746bab7f9d421c39906d9907f59582fa11f0bf603d4e63011fd"
+}

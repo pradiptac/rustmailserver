@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.payment_webhooks\n             SET body = NULL, processed_at = coalesce(processed_at, now()),\n                 -- Not done, so it counts as given up.\n                 last_error = CASE WHEN processed_at IS NULL\n                                   THEN coalesce(last_error, 'erased') ELSE last_error END\n             WHERE body IS NOT NULL AND received_at < now() - make_interval(days => $1)\n               AND (SELECT infrastructure.time_is_sure())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b900e4302b36befb082a21062aa2af27d821dd6ab374dcea23a3a4f114548b9"
+}

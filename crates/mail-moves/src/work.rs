@@ -377,20 +377,26 @@ impl Worker {
             UPDATE infrastructure.mail_moves m
             SET lease_id = $1, leased_until = now() + make_interval(secs => $2),
                 unconfirmed = true
-            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t
+            FROM due, mail.domains d, infrastructure.mail_nodes s, infrastructure.mail_nodes t,
+                -- While the clock may be wrong, the old copy goes only if a person deleted the
+                -- domain. Otherwise it is looked at again in an hour.
+                LATERAL (SELECT infrastructure.time_is_sure()
+                             OR d.status = 'deleted') allowed (yes)
             WHERE m.id = due.id AND d.id = m.domain_id AND s.id = m.source_node_id
               AND t.id = m.target_node_id
             RETURNING m.id, m.lease_id AS "lease!", m.status, m.domain_id, m.customer_id,
                 d.name AS domain, d.status AS domain_status,
                 d.suspension_reason IS NOT NULL AS "suspended!", s.name AS source,
                 t.name AS target, t.status = 'active' AS "target_active!", m.source_engine_id,
-                m.target_engine_id, m.round_started_at, m.redirected_at, m.clean_at,
+                m.target_engine_id, m.round_started_at, m.redirected_at,
+                CASE WHEN allowed.yes THEN m.clean_at
+                     ELSE greatest(m.clean_at, now() + interval '1 hour') END AS clean_at,
                 extract(epoch FROM m.close_at - now())::float8 AS "seconds_left!",
                 coalesce(m.copied_at >= m.close_at - make_interval(hours => $3), false) AS "fresh!",
                 m.close_at < now() - make_interval(mins => $4) AS "late!",
                 coalesce(m.closed_at < now() - make_interval(mins => $5), false)
                     AS "closed_too_long!",
-                coalesce(m.clean_at <= now(), false) AS "may_clean!",
+                coalesce(m.clean_at <= now() AND allowed.yes, false) AS "may_clean!",
                 m.failures, old.unconfirmed AS "unconfirmed!", m.next_run_at
             "#,
             Uuid::new_v4(),

@@ -445,8 +445,12 @@ impl Worker {
                         $3::boolean AS "unconfirmed!",
                         m.next_run_at, m.leased_until AS "leased_until!",
                         m.status = 'purging' AS "purging!",
-                        CASE WHEN d.moving_since IS NULL
-                             THEN extract(epoch FROM m.purge_at - now())::float8 END AS seconds_left
+                        -- While the clock may be wrong, only what a person wants gone at once
+                        -- is destroyed. The rest is looked at again in an hour.
+                        CASE WHEN d.moving_since IS NULL THEN greatest(
+                             extract(epoch FROM m.purge_at - now())::float8,
+                             CASE WHEN NOT m.destroy_at_once AND NOT infrastructure.time_is_sure()
+                                  THEN 3600 END) END AS seconds_left
                     FROM mail.mailboxes m
                     JOIN mail.mailbox_details v ON v.id = m.id
                     JOIN mail.domains d ON d.id = m.domain_id
@@ -647,7 +651,8 @@ impl Worker {
         .await?;
         sqlx::query!(
             "DELETE FROM mail.mailbox_usage_snapshots
-             WHERE mailbox_id = $1 AND day < (now() AT TIME ZONE 'UTC')::date - $2::int",
+             WHERE mailbox_id = $1 AND day < (now() AT TIME ZONE 'UTC')::date - $2::int
+               AND (SELECT infrastructure.time_is_sure())",
             mailbox.id,
             SNAPSHOT_DAYS
         )
@@ -679,7 +684,7 @@ impl Worker {
             let begun = sqlx::query!(
                 "UPDATE mail.mailboxes SET status = 'purging'
                  WHERE id = $1 AND status IN ('provisioning', 'active') AND purge_at <= now()
-                   AND leased_until = $2",
+                   AND (destroy_at_once OR infrastructure.time_is_sure()) AND leased_until = $2",
                 mailbox.id,
                 mailbox.leased_until
             )

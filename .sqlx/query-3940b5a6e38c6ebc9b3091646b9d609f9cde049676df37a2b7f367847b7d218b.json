@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n                       DELETE FROM identity.outgoing_emails WHERE id = ANY (ARRAY(\n                           SELECT o.id FROM (SELECT id, created_at FROM identity.outgoing_emails\n                                             WHERE status <> 'queued' ORDER BY id LIMIT $1) o\n                           WHERE o.created_at < now() - interval '1 year'\n                             AND (SELECT infrastructure.time_is_sure())))\n                       RETURNING 1)\n                   SELECT count(*) AS \"n!\" FROM gone",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3940b5a6e38c6ebc9b3091646b9d609f9cde049676df37a2b7f367847b7d218b"
+}

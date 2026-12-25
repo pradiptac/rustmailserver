@@ -813,6 +813,52 @@ async fn a_deleted_mailbox_can_be_restored_for_thirty_days() {
     assert_ne!(id_of(again.data()), id);
 }
 
+/// With a wrong clock the 30 days seem to be over.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mail_is_not_destroyed_while_the_clock_may_be_wrong() {
+    let (w, _, token, id) = with_anna().await;
+    let ben = create(&w, &token, "ben@example.com").await.expect(202);
+    let ben = id_of(ben.data());
+    w.provision().await;
+    remove(&w, &token, &id, "").await.expect(202);
+    w.sql("UPDATE mail.mailboxes SET purge_at = now() - interval '335 days' WHERE purge_at IS NOT NULL")
+        .await;
+    w.clock_jumps().await;
+    // Before the monitoring worker has looked at the clock, and after it.
+    for _ in 0..2 {
+        w.provision_later().await;
+        assert!(w.engine.account(ANNA).is_some());
+        assert_eq!(w.engine.access(ANNA), Some(AccountAccess::Refused));
+        assert_eq!(column(&w, &id, "status").await.as_deref(), Some("active"));
+        // It is looked at again, but not all the time.
+        let next =
+            "next_run_at BETWEEN now() + interval '59 minutes' AND now() + interval '61 minutes'";
+        assert_eq!(column(&w, &id, next).await.as_deref(), Some("true"));
+        assert!(!w.look_at_clock().await);
+    }
+    // What a person orders now does not wait.
+    remove(&w, &token, &ben, "?permanent=true")
+        .await
+        .expect(202);
+    w.provision().await;
+    assert!(w.engine.account("ben@example.com").is_none());
+
+    // And it can still be taken back. After that it is an ordinary deletion again.
+    mailbox(&w, &token, &id, "restore", Value::Null)
+        .await
+        .expect(200);
+    remove(&w, &token, &id, "").await.expect(202);
+    w.sql("UPDATE mail.mailboxes SET purge_at = now() WHERE status <> 'deleted'")
+        .await;
+    w.provision_later().await;
+    assert!(w.engine.account(ANNA).is_some());
+    w.waiting_is_over().await;
+    w.provision_later().await;
+    assert!(w.engine.account(ANNA).is_none());
+    assert_eq!(column(&w, &id, "status").await.as_deref(), Some("deleted"));
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn permanent_deletion_happens_at_once_and_only_on_request() {

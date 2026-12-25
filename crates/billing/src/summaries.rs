@@ -133,7 +133,8 @@ pub(crate) async fn send(db: &Db, emails: &Emails) -> Result<bool, BillingError>
     }
     sqlx::query!(
         "DELETE FROM billing.summary_entries
-         WHERE id = ANY($1) OR (reseller_id = $2 AND sent_at < now() - make_interval(days => $3))",
+         WHERE id = ANY($1) OR (reseller_id = $2 AND sent_at < now() - make_interval(days => $3)
+                                AND (SELECT infrastructure.time_is_sure()))",
         &outdated,
         due.reseller_id,
         KEEP_DAYS

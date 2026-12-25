@@ -1384,6 +1384,38 @@ async fn a_notification_that_is_given_up_is_reported() {
     assert_eq!(s.balance().await, 1_000);
 }
 
+/// With a wrong clock, no certificate of the provider counts, and everything looks old.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn no_payment_is_given_up_while_the_clock_may_be_wrong() {
+    let s = shop().await;
+    let request = s.top_up(1_000).await;
+    let payment = s.w.razorpay.pay(request);
+    let event = s.w.razorpay.payment_event("payment.captured", &payment);
+    notify(&s.w, &event).await;
+    let open = s.top_up(500).await;
+    s.w.clock_jumps().await;
+    s.w.sql(
+        "UPDATE billing.payment_webhooks SET received_at = received_at - interval '1 year';
+         UPDATE billing.payment_requests SET created_at = created_at - interval '1 year',
+             expires_at = expires_at - interval '1 year'",
+    )
+    .await;
+    for _ in 0..2 {
+        let fault = Fault::Status(StatusCode::BAD_GATEWAY);
+        s.w.razorpay.next("GET /payments/:id", fault);
+        s.w.work_on_payments_later().await;
+        assert!(s.told().await.is_empty());
+        assert_eq!(s.request(open).await["status"], "open");
+        s.w.look_at_clock().await;
+    }
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.balance().await, 1_000);
+    s.w.waiting_is_over().await;
+    s.w.work_on_payments_later().await;
+    assert_eq!(s.request(open).await["status"], "expired");
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn an_answer_that_makes_no_sense_is_given_up() {

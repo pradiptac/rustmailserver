@@ -9,6 +9,7 @@ mod api_keys;
 mod backups;
 mod brands;
 mod charging;
+mod clock;
 mod conditions;
 mod database;
 mod database_upgrade;

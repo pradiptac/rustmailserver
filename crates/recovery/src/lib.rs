@@ -4,6 +4,7 @@
 
 mod after;
 mod backups;
+mod clock;
 mod decide;
 mod lost_mail;
 mod mail;
@@ -15,6 +16,7 @@ pub use after::{
     store_payments,
 };
 pub use backups::{BackupJob, BackupKind, BackupResult, BackupServer, Backups, JobFilter, LastJob};
+pub use clock::{Confirmed, confirm_clock};
 pub use decide::{Adopted, Place};
 pub use lost_mail::{LostMail, Place as MailboxPlace, Request};
 pub use upgrade::{Contents, Identity, Upgrades};

@@ -997,6 +997,37 @@ impl World {
         sqlx::raw_sql(sql).execute(&self.root).await.unwrap();
     }
 
+    /// As if the clock had jumped a year ahead. Nobody has looked at it since.
+    pub async fn clock_jumps(&self) {
+        self.clock_moves("1 year").await;
+    }
+    /// The clock moves by so much, and nobody has looked since. The tests move the last look
+    /// and not the clock: that is the same, seen from the database.
+    pub async fn clock_moves(&self, by: &str) {
+        sqlx::query(
+            "UPDATE infrastructure.clock SET last_seen = last_seen - $1::text::interval,
+                 expected = expected - $1::text::interval,
+                 waits_until = waits_until - $1::text::interval",
+        )
+        .bind(by)
+        .execute(&self.root)
+        .await
+        .unwrap();
+    }
+    /// What two workers do each minute. `true`: nothing waits.
+    pub async fn look_at_clock(&self) -> bool {
+        self.billing_worker().look_at_clock().await.unwrap();
+        sqlx::query_scalar("SELECT waits_until IS NULL FROM infrastructure.clock")
+            .fetch_one(&self.root)
+            .await
+            .unwrap()
+    }
+    /// The clock stayed as it is for three days.
+    pub async fn waiting_is_over(&self) {
+        self.sql("UPDATE infrastructure.clock SET waits_until = now()")
+            .await;
+        assert!(self.look_at_clock().await);
+    }
     pub async fn count(&self, sql: &'static str, id: Uuid) -> i64 {
         sqlx::query_scalar(sql)
             .bind(id)

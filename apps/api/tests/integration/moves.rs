@@ -1906,6 +1906,23 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
         .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
         .await;
 
+    // The clock may be wrong: the week is perhaps not over.
+    lab.name_leads_to("192.0.2.2").await;
+    lab.w.clock_jumps().await;
+    for _ in 0..2 {
+        lab.turn(&worker).await;
+        assert_eq!(lab.error().await, None);
+        assert!(copy.account(ANNA).is_some());
+        let calm: bool = lab
+            .one(
+                "SELECT next_run_at > now() + interval '59 minutes' FROM infrastructure.mail_moves",
+            )
+            .await;
+        assert!(calm, "it is looked at again, but not all the time");
+        assert!(!lab.w.look_at_clock().await);
+    }
+    lab.w.waiting_is_over().await;
+
     // Our own DNS still leads there, because nobody has changed it.
     lab.name_leads_to("192.0.2.1").await;
     lab.turn(&worker).await;
@@ -2050,6 +2067,8 @@ async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
     lab.w
         .sql("UPDATE infrastructure.mail_moves SET clean_at = now() + interval '5 days'")
         .await;
+    // A person ordered it, so it does not wait for the clock either.
+    lab.w.clock_jumps().await;
     lab.delete_domain().await;
     lab.until(&worker, "finished").await;
     for engine in lab.servers.engines.values() {

@@ -164,6 +164,7 @@ actions! {
     DatabaseUpgradeAccepted = "database_upgrade.accepted", "admin";
     DatabaseUpgradeCancelled = "database_upgrade.cancelled", "admin";
     DatabaseUpgradeLost = "database_upgrade.lost", "admin";
+    ClockConfirmed = "clock.confirmed", "admin";
 }
 
 pub struct Event<'a> {

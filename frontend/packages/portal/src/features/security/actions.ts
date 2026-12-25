@@ -149,6 +149,7 @@ const ACTIONS = {
     "database_upgrade.accepted": "Went on with an upgraded database",
     "database_upgrade.cancelled": "Cancelled the upgrade of a database",
     "database_upgrade.lost": "Said that an upgraded database has lost something",
+    "clock.confirmed": "Confirmed the clock, so bills and old records go on",
   },
 } as const;
 
