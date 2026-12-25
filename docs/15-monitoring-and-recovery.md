@@ -69,8 +69,11 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | A worker, stopped or hangs | Orders, emails or figures wait | `ProcessDown` or `MonitoringWorkerDown`, 2.5 min | Within 1 min |
 | API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
 | the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
-| A portal, Traefik, HAProxy or the webmail | FRONT | **none,** see below | By itself, or after `docker compose up -d` |
-| Email provider of the platform, stopped, hangs or too busy | Invitations and links come late | `EmailsFailing`, when they are late | All within 1 min after 90 s |
+| Traefik, stopped | Webmail away, in production also all portals. Mail programs work | **none,** only the outside service | At once |
+| HAProxy, stopped | The webmail opens but shows no mail | **none** | At once |
+| Webmail or a portal, stopped | Only this one is away | **none,** only the outside service | At once |
+| One of these four, killed | 3 to 8 seconds | none | By itself |
+| Email provider of the platform, stopped, hangs or too busy | Invitations and links come late | `EmailsFailing`: five late emails after 16 min, a single one after 65 min | All within 1 min after 90 s |
 | the same, refuses every address | The same | `EmailProviderRefuses`, 11 min | All within 10 min after 11 min |
 | DNS server | Mail to outside waits. Inside, mail works | none | It leaves by itself, once |
 | Backup storage | Nothing | `BackupLogLate`, 17 min | The log is handed over within 3 min, without a gap |
@@ -80,11 +83,11 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | Disk of the mail server itself, full | Nothing in 2 minutes. Mail is in the database | `DiskFilling`, long before | By itself |
 | `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
 | Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
-| The whole machine | MACHINE |
+| Everything killed at once, then started | Everything away for 15 to 60 seconds, the webmail longest | none | By itself, in any order. All work done within 1 min |
 
 **Two at once:** with two of every worker nothing is done twice. With two APIs, one of them killed again and again, a sign-in at one is good at the other. In production there is one of each; the test shows that it does no harm if a second one runs for a moment.
 
-**Not tried:** the resolver of production (Unbound) and its certificates while mail flows; only that Unbound starts and stops within its limits. The DNS server of the test stands for it. Times of alarms about backups and full disks are those of the rules (`scripts/test-alerts.sh`), not measured here. Nor a mail server that is damaged but answers.
+**Not tried:** a real power cut: every process was killed at once, but the disk kept what it had taken. the resolver of production (Unbound) and its certificates while mail flows; only that Unbound starts and stops within its limits. The DNS server of the test stands for it. Times of alarms about backups and full disks are those of the rules (`scripts/test-alerts.sh`), not measured here. Nor a mail server that is damaged but answers.
 
 ### What to do
 
