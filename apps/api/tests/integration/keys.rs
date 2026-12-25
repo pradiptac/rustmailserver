@@ -1,7 +1,7 @@
 //! Replacing the keys of what is stored encrypted, so that a leaked one can be destroyed.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use resellermail_auth::{Auth, Renewed};
+use resellermail_auth::{Auth, MissingKey, MissingKeys, Renewed};
 use resellermail_core::Client;
 use resellermail_crypto::Sealer;
 use resellermail_notifications::{Job, Message, Resealed, Unsent, claim, enqueue, fail};
@@ -58,6 +58,16 @@ impl World {
         let sealer = Sealer::new(sealer).unwrap();
         enqueue(tx.conn(), &sealer, None, &job).await.unwrap();
         tx.commit().await.unwrap();
+    }
+
+    async fn database_text(&self) -> String {
+        sqlx::query_scalar(
+            "SELECT concat((SELECT string_agg(m::text, '|' ORDER BY user_id) FROM identity.mfa_settings m),
+                 (SELECT string_agg(e::text, '|' ORDER BY id) FROM identity.outgoing_emails e))",
+        )
+        .fetch_one(&self.root)
+        .await
+        .unwrap()
     }
 
     async fn subjects(&self) -> Vec<String> {
@@ -210,4 +220,52 @@ async fn links_are_sealed_with_the_key_of_emails() {
     assert!(claim(w.auth.db(), &two_step).await.unwrap().is_none());
     let sent = w.deliver().await;
     assert!(!link_token(&sent[0], "reset-password").is_empty());
+}
+
+/// The platform went back to before a change of the keys, and the settings did not. Whoever
+/// restores has to hear which key is missing, before people cannot sign in.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_database_from_before_a_change_names_the_keys_that_it_needs() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    for user in [tree.reseller_admin, tree.sibling_admin] {
+        let token = w.sign_in(&user).await;
+        let (token, secret) = w.enable_mfa(&token).await;
+        let body = json!({"password": PASSWORD, "code": code(&secret, 0)});
+        w.begin_mfa(&token, body).await;
+    }
+    w.deliver().await;
+    w.queue(&encryption_keys(), "waits").await;
+    w.queue(&two_step_keys(), "from an older version").await;
+    let id = |keys: &SecretString| keys.expose_secret().split_once(':').unwrap().0.to_owned();
+    let (two_step, emails) = (two_step_keys(), encryption_keys());
+
+    let right = w.auth_with(&two_step, &emails).missing_keys().await;
+    assert_eq!(right.unwrap(), MissingKeys::default());
+    let behind = w.auth_with(
+        &keys(&[&key("two2", 9), two_step.expose_secret()]),
+        &keys(&[&key("emails2", 8), emails.expose_secret()]),
+    );
+    assert_eq!(behind.missing_keys().await.unwrap(), MissingKeys::default());
+
+    // Each user has a secret and one that is not confirmed yet.
+    let before = w.database_text().await;
+    let missing = |id: String, wrong| MissingKey {
+        id: Some(id),
+        wrong,
+    };
+    let new = w.auth_with(&keys(&[&key("two2", 9)]), &keys(&[&key("emails2", 8)]));
+    let found = new.missing_keys().await.unwrap();
+    assert_eq!(found.two_step, [(missing(id(&two_step), false), 4)].into());
+    let expected = [
+        (missing(id(&two_step), false), 1),
+        (missing(id(&emails), false), 1),
+    ];
+    assert_eq!(found.emails, expected.into());
+    // The same name for another key helps nobody.
+    let wrong = w.auth_with(&keys(&[&key(&id(&two_step), 9)]), &emails);
+    let found = wrong.missing_keys().await.unwrap();
+    assert_eq!(found.two_step, [(missing(id(&two_step), true), 4)].into());
+    assert_eq!(w.database_text().await, before, "it changes nothing");
 }

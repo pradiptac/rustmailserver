@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH back AS (\n               SELECT r.id AS recovery, s.server FROM infrastructure.recoveries r,\n                   jsonb_to_recordset(r.servers) s(server text)\n               WHERE r.finished_at IS NULL)\n           SELECT DISTINCT d.id AS domain, d.name, s.name AS \"from\", t.name AS \"to\",\n               NOT mail.domain_refuses_mail(d.id) AS \"accepts!\"\n           FROM back b JOIN infrastructure.mail_nodes s ON s.name = b.server\n           JOIN infrastructure.mail_moves m ON m.source_node_id = s.id\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN infrastructure.mail_nodes t\n               ON t.id = CASE m.status WHEN 'redirecting' THEN m.target_node_id\n                                       ELSE d.mail_node_id END\n           WHERE d.status = 'active' AND s.status <> 'removed'\n             AND CASE m.status\n                 -- The new server has the newest mail already, but the domain opens there later.\n                 WHEN 'redirecting' THEN m.redirected_at IS NOT NULL AND d.mail_node_id = s.id\n                     AND NOT EXISTS (SELECT 1 FROM back o WHERE o.server IN ('platform', t.name))\n                 WHEN 'opened' THEN m.target_node_id = t.id AND d.moving_since IS NULL\n                 -- A person ended it with `settle`, and names in the DNS live on.\n                 WHEN 'finished' THEN t.id <> s.id AND d.moving_since IS NULL\n                     AND m.opened_at > now() - interval '7 days'\n                 ELSE false END\n             AND (NOT EXISTS (SELECT 1 FROM back o WHERE o.server IN ('platform', t.name))\n                  OR EXISTS (SELECT 1 FROM infrastructure.recovery_steps c\n                             WHERE c.recovery_id = b.recovery AND c.step = 'domain:' || d.id))\n             AND NOT EXISTS (\n                 SELECT 1 FROM infrastructure.recovery_steps c WHERE c.recovery_id = b.recovery\n                 AND c.step = 'passed_on:' || d.id || ':' || s.name)\n           ORDER BY d.name, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "domain",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "to",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "accepts!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "8f6ae4c2bd6d06d3b15d5e3de689731d636d1b7e37ffd9cf74ca8977a5e76828"
+}

@@ -10,7 +10,7 @@ use std::{
 
 use resellermail_mail_engine::{
     AccountAccess, Comparison, CopyStep, EngineDomain, EngineDomainId, MailError, MoveItem,
-    MoveJob, MoveWhat, Mover, Movers, Progress,
+    MoveJob, MoveWhat, Mover, Movers, PassOn, Progress,
 };
 use serde_json::json;
 use tokio::sync::Notify;
@@ -42,8 +42,8 @@ type Boxes = BTreeMap<(String, String), Box_>;
 pub struct Servers {
     pub engines: BTreeMap<String, Arc<FakeEngine>>,
     boxes: Mutex<Boxes>,
-    /// Domains that the source passes on.
-    redirected: Mutex<BTreeSet<String>>,
+    /// What each server passes on: server and domain, and the server that gets it.
+    redirected: Mutex<BTreeMap<(String, String), String>>,
     /// Accepted by the source, but in no mailbox yet.
     queue: Mutex<Vec<(String, String)>>,
     next: AtomicUsize,
@@ -65,12 +65,12 @@ pub struct Servers {
 
 impl Servers {
     pub fn new(source: Arc<FakeEngine>) -> Arc<Self> {
+        Self::of(source, Arc::default())
+    }
+
+    pub fn of(source: Arc<FakeEngine>, target: Arc<FakeEngine>) -> Arc<Self> {
         Arc::new(Self {
-            engines: [
-                (SOURCE.to_owned(), source),
-                (TARGET.to_owned(), Arc::default()),
-            ]
-            .into(),
+            engines: [(SOURCE.to_owned(), source), (TARGET.to_owned(), target)].into(),
             boxes: Mutex::default(),
             redirected: Mutex::default(),
             queue: Mutex::default(),
@@ -183,11 +183,12 @@ impl Servers {
     /// so the sender knows.
     pub fn deliver(&self, node: &str, address: &str, text: &str) -> bool {
         let domain = address.rsplit_once('@').unwrap().1;
-        let node = if node == SOURCE && self.redirected.lock().unwrap().contains(domain) {
-            TARGET
-        } else {
-            node
-        };
+        let first = self.passes_on(node, domain);
+        let node = first.as_deref().unwrap_or(node);
+        // Passed on once more it would come back.
+        if first.is_some() && self.passes_on(node, domain).is_some() {
+            return false;
+        }
         let takes = self.engine(node).has(domain) == Some(true);
         match self.account(node, address) {
             Some(account) if takes && account.settings.access != AccountAccess::Refused => {
@@ -211,7 +212,22 @@ impl Servers {
     }
 
     pub fn is_redirected(&self, domain: &str) -> bool {
-        self.redirected.lock().unwrap().contains(domain)
+        self.passes_on(SOURCE, domain).is_some()
+    }
+
+    /// The server to which `node` passes the domain on.
+    pub fn passes_on(&self, node: &str, domain: &str) -> Option<String> {
+        let all = self.redirected.lock().unwrap();
+        all.get(&(node.to_owned(), domain.to_owned())).cloned()
+    }
+
+    pub fn set_passed_on(&self, node: &str, domain: &str, to: Option<&str>) {
+        let mut all = self.redirected.lock().unwrap();
+        let key = (node.to_owned(), domain.to_owned());
+        match to {
+            Some(to) => all.insert(key, to.to_owned()),
+            None => all.remove(&key),
+        };
     }
 
     pub fn count(&self, start: &str) -> usize {
@@ -233,6 +249,45 @@ impl Movers for FakeMovers {
             servers: Arc::clone(&self.0),
             job: job.clone(),
         }))
+    }
+    /// Each step is seen by whoever writes at that moment, as on the real servers.
+    async fn pass_on(&self, way: &PassOn) -> Result<(), MailError> {
+        self.0.enter("pass_on", &way.domain).await?;
+        let copy = |node: &str| {
+            let domains = self.0.engine(node).domains.lock().unwrap();
+            domains
+                .get(&way.domain)
+                .map(|domain| domain.owner_ref == Some(way.domain_id))
+        };
+        match copy(&way.to) {
+            None => return Err(MailError::NotFound),
+            Some(false) => return Err(conflict()),
+            Some(true) => {}
+        }
+        if way.from.iter().any(|node| copy(node) == Some(false)) {
+            return Err(conflict());
+        }
+        let others = self.0.engines.keys().filter(|node| {
+            **node != way.to
+                && (way.from.contains(*node) || (way.copies && copy(node) == Some(true)))
+        });
+        let switch = |node: &str, enabled: bool| {
+            let mut domains = self.0.engine(node).domains.lock().unwrap();
+            if let Some(domain) = domains.get_mut(&way.domain) {
+                domain.enabled = enabled;
+            }
+        };
+        switch(&way.to, way.accepts);
+        self.0.point().await;
+        self.0.set_passed_on(&way.to, &way.domain, None);
+        self.0.point().await;
+        for node in others {
+            self.0.set_passed_on(node, &way.domain, Some(&way.to));
+            self.0.point().await;
+            switch(node, false);
+            self.0.point().await;
+        }
+        Ok(())
     }
 }
 
@@ -556,20 +611,15 @@ impl Mover for FakeMover {
             return Err(conflict());
         }
         let domain = self.job.domain.clone();
-        self.servers.redirected.lock().unwrap().insert(domain);
+        self.servers
+            .set_passed_on(&self.job.source, &domain, Some(&self.job.target));
         self.servers.point().await;
         Ok(())
     }
 
     async fn leave_source(&self) -> Result<(), MailError> {
         self.servers.enter("leave_source", &self.job.domain).await?;
-        if !self
-            .servers
-            .redirected
-            .lock()
-            .unwrap()
-            .contains(&self.job.domain)
-        {
+        if !self.servers.is_redirected(&self.job.domain) {
             return Err(conflict());
         }
         if let Some(domain) = self
@@ -625,10 +675,7 @@ impl Mover for FakeMover {
         }
         self.servers.point().await;
         self.servers
-            .redirected
-            .lock()
-            .unwrap()
-            .remove(&self.job.domain);
+            .set_passed_on(&self.job.source, &self.job.domain, None);
         self.servers.point().await;
         Ok(())
     }

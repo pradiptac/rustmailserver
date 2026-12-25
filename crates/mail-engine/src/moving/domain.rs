@@ -1,20 +1,20 @@
 //! The domain on both servers, and the way of its mail.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 
 use super::{
-    StalwartMover, StalwartMovers,
-    keys::Purpose,
+    Node, StalwartMover, StalwartMovers,
+    keys::{Purpose, ShortKey},
     secrets::{MASK, act},
 };
 use crate::{
-    DomainRef, EngineDomainId, MailEngine, MailError,
+    DomainRef, EngineDomainId, MailEngine, MailError, PassOn,
     client::{JmapClient, ignore_missing},
-    stalwart::{RawDomain, owner_marker},
+    stalwart::{RawDomain, normalize_domain, owner_marker},
 };
 
 /// The list of domains that a server passes on: domain, and name of the route.
@@ -85,6 +85,84 @@ async fn all_moved(client: &JmapClient) -> Result<Vec<Lookup>, MailError> {
     Ok(all)
 }
 
+/// Whether the server of `client` can pass domains on to the server `target`.
+async fn check_way(client: &JmapClient, target: &str) -> Result<(), MailError> {
+    #[derive(Deserialize)]
+    struct Route {
+        #[serde(rename = "@type")]
+        kind: String,
+        name: String,
+    }
+    let routes: Vec<Route> = client
+        .call::<Listed<Route>>("x:MtaRoute/get", json!({"ids": null}))
+        .await?
+        .list;
+    if !routes
+        .iter()
+        .any(|route| route.kind == "Relay" && route.name == target)
+    {
+        return Err(conflict("the source has no route to the target"));
+    }
+    let rules = [
+        ("MtaOutboundStrategy", "route"),
+        ("MtaStageRcpt", "allowRelaying"),
+    ];
+    for (object, property) in rules {
+        let rule: Value = client.get(object, "singleton", &[property]).await?;
+        let mentions = |value: &Value| {
+            let text = value["if"].as_str().unwrap_or_default();
+            text.contains(&format!("key_exists('{MOVED}'"))
+        };
+        // The first rule that applies counts.
+        if !mentions(&rule[property]["match"]["0"]) {
+            return Err(conflict("the source has no rules for moved domains"));
+        }
+    }
+    Ok(())
+}
+
+/// Adds the entry that passes a domain on. It counts after `ReloadLookupStores`.
+async fn add_moved(client: &JmapClient, domain: &str, target: &str) -> Result<(), MailError> {
+    let entry = json!({
+        "namespace": MOVED,
+        "key": domain,
+        "value": target,
+        "isGlobPattern": false,
+    });
+    client.create("MemoryLookupKeyValue", entry).await.map(drop)
+}
+
+impl Node {
+    /// The domain on this server, if it is ours.
+    async fn copy_of(&self, way: &PassOn) -> Result<Option<EngineCopy>, MailError> {
+        let Some(found) = self.engine.lookup_domain(&way.domain).await? else {
+            return Ok(None);
+        };
+        if found.description.as_deref() != Some(&owner_marker(way.domain_id)) {
+            return Err(conflict("the domain belongs to another owner"));
+        }
+        Ok(Some(EngineCopy {
+            enabled: found.enable,
+            own: DomainRef {
+                id: EngineDomainId(found.id),
+                owner_ref: way.domain_id,
+            },
+        }))
+    }
+}
+
+struct EngineCopy {
+    own: DomainRef,
+    enabled: bool,
+}
+
+/// A server for the time of [`StalwartMovers::pass_on_`].
+struct Passing {
+    node: Arc<Node>,
+    copy: Option<EngineCopy>,
+    route: ShortKey,
+}
+
 impl StalwartMovers {
     /// The domains that each server passes on to another one.
     pub async fn redirections(&self) -> Result<BTreeMap<String, Vec<String>>, MailError> {
@@ -97,6 +175,109 @@ impl StalwartMovers {
         }
         Ok(all)
     }
+
+    pub(super) async fn pass_on_(&self, way: &PassOn) -> Result<(), MailError> {
+        let way = PassOn {
+            domain: normalize_domain(&way.domain)?,
+            ..way.clone()
+        };
+        if way.from.contains(&way.to) {
+            return Err(conflict("a server cannot pass a domain on to itself"));
+        }
+        let to = self.node(&way.to)?;
+        let mut from = Vec::new();
+        for name in &way.from {
+            let node = self.node(name)?;
+            let copy = node.copy_of(&way).await?;
+            from.push((node, copy));
+        }
+        if way.copies {
+            for (name, node) in &self.nodes {
+                if *name == way.to || way.from.contains(name) {
+                    continue;
+                }
+                // One that belongs to somebody else is not a copy.
+                match node.copy_of(&way).await {
+                    Ok(Some(copy)) => from.push((Arc::clone(node), Some(copy))),
+                    Ok(None) | Err(MailError::Conflict(_)) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        let mut keys: Vec<(Arc<Node>, String)> = Vec::new();
+        let done = async {
+            let home = to.copy_of(&way).await?.ok_or(MailError::NotFound)?;
+            let route = to.create_key("way", Purpose::Route).await?;
+            keys.push((Arc::clone(&to), route.description.clone()));
+            let mut passing = Vec::with_capacity(from.len());
+            for (node, copy) in from {
+                let route = node.create_key("way", Purpose::Route).await?;
+                keys.push((Arc::clone(&node), route.description.clone()));
+                // Two names for one server would switch the only copy off.
+                if to.has_key(&route.description).await? {
+                    return Err(conflict("both names belong to one mail server"));
+                }
+                // Before anything is changed.
+                check_way(&route.client, &way.to).await?;
+                passing.push(Passing { node, copy, route });
+            }
+            let to = Passing {
+                node: Arc::clone(&to),
+                copy: Some(home),
+                route,
+            };
+            pass(&way, &to, &passing).await
+        }
+        .await;
+        // What fails here is left to `tidy` and to the expiry of the keys.
+        for (node, description) in keys {
+            if let Err(error) = node.destroy_key(&description).await {
+                tracing::warn!(node = node.name, %error, "a short-lived key is left");
+            }
+        }
+        done
+    }
+}
+
+async fn pass(way: &PassOn, to: &Passing, from: &[Passing]) -> Result<(), MailError> {
+    if let Some(home) = to.copy.as_ref().filter(|copy| copy.enabled != way.accepts) {
+        to.node
+            .engine
+            .set_domain_enabled(&home.own, way.accepts)
+            .await?;
+    }
+    // Also if it was right already: perhaps a change before never took effect.
+    to.node.engine.refresh().await?;
+    let moved = |all: Vec<Lookup>| all.into_iter().filter(|entry| entry.key == way.domain);
+    for entry in moved(all_moved(&to.route.client).await?) {
+        let gone = to.route.client.destroy("MemoryLookupKeyValue", &entry.id);
+        ignore_missing(gone.await)?;
+    }
+    act(&to.route.client, "ReloadLookupStores").await?;
+    for one in from {
+        let client = &one.route.client;
+        let mut there = false;
+        for entry in moved(all_moved(client).await?) {
+            if entry.value == way.to {
+                there = true;
+            } else {
+                ignore_missing(client.destroy("MemoryLookupKeyValue", &entry.id).await)?;
+            }
+        }
+        if !there {
+            add_moved(client, &way.domain, &way.to).await?;
+        }
+        act(client, "ReloadLookupStores").await?;
+        if let Some(copy) = &one.copy {
+            let engine = &one.node.engine;
+            if copy.enabled {
+                engine.set_domain_enabled(&copy.own, false).await?;
+            } else {
+                engine.refresh().await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl StalwartMover {
@@ -161,38 +342,8 @@ impl StalwartMover {
 
     /// Finds out at the beginning what would fail behind the point of no return.
     async fn check_routes(&self) -> Result<(), MailError> {
-        #[derive(Deserialize)]
-        struct Route {
-            #[serde(rename = "@type")]
-            kind: String,
-            name: String,
-        }
         let source = self.client(&self.source, Purpose::Route).await?;
-        let routes: Vec<Route> = source
-            .call::<Listed<Route>>("x:MtaRoute/get", json!({"ids": null}))
-            .await?
-            .list;
-        if !routes
-            .iter()
-            .any(|route| route.kind == "Relay" && route.name == self.target.name)
-        {
-            return Err(conflict("the source has no route to the target"));
-        }
-        let rules = [
-            ("MtaOutboundStrategy", "route"),
-            ("MtaStageRcpt", "allowRelaying"),
-        ];
-        for (object, property) in rules {
-            let rule: Value = source.get(object, "singleton", &[property]).await?;
-            let mentions = |value: &Value| {
-                let text = value["if"].as_str().unwrap_or_default();
-                text.contains(&format!("key_exists('{MOVED}'"))
-            };
-            // The first rule that applies counts.
-            if !mentions(&rule[property]["match"]["0"]) {
-                return Err(conflict("the source has no rules for moved domains"));
-            }
-        }
+        check_way(&source, &self.target.name).await?;
         self.redirected().await?;
         let target = self.client(&self.target, Purpose::Route).await?;
         if self.moved_to(&target).await?.is_some() {
@@ -312,13 +463,7 @@ impl StalwartMover {
         self.check_routes().await?;
         let route = self.client(&self.source, Purpose::Route).await?;
         if !self.redirected().await? {
-            let entry = json!({
-                "namespace": MOVED,
-                "key": self.job.domain,
-                "value": self.target.name,
-                "isGlobPattern": false,
-            });
-            route.create("MemoryLookupKeyValue", entry).await?;
+            add_moved(&route, &self.job.domain, &self.target.name).await?;
         }
         // Also if the entry was there: perhaps it never took effect.
         act(&route, "ReloadLookupStores").await

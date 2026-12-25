@@ -561,7 +561,7 @@ For `AUTH_ENCRYPTION_KEYS` and `EMAILS_ENCRYPTION_KEYS`, one after the other:
 2. Put it **in front**: `EMAILS_ENCRYPTION_KEYS=emails2:<new>,emails1:<old>`. Run `scripts/dev-up.sh`.
 3. `docker compose exec api resellermail-api renew-encryption`. If it says that nothing uses an older key, go on. If it ends with an error, **remove no key:** one is missing.
 4. Remove the old key from the setting, and run `scripts/dev-up.sh` again.
-5. Keep an old key of **two-step sign-in** for 35 days with the key of the backup, on no server. If the platform goes back to a moment before the change, put it behind the new one again; the API does the rest. Without it, everybody has to set up two-step sign-in again.
+5. Keep an old key of **two-step sign-in** for 35 days with the key of the backup, on no server. If the platform goes back to a moment before the change, put it behind the new one again; the API does the rest. `scripts/after-restore.sh` checks this first, changes nothing if the key is missing, and says its name. Without the key, everybody has to set up two-step sign-in again. An old key of **emails** is not needed: emails that waited at that moment are not sent after a restore anyway.
 
 An email that a process cannot read, because it does not have the key yet, waits and loses no attempt. If several APIs run side by side, put the new key of two-step sign-in **behind** the old one first, start all of them, and begin with step 2 then. Otherwise some sign-ins fail while the first one has the new key and the second one does not.
 

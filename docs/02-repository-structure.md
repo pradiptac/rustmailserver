@@ -2,7 +2,7 @@
 
 ```text
 apps/
-  api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, `export-customer`, `renew-encryption`, `openapi`
+  api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, `export-customer`, `renew-encryption`, `check-encryption`, `openapi`
   provisioning-worker/     domains, mailboxes and forwarding addresses, with their usage
   billing-worker/          renewals, billing block, invoices, payment links, refunds
   monitoring-worker/       health of the mail servers, events, abuse, what the alarms look for

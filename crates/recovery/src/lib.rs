@@ -9,6 +9,7 @@ mod decide;
 mod gone;
 mod lost_mail;
 mod mail;
+mod pass_on;
 mod platform;
 mod upgrade;
 

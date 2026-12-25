@@ -98,12 +98,50 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some("renew-encryption") => renew_encryption(&auth(&settings)?).await,
+        Some("check-encryption") => check_encryption(&auth(&settings)?).await,
         Some(other) => bail!(
             "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
              `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, \
-             `export-customer` or `renew-encryption`"
+             `export-customer`, `renew-encryption` or `check-encryption`"
         ),
     }
+}
+
+/// For `scripts/after-restore.sh`: says which keys the database needs and the settings do not
+/// have, by their names only. Ends with an error if people could not sign in.
+async fn check_encryption(auth: &Auth) -> anyhow::Result<()> {
+    let mut out = std::io::stdout();
+    let missing = auth.missing_keys().await?;
+    for (setting, what, keys) in [
+        (
+            "AUTH_ENCRYPTION_KEYS",
+            "secrets of two-step sign-in",
+            &missing.two_step,
+        ),
+        ("EMAILS_ENCRYPTION_KEYS", "waiting emails", &missing.emails),
+    ] {
+        for (key, count) in keys {
+            // Whatever is in the database: this goes to a terminal.
+            let id = key.id.as_deref().map(str::escape_debug);
+            match (id, key.wrong) {
+                (Some(id), false) => {
+                    writeln!(
+                        out,
+                        "{setting} has no key named {id}. {what}: {count} need it."
+                    )?;
+                }
+                (Some(id), true) => writeln!(
+                    out,
+                    "{setting} has a key named {id}, but not the right one. {what}: {count} need it."
+                )?,
+                (None, _) => writeln!(out, "{what}: {count} are damaged.")?,
+            }
+        }
+    }
+    if !missing.two_step.is_empty() {
+        bail!("nobody whose secret cannot be opened could sign in with a code");
+    }
+    Ok(())
 }
 
 /// After a new key was put in front. When it ends without an error, nothing in the database

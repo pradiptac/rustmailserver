@@ -208,6 +208,39 @@ What held, among others:
 
 Read in the code or covered by other tests, but not attacked by hand: `BDAT`, how alarms by Telegram show texts of customers. An attack test by an outside company is still recommended before there are many customers.
 
+### Loss of data
+
+A reviewer who had built none of it tried to lose data in complete systems with real mail and simulated payments: upgrades, ways back, restores, renewals and erasures, cut off at more than 60 places, with a full disk, a wrong clock, a damaged storage and without Docker. Found and repaired:
+
+| Finding | Severity | Now |
+|---|---|---|
+| A full disk during `deploy.sh` emptied `.env`, with all keys | Critical | Files are changed in one step or not at all. `scripts/test-full-disk.sh` |
+| A clock that jumped ahead deleted mail and audit entries and charged for months | Critical | Nothing old goes and nobody pays for three days after a jump, see [15](15-monitoring-and-recovery.md#a-wrong-clock) |
+| A damaged file of the log in the storage looked like the end of the changes. The restore said "is back", and everything after that file was missing | Critical | Each file is compared with the sum in its name. Nothing is opened, and `restore.sh` names the file. `scripts/test-log-files.sh`, `scripts/test-recovery.sh faults` |
+| If Docker crashed, all containers stayed off | High | They run on without it (`live-restore`) |
+| An erased customer came back with a restore | High | A list outside of the database. `after-restore.sh` erases them again |
+| The weekly test restore always failed | High | It works, and names the reason if it does not |
+| A second restore forgot an open question about a domain, and advised to delete the copy with the newer mail | High | It asks again until somebody decides |
+| Times from a wrong clock locked people out and hid a mail server that was down | High | They are put right every minute. A test fails for a new column that nobody thought of |
+| `deploy.sh apply` could not cure a wrong password of the database | Medium | It can |
+| `restore.sh` could not take an older backup if the newest was damaged | Medium | `--backup` |
+| `accept-database.sh` accepted a database whose row-level security was off | Medium | It compares rights, policies, constraints and triggers too |
+| A broken certificate of the portals raised no alarm | Medium | Alarms `PortalCertificate` and `PortalsUnreachable`, see [10](10-docker-deployment.md) for the repair |
+| An old mail server that went back in the week after a move refused mail for the domain for good | Medium | It passes the mail on again before anybody can reach it. `scripts/test-recovery.sh moved` |
+| After a restore, missing encryption keys showed only as errors while signing in | Low | `after-restore.sh` names the missing key before it changes anything |
+| `after-restore.sh` spoke only of old passwords from the webmail, not of those from the portal | Low | It names both |
+
+What held, among others:
+
+- **Money:** 114 top-ups and 240 invoices while the workers and the database were killed again and again: none lost, double or missing.
+- **Upgrade and way back:** 16 cuts, then upgrade, rollback, apply or status: no accepted change gone.
+- **Restores:** platform, mail server or both, cut off at 18 places and repeated, also to a time before the last restore.
+- **Storage:** away, hanging, wrong key, wrong passphrase, missing or cut files: nothing lost.
+- **Erasing a customer** while the worker was killed all the time: no word left in the database.
+- **Two administrators at once:** the second one is refused.
+
+Not tried: the storage away for longer than the log fits on the disk; a clock that is wrong for one program only; erasing a customer while a domain moves or a mailbox is being restored.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -267,7 +300,7 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Many claims of domains can delay the proof of others | A limit for each reseller would also stop honest ones that bring many domains | Developer, if it happens; the limits today are 50 for each customer and 200 an hour for each user |
 | Old passwords of the webmail come back after a restore of a mail server | The platform does not see changes that people make there | Operator: tell people after a restore, see [15](15-monitoring-and-recovery.md) |
 | A backup container that was taken over can end the lock of its server | It has to report the state by which the lock ends | Developer; the container has no way in from outside and hardly any rights |
-| Upgrade of PostgreSQL to another main version, or change to a second copy | It looks like a restore and locks the platform | Developer, before the first such upgrade |
+| Upgrade of PostgreSQL to version 19 is unproven | Only the way from 18 to 18 was tried, with `scripts/accept-database.sh`. | Developer, before the first such upgrade |
 | Whoever has the key of the move worker reads all mail of its server | Stalwart has no narrower permission | Operator: the worker runs only during moves |
 | Request smuggling at the gateway, large mailboxes over a real network, a full disk during a move | Not tried | Developer, before mail servers stand at different places |
 | Erased data is still in backups | A backup that can be changed is none | Operator: it ends with the time that backups are kept. After a restore from before the erasure, `after-restore` erases again, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased). A copy of an old database that somebody took elsewhere is not found |

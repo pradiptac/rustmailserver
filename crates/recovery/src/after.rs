@@ -16,7 +16,7 @@ use std::{
 };
 
 use resellermail_audit::{Action, Event};
-use resellermail_mail_engine::MailEngine;
+use resellermail_mail_engine::{MailEngine, Movers};
 use resellermail_rbac::{Db, SystemTx, Tenant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -94,6 +94,8 @@ pub enum Outcome {
 pub struct AfterRestore {
     pub(crate) db: Db,
     pub(crate) engines: BTreeMap<String, Arc<dyn MailEngine>>,
+    /// Only the move worker has them.
+    pub(crate) movers: Option<Arc<dyn Movers>>,
 }
 
 /// Which of the two knows more, for one mail server.
@@ -209,7 +211,7 @@ impl Step {
 
 /// Stores the report of a step of the open recovery. `false`: there is none, or the step
 /// is done already.
-async fn record_step(
+pub(crate) async fn record_step(
     conn: &mut sqlx::PgConnection,
     step: &str,
     notes: &[Note],
@@ -292,7 +294,11 @@ fn read<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, RecoveryError
 impl AfterRestore {
     /// `engines` by the names of the mail servers.
     pub fn new(db: Db, engines: BTreeMap<String, Arc<dyn MailEngine>>) -> Self {
-        Self { db, engines }
+        Self {
+            db,
+            engines,
+            movers: None,
+        }
     }
 
     pub(crate) fn engine(&self, node: &str) -> Result<&dyn MailEngine, RecoveryError> {
@@ -352,6 +358,7 @@ impl AfterRestore {
         if !options.apply {
             return Ok(Outcome::Looked);
         }
+        waits.extend(self.passing_on().await?);
         if !waits.is_empty() {
             return Ok(Outcome::Waits(waits));
         }

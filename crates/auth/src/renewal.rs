@@ -1,7 +1,10 @@
 //! Replaces the keys of what is stored encrypted, so that an old one can be destroyed.
 
+use std::collections::BTreeMap;
+
 use resellermail_core::UserId;
-use resellermail_notifications::{Resealed, reseal};
+use resellermail_crypto::key_id;
+use resellermail_notifications::{Resealed, reseal, unopened_emails};
 use uuid::Uuid;
 
 use crate::{Auth, AuthError, mfa};
@@ -13,7 +16,65 @@ pub struct Renewed {
     pub emails: Resealed,
 }
 
+/// A key without which something in the database cannot be opened.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MissingKey {
+    /// `None`: what is stored is damaged, and not even that can be read.
+    pub id: Option<String>,
+    /// There is a key with this ID, but it is another one.
+    pub wrong: bool,
+}
+
+/// How much needs each of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MissingKeys {
+    pub two_step: BTreeMap<MissingKey, u64>,
+    pub emails: BTreeMap<MissingKey, u64>,
+}
+
 impl Auth {
+    /// After a restore the database can need keys that were replaced since. Changes nothing.
+    pub async fn missing_keys(&self) -> Result<MissingKeys, AuthError> {
+        let mut missing = MissingKeys::default();
+        let mut after = Uuid::nil();
+        loop {
+            let mut tx = self.db.begin_system().await?;
+            let rows = sqlx::query!(
+                "SELECT user_id, secret, pending_secret FROM identity.mfa_settings
+                 WHERE user_id > $1 ORDER BY user_id LIMIT 500",
+                after
+            )
+            .fetch_all(tx.conn())
+            .await?;
+            let Some(last) = rows.last() else {
+                break;
+            };
+            after = last.user_id;
+            for row in &rows {
+                let context = mfa::context(UserId::from_uuid(row.user_id));
+                for sealed in [&row.secret, &row.pending_secret].into_iter().flatten() {
+                    if self.sealer.open(&context, sealed).is_err() {
+                        let id = key_id(sealed);
+                        let key = MissingKey {
+                            wrong: id.is_some_and(|id| self.sealer.has_key(id)),
+                            id: id.map(str::to_owned),
+                        };
+                        *missing.two_step.entry(key).or_default() += 1;
+                    }
+                }
+            }
+        }
+        for id in unopened_emails(&self.db, self.email_sealer(), &self.sealer).await? {
+            let known = |id: &str| self.email_sealer().has_key(id) || self.sealer.has_key(id);
+            let key = MissingKey {
+                wrong: id.as_deref().is_some_and(known),
+                id,
+            };
+            *missing.emails.entry(key).or_default() += 1;
+        }
+        Ok(missing)
+    }
+
     /// Seals all secrets of two-step sign-in and all waiting emails with the newest keys.
     /// Can run at any time, again and side by side: a value that somebody changes meanwhile
     /// is left alone, and has the newest key already.

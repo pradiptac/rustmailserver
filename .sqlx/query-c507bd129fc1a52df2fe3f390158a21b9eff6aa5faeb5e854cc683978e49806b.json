@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id, secret, pending_secret FROM identity.mfa_settings\n                 WHERE user_id > $1 ORDER BY user_id LIMIT 500",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "secret",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "secret"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_secret",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "pending_secret"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c507bd129fc1a52df2fe3f390158a21b9eff6aa5faeb5e854cc683978e49806b"
+}

@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::{
     Comparison, CopyStep, EngineDomainId, MailEngine as _, MailError, MoveItem, MoveJob, Mover,
-    Movers, Progress, StalwartEngine, client::JmapClient, stalwart::normalize_domain,
+    Movers, PassOn, Progress, StalwartEngine, client::JmapClient, stalwart::normalize_domain,
 };
 use keys::ShortKeys;
 pub use lost::StalwartLostMailbox;
@@ -125,6 +125,10 @@ impl Movers for StalwartMovers {
             return Err(error);
         }
         Ok(Box::new(mover))
+    }
+
+    async fn pass_on(&self, way: &PassOn) -> Result<(), MailError> {
+        self.pass_on_(way).await
     }
 }
 
