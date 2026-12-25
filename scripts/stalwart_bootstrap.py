@@ -665,7 +665,10 @@ def webmail():
         "grantTypes": {"authorizationCode": True, "refreshToken": True},
     }
     provide("OAuthClient", "resellermail-webmail", client, by="clientId")
-    print("the webmail can sign people in")
+    # As in crates/auth/src/password.rs. The default is 8, for passwords that people
+    # set in the webmail; the platform sends hashes and checks them itself.
+    call("x:Authentication/set", {"update": {"singleton": {"minPasswordLength": 12}}})
+    print("the webmail can sign people in, and wants passwords of 12 characters")
 
 
 def metrics():

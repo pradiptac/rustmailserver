@@ -182,7 +182,7 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=10
+mail_setup=11
 incomplete=()
 curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
 authority() {
