@@ -97,6 +97,17 @@ impl ServerCertVerifier for Looks {
 
 /// The time in seconds since 1970 at which the certificate for `name` ends.
 pub async fn end(address: &str, name: &str) -> Result<i64, CertificateError> {
+    let shown = shown(address, name).await?;
+    let (_, certificate) =
+        parse_x509_certificate(&shown).map_err(|_| CertificateError::Unreadable)?;
+    Ok(certificate.validity().not_after.timestamp())
+}
+
+/// The certificate that a server shows when it is asked for `name`.
+pub(crate) async fn shown(
+    address: &str,
+    name: &str,
+) -> Result<CertificateDer<'static>, CertificateError> {
     let provider = Arc::new(aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()?
@@ -114,12 +125,11 @@ pub async fn end(address: &str, name: &str) -> Result<i64, CertificateError> {
         .await
         .map_err(|_| CertificateError::Timeout)??;
     let shown = stream.get_ref().1.peer_certificates();
-    let first = shown
-        .and_then(<[_]>::first)
-        .ok_or(CertificateError::Unreadable)?;
-    let (_, certificate) =
-        parse_x509_certificate(first).map_err(|_| CertificateError::Unreadable)?;
-    Ok(certificate.validity().not_after.timestamp())
+    let first = shown.and_then(<[_]>::first);
+    Ok(first
+        .ok_or(CertificateError::Unreadable)?
+        .clone()
+        .into_owned())
 }
 
 /// Looks at all servers once. An error is about servers that work for customers: what
@@ -156,7 +166,7 @@ pub async fn look(db: &Db, servers: &[Server]) -> anyhow::Result<()> {
 }
 
 #[expect(clippy::cast_precision_loss, reason = "exact for millions of years")]
-const fn seconds(time: i64) -> f64 {
+pub(crate) const fn seconds(time: i64) -> f64 {
     time as f64
 }
 

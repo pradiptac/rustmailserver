@@ -53,15 +53,17 @@ groups:
           summary: "Mailboxes are gone from the mail server {{ $labels.node }} ({{ $value }})."
           action: The log of the provisioning worker names them. Do not create them again before their mail is found.
 
+      # Without `node` it is that of the portals. They share one.
       - alert: CertificateEnds
         expr: >
           (resellermail_certificate_end_timestamp_seconds - time()) / 86400 < 14
           unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+          or (min(resellermail_portal_certificate_end_timestamp_seconds) - time()) / 86400 < 14
         for: 5m
         labels: { severity: important }
         annotations:
-          summary: "The certificate of the mail server {{ $labels.node }} {{ if lt $value 0.0 }}has ended{{ else }}ends in {{ printf \"%.0f\" $value }} days{{ end }}, and then mail programs refuse to connect."
-          action: Renew it, and load it into the mail server with scripts/add-node.sh.
+          summary: "The certificate of {{ if $labels.node }}the mail server {{ $labels.node }}{{ else }}the portals and the webmail{{ end }} {{ if lt $value 0.0 }}has ended{{ else }}ends in {{ printf \"%.0f\" $value }} days{{ end }}, and then {{ if $labels.node }}mail programs{{ else }}browsers{{ end }} refuse to connect."
+          action: "{{ if $labels.node }}Read its log to see why it was not renewed. If it gets its certificate itself, as in production, run scripts/deploy.sh certificate. Otherwise load a new one with scripts/add-node.sh.{{ else }}Read the log of the container proxy to see why it was not renewed. Often the token for DNS is wrong (WEB_DNS_TOKEN).{{ end }}"
 
   - name: storage
     rules:

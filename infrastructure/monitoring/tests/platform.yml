@@ -32,6 +32,55 @@ tests:
     alert_rule_test:
       - { eval_time: 2m30s, alertname: ApiDown, exp_alerts: [] }
       - { eval_time: 4m, alertname: ApiDown, exp_alerts: [] }
+  - name: the proxy shows its own certificate
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_portal_certificate_right{name="admin"}', values: "1x8 0x80" }
+      - { series: 'resellermail_portal_certificate_right{name="webmail"}', values: "1x8 0x80" }
+      - { series: 'resellermail_portal_certificate_right{name="customer"}', values: "1x90" }
+      - { series: 'resellermail_portal_answers{name="admin"}', values: "1x90" }
+    alert_rule_test:
+      - { eval_time: 12m, alertname: PortalCertificate, exp_alerts: [] }
+      - eval_time: 13m
+        alertname: PortalCertificate
+        exp_alerts:
+          - exp_labels: { severity: urgent }
+            exp_annotations:
+              summary: "The proxy shows a wrong certificate for 2 of the addresses of the portals and the webmail, so browsers refuse to open them."
+              action: 'Read the log of the container proxy, then do what "Certificates" in docs/10-docker-deployment.md says. Do not order new ones again and again: the authority gives only a few a week.'
+      - { eval_time: 20m, alertname: PortalsUnreachable, exp_alerts: [] }
+  - name: a new installation waits for its first certificate
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_portal_answers{name="admin"}', values: "0x8 1x80" }
+      - { series: 'resellermail_portal_certificate_right{name="admin"}', values: "_x8 0x24 1x60" }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: PortalCertificate, exp_alerts: [] }
+      - { eval_time: 20m, alertname: PortalCertificate, exp_alerts: [] }
+      - { eval_time: 8m, alertname: PortalsUnreachable, exp_alerts: [] }
+  - name: the proxy is gone, but its certificate was right
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_portal_answers{name="admin"}', values: "1x8 0x80" }
+      - { series: 'resellermail_portal_answers{name="brands"}', values: "1x8 0x80" }
+      - { series: 'resellermail_portal_certificate_right{name="admin"}', values: "1x88" }
+    alert_rule_test:
+      - { eval_time: 7m, alertname: PortalsUnreachable, exp_alerts: [] }
+      - eval_time: 8m
+        alertname: PortalsUnreachable
+        exp_alerts:
+          - exp_labels: { severity: urgent }
+            exp_annotations:
+              summary: "The proxy does not answer for 2 of the addresses of the portals and the webmail, so nobody can open them."
+              action: "Look at the state and the log of the container proxy, then start it again."
+      - { eval_time: 20m, alertname: PortalCertificate, exp_alerts: [] }
+  - name: in development nobody looks at the portals
+    interval: 15s
+    input_series:
+      - { series: 'up{job="platform",service="monitoring-worker"}', values: "1x80" }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: PortalsUnreachable, exp_alerts: [] }
+      - { eval_time: 20m, alertname: PortalCertificate, exp_alerts: [] }
   - name: processes that are down
     interval: 15s
     input_series:

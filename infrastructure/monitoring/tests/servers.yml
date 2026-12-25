@@ -154,11 +154,35 @@ tests:
           - exp_labels: { severity: important, node: node01, name: server }
             exp_annotations:
               summary: "The certificate of the mail server node01 ends in 13 days, and then mail programs refuse to connect."
-              action: "Renew it, and load it into the mail server with scripts/add-node.sh."
+              action: &renew "Read its log to see why it was not renewed. If it gets its certificate itself, as in production, run scripts/deploy.sh certificate. Otherwise load a new one with scripts/add-node.sh."
           - exp_labels: { severity: important, node: node01, name: customers }
             exp_annotations:
               summary: "The certificate of the mail server node01 has ended, and then mail programs refuse to connect."
-              action: "Renew it, and load it into the mail server with scripts/add-node.sh."
+              action: *renew
+  - name: the certificate of the portals ends
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_portal_certificate_end_timestamp_seconds{name="admin"}', values: "1123200x60" }
+      - { series: 'resellermail_portal_certificate_end_timestamp_seconds{name="brands"}', values: "7776000x60" }
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node01",name="server"}', values: "7776000x60" }
+      # Of another matter: the portals have no maintenance.
+      - { series: 'resellermail_mail_server_watched{node="node01"}', values: "0x60" }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: CertificateEnds, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: CertificateEnds
+        exp_alerts:
+          - exp_labels: { severity: important }
+            exp_annotations:
+              summary: "The certificate of the portals and the webmail ends in 13 days, and then browsers refuse to connect."
+              action: "Read the log of the container proxy to see why it was not renewed. Often the token for DNS is wrong (WEB_DNS_TOKEN)."
+  - name: all certificates are new
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_portal_certificate_end_timestamp_seconds{name="admin"}', values: "7776000x60" }
+      - { series: 'resellermail_certificate_end_timestamp_seconds{node="node01",name="server"}', values: "7776000x60" }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: CertificateEnds, exp_alerts: [] }
   - name: the storage for mailboxes
     interval: 15s
     input_series:
