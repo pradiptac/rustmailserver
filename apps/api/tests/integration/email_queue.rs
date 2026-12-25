@@ -303,6 +303,8 @@ async fn a_clock_that_is_ahead_gives_no_email_up() {
     w.later(-MONTH - 12 * 11).await;
     provider.is(Mood::Works);
     assert!(w.look_at_clock().await);
+    // The longest regular pause.
+    w.later(15).await;
     w.send_due(&mailer).await;
     assert_eq!(w.emails().await, ["done"; 3]);
     assert_eq!(provider.got().len(), 2);

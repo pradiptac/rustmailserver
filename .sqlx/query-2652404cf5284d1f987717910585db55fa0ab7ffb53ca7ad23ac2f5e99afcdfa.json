@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT infrastructure.put_times_right() AS \"more!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "more!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2652404cf5284d1f987717910585db55fa0ab7ffb53ca7ad23ac2f5e99afcdfa"
+}

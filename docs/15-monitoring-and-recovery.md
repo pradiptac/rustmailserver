@@ -116,7 +116,15 @@ The same happens when everything was off for more than a day, or a backup older 
 
 **Set it right within three days.** After that the platform takes the new time for the real one. Did it take longer? Then set it right and run `confirm-clock`. Without it, records with a time that has not come yet stay for three more days, because perhaps the clock is behind now.
 
-**What was written with a time that is ahead** is put right within some minutes: work that was put off goes on, a check of a mail server from the future is deleted, a backup counts as made now. What waits on purpose goes on waiting: deleted mailboxes, planned moves, paid periods, what is held after a restore. Prometheus takes new figures as well, but the charts of the last 30 days can get lost.
+**What was written with a time that is ahead** is put right within some minutes: work that was put off goes on, a check of a mail server from the future is deleted, a backup counts as made now. What waits on purpose goes on waiting: deleted mailboxes, planned moves, paid periods, what is held after a restore. Usage that was counted for a day in the future stays, because nobody can delete it.
+
+**Prometheus** measures on, and the alarms come. But Grafana counts no open alarms until the time that was written has come. To see them at once, remove the history. Its charts begin anew then:
+
+```bash
+docker compose rm -sf prometheus
+docker volume rm resellermail_prometheus
+docker compose up -d prometheus
+```
 
 What the waiting does not cover:
 
