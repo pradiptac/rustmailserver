@@ -86,7 +86,23 @@ One mail server, 200 mailboxes, messages of 20 KB from outside, with all checks 
 
 ## How long a mail server takes to come back
 
-@@RESTORE@@
+A mail server with real messages of 0.2 MB in 100 mailboxes went back with `scripts/restore.sh` and `scripts/after-restore.sh`. All messages were there again in the mailbox that the test looked into.
+
+| | 595 MB | 1,718 MB |
+|---|---:|---:|
+| Full backup | 8 s | 18 s, 95 MB a second |
+| `restore.sh`: copy | 8 s | 11 s |
+| `restore.sh`: repeat the changes since the backup | 9 s | 12 s |
+| `restore.sh`: new full backup | 9 s | 18 s |
+| `after-restore.sh` | 55 s | 50 s |
+| **Together, with stopping and starting** | **82 s** | **93 s** |
+| Load average | 3 to 5 | 5 to 9 |
+
+- **Not reached:** the plan asked for 10 to 20 GB, and the test machine had room for 1.7. Measure it [on the real server](16-production-runbook.md) before you promise a time.
+- **What grows with the mail** is the copy and the new backup. `after-restore.sh` does not: it compares names of domains and mailboxes, so it grows with their number.
+- **The storage was on the same machine.** With a real one the network decides. 100 GB at 100 MB a second take 17 minutes to copy and again 17 for the new backup, which runs before `after-restore.sh`. That is calculated, not measured.
+- **Few changes had to be repeated.** After a day with much mail that step takes longer.
+- **Disk:** the old data stays until you delete it, so a restore needs as much free space as the database is large.
 
 ## What one machine carries
 
