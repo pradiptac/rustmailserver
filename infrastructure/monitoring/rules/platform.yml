@@ -62,7 +62,8 @@ groups:
     rules:
       # A new proxy needs a minute for its first certificate, `deploy.sh install` waits for five.
       - alert: PortalCertificate
-        expr: count(resellermail_portal_certificate_right == 0) > 0
+        # Of a proxy that is away nobody knows what it would show.
+        expr: count(resellermail_portal_certificate_right == 0 and resellermail_portal_answers == 1) > 0
         for: 10m
         labels: { severity: urgent }
         annotations:

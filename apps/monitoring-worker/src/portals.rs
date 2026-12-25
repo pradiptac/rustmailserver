@@ -97,7 +97,7 @@ pub async fn look(proxy: &Proxy) {
                     wrong.push(name.as_str());
                 }
             }
-            // What was seen before stays: very likely it is still so.
+            // What was seen before stays. The alarm counts it only while the proxy answers.
             Err(error) => {
                 ANSWERS.set(&[label], 0.0);
                 silent.push(name.as_str());

@@ -39,6 +39,8 @@ tests:
       - { series: 'resellermail_portal_certificate_right{name="webmail"}', values: "1x8 0x80" }
       - { series: 'resellermail_portal_certificate_right{name="customer"}', values: "1x90" }
       - { series: 'resellermail_portal_answers{name="admin"}', values: "1x90" }
+      - { series: 'resellermail_portal_answers{name="webmail"}', values: "1x90" }
+      - { series: 'resellermail_portal_answers{name="customer"}', values: "1x90" }
     alert_rule_test:
       - { eval_time: 12m, alertname: PortalCertificate, exp_alerts: [] }
       - eval_time: 13m
@@ -58,12 +60,14 @@ tests:
       - { eval_time: 8m, alertname: PortalCertificate, exp_alerts: [] }
       - { eval_time: 20m, alertname: PortalCertificate, exp_alerts: [] }
       - { eval_time: 8m, alertname: PortalsUnreachable, exp_alerts: [] }
-  - name: the proxy is gone, but its certificate was right
+  - name: the proxy is gone
     interval: 15s
     input_series:
       - { series: 'resellermail_portal_answers{name="admin"}', values: "1x8 0x80" }
       - { series: 'resellermail_portal_answers{name="brands"}', values: "1x8 0x80" }
       - { series: 'resellermail_portal_certificate_right{name="admin"}', values: "1x88" }
+      # Its first look came before the certificate. What it shows now, nobody knows.
+      - { series: 'resellermail_portal_certificate_right{name="brands"}', values: "0x88" }
     alert_rule_test:
       - { eval_time: 7m, alertname: PortalsUnreachable, exp_alerts: [] }
       - eval_time: 8m
