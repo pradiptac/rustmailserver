@@ -355,6 +355,20 @@ def senders():
           send(None, anna, text("someone@else.test", anna, f"stranger{RUN}"), "s@outside.test", 25), "")
 
 
+def one_limit():
+    print("\nThe limit of a mailbox")
+    many = f"many{RUN}@{ONE}"
+    mailbox(many)
+    taken = []
+    for port in (465, 587):
+        to = [f"p{number}-{port}@outside.test" for number in range(60)]
+        said = send(many, to, text(many, "all@outside.test", RUN), port=port)
+        taken.append(60 - said.count(" 4.4.5 ") if said else 60)
+    check("60 people through 465", taken[0], 60)
+    # A little of the hour has passed when the last ones come.
+    check(f"then only the rest of 100 through 587: {taken[1]}", taken[1] in (40, 41), True)
+
+
 def broken_rule():
     """The rule for the sender breaks off before it has decided."""
     print("\nA rule that fails")
@@ -704,6 +718,7 @@ if __name__ == "__main__":
             "hangs-up-in-data", "hangs-up-after-data")}
         prepare()
         senders()
+        one_limit()
         owner = calendar()
         broken_rule()
         own_filters()

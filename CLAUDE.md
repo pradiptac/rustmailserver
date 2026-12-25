@@ -18,6 +18,10 @@ python3 scripts/test-mailboxes.py # mailbox lifecycle through the API, worker ki
 python3 scripts/test-billing.py   # unpaid, blocked and paid again, with real mail
 scripts/dev-up.sh --nodes 2  # with a second mail server and a DNS server
 python3 scripts/test-nodes.py # two mail servers: mail between them, passing on, bans
+python3 scripts/test-delivery.py # difficult foreign servers, forged senders, own servers of the test
+scripts/own-dns.sh           # DNS records of the platform's own domain
+scripts/doctor.sh            # is this server ready; --outside HOST from another machine
+scripts/test-doctor.sh       # each check of it, right and broken
 scripts/test-move-engine.sh  # copying of a domain, on two throwaway mail servers
 scripts/test-moves.sh        # whole moves on two throwaway mail servers, worker killed
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
