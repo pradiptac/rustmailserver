@@ -5,7 +5,7 @@
 # The old databases stay where they were, under the name <old name>_before_0_9.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+. scripts/lib.sh
 project="$(compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
 volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
 # A new environment.
@@ -14,8 +14,7 @@ grep -q '_postgres$' <<<"$volumes" || exit 0
 started=""
 psql_in() { compose exec -T "$1" psql -qtA -U postgres -v ON_ERROR_STOP=1 "${@:2}"; }
 for node in "$@"; do
-  server=mail-postgres mail=stalwart
-  [[ "$node" == node01 ]] || server=mail-postgres2 mail=stalwart2
+  server="$(mail_database "$node")" mail="$(mail_service "$node")"
   if [[ -z "$started" ]]; then
     # Asking costs seconds, so not on every start.
     if grep -q "_$server\$" <<<"$volumes" && ! grep -qx "MAIL_SPLIT=begun" .env; then continue; fi

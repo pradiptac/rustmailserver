@@ -85,7 +85,7 @@ Once a week every backup is restored in a separate place and read completely. A 
 By hand (`platform`, `node01` or `node02`):
 
 ```bash
-compose="docker compose --env-file .env -f infrastructure/compose/dev.yml"
+compose="docker compose"
 $compose exec backup-node01 backup.sh full           # a whole backup now
 $compose exec backup-node01 backup.sh test_restore   # the test now
 $compose logs --tail 50 backup-node01                # what went wrong
@@ -275,7 +275,7 @@ Once a year, on another machine, by somebody who has not done it before, with on
 1. Copy the bucket into another one, with a key of its own that knows only the copy.
 2. Follow "A new machine" with that copy, but stop after `backup-secrets.sh place`. In the new `.env`, change all `BACKUP_S3_*` to the copy. It still has the real ones. Take out `RAZORPAY_*` as well.
 3. Run `restore.sh` for each server and note how long it takes. **Stop there.** `after-restore` and `dev-up` would start a second platform with real customers, which sends real emails.
-4. Look whether the newest changes are there: `docker compose --env-file .env -f infrastructure/compose/dev.yml exec postgres psql -U postgres -d resellermail_platform -c "SELECT max(created_at) FROM audit.audit_logs"`
+4. Look whether the newest changes are there: `docker compose exec postgres psql -U postgres -d resellermail_platform -c "SELECT max(created_at) FROM audit.audit_logs"`
 5. Delete the machine with its disk, the copy of the bucket and its key. All of it is personal data.
 
 ## One mailbox

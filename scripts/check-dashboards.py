@@ -19,7 +19,7 @@ OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def address():
     if len(sys.argv) > 1:
         return sys.argv[1].rstrip("/")
-    compose = ["docker", "compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml"]
+    compose = ["docker", "compose"]
     found = subprocess.run([*compose, "port", "prometheus", "9090"], cwd=ROOT, check=True, capture_output=True, text=True)
     return f"http://{found.stdout.strip()}"
 

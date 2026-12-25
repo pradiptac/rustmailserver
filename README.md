@@ -29,7 +29,7 @@ scripts/dev-up.sh --nodes 2
 Create the first administrator. The command prints a link to set the password:
 
 ```bash
-docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api create-admin you@example.com
+docker compose exec api resellermail-api create-admin you@example.com
 ```
 
 Or fill an empty system with demo resellers, customers and mailboxes. The accounts go into `.demo-accounts.json`:
@@ -51,7 +51,7 @@ MAILBOX_PASSWORD='choose-a-long-one' cargo run -p resellermail-mail-engine --exa
 Stop, keeping data:
 
 ```bash
-docker compose --env-file .env -f infrastructure/compose/dev.yml down
+docker compose down
 ```
 
 `.env` holds the generated secrets and belongs to the data volumes: delete both or neither.

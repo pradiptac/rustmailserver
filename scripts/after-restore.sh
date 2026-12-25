@@ -15,12 +15,11 @@
 #   scripts/after-restore.sh adopt DOMAIN --on SERVER --customer ID
 set -euo pipefail
 cd "$(dirname "$0")/.."
-files=(--env-file .env -f infrastructure/compose/dev.yml)
-compose() { docker compose "${files[@]}" "$@"; }
-closed() { docker compose "${files[@]}" -f infrastructure/compose/closed.yml "$@"; }
+. scripts/lib.sh
+closed() { COMPOSE_FILE="$(setting COMPOSE_FILE):infrastructure/compose/closed.yml" docker compose "$@"; }
 fail() { echo "$*" >&2; exit 1; }
 # One command of a worker, in a container of its own.
-once() { compose run --rm --no-deps -T "$@" 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2); }
+once() { compose run --rm --no-deps -T "$@" 2> >(without_progress >&2); }
 worker() { once provisioning-worker resellermail-provisioning-worker "$@"; }
 sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d resellermail_platform -c "$1"; }
 
@@ -54,8 +53,7 @@ for backup in $(compose config --services | grep '^backup-' | grep -vE 'storage|
   grep -qx "$backup" <<<"$running" || fail "$backup does not run. Without it nobody knows whether its server was restored."
   compose exec -T "$backup" backup.sh report || fail "$backup cannot report: docker compose logs $backup"
 done
-service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
-on_node() { compose exec -T "mail-postgres$([[ "$1" == node01 ]] || echo 2)" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -c "$2"; }
+on_node() { compose exec -T "$(mail_database "$1")" psql -XAtq -v ON_ERROR_STOP=1 -U postgres -c "$2"; }
 # Mail servers that were restored, now or some time ago.
 restored_once() {
   local node
@@ -66,7 +64,7 @@ restored_once() {
 # Not running, or only for this script.
 closed_now() {
   local id
-  id="$(compose ps -q "$(service "$1")")"
+  id="$(compose ps -q "$(mail_service "$1")")"
   [[ -z "$id" ]] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN=.'
 }
 # When both sides are the same again.
@@ -80,7 +78,7 @@ open_all() {
     on_node "$node" "ALTER SYSTEM SET resellermail.restored_to = '$now'" >/dev/null &&
       on_node "$node" 'SELECT pg_reload_conf()' >/dev/null || fail "The database of $node does not answer. Start this again."
     # It gets its networks and ports back, and forgets the administrator.
-    ! closed_now "$node" || compose rm -sf "$(service "$node")" >/dev/null 2>&1
+    ! closed_now "$node" || compose rm -sf "$(mail_service "$node")" >/dev/null 2>&1
   done
   mapfile -t all < <(compose config --services | grep -vx migrate)
   # So that no process waits for its next look.
@@ -110,7 +108,7 @@ nodes=()
 for server in "${restored[@]}"; do [[ "$server" == platform ]] || nodes+=("$server"); done
 if ((${#nodes[@]})); then
   echo "==> Starting closed: ${nodes[*]}"
-  mapfile -t services < <(for node in "${nodes[@]}"; do service "$node"; done)
+  mapfile -t services < <(for node in "${nodes[@]}"; do mail_service "$node"; done)
   # Gone with the container that has it, at the end or if this is cut off.
   password="$(openssl rand -hex 24)"
   trap 'closed stop "${services[@]}" >/dev/null 2>&1; compose rm -sf "${services[@]}" >/dev/null 2>&1' EXIT
@@ -122,7 +120,7 @@ if ((${#nodes[@]})); then
   pairs=()
   for node in "${nodes[@]}"; do
     address="$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}' \
-      "$(closed ps -q "$(service "$node")")" | sed -n 's/^.*mail-admin //p')"
+      "$(closed ps -q "$(mail_service "$node")")" | sed -n 's/^.*mail-admin //p')"
     at[$node]="http://$address:8080" pairs+=("$node=http://$address:8080")
   done
   # It has the settings of its backup: an old secret for its events, so that nobody would

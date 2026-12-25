@@ -118,7 +118,7 @@ def jmap_send(address, to, subject, hold=None):
 
 def from_outside(sender, to, text):
     """A message from a stranger, to port 25 of the server itself."""
-    host = env("DEV_SUBNET") or "10.213"
+    host = env("DOCKER_SUBNET") or "10.213"
     time.sleep(BETWEEN)
     with smtplib.SMTP(f"{host}.2.11", 25, local_hostname="mx.stranger.example", timeout=30) as server:
         server.sendmail(sender, [to], text.replace("\n", "\r\n").encode())

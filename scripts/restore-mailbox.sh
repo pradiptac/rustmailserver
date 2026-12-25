@@ -40,9 +40,9 @@ done
 exec 9<"$root/scripts/restore-mailbox.sh"
 flock -n 9 || fail "Another run of this script brings mail back. Wait for it."
 
-setting() { sed -n "s/^$1=//p" .env | tail -1; }
+. scripts/lib.sh
 grep -q '^BACKUP_LOG=on$' .env 2>/dev/null || fail "Backups are not switched on in .env."
-COPY_OF="$(docker compose --env-file .env -f infrastructure/compose/dev.yml config --format json 9<&- |
+COPY_OF="$(docker compose config --format json 9<&- |
   sed -n 's/^  "name": "\(.*\)",$/\1/p')"
 [[ -n "$COPY_OF" ]] || fail "Cannot read the settings of this environment."
 export COPY_OF COPY_NODE=none COPY_SETTINGS=stalwart-etc COPY_CIPHER='' COPY_DB_PASSWORD COPY_ADMIN
@@ -53,7 +53,7 @@ copy() {
     -f infrastructure/mailbox-copy/compose.yml "$@" 9<&-
 }
 folder="$(mktemp -d)"
-quiet() { grep -vE '^ *(Container|Volume|Network) ' "$1" | tail -15 | cut -c1-300 >&2 || true; }
+quiet() { without_progress < "$1" | tail -15 | cut -c1-300 >&2; }
 # In the background, so that Ctrl-C is not noticed only when it has finished.
 wait_for() { "$@" < "$folder/in" > "$folder/out" 2> "$folder/said" & wait $!; }
 : > "$folder/in"
@@ -79,11 +79,8 @@ what=("$address" --by "$by" --reason "$reason" ${iso:+--to "$iso"})
 echo "==> Looking at the mailbox and at the backups"
 wait_for copy run --rm -T worker check "${what[@]}" || { quiet "$folder/said"; fail "Nothing was changed."; }
 COPY_NODE="$(tail -1 "$folder/out")"
-case "$COPY_NODE" in
-  node01) ;;
-  node02) COPY_SETTINGS=stalwart2-etc ;;
-  *) fail "This script does not know the mail server $COPY_NODE." ;;
-esac
+mail_nodes 9<&- | grep -qx "$COPY_NODE" || fail "This environment does not run the mail server $COPY_NODE."
+COPY_SETTINGS="$(mail_service "$COPY_NODE")-etc"
 COPY_CIPHER="$(setting "BACKUP_CIPHER_${COPY_NODE^^}")"
 [[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh makes them."
 wait_for copy run --rm -T restore restore-database.sh check ${moment:+"$moment"} ||

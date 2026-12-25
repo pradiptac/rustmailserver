@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-setting() { local stored; stored="$(sed -n "s/^$1=//p" .env 2>/dev/null || true)"; echo "${!1:-${stored:-${2:-}}}"; }
+. scripts/lib.sh
 fail() { echo "$*" >&2; exit 1; }
 if [[ "${1:-}" == place ]]; then
   from="${2:-}"
@@ -28,19 +28,20 @@ if [[ "${1:-}" == place ]]; then
   # Through the services, so that Compose makes the volumes.
   volume() { # folder service path
     [[ -d "$from/$1" ]] || return 0
-    tar -C "$from/$1" -cf - . | docker compose --env-file .env -f infrastructure/compose/dev.yml run --rm --no-deps -T \
-      --user 0 --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint sh "$2" -c 'cd "$0" && [ -z "$(ls -A)" ] && tar -xpf -' "$3" 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2) ||
+    tar -C "$from/$1" -cf - . | docker compose run --rm --no-deps -T \
+      --user 0 --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint sh "$2" -c 'cd "$0" && [ -z "$(ls -A)" ] && tar -xpf -' "$3" 2> >(without_progress >&2) ||
       fail "The volume of $2 is not empty, or cannot be written."
   }
-  volume stalwart stalwart /etc/stalwart
+  for node in $(mail_nodes); do
+    volume "$(mail_service "$node")" "$(mail_service "$node")" /etc/stalwart
+  done
   volume webmail webmail /app/data
-  ! grep -q '^STALWART_NODE02_URL=.' .env || volume stalwart2 stalwart2 /etc/stalwart
   echo "Everything is in its place. Now scripts/restore.sh for each server."
   exit
 fi
 [[ -n "$(setting BACKUP_S3_ENDPOINT)" ]] || fail "There is no backup storage in .env (BACKUP_S3_*)."
-DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)"
-image="resellermail/backup-files:$DEV_IMAGE_TAG"
+IMAGE_TAG="$(setting IMAGE_TAG dev)"
+image="resellermail/backup-files:$IMAGE_TAG"
 
 folder="$(mktemp -d)"
 trap 'rm -rf "$folder"' EXIT
@@ -57,7 +58,7 @@ stored() { # command of files.sh
     -e "S3_BUCKET=$(setting BACKUP_S3_BUCKET)" -e "S3_PATH=$(setting BACKUP_S3_PATH)" "$image" "$@"
 }
 case "${1:-}" in
-  now) exec docker compose --env-file .env -f infrastructure/compose/dev.yml exec -T backup-files files.sh now ;;
+  now) exec docker compose exec -T backup-files files.sh now ;;
   list) stored list ;;
   open)
     key="${2:-}" to="${3:-}" name="${4:-}"

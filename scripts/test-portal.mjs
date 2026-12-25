@@ -18,7 +18,7 @@ const SECOND = "quartz-meadow-tangent-9";
 const compose = (...args) =>
   execFileSync(
     "docker",
-    ["compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml", ...args],
+    ["compose", ...args],
     { cwd: new URL("..", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   );
 const step = (text) => console.log(`ok    ${text}`);

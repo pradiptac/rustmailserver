@@ -886,10 +886,10 @@ def another_machine():
         shutil.copytree(name, f"{folder}/{name}")
     settings = open(".env").read().replace(f"COMPOSE_PROJECT_NAME={PROJECT}", f"COMPOSE_PROJECT_NAME={PROJECT}-new")
     # Of an address, the first number is enough to be another one.
-    settings = re.sub(r"^DEV_SUBNET=10\.", "DEV_SUBNET=11.", settings, flags=re.M)
+    settings = re.sub(r"^DOCKER_SUBNET=10\.", "DOCKER_SUBNET=11.", settings, flags=re.M)
     settings = settings.replace("backup-storage", "nothing")
     open(f"{folder}/.env", "w").write(settings)
-    with open(f"{folder}/infrastructure/compose/dev.yml", "r+") as file:
+    with open(f"{folder}/infrastructure/compose/base.yml", "r+") as file:
         text = file.read()
         file.seek(0)
         file.write(re.sub(r"^  backup-storage:$(?=\n\nvolumes:)",
@@ -989,11 +989,11 @@ def new_machine():
     shutil.copytree("infrastructure", f"{folder}/infrastructure")
     storage = {name: setting(name) for name in
                re.findall(r"^(BACKUP_S3_\w+)=", open(".env").read(), re.M) if name != "BACKUP_S3_CA_FILE"}
-    os.environ.update(storage, BACKUP_NETWORK=f"{PROJECT}_backup-storage", DEV_IMAGE_TAG=setting("DEV_IMAGE_TAG"),
+    os.environ.update(storage, BACKUP_NETWORK=f"{PROJECT}_backup-storage", IMAGE_TAG=setting("IMAGE_TAG"),
                       BACKUP_S3_CA_FILE=f"{OLD_ENVIRONMENT}/.certificates/storage/ca.crt")
     os.chdir(folder)
     script("scripts/backup-secrets.sh", "open", f"{OLD_ENVIRONMENT}/.env.backup-key", "opened")
-    for name in (*storage, "BACKUP_NETWORK", "DEV_IMAGE_TAG", "BACKUP_S3_CA_FILE"):
+    for name in (*storage, "BACKUP_NETWORK", "IMAGE_TAG", "BACKUP_S3_CA_FILE"):
         del os.environ[name]
     script("scripts/backup-secrets.sh", "place", "opened")
     shutil.rmtree("opened")

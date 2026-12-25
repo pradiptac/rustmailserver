@@ -79,7 +79,7 @@ services:
   # The program of the move worker, which alone has the keys that open mailboxes.
   worker:
     <<: *once
-    image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
+    image: resellermail/platform:${IMAGE_TAG:-dev}
     entrypoint: [resellermail-move-worker, restore-mailbox]
     # It ends the parcel that is on its way, and writes down how much was added.
     stop_grace_period: 30s
@@ -101,11 +101,11 @@ networks:
   copy:
     internal: true
     driver_opts: &alone { com.docker.network.bridge.gateway_mode_ipv4: isolated }
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.6.0/25" }] }
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.6.0/25" }] }
   database:
     internal: true
     driver_opts: *alone
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.6.128/25" }] }
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.6.128/25" }] }
   storage: { external: true, name: "${COPY_OF:?}_backup-storage" }
   platform: { external: true, name: "${COPY_OF}_data" }
   servers: { external: true, name: "${COPY_OF}_mail-admin" }

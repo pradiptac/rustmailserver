@@ -5,7 +5,7 @@ import base64, email.utils, hashlib, hmac, imaplib, json, os, re, smtplib, ssl, 
 import subprocess, sys, time, urllib.error, urllib.request, uuid
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-COMPOSE = ["docker", "compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml"]
+COMPOSE = ["docker", "compose"]
 PASSWORD, OTHER = "orbit-lantern-violet-42", "harbor-copper-meadow-19"
 RUN = uuid.uuid4().hex[:8]
 MIB = 1024 * 1024

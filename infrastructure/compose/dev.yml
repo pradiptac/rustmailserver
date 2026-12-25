@@ -1,5 +1,5 @@
-# Development environment. Start it with scripts/dev-up.sh, which creates the
-# secrets in .env and bootstraps the mail node.
+# Development: what comes on top of base.yml. Start it with scripts/dev-up.sh, which
+# makes the secrets in .env and sets up the mail server. Nothing leaves this machine.
 name: resellermail-dev
 
 x-logging: &logging
@@ -7,27 +7,8 @@ x-logging: &logging
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
 
-x-rust: &rust
-  <<: *logging
-  image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
-  restart: unless-stopped
-  networks: [data, monitoring]
-  depends_on: &data-ready
-    postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
-    migrate: { condition: service_completed_successfully }
-
-x-rust-env: &rust-env
+x-development: &development
   RM__ENVIRONMENT: development
-  RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?run scripts/dev-up.sh}@postgres/resellermail_platform
-  RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
-  # For Prometheus, which comes over the network `monitoring`. Not published, and no
-  # proxy leads here.
-  RM__HTTP__METRICS_BIND: 0.0.0.0:9000
-
-x-auth-env: &auth-env
-  RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?run scripts/dev-up.sh}
-  RM__AUTH__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
 
 # For links in emails and the check of `Origin`. `localhost`, not 127.0.0.1: must
 # equal the address in the browser, which finds everything below it by itself.
@@ -39,216 +20,22 @@ x-portals-env: &portals-env
   RM__PORTALS__WEBMAIL_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
   RM__PORTALS__BRAND_WEBMAIL_URL: "http://{brand}-mail.localhost:${DEV_WEBMAIL_PORT:-8090}"
 
-x-stalwart: &stalwart
-  <<: *logging
-  image: resellermail/stalwart:1.3.2-agpl
-  restart: unless-stopped
-  init: true
 # Where its mail goes, and the DNS that says so. If one of them comes only while the
 # mail server is asking for it, a message can be returned to its sender.
 x-stalwart-needs: &stalwart-needs
   mailpit: { condition: service_started }
   mail-dns: { condition: service_started, required: false }
 
-# Each has a server of its own: going back in time works for a whole server only, and
-# repairing the platform must not throw back anybody's mail.
-x-postgres: &postgres
-  <<: *logging
-  # With `dev-up.sh --backup` our own image, which hands the log to the backup
-  # container. Without it, everything about backups here has no effect.
-  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
-  restart: unless-stopped
-  command:
-    - postgres
-    - -c
-    - archive_mode=${BACKUP_LOG:-off}
-    - -c
-    - archive_command=pgbackrest archive-push %p
-    # 60 seconds, or 0 for never.
-    - -c
-    - archive_timeout=${BACKUP_LOG:+6}0
-  # Enough time to hand over the last piece of the log.
-  stop_grace_period: 1m
-  healthcheck:
-    # Over TCP: the temporary server of the init phase listens on a socket only.
-    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
-    interval: 3s
-    timeout: 3s
-    retries: 20
-
-# Of a PostgreSQL server that a backup container looks after.
-x-postgres-env: &postgres-env
-  PGBACKREST_CONFIG: /etc/pgbackrest/database.conf
-  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
-  # Their database is never made anew by mistake.
-  BACKED_UP_SERVERS: ${BACKED_UP_SERVERS:-}
-
-# The backup of one PostgreSQL server: takes its log, makes the backups and tests them.
-# Alone it holds the key and the passphrase of the storage. A copy of what must be
-# gone 21 days after somebody destroyed it lives at most: KEEP_DAYS (14), until the next
-# full backup pushes it out (2) and one is made (1), and as long as the storage keeps
-# deleted objects (4, a setting of the bucket).
-x-backup: &backup
-  <<: *logging
-  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
-  profiles: [backup]
-  restart: unless-stopped
-  init: true
-  user: postgres
-  entrypoint: ["server.sh"]
-  security_opt: ["no-new-privileges:true"]
-  cap_drop: [ALL]
-  healthcheck:
-    test: ["CMD", "pgbackrest", "server-ping", "--log-level-console=off"]
-    interval: 5s
-    timeout: 5s
-    retries: 12
-x-storage-env: &storage-env
-  PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
-  PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION:-}
-  PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
-  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
-x-mail-backup-env: &mail-backup-env
-  <<: *storage-env
-  KEEP_DAYS: ${BACKUP_MAIL_KEEP_DAYS:-14}
-  FULL_EVERY_DAYS: ${BACKUP_MAIL_FULL_EVERY_DAYS:-2}
-  TEST_EVERY_DAYS: ${BACKUP_TEST_EVERY_DAYS:-7}
-  STORAGE_GB: ${BACKUP_STORAGE_GB:-}
-# Writes one data volume, for scripts/restore.sh only.
-x-restore: &restore
-  image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
-  profiles: [restore]
-  init: true
-  entrypoint: ["restore-database.sh"]
-  networks: [backup-storage]
-
-# A second mail server exists only after `dev-up.sh --nodes 2`. Empty values count
-# as absent, so without it the processes know one server.
-x-node02-env: &node02-env
-  RM__MAIL_NODES__NODE02__BASE_URL: ${STALWART_NODE02_URL:-}
-  RM__MAIL_NODES__NODE02__HOSTNAME: ${STALWART_NODE02_HOSTNAME:-}
-
-# Prometheus and what belongs to it, after `dev-up.sh --monitoring`. It must notice when
-# everything else is down, so it depends on nothing. Settings: scripts/render-monitoring.py.
-x-monitoring: &monitoring
-  <<: *logging
-  image: resellermail/monitoring:3.17.0
-  profiles: [monitoring]
-  restart: unless-stopped
-  user: "65534:65534"
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  mem_limit: 128m
-  pids_limit: 100
-
 services:
-  postgres:
-    <<: *postgres
-    environment:
-      <<: *postgres-env
-      PGBACKREST_STANZA: platform
-      PGBACKREST_REPO1_HOST: backup-platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:?}
-      PLATFORM_APP_PASSWORD: ${PLATFORM_APP_PASSWORD:?}
-    volumes:
-      - postgres:/var/lib/postgresql
-      - ../postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
-      - postgres-run:/var/run/postgresql
-      - platform-backup-link:/etc/pgbackrest-link:ro
-    # The backup containers report here, under a name that no mail server uses.
-    networks: { data: , backup-reports: { aliases: [platform-postgres] } }
-
-  # `postgres` for its mail server, which stored this name.
-  mail-postgres:
-    <<: *postgres
-    environment:
-      <<: *postgres-env
-      PGBACKREST_STANZA: node01
-      PGBACKREST_REPO1_HOST: backup-node01
-      POSTGRES_PASSWORD: ${MAIL_POSTGRES_PASSWORD:?run scripts/dev-up.sh}
-      MAIL_NODE: node01
-      MAIL_NODE_PASSWORD: ${STALWART_DB_PASSWORD:?}
-    volumes:
-      - mail-postgres:/var/lib/postgresql
-      - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
-      - mail-postgres-run:/var/run/postgresql
-      - mail-backup-link:/etc/pgbackrest-link:ro
-    networks: { mail-data: { aliases: [postgres] } }
-  mail-postgres2:
-    <<: *postgres
-    profiles: [node02]
-    environment:
-      <<: *postgres-env
-      PGBACKREST_STANZA: node02
-      PGBACKREST_REPO1_HOST: backup-node02
-      POSTGRES_PASSWORD: ${MAIL_POSTGRES2_PASSWORD:-}
-      MAIL_NODE: node02
-      MAIL_NODE_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
-    volumes:
-      - mail-postgres2:/var/lib/postgresql
-      - ../postgres/mail-node.sql:/docker-entrypoint-initdb.d/mail-node.sql:ro
-      - mail-postgres2-run:/var/run/postgresql
-      - mail-backup2-link:/etc/pgbackrest-link:ro
-    networks: { mail-data2: { aliases: [postgres] } }
-
-  redis:
-    <<: *logging
-    image: docker.io/library/redis:8
-    restart: unless-stopped
-    environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes"]
-    volumes: ["redis:/data"]
-    networks: [data]
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
   stalwart:
-    <<: *stalwart
-    depends_on:
-      <<: *stalwart-needs
-      mail-postgres: { condition: service_healthy }
-    environment:
-      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
-      # Set by dev-up.sh for the bootstrap only, then removed.
-      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
-    volumes:
-      - stalwart-etc:/etc/stalwart
-      - stalwart-data:/var/lib/stalwart
-    # Never `edge`: whoever reaches its HTTP port can name any address as that of
-    # the client. The published port is for scripts on this machine only.
-    networks:
-      mail-data:
-      mail-admin:
-      mail-web:
-      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.11" }
+    depends_on: *stalwart-needs
+    # For scripts on this machine only.
     ports:
       - "127.0.0.1:${DEV_MAIL_ADMIN_PORT:-18080}:8080"
       - "127.0.0.1:${DEV_SMTPS_PORT:-10465}:465"
       - "127.0.0.1:${DEV_IMAPS_PORT:-10993}:993"
-
   stalwart2:
-    <<: *stalwart
-    profiles: [node02]
-    depends_on:
-      <<: *stalwart-needs
-      mail-postgres2: { condition: service_healthy }
-    environment:
-      STALWART_DB_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
-      STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN:-}
-    volumes:
-      - stalwart2-etc:/etc/stalwart
-      - stalwart2-data:/var/lib/stalwart
-    networks:
-      mail-data2:
-      mail-admin:
-      mail-web:
-      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.12" }
+    depends_on: *stalwart-needs
     ports:
       - "127.0.0.1:${DEV_MAIL2_ADMIN_PORT:-18081}:8080"
       - "127.0.0.1:${DEV_SMTPS2_PORT:-10466}:465"
@@ -267,7 +54,7 @@ services:
       - ../dns/Corefile:/etc/coredns/Corefile:ro
       - mail-dns:/zone:ro
     networks:
-      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.53" }
+      mail-edge: { ipv4_address: "${DOCKER_SUBNET:-10.213}.2.53" }
     depends_on:
       mail-dns-records: { condition: service_healthy }
   mail-dns-records:
@@ -284,10 +71,10 @@ services:
       PGPASSWORD: ${PLATFORM_APP_PASSWORD:?}
       MAIL_ZONE: ${MAIL_NAMES_ZONE:-}
       FIXED_NAMES: >-
-        mail.platform.test=${DEV_SUBNET:-10.213}.2.11
-        node02.platform.test=${DEV_SUBNET:-10.213}.2.12
-        mailpit=${DEV_SUBNET:-10.213}.2.25
-      OUTSIDE: ${DEV_SUBNET:-10.213}.2.128/25
+        mail.platform.test=${DOCKER_SUBNET:-10.213}.2.11
+        node02.platform.test=${DOCKER_SUBNET:-10.213}.2.12
+        mailpit=${DOCKER_SUBNET:-10.213}.2.25
+      OUTSIDE: ${DOCKER_SUBNET:-10.213}.2.128/25
     volumes:
       - ../dns/records.sh:/records.sh:ro
       - mail-dns:/zone
@@ -299,127 +86,26 @@ services:
       retries: 20
 
   migrate:
-    <<: *logging
-    image: resellermail/platform:${DEV_IMAGE_TAG:-dev}
-    command: ["resellermail-api", "migrate"]
-    networks: [data]
-    environment:
-      <<: *rust-env
-      RM__DATABASE__MIGRATION_URL: postgres://platform_owner:${PLATFORM_OWNER_PASSWORD:?}@postgres/resellermail_platform
-    healthcheck: { disable: true }
-    depends_on:
-      postgres: { condition: service_healthy }
-
+    environment: *development
   api:
-    <<: *rust
-    command: ["resellermail-api"]
     environment:
-      <<: [*rust-env, *auth-env, *portals-env, *node02-env]
+      <<: [*development, *portals-env]
       # The portal is the proxy here; Docker assigns its address.
       RM__HTTP__TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
-      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
-      # Not the provisioning key: that one could reset the password of any
-      # mailbox, and this process faces the internet.
-      # With the ports 10993 and 10465 instead of 993 and 465.
-      RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
-      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_QUEUE_KEY:-}
-      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_QUEUE_KEY:-}
-      # Only reserved for us here.
-      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
-      # Checks what Razorpay reports. Without it, nothing can be paid online.
-      RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-      RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
-      RM__MONITORING__PROMETHEUS_URL: ${PROMETHEUS_URL:-}
-    networks: [data, mail-admin, edge, monitoring]
     ports: ["127.0.0.1:${DEV_API_PORT:-8000}:8000"]
-    depends_on:
-      <<: *data-ready
-      stalwart: { condition: service_healthy }
-
   provisioning-worker:
-    <<: *rust
-    command: ["resellermail-provisioning-worker"]
-    # `edge` for DNS lookups over HTTPS.
-    networks: [data, mail-admin, edge, monitoring]
-    environment:
-      <<: [*rust-env, *node02-env]
-      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
-      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
-      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_API_KEY:-}
-      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
-      # Can redirect the mail of all customers, so no other process gets it.
-      RM__MAIL_NAMES__CLOUDFLARE_TOKEN: ${MAIL_NAMES_CLOUDFLARE_TOKEN:-}
+    environment: *development
   billing-worker:
-    <<: *rust
-    command: ["resellermail-billing-worker"]
-    # `edge` for the API of Razorpay.
-    networks: [data, edge, monitoring]
-    environment:
-      <<: [*rust-env, *portals-env]
-      # Moves money, so no other process gets it.
-      RM__RAZORPAY__KEY_ID: ${RAZORPAY_KEY_ID:-}
-      RM__RAZORPAY__KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
-      # Not the key that signs sessions: this process signs nobody in.
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-  # Carries domains to another mail server. Start it for a move, it ends by itself:
-  # docker compose --profile moves up move-worker
+    environment: { <<: [*development, *portals-env] }
   move-worker:
-    <<: *rust
-    command: ["resellermail-move-worker"]
-    profiles: [moves]
-    restart: on-failure
-    networks: [data, mail-admin, monitoring]
-    environment:
-      <<: [*rust-env, *portals-env]
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-    # Addresses and keys of the mail servers. They can open every mailbox, so no
-    # other process gets this file.
-    env_file:
-      - { path: ../../.env.move, required: false }
+    environment: { <<: [*development, *portals-env] }
   monitoring-worker:
-    <<: *rust
-    command: ["resellermail-monitoring-worker"]
-    # `edge` for DNS lookups over HTTPS: is an address of ours on a blocklist?
-    networks: [data, mail-admin, edge, monitoring]
-    environment:
-      <<: [*rust-env, *portals-env, *node02-env]
-      # For emails about a blocked mailbox. Not the key that signs sessions.
-      RM__EMAILS__ENCRYPTION_KEYS: ${AUTH_ENCRYPTION_KEYS:?run scripts/dev-up.sh}
-      RM__MAIL_NODES__NODE01__BASE_URL: http://stalwart:8080
-      RM__MAIL_NODES__NODE01__HOSTNAME: mail.localhost
-      RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
-      RM__MAIL_NODES__NODE02__API_KEY: ${STALWART_NODE02_MONITOR_KEY:-}
-      # Proves that a report about sign-ins and sent mail comes from this server.
-      RM__MAIL_NODES__NODE01__EVENT_SECRET: ${STALWART_EVENT_SECRET:-}
-      RM__MAIL_NODES__NODE02__EVENT_SECRET: ${STALWART_NODE02_EVENT_SECRET:-}
-      # Can read and delete complaints and DMARC reports of others, and nothing else.
-      RM__MAIL_NODES__NODE01__REPORTS_KEY: ${STALWART_REPORTS_KEY:-}
-      RM__MAIL_NODES__NODE02__REPORTS_KEY: ${STALWART_NODE02_REPORTS_KEY:-}
-      # Looks at the certificates. In reality at port 993 of the public name.
-      RM__MAIL_NODES__NODE01__CERTIFICATE_ADDRESS: stalwart:993
-      RM__MAIL_NODES__NODE02__CERTIFICATE_ADDRESS: ${STALWART_NODE02_URL:+stalwart2:993}
-      RM__MAIL_NAMES__ZONE: ${MAIL_NAMES_ZONE:-}
-      # Only the Alertmanager knows it as well.
-      RM__MONITORING__ALERTS_SECRET: ${ALERTS_SECRET:-}
+    environment: { <<: [*development, *portals-env] }
   usage-worker:
-    <<: *rust
-    command: ["resellermail-usage-worker"]
-    environment:
-      <<: [*rust-env, *portals-env]
-      RM__WEBMAIL__SERVER_URL: http://webmail:3000
-      RM__WEBMAIL__MAIL_URL: http://webmail-gateway:8080
-      RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
-      RM__WEBMAIL__PROXY_DIR: /var/lib/resellermail/proxy
-      RM__WEBMAIL__DOMAINS_DIR: /var/lib/resellermail/domains
-    volumes:
-      - webmail-config:/var/lib/resellermail/webmail
-      - proxy-config:/var/lib/resellermail/proxy
-      - webmail-domains:/var/lib/resellermail/domains
+    environment: { <<: [*development, *portals-env] }
   notification-worker:
-    <<: *rust
-    command: ["resellermail-notification-worker"]
     environment:
-      <<: [*rust-env, *auth-env, *portals-env]
+      <<: [*development, *portals-env]
       RM__SMTP__HOST: mailpit
       RM__SMTP__PORT: 1025
       RM__SMTP__TLS: none
@@ -437,7 +123,7 @@ services:
     networks:
       data:
       monitoring:
-      mail-edge: { ipv4_address: "${DEV_SUBNET:-10.213}.2.25" }
+      mail-edge: { ipv4_address: "${DOCKER_SUBNET:-10.213}.2.25" }
     ports: ["127.0.0.1:${DEV_MAILPIT_PORT:-8025}:8025"]
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
@@ -446,403 +132,25 @@ services:
       retries: 10
 
   admin-portal:
-    <<: *logging
-    image: resellermail/admin-portal:${DEV_IMAGE_TAG:-dev}
-    restart: unless-stopped
-    environment:
-      API_BASE_URL: http://api:8000
-      # Reachable from this machine only, so the address can be believed.
-      BEHIND_PROXY: "true"
-    networks: [edge]
     ports: ["127.0.0.1:${DEV_ADMIN_PORT:-3000}:3000"]
-
   reseller-portal:
-    <<: *logging
-    image: resellermail/reseller-portal:${DEV_IMAGE_TAG:-dev}
-    restart: unless-stopped
-    environment:
-      API_BASE_URL: http://api:8000
-      # Reachable from this machine only, so the address can be believed.
-      BEHIND_PROXY: "true"
-    networks: [edge]
     ports: ["127.0.0.1:${DEV_RESELLER_PORT:-3001}:3000"]
-
   customer-portal:
-    <<: *logging
-    image: resellermail/customer-portal:${DEV_IMAGE_TAG:-dev}
-    restart: unless-stopped
-    environment:
-      API_BASE_URL: http://api:8000
-      # Reachable from this machine only, so the address can be believed.
-      BEHIND_PROXY: "true"
-    networks: [edge]
     ports: ["127.0.0.1:${DEV_CUSTOMER_PORT:-3002}:3000"]
-
-  # Bulwark, unmodified. It has no way out, and nobody reaches it directly.
   webmail:
-    <<: *logging
-    image: resellermail/webmail:1.25.1
-    restart: unless-stopped
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp:mode=1777", "/app/.next/cache:uid=1001,gid=1001,mode=0700"]
     environment:
-      # What the browser uses, and what the webmail itself uses for the same.
+      # What the browser uses.
       JMAP_SERVER_URL: http://webmail.localhost:${DEV_WEBMAIL_PORT:-8090}
-      JMAP_INTERNAL_SERVER_URL: http://webmail-gateway:8080
-      # Hosts and brands, written by the usage worker.
-      ADMIN_CONFIG_DIR: /config
-      ADMIN_CONFIG_READONLY: "true"
-      SESSION_SECRET: ${WEBMAIL_SESSION_SECRET:?run scripts/dev-up.sh}
-      # Without "remember me" the sign-in ends with the browser.
-      LOGIN_SHOW_REMEMBER_ME: "true"
-      BROWSER_SESSION_SIGN_IN: "true"
-      COOKIE_SECURE: "true"
-      # Traefik alone decides which address the visitor has.
-      TRUSTED_PROXY_DEPTH: "1"
-      ALLOW_CUSTOM_JMAP_ENDPOINT: "false"
-      # No administration: neither with a password nor for mail administrators.
-      STALWART_ADMIN_ACCESS: "off"
-      NO_THIRD_PARTY_TRAFFIC: "true"
-      BULWARK_TELEMETRY: "off"
-      BULWARK_UPDATE_CHECK: "off"
-      CONNECTOR_ENABLED: "false"
-      # Under its licence, everybody who uses it can get exactly this source.
-      SOURCE_CODE_URL: https://github.com/bulwarkmail/webmail/tree/1.25.1
-    volumes:
-      - webmail-config:/config:ro
-      - webmail-data:/app/data
-    networks: [webmail]
-    depends_on:
-      webmail-gateway: { condition: service_healthy }
-      usage-worker: { condition: service_healthy }
-
-  # From the webmail to the mail server that holds the domain of the person. Never
-  # on a network of its own processes: browsers' requests end here.
-  webmail-gateway:
-    <<: *logging
-    image: docker.io/library/haproxy:3.2@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      NODE01: stalwart
-      NODE02: ${STALWART_NODE02_URL:+stalwart2}
-    volumes:
-      - ../webmail/gateway:/usr/local/etc/haproxy:ro
-      - webmail-domains:/domains:ro
-    networks: [webmail, mail-web]
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8404 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    depends_on:
-      stalwart: { condition: service_healthy }
-      usage-worker: { condition: service_healthy }
-
-  # The way into the webmail. Not connected to Docker: the usage worker writes
-  # its rules.
   proxy:
-    <<: *logging
-    image: docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
-    restart: unless-stopped
-    user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    command:
-      - --providers.file.directory=/etc/traefik/dynamic
-      - --entryPoints.web.address=:8080
-      # The default of one minute cuts off big attachments on slow lines.
-      - --entryPoints.web.transport.respondingTimeouts.readTimeout=15m
-      - --entryPoints.ping.address=127.0.0.1:8082
-      - --ping.entryPoint=ping
-      - --global.checkNewVersion=false
-      - --global.sendAnonymousUsage=false
-    volumes: ["proxy-config:/etc/traefik/dynamic:ro"]
-    networks: [web, webmail]
     ports: ["127.0.0.1:${DEV_WEBMAIL_PORT:-8090}:8080"]
-    healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping.entryPoint=ping", "--entryPoints.ping.address=127.0.0.1:8082"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    depends_on:
-      webmail: { condition: service_healthy }
-      usage-worker: { condition: service_healthy }
-
   prometheus:
-    <<: *monitoring
-    command:
-      - prometheus
-      - --config.file=/etc/monitoring/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      # Whatever is reached first.
-      - --storage.tsdb.retention.time=30d
-      - --storage.tsdb.retention.size=${PROMETHEUS_SIZE:-5GB}
-      - --web.listen-address=:9090
-      # For the links in the Alertmanager.
-      - --web.external-url=http://localhost:${DEV_PROMETHEUS_PORT:-9090}
-    mem_limit: 1g
-    volumes:
-      - ../monitoring:/etc/monitoring:ro
-      - ../../.monitoring/prometheus:/etc/generated:ro
-      - prometheus:/prometheus
-    # `mail-admin` for the figures of the mail servers, `monitoring-edge` for the port.
-    networks: [monitoring, mail-admin, monitoring-edge]
     ports: ["127.0.0.1:${DEV_PROMETHEUS_PORT:-9090}:9090"]
-    healthcheck:
-      test: ["CMD", "promtool", "check", "ready", "--url=http://127.0.0.1:9090"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
   alertmanager:
-    <<: *monitoring
-    command:
-      - alertmanager
-      - --config.file=/etc/alertmanager/alertmanager.yml
-      - --storage.path=/alertmanager
-      # There is one only.
-      - --cluster.listen-address=
-      - --web.external-url=http://localhost:${DEV_ALERTMANAGER_PORT:-9093}
-    volumes:
-      - ../../.monitoring/alertmanager:/etc/alertmanager:ro
-      - ../monitoring/alertmanager:/etc/alarm-messages:ro
-      - alertmanager:/alertmanager
-    # `monitoring-edge` is its way to people.
-    networks: [monitoring, monitoring-edge]
     ports: ["127.0.0.1:${DEV_ALERTMANAGER_PORT:-9093}:9093"]
-    healthcheck: &listens
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9093"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-  # CPU, memory and disks of this machine.
-  node-exporter:
-    <<: *monitoring
-    command:
-      - node_exporter
-      - --path.rootfs=/host
-      - --path.procfs=/host/proc
-      - --path.sysfs=/host/sys
-      - --collector.disable-defaults
-      - --collector.cpu
-      - --collector.diskstats
-      - --collector.filesystem
-      - --collector.loadavg
-      - --collector.meminfo
-      - --collector.uname
-      - --collector.filesystem.fs-types-include=^(ext[234]|xfs|btrfs|zfs|f2fs)$$
-    volumes: ["/:/host:ro"]
-    networks: [monitoring]
-    healthcheck:
-      <<: *listens
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9100"]
-  # One for each PostgreSQL, with a role that sees statistics only.
-  postgres-exporter: &postgres-exporter
-    <<: *monitoring
-    command:
-      - postgres_exporter
-      - --datasource.uri=postgres:5432/postgres?sslmode=disable
-      - --datasource.user-file=/etc/metrics/user
-      - --datasource.pass-file=/etc/metrics/password
-      - --web.disable-exporter-metrics
-      # It has none, and would complain.
-      - --config.file=/dev/null
-    volumes: ["../../.monitoring/databases/platform:/etc/metrics:ro"]
-    networks: [data, monitoring]
-    healthcheck:
-      <<: *listens
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9187"]
-  mail-postgres-exporter:
-    <<: *postgres-exporter
-    volumes: ["../../.monitoring/databases/node01:/etc/metrics:ro"]
-    networks: [mail-data, monitoring]
-  mail-postgres2-exporter:
-    <<: *postgres-exporter
-    profiles: [monitoring-node02]
-    volumes: ["../../.monitoring/databases/node02:/etc/metrics:ro"]
-    networks: [mail-data2, monitoring]
-  # Charts. The profile is on where the image could be had.
   grafana:
-    <<: *logging
-    image: docker.io/grafana/grafana:13.4.1
-    profiles: [grafana]
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
-    tmpfs: ["/tmp"]
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD__FILE: /etc/grafana-password/password
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
-      GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/overview.json
-    volumes:
-      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ../monitoring/grafana/dashboards:/etc/dashboards:ro
-      - ../../.monitoring/grafana:/etc/grafana-password:ro
-      - grafana:/var/lib/grafana
-    networks: [monitoring, monitoring-edge]
     ports: ["127.0.0.1:${DEV_GRAFANA_PORT:-3003}:3000"]
 
-  # --- Backups, with `dev-up.sh --backup`. In production the storage is a bought one in
-  # another place, whose key cannot destroy older versions of an object.
-  backup-platform:
-    <<: *backup
-    environment:
-      <<: *storage-env
-      HOST_NAME: backup-platform
-      PGBACKREST_STANZA: platform
-      PGBACKREST_TLS_SERVER_AUTH: platform=platform
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/platform
-      BACKUP_AT: ${BACKUP_PLATFORM_AT:-20:30}
-      # Nothing that must be gone soon, and the only record of money.
-      KEEP_DAYS: ${BACKUP_PLATFORM_KEEP_DAYS:-35}
-      FULL_EVERY_DAYS: ${BACKUP_PLATFORM_FULL_EVERY_DAYS:-7}
-      TEST_EVERY_DAYS: ${BACKUP_TEST_EVERY_DAYS:-7}
-      STORAGE_GB: ${BACKUP_STORAGE_GB:-}
-    configs:
-      - &secrets-platform { source: storage-platform, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: reporter-platform, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
-    volumes:
-      - postgres:/var/lib/postgresql:ro
-      - postgres-run:/var/run/postgresql
-      - platform-backup-link:/etc/pgbackrest-link
-      - platform-backup-state:/var/lib/pgbackrest
-      - platform-backup-scratch:/scratch
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-    networks: [data, backup-reports, backup-storage]
-  restore-platform:
-    <<: *restore
-    environment:
-      <<: *storage-env
-      PGBACKREST_STANZA: platform
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/platform
-    configs: [*secrets-platform]
-    volumes:
-      - postgres:/var/lib/postgresql
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-
-  backup-node01:
-    <<: *backup
-    environment:
-      <<: *mail-backup-env
-      HOST_NAME: backup-node01
-      PGBACKREST_STANZA: node01
-      PGBACKREST_TLS_SERVER_AUTH: node01=node01
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node01
-      BACKUP_AT: ${BACKUP_NODE01_AT:-21:00}
-    configs:
-      - &secrets-node01 { source: storage-node01, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: reporter-node01, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
-    volumes:
-      - mail-postgres:/var/lib/postgresql:ro
-      - mail-postgres-run:/var/run/postgresql
-      - mail-backup-link:/etc/pgbackrest-link
-      - mail-backup-state:/var/lib/pgbackrest
-      - mail-backup-scratch:/scratch
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-    networks: [mail-data, backup-reports, backup-storage]
-  restore-node01:
-    <<: *restore
-    environment:
-      <<: *storage-env
-      PGBACKREST_STANZA: node01
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node01
-    configs: [*secrets-node01]
-    volumes:
-      - mail-postgres:/var/lib/postgresql
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-
-  backup-node02:
-    <<: *backup
-    profiles: [backup-node02]
-    environment:
-      <<: *mail-backup-env
-      HOST_NAME: backup-node02
-      PGBACKREST_STANZA: node02
-      PGBACKREST_TLS_SERVER_AUTH: node02=node02
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node02
-      BACKUP_AT: ${BACKUP_NODE02_AT:-21:30}
-    configs:
-      - &secrets-node02 { source: storage-node02, target: /etc/pgbackrest/conf.d/secrets.conf, uid: "999", gid: "999", mode: 0400 }
-      - { source: reporter-node02, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }
-    volumes:
-      - mail-postgres2:/var/lib/postgresql:ro
-      - mail-postgres2-run:/var/run/postgresql
-      - mail-backup2-link:/etc/pgbackrest-link
-      - mail-backup2-state:/var/lib/pgbackrest
-      - mail-backup2-scratch:/scratch
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-    networks: [mail-data2, backup-reports, backup-storage]
-  restore-node02:
-    <<: *restore
-    environment:
-      <<: *storage-env
-      PGBACKREST_STANZA: node02
-      PGBACKREST_REPO1_PATH: ${BACKUP_S3_PATH:-}/node02
-    configs: [*secrets-node02]
-    volumes:
-      - mail-postgres2:/var/lib/postgresql
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-
-  # Settings, certificates and the data of the webmail. Reads files that only their owner
-  # can read, and writes none of them.
-  backup-files:
-    <<: *logging
-    image: resellermail/backup-files:${DEV_IMAGE_TAG:-dev}
-    profiles: [backup]
-    restart: unless-stopped
-    init: true
-    cap_drop: [ALL]
-    cap_add: [DAC_READ_SEARCH]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
-      S3_REGION: ${BACKUP_S3_REGION:-}
-      S3_BUCKET: ${BACKUP_S3_BUCKET:-}
-      S3_PATH: ${BACKUP_S3_PATH:-}
-      AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
-      BACKUP_AT: ${BACKUP_FILES_AT:-20:00}
-      # With 1 day until the next run and 4 days in the storage: gone after 21.
-      KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-16}
-      PLATFORM_FILES: >-
-        platform/.env platform/.env.move platform/.mail-nodes platform/.certificates
-        webmail stalwart stalwart2
-    configs: [{ source: storage-files, target: /etc/storage-key.curl, mode: 0400 }]
-    volumes:
-      # The folder, not the files: a script that replaces one would leave the old here.
-      - ../..:/files/platform:ro
-      - webmail-data:/files/webmail:ro
-      - stalwart-etc:/files/stalwart:ro
-      - stalwart2-etc:/files/stalwart2:ro
-      - backup-unsent:/unsent
-      - backup-files-state:/var/lib/backup-files
-      - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-    tmpfs: [/tmp]
-    networks: [backup-storage]
-
-  # Tells the platform what backup-files did. That one can read every password of this
-  # platform, so it gets no way to the database.
-  backup-files-reports:
-    <<: *backup
-    entrypoint: ["reports.sh"]
-    environment: { REPORTS_OF: files }
-    healthcheck: { disable: true }
-    configs: [{ source: reporter-files, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }]
-    volumes: ["backup-unsent:/unsent"]
-    networks: [backup-reports]
-
-  # Development only: the storage.
+  # The storage of the backups.
   backup-storage:
     <<: *logging
     image: docker.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
@@ -865,85 +173,6 @@ services:
     volumes: ["backup-storage:/data"]
     network_mode: none
 
-# As files that only the containers get that need them. `docker inspect` does not show
-# them.
-configs:
-  reporter-platform: { content: "platform-postgres:5432:resellermail_platform:backup_of_platform:${BACKUP_REPORT_PASSWORD_PLATFORM:-none}\n" }
-  reporter-node01: { content: "platform-postgres:5432:resellermail_platform:backup_of_node01:${BACKUP_REPORT_PASSWORD_NODE01:-none}\n" }
-  reporter-node02: { content: "platform-postgres:5432:resellermail_platform:backup_of_node02:${BACKUP_REPORT_PASSWORD_NODE02:-none}\n" }
-  reporter-files: { content: "platform-postgres:5432:resellermail_platform:backup_of_files:${BACKUP_REPORT_PASSWORD_FILES:-none}\n" }
-  storage-platform: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_PLATFORM:-}\n" }
-  storage-node01: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE01:-}\n" }
-  storage-node02: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${BACKUP_CIPHER_NODE02:-}\n" }
-  storage-files: { content: "user = \"${BACKUP_S3_KEY_ID:-}:${BACKUP_S3_KEY_SECRET:-}\"\n" }
-
-networks:
-  # Published ports need a network that is not internal.
-  edge:
-  data: { internal: true }
-  # A mail server and its own PostgreSQL.
-  mail-data: { internal: true }
-  mail-data2: { internal: true }
-  # Only our own processes: the mail server never bans its addresses, see
-  # stalwart_bootstrap.py. Fixed, because the mail server stores them.
-  mail-admin:
-    internal: true
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.1.0/24" }] }
-  # Prometheus, and whoever it asks. Fixed, because the API believes proxies on the
-  # networks that Docker chooses.
-  monitoring:
-    internal: true
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.4.0/24" }] }
-  # Published ports of the monitoring, and the way of the alarms.
-  monitoring-edge:
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.5.0/24", gateway: "${DEV_SUBNET:-10.213}.5.1" }] }
-  # The published ports of the mail server, and its way to Mailpit.
-  mail-edge:
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.2.0/24", gateway: "${DEV_SUBNET:-10.213}.2.1" }] }
-  # From browsers to the proxy.
-  web:
-    ipam: { config: [{ subnet: "${DEV_SUBNET:-10.213}.3.0/24", gateway: "${DEV_SUBNET:-10.213}.3.1" }] }
-  webmail: { internal: true }
-  # From the webmail to the mail servers, for the gateway only.
-  mail-web: { internal: true }
-  # Between the backup containers and the PostgreSQL of the platform.
-  backup-reports: { internal: true }
-  # To the backup storage, which is elsewhere in production.
-  backup-storage:
-
 volumes:
-  postgres:
-  mail-postgres:
-  mail-postgres2:
-  redis:
-  stalwart-etc:
-  stalwart-data:
-  stalwart2-etc:
-  stalwart2-data:
   mail-dns:
-  webmail-config:
-  webmail-data:
-  proxy-config:
-  webmail-domains:
-  prometheus:
-  alertmanager:
-  grafana:
-  postgres-run:
-  mail-postgres-run:
-  mail-postgres2-run:
-  # Certificates of the way from a database to its backup container.
-  platform-backup-link:
-  mail-backup-link:
-  mail-backup2-link:
-  # When which job last worked.
-  platform-backup-state:
-  mail-backup-state:
-  mail-backup2-state:
-  # For test restores: as big as the database.
-  platform-backup-scratch:
-  mail-backup-scratch:
-  mail-backup2-scratch:
-  # Reports of `backup-files`, which reaches no database.
-  backup-unsent:
-  backup-files-state:
   backup-storage:

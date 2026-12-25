@@ -2,7 +2,7 @@
 # Runs the tests with real mail against the development environment.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+. scripts/lib.sh
 host_port() { compose port stalwart "$1" | sed 's/.*://'; }
 
 LIVE_MAIL_URL="http://127.0.0.1:$(host_port 8080)"

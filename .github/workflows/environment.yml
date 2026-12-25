@@ -38,7 +38,7 @@ jobs:
       - run: scripts/dev-up.sh
       - name: Second run changes nothing
         run: |
-          compose="docker compose --env-file .env -f infrastructure/compose/dev.yml"
+          compose="docker compose"
           before="$($compose ps -q | sort)"
           scripts/dev-up.sh
           test "$before" = "$($compose ps -q | sort)"
@@ -52,7 +52,7 @@ jobs:
       - run: scripts/test-environment.sh
       - run: python3 scripts/test-monitoring.py
       - if: failure()
-        run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200
+        run: docker compose logs --tail 200
 
   # An environment of the last accepted phase with the demo data becomes this version.
   upgrade:
@@ -85,4 +85,4 @@ jobs:
       - run: python3 scripts/test-upgrade.py after
       - run: python3 scripts/test-mailboxes.py
       - if: failure()
-        run: docker compose --env-file .env -f infrastructure/compose/dev.yml logs --tail 200
+        run: docker compose logs --tail 200

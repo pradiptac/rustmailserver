@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Brings a database back from its backup.
-#   scripts/restore.sh platform|node01|node02 --newest
-#   scripts/restore.sh platform|node01|node02 --to "2026-12-24 14:05:00"     UTC
+#   scripts/restore.sh platform|NODE --newest
+#   scripts/restore.sh platform|NODE --to "2026-12-24 14:05:00"     UTC
 #   --yes     without the question, for tests
+# NODE is the name of a mail server, for example node01.
 #
 # The platform and each mail server go back alone. After it, nothing works on: the
 # platform refuses all changes, and a restored mail server stays closed, until
@@ -14,9 +15,9 @@
 # then .env, .mail-nodes, .certificates and the settings of the mail servers in place.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+. scripts/lib.sh
 fail() { echo "$*" >&2; exit 1; }
-usage() { sed -n '2,6p' "$0" >&2; exit 2; }
+usage() { sed -n '2,7p' "$0" >&2; exit 2; }
 
 server="${1:-}" moment='' newest='' yes=''
 shift || usage
@@ -33,8 +34,7 @@ done
 case "$server" in
   platform) database=postgres users=(api provisioning-worker billing-worker move-worker monitoring-worker
     usage-worker notification-worker mail-dns-records) ;;
-  node01) database=mail-postgres users=(stalwart) ;;
-  node02) database=mail-postgres2 users=(stalwart2) ;;
+  node[0-9][0-9]) database="$(mail_database "$server")" users=("$(mail_service "$server")") ;;
   *) usage ;;
 esac
 backup="backup-$server"
@@ -50,7 +50,7 @@ flock -w 5 9 || fail "Another restore, or scripts/after-restore.sh, is going on.
 echo "==> Looking at the backups of $server"
 # On a new machine the volumes do not exist yet; Compose makes them.
 in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }
-plan="$(in_volume check ${moment:+"$moment"} 2> >(grep -vE '^ *(Container|Volume|Network) ' >&2))" ||
+plan="$(in_volume check ${moment:+"$moment"} 2> >(without_progress >&2))" ||
   fail "Nothing was changed."
 read -r label stop timeline size free old <<<"$plan"
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
@@ -165,7 +165,7 @@ THE NEW BACKUP FAILED. It is tried again every half hour: docker compose logs $b
 [[ "$old" == none ]] || cat <<TEXT
 
 The old data is still there and needs $(gb "$old"). When nobody needs it any more:
-  docker compose --env-file .env -f infrastructure/compose/dev.yml exec $database sh -c 'ls -d /var/lib/postgresql/18/docker.before-*'
+  docker compose exec $database sh -c 'ls -d /var/lib/postgresql/18/docker.before-*'
   and delete that folder with rm -r, also there.
 TEXT
 cat <<'TEXT'

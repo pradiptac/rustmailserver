@@ -5,8 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# DEV_IMAGE_TAG: for a second environment on the same machine.
-tag="${DEV_IMAGE_TAG:-dev}"
+# IMAGE_TAG: for a second environment on the same machine.
+tag="${IMAGE_TAG:-dev}"
 args=(--progress "${BUILD_PROGRESS:-auto}")
 # Behind an HTTPS proxy, pass it on together with its CA.
 if [[ -n "${HTTPS_PROXY:-}" ]]; then

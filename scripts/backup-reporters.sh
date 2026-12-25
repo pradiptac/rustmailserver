@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 in_container() {
-  docker compose --env-file .env -f infrastructure/compose/dev.yml exec -T -e BACKUP_REPORT_PASSWORD \
+  docker compose exec -T -e BACKUP_REPORT_PASSWORD \
     postgres psql -U postgres -d resellermail_platform "$@"
 }
 found=''

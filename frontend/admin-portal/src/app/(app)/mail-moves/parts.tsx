@@ -9,7 +9,7 @@ import { useState } from "react";
 import { hasAddress, statusText } from "../mail-nodes/parts";
 
 const HOUR = 3600_000;
-const COMPOSE = "docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves";
+const COMPOSE = "docker compose --profile moves";
 
 function HowToStart() {
   return (

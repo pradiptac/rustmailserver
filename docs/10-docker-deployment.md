@@ -20,7 +20,7 @@
 **Move worker.** Its keys can open every mailbox, so it is not started with the others, and no other process gets its settings. Start it before the first copy of a planned move and again before `close_at`:
 
 ```bash
-docker compose -f infrastructure/compose/dev.yml --env-file .env --profile moves up move-worker
+docker compose --profile moves up move-worker
 ```
 
 It ends by itself when no move needs it within the next ten minutes. With `--wait` it keeps running, for example while a server is emptied. A move shows `waits_for_worker` if it is needed and does not run. If it dies while a domain is closed, start it again at once. The billing worker opens the domain after an hour, but not once the domain was redirected: then "nobody can sign in to this domain until the move worker is started" is in its log. Start it once after its settings changed: the API plans moves only between servers that it has reported.
@@ -34,9 +34,9 @@ It ends by itself when no move needs it within the next ten minutes. With `--wai
 
 In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
-If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DEV_SUBNET` in `.env` before the first start.
+If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
 
-**A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DEV_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `DEV_IMAGE_TAG` if it needs other images.
+**A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DOCKER_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `IMAGE_TAG` if it needs other images.
 
 ### Two mail servers in development
 
@@ -211,7 +211,7 @@ Until 0.8 the databases of the mail servers were in the PostgreSQL of the platfo
 **Then remove the old copy.** It stays as `stalwart_mail_<name>_before_0_9` in the PostgreSQL of the platform, with everybody's mail. The backup of the platform contains it, and is kept for 35 days. With it, the [promise](15-monitoring-and-recovery.md#backup) about deleted mail does not hold. When all people have found their mail:
 
 ```bash
-docker compose --env-file .env -f infrastructure/compose/dev.yml exec postgres \
+docker compose exec postgres \
   psql -U postgres -c 'DROP DATABASE stalwart_mail_node01_before_0_9'
 ```
 

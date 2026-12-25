@@ -33,8 +33,7 @@ done
 remove() { # part
   local project="$NAME-$1" folder="target/$NAME-$1"
   docker rm -f "$project-razorpay" >/dev/null 2>&1 || true
-  [[ ! -s "$folder/.env" ]] || (cd "$folder" && docker compose --env-file .env -f infrastructure/compose/dev.yml \
-    --profile '*' down -v --remove-orphans >/dev/null 2>&1) || true
+  [[ ! -s "$folder/.env" ]] || (cd "$folder" && docker compose --profile '*' down -v --remove-orphans >/dev/null 2>&1) || true
   # And the second machine of the part `again`.
   docker ps -aq --filter "label=com.docker.compose.project=$project-new" | xargs -r docker rm -fv >/dev/null 2>&1 || true
   docker volume ls -q --filter "label=com.docker.compose.project=$project-new" | xargs -r docker volume rm >/dev/null 2>&1 || true
@@ -57,8 +56,8 @@ one() { # part number
     umask 077
     {
       echo "COMPOSE_PROJECT_NAME=$project"
-      echo "DEV_IMAGE_TAG=$TAG"
-      echo "DEV_SUBNET=$subnet"
+      echo "IMAGE_TAG=$TAG"
+      echo "DOCKER_SUBNET=$subnet"
       for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAIL2_ADMIN SMTPS2 IMAPS2 MAILPIT STORAGE; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$ports" "$i"
         i=$((i + 1))
@@ -77,12 +76,12 @@ one() { # part number
       -addext "basicConstraints=critical,CA:FALSE" -CA ca.crt -CAkey ca.key -keyout razorpay.key -out razorpay.crt 2>/dev/null
     sed -i -e "s|^    command: \[\"resellermail-billing-worker\"\]|&\n    volumes: [\"$PWD/ca.crt:/razorpay.crt:ro\"]|" \
       -e 's|^      RM__RAZORPAY__KEY_ID: .*|&\n      RM__RAZORPAY__API_URL: https://razorpay:3103/v1\n      SSL_CERT_FILE: /razorpay.crt|' \
-      ../infrastructure/compose/dev.yml
+      ../infrastructure/compose/base.yml
   )
   local result=0
   (
     # From here the copy decides, not what this shell was given.
-    unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+    unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
     cd "$folder"
     scripts/dev-up.sh --backup --nodes 2 >dev-up.log 2>&1 || { tail -30 dev-up.log; exit 1; }
     docker run -d --name "$project-razorpay" --network "${project}_data" --network-alias razorpay --user 0 \

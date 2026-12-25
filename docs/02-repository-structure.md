@@ -13,7 +13,8 @@ crates/                    see 03-rust-workspace.md
 frontend/                  pnpm workspace: three portals and packages/portal, which they share
 infrastructure/
   backup/                  PostgreSQL with pgBackRest, copies of the settings, rules of the storage
-  compose/dev.yml          development environment
+  compose/base.yml         what every environment has
+  compose/dev.yml          development: published ports, simulated outside
   dns/                     DNS between two mail servers in development
   docker/                  images for the Rust binaries and the portals
   mailbox-copy/            the second mail server from which lost mail comes back

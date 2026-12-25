@@ -29,7 +29,7 @@ const docker = (...args) =>
     stdio: ["ignore", "pipe", "ignore"],
   });
 const compose = (...args) =>
-  docker("compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml", ...args);
+  docker("compose", ...args);
 const port = (service, inside) => compose("port", service, String(inside)).trim().split(":").pop();
 const sql = (text) =>
   compose("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "resellermail_platform",
@@ -401,7 +401,7 @@ function manage(node, method, args) {
   const body = { using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"], methodCalls: [[method, args, "0"]] };
   const config = `url = "${url}/jmap/"\nheader = "Authorization: Bearer ${key}"\n` +
     `header = "Content-Type: application/json"\ndata = ${JSON.stringify(JSON.stringify(body))}\n`;
-  const reply = execFileSync("docker", ["compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml",
+  const reply = execFileSync("docker", ["compose",
     "exec", "-T", "api", "curl", "-sS", "-m", "30", "-K", "-"],
   { cwd: new URL("..", import.meta.url), encoding: "utf8", input: config });
   const [, result] = JSON.parse(reply).methodResponses[0];

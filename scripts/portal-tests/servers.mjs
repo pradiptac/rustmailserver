@@ -8,7 +8,7 @@ import path from "node:path";
 
 const root = path.join(import.meta.dirname, "../..");
 const compose = (args, input) =>
-  execFileSync("docker", ["compose", "--env-file", ".env", "-f", "infrastructure/compose/dev.yml", ...args], {
+  execFileSync("docker", ["compose", ...args], {
     cwd: root, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 export const sql = (text) =>

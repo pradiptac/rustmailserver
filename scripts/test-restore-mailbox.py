@@ -234,7 +234,7 @@ def look_at_the_copy(running):
     # A port of this machine, as the real mail server has them, on each of its addresses.
     listener = socket.create_server(("0.0.0.0", 0))
     number = listener.getsockname()[1]
-    subnet = re.search(r"^DEV_SUBNET=(.*)$", open(".env").read(), re.M)[1]
+    subnet = re.search(r"^DOCKER_SUBNET=(.*)$", open(".env").read(), re.M)[1]
     machine = [f"{ip}:{number}" for ip in subprocess.check_output(["hostname", "-I"], text=True).split() if "." in ip]
     machine += [f"{subnet}.6.{last}:{number}" for last in (1, 129)]
     def connected(name, goals):

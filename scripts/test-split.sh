@@ -7,14 +7,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 name="${SPLIT_NAME:-test-split}" folder="target/${SPLIT_NAME:-test-split}"
-compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+. scripts/lib.sh
 psql_in() { compose exec -T "$1" psql -XAtq -U postgres -v ON_ERROR_STOP=1 "${@:2}"; }
 fail() { echo "FAIL  $*" >&2; exit 1; }
 rows="SELECT count(*), sum(hashtext(content)) FROM mail"
 
 mkdir -p "$folder"
 cp -a scripts infrastructure "$folder/"
-unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
 cd "$folder"
 trap 'compose --profile "*" down -v --remove-orphans >/dev/null 2>&1; cd ../..; rm -rf "$folder"' EXIT
 
@@ -22,7 +22,7 @@ trap 'compose --profile "*" down -v --remove-orphans >/dev/null 2>&1; cd ../..; 
 old_environment() {
   [[ ! -e .env ]] || compose --profile '*' down -v --remove-orphans >/dev/null 2>&1
   {
-    printf 'COMPOSE_PROJECT_NAME=%s\nDEV_SUBNET=%s\nCOMPOSE_PROFILES=node02\n' "$name" "${SPLIT_SUBNET:-10.229}"
+    printf 'COMPOSE_PROJECT_NAME=%s\nDOCKER_SUBNET=%s\nCOMPOSE_PROFILES=node02\n' "$name" "${SPLIT_SUBNET:-10.229}"
     for variable in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD STALWART_DB_PASSWORD \
       STALWART_NODE02_DB_PASSWORD MAIL_POSTGRES_PASSWORD MAIL_POSTGRES2_PASSWORD REDIS_PASSWORD \
       AUTH_SIGNING_KEY AUTH_ENCRYPTION_KEYS WEBMAIL_SESSION_SECRET; do

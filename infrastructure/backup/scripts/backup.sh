@@ -3,7 +3,7 @@
 #   backup.sh full|differential|log_check|test_restore   does it now
 #   backup.sh report                                     tells the platform its state
 #   backup.sh reports|jobs                               the two loops
-# All times are UTC. The settings are in infrastructure/compose/dev.yml.
+# All times are UTC. The settings are in infrastructure/compose/base.yml.
 set -euo pipefail
 . storage.sh
 . schedule.sh

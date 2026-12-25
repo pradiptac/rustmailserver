@@ -25,7 +25,7 @@ for tool in docker openssl python3 curl; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 
-compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
+. scripts/lib.sh
 secret() { openssl rand -hex 24; }
 
 # Adds what is missing and never changes a value that exists, so an older .env
@@ -34,6 +34,8 @@ touch .env
 chmod 600 .env
 # An editor may have left the last line open. The next setting would become part of it.
 [[ -z "$(tail -c 1 .env)" ]] || echo >> .env
+# Their names until 0.9.
+sed -i 's/^DEV_SUBNET=/DOCKER_SUBNET=/; s/^DEV_IMAGE_TAG=/IMAGE_TAG=/' .env
 add() { # name command...
   grep -q "^$1=" .env || { echo "==> New secret $1"; echo "$1=$("${@:2}")" >> .env; }
 }
@@ -47,13 +49,10 @@ add AUTH_SIGNING_KEY signing_key
 add AUTH_ENCRYPTION_KEYS encryption_key
 add WEBMAIL_SESSION_SECRET secret
 add MAIL_REPORTS_TO echo reports@platform.test
-# From the shell or .env, as Compose does it.
-setting() { # name default
-  local stored; stored="$(sed -n "s/^$1=//p" .env)"
-  echo "${!1:-${stored:-$2}}"
-}
-DEV_IMAGE_TAG="$(setting DEV_IMAGE_TAG dev)" DEV_SUBNET="$(setting DEV_SUBNET 10.213)"
-export DEV_IMAGE_TAG DEV_SUBNET
+add STALWART_HOSTNAME echo mail.localhost
+add COMPOSE_FILE echo infrastructure/compose/base.yml:infrastructure/compose/dev.yml
+IMAGE_TAG="$(setting IMAGE_TAG dev)" DOCKER_SUBNET="$(setting DOCKER_SUBNET 10.213)"
+export IMAGE_TAG DOCKER_SUBNET
 
 # Compose reads them from .env, so every script sees the same services.
 add_profile() {
@@ -154,18 +153,18 @@ if [[ -n "$monitoring" ]]; then
     echo "Grafana cannot be had, so there are no charts. Everything else works."
   fi
 fi
-if [[ -n "$build" ]] || ! exists "resellermail/platform:$DEV_IMAGE_TAG"; then
+if [[ -n "$build" ]] || ! exists "resellermail/platform:$IMAGE_TAG"; then
   scripts/build-images.sh platform
 fi
-if [[ -n "$build" ]] || ! exists "resellermail/customer-portal:$DEV_IMAGE_TAG"; then
+if [[ -n "$build" ]] || ! exists "resellermail/customer-portal:$IMAGE_TAG"; then
   scripts/build-images.sh portal
 fi
 if [[ -n "$backup" ]]; then
-  exists "$(setting BACKUP_POSTGRES_IMAGE '')" && [[ -z "$build" ]] && exists "resellermail/backup-files:$DEV_IMAGE_TAG" ||
+  exists "$(setting BACKUP_POSTGRES_IMAGE '')" && [[ -z "$build" ]] && exists "resellermail/backup-files:$IMAGE_TAG" ||
     scripts/build-images.sh backup
   # In production this is made on another machine, and only the public half comes here.
   if ! grep -q '^BACKUP_AGE_RECIPIENT=.' .env; then
-    (umask 077; docker run --rm --network none --entrypoint age-keygen "resellermail/backup-files:$DEV_IMAGE_TAG" > .env.backup-key 2>/dev/null)
+    (umask 077; docker run --rm --network none --entrypoint age-keygen "resellermail/backup-files:$IMAGE_TAG" > .env.backup-key 2>/dev/null)
     change BACKUP_AGE_RECIPIENT "$(sed -n 's/^# public key: //p' .env.backup-key)"
   fi
   # Last, so that a start that was cut off begins here again.
@@ -193,8 +192,7 @@ for node in "${nodes[@]}"; do
 done
 if ((${#incomplete[@]})); then
   echo "==> Setting up mail servers: ${incomplete[*]}"
-  service() { [[ "$1" == node01 ]] && echo stalwart || echo stalwart2; }
-  mapfile -t services < <(for node in "${nodes[@]}"; do service "$node"; done)
+  mapfile -t services < <(for node in "${nodes[@]}"; do mail_service "$node"; done)
   # Without the variable the container is recreated and the administrator gone.
   # Must also happen when a step fails; if it cannot, the server is stopped.
   end_recovery() {
@@ -212,15 +210,13 @@ if ((${#incomplete[@]})); then
   export STALWART_RECOVERY_PASSWORD="$recovery_password"
 
   restart_node() {
-    compose restart "$(service "$1")"
-    compose up -d --wait "$(service "$1")"
+    compose restart "$(mail_service "$1")"
+    compose up -d --wait "$(mail_service "$1")"
   }
   psql_as_admin() {
-    local server=mail-postgres
-    [[ "$MAIL_NODE" == node01 ]] || server=mail-postgres2
-    compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD "$server" psql -U postgres "$@"
+    compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD "$(mail_database "$MAIL_NODE")" psql -U postgres "$@"
   }
-  export -f compose service restart_node psql_as_admin
+  export -f compose number_of mail_service mail_database restart_node psql_as_admin
   # As in production: each server has one for its own name and for the permanent
   # names of all domains, because a domain can move to it.
   certificates() {
@@ -240,17 +236,17 @@ if ((${#incomplete[@]})); then
     )
   }
   {
-    echo "node01 http://$(compose port stalwart 8080) mail.platform.test $DEV_SUBNET.2.11 http://stalwart:8080"
+    echo "node01 http://$(compose port stalwart 8080) mail.platform.test $DOCKER_SUBNET.2.11 http://stalwart:8080"
     if [[ "${#nodes[@]}" == 2 ]]; then
-      echo "node02 http://$(compose port stalwart2 8080) node02.platform.test $DEV_SUBNET.2.12 http://stalwart2:8080"
-      export DEV_DNS="$DEV_SUBNET.2.53" MAIL_CERTIFICATES=.certificates MAIL_AUTHORITY=.certificates/ca.crt
+      echo "node02 http://$(compose port stalwart2 8080) node02.platform.test $DOCKER_SUBNET.2.12 http://stalwart2:8080"
+      export DEV_DNS="$DOCKER_SUBNET.2.53" MAIL_CERTIFICATES=.certificates MAIL_AUTHORITY=.certificates/ca.crt
       certificates
     fi
   } > .mail-nodes
   # Never banned: our processes, and this machine, whose tests fail to sign in on
   # purpose.
-  MAIL_TRUSTED="$DEV_SUBNET.1.0/24 $DEV_SUBNET.2.1 $DEV_SUBNET.3.1" \
-    MAIL_MOVE_FROM="$DEV_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
+  MAIL_TRUSTED="$DOCKER_SUBNET.1.0/24 $DOCKER_SUBNET.2.1 $DOCKER_SUBNET.3.1" \
+    MAIL_MOVE_FROM="$DOCKER_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
     MAIL_EVENTS_URL=http://monitoring-worker:8000 STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
     scripts/add-node.sh "${incomplete[@]}"
   for node in "${incomplete[@]}"; do
@@ -317,7 +313,7 @@ if [[ -n "$backup" ]]; then
     change BACKED_UP_SERVERS "$backed_up"
     compose up -d --wait "${services[@]}"
   fi
-  backup_note="Backups          docker compose --env-file .env -f infrastructure/compose/dev.yml logs backup-platform"
+  backup_note="Backups          docker compose logs backup-platform"
 else
   backup_note="Backups          none. What is lost stays lost. Start them with scripts/dev-up.sh --backup"
 fi
@@ -354,7 +350,7 @@ address=11
 for node in "${nodes[@]}"; do
   for _ in $(seq 60); do
     known="$(compose exec -T postgres psql -U postgres -d resellermail_platform -qtAc \
-      "UPDATE infrastructure.mail_nodes SET ipv4 = coalesce(ipv4, '$DEV_SUBNET.2.$address'),
+      "UPDATE infrastructure.mail_nodes SET ipv4 = coalesce(ipv4, '$DOCKER_SUBNET.2.$address'),
          status = CASE WHEN status = 'new' AND ipv4 IS NULL THEN 'active' ELSE status END
        WHERE name = '$node' RETURNING 1")"
     [[ -z "$known" ]] || break
@@ -370,6 +366,6 @@ if [[ "$admins" == 0 ]]; then
   cat <<'EOF'
 
 There is no administrator yet. Create one; it prints a link to set the password:
-  docker compose --env-file .env -f infrastructure/compose/dev.yml exec api resellermail-api create-admin you@example.com
+  docker compose exec api resellermail-api create-admin you@example.com
 EOF
 fi

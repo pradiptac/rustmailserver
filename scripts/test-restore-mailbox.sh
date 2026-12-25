@@ -35,8 +35,8 @@ if [[ -z "${REUSE:-}" ]]; then
     umask 077
     {
       echo "COMPOSE_PROJECT_NAME=$NAME"
-      echo "DEV_IMAGE_TAG=$TAG"
-      echo "DEV_SUBNET=$SUBNET"
+      echo "IMAGE_TAG=$TAG"
+      echo "DOCKER_SUBNET=$SUBNET"
       i=1
       for port in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT STORAGE; do
         printf 'DEV_%s_PORT=%s%02d\n' "$port" "$PORTS" "$i"
@@ -48,7 +48,7 @@ fi
 cp -a scripts infrastructure "$FOLDER/"
 trap finish EXIT
 # From here the copy decides, not what this shell was given.
-unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES DATABASE_URL
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES DATABASE_URL
 cd "$FOLDER"
 if [[ -z "${REUSE:-}" ]]; then
   scripts/dev-up.sh --backup >dev-up.log 2>&1 || { tail -30 dev-up.log; exit 1; }
