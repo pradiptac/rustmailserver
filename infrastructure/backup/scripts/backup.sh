@@ -65,6 +65,10 @@ test_restore() {
   # Without the storage there is no log to repeat, and then that is the reason.
   not_repeated() {
     tail -20 "$state/test-restore.log" >&2; stop_copy
+    if [[ -n "$(damaged_in "$state/test-restore.log")" ]]; then
+      # What comes after that file can be restored only from a newer backup.
+      touch "$state/full-wanted"; fail damaged_log; return
+    fi
     ! quietly storage pgbackrest repo-ls >/dev/null || fail replay_failed
   }
   stop_copy
@@ -75,9 +79,11 @@ test_restore() {
   db -c "SELECT pg_create_restore_point('$name')" -c 'SELECT pg_switch_wal()' >/dev/null || { fail database; return 1; }
   wait_for_log || { fail log_not_archived; return 1; }
   mkdir -p "$socket"
+  # PostgreSQL adds to it.
+  rm -f "$state/test-restore.log"
   quietly restore_failed nice -n 10 pgbackrest "--pg1-path=$dir" --archive-mode=off --type=name "--target=$name" \
     --target-action=promote --recovery-option=recovery_target_timeline=latest \
-    --recovery-option="restore_command=$(restore_command "$dir")" restore || { stop_copy; return 1; }
+    --recovery-option="restore_command=PGBACKREST_PG1_PATH=$dir get-log.sh %f \"%p\"" restore || { stop_copy; return 1; }
   # With hot_standby the copy would need every limit of the database, like max_connections.
   # Without it, nobody can ask before the log is repeated.
   if ! nice -n 10 pg_ctl -D "$dir" -w -t 86400 -l "$state/test-restore.log" -o "-c listen_addresses='' \
@@ -122,11 +128,6 @@ wait_for_log() {
     sleep 2
   done
   return 1
-}
-# A result over 1 means that the storage did not answer. PostgreSQL would take it for
-# the end of the log and go on without the rest; over 127 stops it instead.
-restore_command() { # data directory
-  echo "pgbackrest --pg1-path=$1 archive-get %f \"%p\"; r=\$?; [ \$r -le 1 ] || exit 255; exit \$r"
 }
 
 run() { # kind

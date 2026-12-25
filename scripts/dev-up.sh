@@ -112,7 +112,7 @@ fi
 [[ -n "$backup" ]] || backup="$(sed -n 's/^BACKUP_LOG=on$/yes/p' .env)"
 if [[ -n "$backup" ]]; then
   # At first all containers shared a password, and any could report for another.
-  sed -i '/^BACKUP_REPORT_PASSWORD=/d; /^BACKUP_POSTGRES_IMAGE=.*:18-pgbackrest-2.60.2\(-2\)\?$/d' .env
+  sed -i '/^BACKUP_REPORT_PASSWORD=/d; /^BACKUP_POSTGRES_IMAGE=.*:18-pgbackrest-2.60.2\(-[23]\)\?$/d' .env
   for name in REPORT_PASSWORD_PLATFORM REPORT_PASSWORD_FILES CIPHER_PLATFORM; do add "BACKUP_$name" secret; done
   for node in "${nodes[@]}"; do
     add "BACKUP_REPORT_PASSWORD_${node^^}" secret
@@ -128,7 +128,7 @@ if [[ -n "$backup" ]]; then
     add BACKUP_STORAGE_OWNER_SECRET secret
     add_profile backup-storage
   fi
-  add BACKUP_POSTGRES_IMAGE echo resellermail/postgres:18-pgbackrest-2.60.2-3
+  add BACKUP_POSTGRES_IMAGE echo resellermail/postgres:18-pgbackrest-2.60.2-4
   add_profile backup
   [[ "${#nodes[@]}" == 1 ]] || add_profile backup-node02
 fi

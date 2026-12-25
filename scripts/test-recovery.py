@@ -899,7 +899,118 @@ def faults_part():
     until("a full backup that nobody asked for", lambda: sql(alone) != "0", 120)
     ok("a gap in the log: reported, a restore across it is refused, and a new full backup ends it")
 
+    damaged_storage()
     new_machine()
+
+
+def in_the_storage(*command):
+    return compose("exec", "-T", "backup-storage", *command)
+
+
+def pieces(*words):
+    """Each in a file of the log of node01 of its own. Gives where these are in the storage."""
+    paths = []
+    for word in words:
+        on("node01", f"""DO $$ BEGIN FOR n IN 1..50 LOOP
+            INSERT INTO pieces SELECT '{word}', string_agg(md5(random()::text), '') FROM generate_series(1, 50);
+            COMMIT; END LOOP; END $$""")
+        name = on("node01", "SELECT pg_walfile_name(pg_current_wal_insert_lsn() - 1)")
+        # So that the last change of this file is in another second.
+        time.sleep(1.5)
+        in_storage("node01")
+        folder = f"/data/buckets/{setting('BACKUP_S3_BUCKET')}/node01/archive"
+        paths.append(in_the_storage("find", folder, "-name", f"{name}-*").strip())
+    return paths
+
+
+def pieces_are(*words):
+    there = on("node01", "SELECT string_agg(word || ' ' || n, ', ' ORDER BY word) "
+                         "FROM (SELECT word, count(*) AS n FROM pieces GROUP BY word) p")
+    expect("what is in the database", there, ", ".join(f"{word} 50" for word in words))
+
+
+def damage(path):
+    """16 bytes in the middle, as a disk does it."""
+    in_the_storage("cp", "-a", path, "/data/kept")
+    middle = int(in_the_storage("stat", "-c", "%s", path)) // 2
+    in_the_storage("sh", "-c", f"printf XXXXXXXXXXXXXXXX | dd of={path} bs=1 seek={middle} conv=notrunc 2>/dev/null")
+
+
+def put_back(path):
+    in_the_storage("cp", "-a", "/data/kept", path)
+
+
+def stops_at(path):
+    """A restore to the newest change. Gives what it says."""
+    said = script("scripts/restore.sh", "node01", "--newest", "--yes", good=False)
+    name = path.rsplit("/", 1)[1]
+    says(said, [name], ["was not opened"], ["Old data", "docker.before-"])
+    expect("the database", compose("ps", "--services", "--status", "running", "mail-postgres").strip(), "")
+    return said
+
+
+def damaged_storage():
+    """Some bytes are wrong in the storage: in the log, then in a backup."""
+    on("node01", "CREATE TABLE pieces (word text, filling text)")
+    compose("exec", "-T", "backup-node01", "backup.sh", "full")
+    _, middle, last = pieces("a", "b", "c")
+    for path in (middle, last):
+        damage(path)
+        stops_at(path)
+        put_back(path)
+    back("node01")
+    pieces_are("a", "b", "c")
+    ok("a damaged file in the log, in the middle or as the last one: nothing is opened, and with "
+       "the file put back nothing is lost")
+
+    _, middle, _ = pieces("d", "e", "f")
+    later = moment()
+    pieces("g")
+    damage(middle)
+    way = re.search(r'scripts/restore.sh node01 --to "([^"]+)"', stops_at(middle))
+    expect("a moment that can be restored", bool(way), True)
+    back("node01", "--to", way[1])
+    pieces_are("a", "b", "c", "d")
+    put_back(middle)
+    back("node01", "--to", later)
+    pieces_are("a", "b", "c", "d", "e", "f")
+    ok("without that file: the moment that restore.sh names works. With it, also the history "
+       "that was left then can be restored")
+
+    pieces("h")
+    folder = f"/data/buckets/{setting('BACKUP_S3_BUCKET')}/node01/backup/node01"
+    labels = sorted(n for n in in_the_storage("ls", folder).split() if re.fullmatch(r"[0-9-]+F", n))
+    for wrong in (["--newest", "--backup", "20200101-000000F"], ["--to", later, "--backup", labels[-1]],
+                  # Made after the restore to the moment before the damage, whose history was left.
+                  ["--newest", "--backup", labels[-2]]):
+        says(script("scripts/restore.sh", "node01", *wrong, "--yes", good=False), ["Nothing was changed"])
+    pieces_are("a", "b", "c", "d", "e", "f", "h")
+    largest = f"find {folder}/{labels[-1]} -type f -exec ls -S {{}} + | head -1"
+    path = in_the_storage("sh", "-c", largest).strip()
+    damage(path)
+    said = script("scripts/restore.sh", "node01", "--newest", "--yes", good=False)
+    says(said, ["did not finish"], [labels[-3], "finished"], ["--newest", "--backup", labels[-3]])
+    back("node01", "--newest", "--backup", labels[-3])
+    pieces_are("a", "b", "c", "d", "e", "f", "h")
+    put_back(path)
+    ok("a damaged full backup: the one before it and the log have everything. One that does not "
+       "lead to the moment is refused before anything stops")
+
+    middle, _ = pieces("i", "j")
+    damage(middle)
+    test = ["exec", "-T", "backup-node01", "backup.sh", "test_restore"]
+    expect("the weekly test", subprocess.run([*COMPOSE, *test], capture_output=True).returncode != 0, True)
+    until("report of the damage", lambda: last_job("node01", "test_restore") == "failed damaged_log", 90)
+    alone = """SELECT count(*) FROM infrastructure.backup_jobs WHERE server = 'node01' AND kind = 'full'
+               AND result = 'ok' AND started_at > (SELECT max(finished_at) FROM infrastructure.backup_jobs
+                                                   WHERE server = 'node01' AND error = 'damaged_log')"""
+    until("a full backup that nobody asked for", lambda: sql(alone) != "0", 120)
+    put_back(middle)
+    on("node01", "DROP TABLE pieces")
+    script("scripts/after-restore.sh", "--yes")
+    enter()
+    platform_works()
+    ok("the weekly test finds a damaged file of the log, and a new full backup follows")
 
 
 def buys(name):

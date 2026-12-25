@@ -24,14 +24,21 @@ options=(-c listen_addresses= -c "unix_socket_directories=$socket" -c archive_mo
   }
 done) &
 trap 'kill %1' EXIT
-# If the storage does not answer, PostgreSQL stops instead of doing without the rest.
-gosu postgres pg_ctl -D "$data" -w -t 86400 -l "$log" -o "${options[*]@Q}" start >/dev/null || {
+why() {
+  local name path moment; name="$(damaged_in "$log")"
   tail -5 "$log" | cut -c1-300 >&2
+  [[ -n "$name" ]] || exit 1
+  { read -r path; read -r moment; } <<<"$(gosu postgres last-moment.sh "$name")" || true
+  echo "Damaged in the bucket of the backups: ${path:-$name}. Put back the version from before the damage." >&2
+  [[ ! "$moment" =~ ^[0-9]+$ ]] || echo "Without that file, this works: --to \"$(date -u -d "@$moment" +'%F %T')\"" >&2
   exit 1
 }
+# If the storage does not answer, or a file in it is damaged, PostgreSQL stops instead of
+# doing without the rest.
+gosu postgres pg_ctl -D "$data" -w -t 86400 -l "$log" -o "${options[*]@Q}" start >/dev/null || why
 sql() { gosu postgres psql -h "$socket" -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
 until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
-  gosu postgres pg_ctl -D "$data" status >/dev/null || { tail -5 "$log" | cut -c1-300 >&2; exit 1; }
+  gosu postgres pg_ctl -D "$data" status >/dev/null || why
   sleep 0.5
 done
 sql <<'SQL'
