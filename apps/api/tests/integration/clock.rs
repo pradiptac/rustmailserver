@@ -480,7 +480,8 @@ fn every_statement_that_deletes_by_age_asks_for_the_clock() {
         // Up to the call that sends it. What follows in the same string belongs to it.
         for part in file.split("DELETE FROM").skip(1) {
             let end = [".execute(", ".fetch_"].map(|call| part.find(call).unwrap_or(part.len()));
-            let statement = &part[..end[0].min(end[1])];
+            // Without the times that it only writes down.
+            let statement = part[..end[0].min(end[1])].replace(" = now()", "");
             if !["now()", "today()", "current_date"]
                 .iter()
                 .any(|time| statement.contains(time))
