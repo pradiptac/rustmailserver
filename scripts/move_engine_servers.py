@@ -59,6 +59,8 @@ def setup(name, address):
         return done.stdout
 
     run("limits")
+    run("sending")
+    run("own-domain", "operator@outside.test")
     run("bans", network)
     run("relay", "outside:1025")
     run("peers", f"{other}={address}={address}")

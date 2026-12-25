@@ -10,11 +10,13 @@ mod cloudflare;
 mod manage;
 mod name;
 mod names;
+mod programs;
 mod work;
 
 pub use manage::{DomainFilter, NewDomain};
 pub use name::{ReservedNames, normalize as normalize_name};
 pub use names::{MailName, MailNameFilter, MailNames, Names};
+pub use programs::RecommendedRecord;
 pub use work::{Pace, Worker};
 
 use resellermail_core::{Client, CustomerId, DomainId};
@@ -164,6 +166,8 @@ pub struct DomainDetail {
     /// What the owner has to publish: first the proof of ownership, then the
     /// records for mail.
     pub records: Vec<Record>,
+    /// Records that help mail programs to find their servers. Nothing depends on them.
+    pub recommended: Vec<RecommendedRecord>,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]

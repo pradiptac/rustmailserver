@@ -16,7 +16,7 @@ import { errorText } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
 import { DmarcFigures } from "../abuse/dmarc";
 import { CloudflareDialog } from "./cloudflare";
-import { DnsRecord } from "./dns-records";
+import { DnsRecord, RecommendedRecords } from "./dns-records";
 import { useIsCustomer } from "./parts";
 import { DomainBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
@@ -173,6 +173,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
               </>
             )}
             {mail.map((record) => <DnsRecord key={`${record.name} ${record.value}`} record={record} domain={domain.name} />)}
+            <RecommendedRecords records={domain.recommended} domain={domain.name} />
             {tools}
           </div>
         </Card>

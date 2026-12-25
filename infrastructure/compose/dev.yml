@@ -33,12 +33,14 @@ services:
     ports:
       - "127.0.0.1:${DEV_MAIL_ADMIN_PORT:-18080}:8080"
       - "127.0.0.1:${DEV_SMTPS_PORT:-10465}:465"
+      - "127.0.0.1:${DEV_SUBMISSION_PORT:-10587}:587"
       - "127.0.0.1:${DEV_IMAPS_PORT:-10993}:993"
   stalwart2:
     depends_on: *stalwart-needs
     ports:
       - "127.0.0.1:${DEV_MAIL2_ADMIN_PORT:-18081}:8080"
       - "127.0.0.1:${DEV_SMTPS2_PORT:-10466}:465"
+      - "127.0.0.1:${DEV_SUBMISSION2_PORT:-10588}:587"
       - "127.0.0.1:${DEV_IMAPS2_PORT:-10994}:993"
 
   # With two mail servers: the DNS in which they find each other. Everything it

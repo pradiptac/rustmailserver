@@ -88,6 +88,7 @@ impl RecordState {
 pub enum RecordType {
     Txt,
     Mx,
+    Srv,
 }
 
 impl RecordType {
@@ -95,6 +96,7 @@ impl RecordType {
         match self {
             Self::Txt => "TXT",
             Self::Mx => "MX",
+            Self::Srv => "SRV",
         }
     }
 
@@ -103,6 +105,7 @@ impl RecordType {
         match self {
             Self::Txt => 16,
             Self::Mx => 15,
+            Self::Srv => 33,
         }
     }
 }

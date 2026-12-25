@@ -28,12 +28,17 @@
 #                     nobody notices a stolen mailbox.
 #   MAIL_REPORTS_TO   address for complaints and DMARC reports of others, also read
 #                     from .env. Without it, none are taken in.
+#   MAIL_POSTMASTER_TO  address of a person, not in the platform's own domain, who gets
+#                     what is sent to postmaster@ and abuse@ there; also from .env.
+#                     Without it MAIL_REPORTS_TO, if that is outside.
 #   MAIL_FORWARDED_PER_HOUR  most forwarded messages to one domain; also from .env
 # * MAIL_CERTIFICATES folder with <name>.crt and <name>.key for the servers. Each
 #                     has to cover the public name, and with MAIL_NAMES_ZONE (also
 #                     read from .env) every name in that zone.
 # * MAIL_AUTHORITY    certificate of the authority, if it is not a public one
-#   STALWART_DB_HOST, STALWART_DB_PORT, STALWART_PLATFORM_DOMAIN
+#   STALWART_DB_HOST, STALWART_DB_PORT
+# * STALWART_PLATFORM_DOMAIN  the platform's own domain. Each server has it, with keys of
+#                     its own. scripts/own-dns.sh shows the DNS records that it needs.
 # * DEV_RELAY, DEV_DNS, STALWART_PEER_CERTIFICATES  development: the mail catcher, and the DNS server
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,7 +66,7 @@ store() { # file
   mv "$1.new" "$1"
 }
 kept=(MAIL_TRUSTED MAIL_MOVE_FROM MAIL_EVENTS_URL MAIL_CERTIFICATES MAIL_AUTHORITY
-  STALWART_PEER_CERTIFICATES DEV_RELAY DEV_DNS)
+  STALWART_PEER_CERTIFICATES STALWART_PLATFORM_DOMAIN DEV_RELAY DEV_DNS)
 for name in "${kept[@]}"; do
   value="$(setting "$name")"
   # Without spaces, because cargo reads .env too.
@@ -135,13 +140,21 @@ restart() {
 }
 
 settings() { # node
-  local name="$1" variable secret password
+  local name="$1" variable secret password person
   stalwart "$name" limits
+  stalwart "$name" sending
   # shellcheck disable=SC2046 # several words
   stalwart "$name" bans $(tr , ' ' <<<"${MAIL_TRUSTED:-}")
   stalwart "$name" webmail
   # shellcheck disable=SC2046 # none, or one
   stalwart "$name" reports $(setting MAIL_REPORTS_TO)
+  person="$(setting MAIL_POSTMASTER_TO)"
+  if [[ -z "$person" && "$(setting MAIL_REPORTS_TO)" != *"@${STALWART_PLATFORM_DOMAIN:-platform.test}" ]]; then
+    person="$(setting MAIL_REPORTS_TO)"
+  fi
+  [[ -n "$person" ]] || echo "Without MAIL_POSTMASTER_TO nobody gets what is sent to postmaster@ and abuse@ of the platform." >&2
+  # shellcheck disable=SC2086 # none, or one
+  stalwart "$name" own-domain $person
   if [[ -n "${MAIL_EVENTS_URL:-}" ]]; then
     variable="$(prefix "$name")_EVENT_SECRET"
     secret="$(setting "$variable")"

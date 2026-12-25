@@ -681,12 +681,12 @@ async fn mail_programs_get_the_name_of_their_domain() {
             .map(|server| server["host"].clone())
             .collect()
     };
-    assert_eq!(hosts(boxes[0]).await, ["mail.test"; 3]);
-    assert_eq!(hosts(boxes[1]).await, ["mx2.host.example"; 3]);
+    assert_eq!(hosts(boxes[0]).await, ["mail.test"; 4]);
+    assert_eq!(hosts(boxes[1]).await, ["mx2.host.example"; 4]);
     w.work_on_names(&w.names(Some(OWN_ZONE), true)).await;
     for (id, mailbox) in ids.iter().zip(boxes) {
         let name = name_of(&w, id).await;
-        assert_eq!(hosts(mailbox).await, [&*name; 3]);
+        assert_eq!(hosts(mailbox).await, [&*name; 4]);
     }
 }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH freed AS (\n             DELETE FROM mail.addresses a USING mail.mail_forwarders f\n             WHERE f.id = a.forwarder_id AND f.automatic AND a.domain_id = $1\n               AND a.local_part = ANY($2)\n             RETURNING f.id)\n         UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()\n         WHERE id IN (SELECT id FROM freed) AND status = 'active'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86a40643da1f59e7cecb9d37b8917c5fcaf9814f400e6e9a20dcbe974f51b93a"
+}

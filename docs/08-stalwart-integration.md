@@ -72,7 +72,6 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 |---|---|
 | Mailbox | 100 an hour and 500 a day |
 | Domain of the sender | 1,000 an hour |
-
 | One sender domain to one address elsewhere | 25 an hour |
 | One sender domain to one of our mailboxes | 500 an hour |
 
@@ -83,6 +82,32 @@ The last two replace a rule of Stalwart, "Sender address to recipient throttle":
 The limits are the same for everyone. Different ones per plan would need a rule per customer in the mail server. Forwarded mail has a limit of its own, see below.
 
 The webmail does not learn that a limit was reached: it shows a message as sent, and the sender gets a message that it could not be delivered.
+
+## Who may send as whom
+
+`scripts/stalwart_bootstrap.py sending` sets this up on every server, through `scripts/add-node.sh`. `scripts/test-delivery.py` proves it over SMTP on 465 and 587, over JMAP and with people's own filters.
+
+- **People write only as themselves.** The address in `From`, and in `Sender` if there is one, must belong to the mailbox: its own, or an alias. Otherwise the message is refused with a sentence that says so. The sender of the envelope was always checked by Stalwart; the visible one was not, and the message even got our signature.
+- **If the rule itself fails,** the message is refused for now and the program tries again. Forged mail never gets through because of an error.
+- **Own filters** cannot change `From` and `Sender`. The commands `replace`, `enclose` and `enotify` are switched off, because they write new messages with any sender. Known gap: a holiday reply can carry another name in `From`. It goes only to somebody who wrote, and without our signature.
+- **Date and Message-ID** are added if a program leaves them out.
+- **A blocked mailbox** answers `550 5.2.1` at once. So the other server tells the sender, and we send no messages of our own to forged addresses.
+
+| Port | Encryption | Sign-in |
+|---|---|---|
+| 25 | STARTTLS offered | none |
+| 465 | from the start | after it |
+| 587 | STARTTLS | only after it |
+
+Limits, events and rules count the account and are the same on 465 and 587. Port 587 is for programs and devices that know nothing else.
+
+## Our own domain
+
+`STALWART_PLATFORM_DOMAIN` is the domain of the servers themselves. Use one without other mail, such as a part of the company's domain.
+
+- **Every server signs with keys of its own,** whose names begin with the name of the server. Before, two servers could have the same name for different keys, and DNS can hold only one of them.
+- **`postmaster@` and `abuse@`** of it go to `MAIL_POSTMASTER_TO`, which must be an address elsewhere. If it is empty, `MAIL_REPORTS_TO` is used if that is elsewhere. Mail to `postmaster` without a domain arrives there as well.
+- **DNS records:** `scripts/own-dns.sh` prints them all (A, AAAA, PTR, MX, SPF, DKIM, DMARC). `scripts/doctor.sh` compares them with DNS, see [10](10-docker-deployment.md#is-the-server-ready).
 
 ## Forwarding
 
@@ -103,6 +128,8 @@ Known limits:
 ## Queue
 
 - A message with several recipients is one queue entry. A retry delivers only to those still missing.
+- **What foreign servers do to us** (`scripts/test-delivery.py`, with simulated ones): greylisting and slow servers get the message later; one that demands TLS gets it encrypted; after a final refusal or a full mailbox the sender gets a message with the reason.
+- **One case arrives twice:** a server that takes the message and breaks off before its answer. Nobody can know then whether it has arrived. Both have the same Message-ID, so most programs show one.
 - Cancelling is final, and the sender is **not** told.
 - While a message is being delivered it is locked; the engine reports `Busy`.
 - Mail for a full mailbox waits in the queue and stays there when the mailbox is deleted. **Open:** nothing cancels it. The platform can do it by hand. Waiting mail *from* a mailbox is cancelled when its sending is blocked.

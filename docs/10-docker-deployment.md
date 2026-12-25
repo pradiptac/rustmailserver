@@ -46,7 +46,7 @@ They find each other as in the internet, through MX records. A small DNS server 
 |---|---|---|
 | Name in settings and database | `node01` | `node02` |
 | Public name in DNS | `mail.platform.test` | `node02.platform.test` |
-| SMTP and IMAP on `127.0.0.1` | 10465, 10993 | 10466, 10994 |
+| SMTP, SMTP with STARTTLS and IMAP on `127.0.0.1` | 10465, 10587, 10993 | 10466, 10588, 10994 |
 
 - `python3 scripts/test-nodes.py` lets both write to each other, passes on the mail of a moved domain, and shows that they do not ban each other.
 - The zone for permanent names is `mailzone.test`, in `MAIL_NAMES_ZONE`.
@@ -202,7 +202,26 @@ Bulwark handles mail from strangers in the browser, so install security releases
 
 **`.env.move`** holds two keys for each server that open every mailbox, for the move worker only: `RM__MOVE_NODES__<NAME>__BASE_URL`, `..._API_KEY` and `..._PROVISIONING_KEY`. They work from the networks in `MAIL_MOVE_FROM` only. Give the file to no other process and start the move worker only for a move.
 
+`MAIL_POSTMASTER_TO` in `.env` is the person who reads `postmaster@` and `abuse@` of the [own domain](08-stalwart-integration.md#our-own-domain), at an address elsewhere.
+
 What the script changes on the servers that exist: [08](08-stalwart-integration.md#several-mail-servers).
+
+## Is the server ready
+
+`scripts/doctor.sh` looks at everything that a new or changed server can have wrong, and changes nothing. Each line is `ok`, `WRONG` with the repair, or `LOOK` where a person has to look. The exit code is 1 if something is `WRONG`.
+
+```bash
+scripts/own-dns.sh                 # DNS records of our own domain and servers
+sudo scripts/doctor.sh             # on the server
+sudo scripts/doctor.sh mail alarms # only some groups
+./doctor.sh --outside mail.example.com example.com  # on any other machine
+```
+
+- **Run it from both sides.** Only another machine sees which ports are really open, and whether mail gets in. Copy the one file there; it needs `openssl`, and `python3` or `dig`.
+- **On the server:** names, DNS of the own domain, mail servers, certificates, blocklists, disk, memory, clock, rights of secret files, containers, backups with their test restore, alarms and firewall.
+- **Blocklists** do not answer big public resolvers. `DOCTOR_DNS=<address>` names your own.
+- **From outside, records are compared only roughly:** the script does not know the signing keys there.
+- `scripts/test-doctor.sh` tests each check, once right and once broken, without starting the system.
 
 ## Production
 

@@ -43,6 +43,7 @@ jobs:
           scripts/dev-up.sh
           test "$before" = "$($compose ps -q | sort)"
       - run: scripts/test-live.sh
+      - run: python3 scripts/test-delivery.py
       - run: python3 scripts/test-mailboxes.py
       - run: python3 scripts/test-billing.py
       - run: scripts/test-environment.sh
@@ -83,6 +84,7 @@ jobs:
           git checkout -q "$GITHUB_SHA"
       - run: scripts/dev-up.sh --build
       - run: python3 scripts/test-upgrade.py after
+      - run: python3 scripts/test-delivery.py
       - run: python3 scripts/test-mailboxes.py
       - if: failure()
         run: docker compose logs --tail 200

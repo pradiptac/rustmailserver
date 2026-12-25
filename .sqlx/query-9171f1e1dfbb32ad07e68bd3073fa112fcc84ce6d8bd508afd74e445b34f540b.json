@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
+  "query": "SELECT a.local_part AS \"local_part!\" FROM mail.addresses a\n               LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id\n               WHERE a.domain_id = $1 AND f.automatic IS NOT TRUE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "local_part",
+        "name": "local_part!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -21,8 +21,8 @@
       ]
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "70c288c531849d2e123963def4134242122dbb44154c3246ca0f14043e3ebc14"
+  "hash": "9171f1e1dfbb32ad07e68bd3073fa112fcc84ce6d8bd508afd74e445b34f540b"
 }

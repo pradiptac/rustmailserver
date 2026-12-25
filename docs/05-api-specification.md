@@ -96,7 +96,7 @@ Paths are below `/api/v1`.
 | `GET /domains` | Filters `status`, `customer`, `reseller`, `search` (part of the name), `problems=true` (active, but DNS records are wrong or missing), `being_prepared=true`, and `mail_node`, which needs `mail-nodes:read` (otherwise `403`, whether there is such a server or not) |
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
-| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found |
+| `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found. `recommended`: optional SRV records with which mail programs find their servers; nothing depends on them |
 | `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
@@ -121,7 +121,7 @@ Paths are below `/api/v1`.
 | `PUT /mailboxes/{id}/aliases` | Replaces the whole list, in the domain of the mailbox. Taking one away needs the authority to lift every suspension that applies |
 | `GET /aliases` | Across all mailboxes. Filters `customer`, `reseller`, `domain`, `search`. The `id` is only for paging: it changes with each `PUT` |
 | `POST /mailboxes/{id}/password` | `202`. Mail programs are signed out within seconds, and app passwords and API keys of the mailbox are removed. Two-step sign-in stays, unless `remove_two_step` is `true` |
-| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3, SMTP with port), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
+| `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3 and two for SMTP, each with port and `encryption`: `tls` from the start, or `starttls`), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
@@ -148,6 +148,8 @@ Paths are below `/api/v1`.
 | `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. How many per domain, the plan says |
 | `GET`, `PATCH /forwarders/{id}` | `PATCH` replaces all destinations |
 | `DELETE /forwarders/{id}` | `204`. `deleting` until the mail server has removed it. Cannot be restored |
+
+`automatic: true` marks `postmaster@` and `abuse@` that the platform keeps, see [09](09-provisioning-workflow.md#postmaster-and-abuse). They cannot be deleted (`409`). `PATCH` makes one the customer's own, and creating a mailbox, alias or forwarding address of that name replaces it.
 
 A destination cannot be a forwarding address of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
 

@@ -93,6 +93,9 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. Customers of a brand never read the name of the platform: not in emails, in the app for sign-in codes, in the DNS record that proves a domain (`_mail-verify`), or in the PDF files of invoices.
 - **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
 - **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
+- **Mail programs:** the page of a mailbox shows both ways to send, 465 first and 587 for programs that know only STARTTLS.
+- **Optional DNS records** stand below the required ones, with their state. A missing one is never a warning, and no list or dashboard counts it.
+- **`postmaster@` and `abuse@`** are in the list of forwarding addresses as "made automatically". They can be changed, not deleted.
 - **Sending is blocked:** customers never see cases. The page of the mailbox says that sending is off and names three steps: new password, check the devices, ask the provider.
 - **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.

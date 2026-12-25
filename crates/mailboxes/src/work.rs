@@ -854,7 +854,8 @@ impl Worker {
                 destinations: if wanted {
                     forwarder.destinations.clone()
                 } else {
-                    vec![format!("postmaster@{}", forwarder.domain)]
+                    // Not a name that can be the address itself.
+                    vec![format!("nobody@gone.{}", forwarder.domain)]
                 },
             };
             match self.engine.provide_forwarder(request).await {
@@ -1043,7 +1044,7 @@ impl Worker {
     }
 }
 
-async fn record(
+pub(crate) async fn record(
     tx: &mut SystemTx,
     action: Action,
     resource: (&'static str, Uuid),

@@ -289,7 +289,8 @@ async fn usage(tx: &mut ScopedTx) -> Result<Option<Usage>, sqlx::Error> {
                    WHERE a.customer_id = c.id AND a.alias) AS "aliases!",
                   l.aliases * m.count AS "aliases_included!", l.aliases AS "aliases_per_mailbox!",
                   (SELECT count(*) FROM mail.mail_forwarders f
-                   WHERE f.customer_id = c.id AND f.status <> 'deleted') AS "forwarders!",
+                   WHERE f.customer_id = c.id AND f.status <> 'deleted'
+                     AND f.local_part NOT IN ('postmaster', 'abuse')) AS "forwarders!",
                   l.forwarders * (SELECT count(*) FROM mail.domains d WHERE d.customer_id = c.id
                                   AND d.status IN ('verified', 'active')) AS "forwarders_included!",
                   l.forwarders AS "forwarders_per_domain!"

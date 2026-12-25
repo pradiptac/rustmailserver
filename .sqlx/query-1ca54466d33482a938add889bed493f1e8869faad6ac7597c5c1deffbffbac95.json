@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM mail.mail_forwarders\n               WHERE domain_id = $1 AND status <> 'deleted'",
+  "query": "SELECT count(*) AS \"count!\" FROM mail.mail_forwarders\n               WHERE domain_id = $1 AND status <> 'deleted' AND local_part <> ALL($2)",
   "describe": {
     "columns": [
       {
@@ -12,12 +12,13 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "TextArray"
       ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "103d68d9f7934b75ed75f6e506983af166c6ef763fcad883928cb01ec06dfbcc"
+  "hash": "1ca54466d33482a938add889bed493f1e8869faad6ac7597c5c1deffbffbac95"
 }
