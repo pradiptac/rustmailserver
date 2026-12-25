@@ -42,7 +42,7 @@ renew() {
   sed -i "s|RM__HTTP__TRUSTED_PROXIES: 172|RM__HTTP__TRUSTED_PROXIES: $SUBNET.0.0/16,172|" "$folder/infrastructure/compose/dev.yml"
   # The limits for each sender, and for new connections of one address, are not what a
   # machine can do. They are lifted here only.
-  python3 - "$folder/scripts/stalwart_bootstrap.py" <<'PYTHON'
+  python3 - "$folder/scripts/stalwart_bootstrap.py" "$SUBNET.2.1" <<'PYTHON'
 import re, sys
 text = open(sys.argv[1]).read()
 begin, end = text.index("LIMITS = ("), text.index("FORWARDED = (")
@@ -50,7 +50,14 @@ limits, count = re.subn(r"\b\d+(,\s*(?:24 \* )?HOUR)", r"1000000\1", text[begin:
 assert count == 5, count
 address = '    ("Sender IP throttle", ["remoteIp"], "true", 1000000, HOUR),\n'
 limits = limits.replace("LIMITS = (\n", "LIMITS = (\n" + address)
-open(sys.argv[1], "w").write(text[:begin] + limits + text[end:])
+# scripts/test-load.py answers what the mail server asks about the foreign senders.
+done = '    print("sending is limited")\n'
+assert text.count(done) == 1
+rest = text[end:].replace(done, done + f"""    server = {{"address": "{sys.argv[2]}", "port": 5453, "protocol": "udp"}}
+    asks = {{"@type": "Custom", "servers": {{"0": server}}, "tcpOnError": False}}
+    call("x:DnsResolver/set", {{"update": {{"singleton": asks}}}})
+""")
+open(sys.argv[1], "w").write(text[:begin] + limits + rest)
 PYTHON
 }
 
@@ -96,12 +103,41 @@ restart_with() { # name=value...
   inside docker compose up -d --wait postgres >/dev/null 2>&1
 }
 
+# Gives work to the jobs that are done with the data: the invoices of last month are not
+# written yet, and a customer with many mailboxes, whom nobody uses in this test, is gone
+# and wants to be erased. Only in this database: elsewhere no invoice is ever deleted.
+work_to_do() {
+  sql <<'SQL'
+BEGIN;
+SET session_replication_role = replica;
+CREATE TEMP TABLE gone AS SELECT id FROM billing.documents
+    WHERE kind = 'invoice' AND month = (date_trunc('month', billing.today()) - interval '1 month')::date;
+DELETE FROM billing.document_items WHERE document_id IN (SELECT id FROM gone);
+DELETE FROM billing.document_advances WHERE document_id IN (SELECT id FROM gone);
+DELETE FROM billing.document_files WHERE document_id IN (SELECT id FROM gone);
+DELETE FROM billing.document_file_work WHERE document_id IN (SELECT id FROM gone);
+DELETE FROM billing.documents WHERE id IN (SELECT id FROM gone);
+SET session_replication_role = origin;
+CREATE TEMP TABLE leaving AS
+    SELECT c.id FROM customer.customers c JOIN mail.mailboxes m ON m.customer_id = c.id
+    WHERE c.status = 'active' AND NOT c.billing_exempt
+      AND NOT EXISTS (SELECT 1 FROM identity.users u WHERE u.customer_id = c.id AND u.email LIKE '%@load.test')
+    GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1;
+DELETE FROM mail.addresses WHERE customer_id = (SELECT id FROM leaving);
+UPDATE mail.mailboxes SET status = 'deleted', deleted_at = now() WHERE customer_id = (SELECT id FROM leaving) AND status <> 'deleted';
+UPDATE mail.mail_forwarders SET status = 'deleted', deleted_at = now() WHERE customer_id = (SELECT id FROM leaving) AND status <> 'deleted';
+UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false WHERE customer_id = (SELECT id FROM leaving) AND status <> 'deleted';
+UPDATE customer.customers SET status = 'closed', erase_requested_at = now() WHERE id = (SELECT id FROM leaving);
+COMMIT;
+SQL
+}
 jobs() {
   local address password
   address="$(docker inspect -f "{{(index .NetworkSettings.Networks \"${NAME}_data\").IPAddress}}" "$NAME-postgres-1")"
   password="$(sed -n 's/^PLATFORM_APP_PASSWORD=//p' "$folder/.env")"
   # The workers would do the same at the same time.
   inside docker compose stop {provisioning,billing,monitoring,usage,notification}-worker 2>/dev/null
+  work_to_do
   local result=0
   LOAD_DATABASE_URL="postgres://platform_app:$password@$address/resellermail_platform" \
     ${LOAD_JOBS_PROGRAM:-cargo test -q --release -p resellermail-api --test load --} --ignored --nocapture || result=$?

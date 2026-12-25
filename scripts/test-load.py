@@ -278,8 +278,10 @@ def api():
         addresses = itertools.cycle(found(f"SELECT u.email {active} ORDER BY c.id DESC LIMIT 400"))
         signs = (("sign in", lambda client, a=a: client.request("POST", "/auth/login", body={"email": a, "password": PASSWORD})) for a in addresses)
         table("Sign-in, 10 a second", at_rate(10, 5 if SMALL else 30, signs), 0.5, detail=False)
-        exports = [("export of the usage", admins[n].get("/usage/export?by=day&of=customers")) for n in range(3)]
-        table("Export of the usage of a month", at_rate(0.2, 15, iter(exports)), 5, detail=False)
+        # Two weeks: 100,000 lines are the most that a file has.
+        from_day = sql("SELECT billing.today() - 13").strip()
+        exports = [("export of the usage", admins[n].get(f"/usage/export?by=day&of=customers&from={from_day}")) for n in range(3)]
+        table("Export of the usage of two weeks", at_rate(0.2, 15, iter(exports)), 5, detail=False)
         for rate in () if SMALL else (100, 200, 400):
             if table(f"The most it can do: {rate} a second", at_rate(rate, 15, mixed()), 0.2, detail=False):
                 failures.pop()
@@ -305,6 +307,13 @@ def suspend():
     make_mailbox(f"anna@{other}")
     expect("sign-in before", inbox(f"anna@{other}"), [])
     all_of_them, imports = 40 if SMALL else 500, []
+    # The usual limit for a customer without a subscription is 200.
+    if not SMALL:
+        sql(f"""INSERT INTO billing.subscriptions (id, customer_id, plan_id, "interval", status, period_start, period_end,
+                anchor_day, sale_base_minor, sale_extra_mailbox_minor, next_run_at, extra_mailboxes)
+            SELECT uuidv7(), '{customers[0]}', id, 'month', 'active', billing.today(), billing.today() + 30,
+                extract(day FROM billing.today()), 0, 0, now() + interval '30 days', {all_of_them}
+            FROM billing.plans ORDER BY id LIMIT 1""")
     begin = time.monotonic()
     for first in range(0, all_of_them, 200):
         rows = "".join(f"n{n}@{busy},{PASSWORD}\n" for n in range(first, min(first + 200, all_of_them)))
@@ -325,6 +334,32 @@ def suspend():
 
 
 # Mail -----------------------------------------------------------------------
+
+
+class Names(asyncio.DatagramProtocol):
+    """The DNS of the foreign senders, and nothing else. An answer takes 20 ms."""
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, address):
+        asyncio.get_running_loop().call_later(0.02, self.transport.sendto, self.answer(data), address)
+
+    def answer(self, data):
+        at, labels = 12, []
+        while data[at]:
+            labels.append(data[at + 1 : at + 1 + data[at]].decode().lower())
+            at += 1 + data[at]
+        question, kind = data[12 : at + 5], int.from_bytes(data[at + 1 : at + 3], "big")
+        text = None
+        if kind == 16 and labels[-1] == "test" and labels[-2].startswith("company"):
+            text = {2: f"v=spf1 ip4:{self.gateway} -all"}.get(len(labels), "v=DMARC1; p=none" if labels[0] == "_dmarc" else None)
+        flags = 0x8180 if text else 0x8183
+        reply = data[:2] + flags.to_bytes(2, "big") + b"\0\x01" + (b"\0\x01" if text else b"\0\0") + b"\0\0\0\0" + question
+        if text:
+            value = bytes([len(text)]) + text.encode()
+            reply += b"\xc0\x0c\0\x10\0\x01\0\0\x01\x2c" + len(value).to_bytes(2, "big") + value
+        return reply
 
 
 class Mailbox:
@@ -489,8 +524,12 @@ def mail():
                           capture_output=True, text=True).stdout.split()[0]
 
     async def measure():
+        # The bridge of the mail server's network is an address of this machine.
+        Names.gateway = next(line.split("=")[1].strip() for line in open(".env") if line.startswith("DOCKER_SUBNET=")) + ".2.1"
+        await asyncio.get_running_loop().create_datagram_endpoint(Names, (Names.gateway, 5453))
         boxes = []
-        steps = (100,) if SMALL else (1000, 2000, 4000)
+        # The mail server allows 16 for each mailbox.
+        steps = (100,) if SMALL else (1000, 2000, 3000)
         for wanted in steps:
             new = [Mailbox(f"n{n % number}@{domain}") for n in range(len(boxes), wanted)]
             begin = time.monotonic()

@@ -196,6 +196,10 @@ async fn jobs_end_in_time() {
     .await;
     r.job("monthly_invoices", 200, async || billing.invoice_once().await)
         .await;
+    // The invoices from before.
+    let files = resellermail_billing_worker::Files::new(billing.clone());
+    r.job("pdf_files", 200, async || files.write_once().await)
+        .await;
     r.job("vouchers", 1, async || {
         billing.write_missing_vouchers().await.map(|()| false)
     })
