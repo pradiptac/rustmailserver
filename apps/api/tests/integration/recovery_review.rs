@@ -94,6 +94,8 @@ async fn passwords_that_people_changed_themselves_are_not_forgotten() {
     node_reports(w, NODE, Some(since)).await;
     let told = Went::back(w, since).finish(w).await;
     assert_eq!(told.about(NODE, "the own password"), NoteKind::Check);
+    let portal = |told: &Told| told.0.iter().any(|note| note.text.contains("in a portal"));
+    assert!(!portal(&told), "the platform knows those: {told:#?}");
 
     platform_was_restored(w).await;
     let told = Went::back(w, since).finish(w).await;
@@ -103,6 +105,38 @@ async fn passwords_that_people_changed_themselves_are_not_forgotten() {
             .iter()
             .any(|note| note.text.contains("the own password")),
         "only the platform went back: {told:#?}"
+    );
+}
+
+/// Both went back: a password that was set in a portal after that is forgotten on both
+/// sides, and the old one opens the mailbox again.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn passwords_from_a_portal_are_not_forgotten_if_both_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let anna = lab.create("anna").await;
+    w.provision().await;
+    let before = lab.secret("anna");
+    let platform_then = PlatformThen::of(w).await;
+    let server_then = ServerThen::of(&w.engine);
+    let since = now(w).await;
+    lab.password(&anna, "a password that only one knows 8")
+        .await;
+    w.provision().await;
+    assert_ne!(lab.secret("anna"), before);
+
+    platform_then.comes_back(w).await;
+    platform_was_restored(w).await;
+    server_then.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    assert_eq!(told.about(NODE, "in a portal after"), NoteKind::Check);
+    lab.work().await;
+    assert_eq!(
+        lab.secret("anna"),
+        before,
+        "which is why somebody has to know"
     );
 }
 

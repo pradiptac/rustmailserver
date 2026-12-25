@@ -11,6 +11,8 @@
 #   --since SERVER=2026-05-01T12:00:00Z if a server does not say how far it went back
 #   --without-list                      go on although the list of erased customers cannot be
 #                                       read. Then you have to know who was erased
+#   --without-keys                      go on although an old key of two-step sign-in is gone.
+#                                       Whoever needs it has to set that up again
 #
 # For what it leaves to you, before or after its end:
 #   scripts/after-restore.sh settle DOMAIN --on SERVER | --go-on
@@ -26,17 +28,26 @@ worker() { once provisioning-worker resellermail-provisioning-worker "$@"; }
 sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d resellermail_platform -c "$1"; }
 
 case "${1:-}" in
-  settle) shift; worker settle-domain "$@"; exit ;;
+  settle)
+    shift
+    # Only the move worker can also change which server passes the mail on. It works between two.
+    if (($(grep -c '__PROVISIONING_KEY=.' .env.move 2>/dev/null || true) > 1)); then
+      once move-worker resellermail-move-worker settle "$@"
+    else
+      worker settle-domain "$@"
+    fi
+    exit ;;
   adopt) shift; worker adopt-domain "$@"; exit ;;
 esac
-yes='' show='' without='' options=()
+yes='' show='' without='' without_keys='' options=()
 while (($#)); do
   case "$1" in
     --yes) yes=yes ;;
     --show) show=yes ;;
     --without-list) without=yes ;;
+    --without-keys) without_keys=yes ;;
     --series-jump | --since) options+=("$1" "${2:?}"); shift ;;
-    *) sed -n '6,18p' "$0" >&2; exit 2 ;;
+    *) sed -n '6,20p' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -50,6 +61,17 @@ grep -qx postgres <<<"$running" || fail "The PostgreSQL of the platform does not
 # Its backup can be from before the last release, when the others reported in another way.
 if [[ "$(sql "SELECT 'platform' = ANY (infrastructure.recovery_needed())")" == t ]]; then
   once migrate >/dev/null || fail "The schema of the platform cannot be brought up to date."
+  # Keys that were replaced after the backup. With what `.env` says now.
+  render_secrets
+  if ! keys="$(once api resellermail-api check-encryption)" && [[ -z "$without_keys" ]]; then
+    [[ -n "$keys" ]] || fail "Nothing was changed: the encryption keys cannot be checked."
+    fail "
+Nothing was changed. The platform went back to before a change of its keys:
+$keys
+Put the old key behind the new one in .env, and start this again (docs/10-docker-deployment.md,
+\"Encryption keys\"). If nobody has it any more: --without-keys. Whoever needs it then has to set up
+two-step sign-in again."
+  fi
   scripts/backup-reporters.sh || fail "The backup containers get no way to report."
 fi
 # Before anything is touched: a new database that nobody has compared yet would get new keys,
@@ -202,16 +224,25 @@ for node in "${nodes[@]}"; do
   options+=(--imap-renewed "$node")
 done
 echo "==> Setting it right"
-if [[ -n "$platform" ]]; then
-  # It ends without success, because it waits for the payments.
-  said="$(after_restore --apply 2>&1)" || true
-  once billing-worker resellermail-billing-worker compare-payments --apply || {
-    tail -5 <<<"$said" >&2
-    fail "The payments could not be compared. Everything stays locked. Start this again when the cause is gone."
-  }
-fi
-after_restore --apply || fail "
+# It ends without success if it waits for what only other workers have the keys for.
+if ! said="$(after_restore --apply 2>&1)"; then
+  if [[ -n "$platform" ]]; then
+    once billing-worker resellermail-billing-worker compare-payments --apply || {
+      tail -5 <<<"$said" >&2
+      fail "The payments could not be compared. Everything stays locked. Start this again when the cause is gone."
+    }
+  fi
+  # A restored mail server no longer knows which domains have moved away since. It stays
+  # closed until it passes their mail on again.
+  if [[ -s .env.move && -n "${nodes[*]}" ]]; then
+    once move-worker resellermail-move-worker pass-on ||
+      echo "The move worker cannot let the restored mail servers pass on what has moved away." >&2
+  fi
+  after_restore --apply || fail "
 Everything stays locked. Start this again when the cause is gone; what is done stays done."
+else
+  echo "$said"
+fi
 
 trap - EXIT
 open_all

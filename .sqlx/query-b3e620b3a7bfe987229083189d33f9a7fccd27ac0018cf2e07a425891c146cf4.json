@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.server AS \"server!\", min(s.until) AS \"until!\"\n               FROM infrastructure.recoveries r,\n                   jsonb_to_recordset(r.servers) s(server text, until timestamptz)\n               WHERE r.finished_at IS NULL OR r.finished_at >= $1 GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "until!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b3e620b3a7bfe987229083189d33f9a7fccd27ac0018cf2e07a425891c146cf4"
+}

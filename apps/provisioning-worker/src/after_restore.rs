@@ -258,12 +258,8 @@ async fn settle(
     mut arguments: impl Iterator<Item = String>,
 ) -> anyhow::Result<()> {
     let name = arguments.next().context(USAGE)?;
-    let (how, server) = (arguments.next(), arguments.next());
-    let place = match (how.as_deref(), server.as_deref()) {
-        (Some("--go-on"), None) => Place::GoOn,
-        (Some("--on"), Some(server)) => Place::On(server),
-        _ => bail!("{USAGE}"),
-    };
+    let how: Vec<String> = arguments.collect();
+    let place = Place::from_arguments(&how).context(USAGE)?;
     let notes = all.settle(&name, place).await?;
     println!("{name} is no longer held.");
     show(&notes);

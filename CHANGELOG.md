@@ -13,6 +13,9 @@ Ready for a real server.
 - Secrets are files. Each part gets only its own, and `docker inspect` does not show them.
 - A firewall that also covers the ports of Docker, and `scripts/doctor.sh`: says whether a server is ready, from inside and from outside.
 - Repaired: if nobody had decided yet where a domain belongs after a restore, the next restore forgot the question and advised to delete a copy, which could have the newer mail.
+- Repaired: a mail server that went back to before a domain moved away refused its mail for good. Now it passes the mail on again before anybody can reach it, and `settle` puts the way of the mail right too. A move goes on after a restore only if it can.
+- After a restore of the platform to before a change of its encryption keys, `after-restore` changes nothing and names the key that is missing. Before, people could not sign in with a code.
+- If the platform and a mail server both went back, the report also speaks of passwords that were set in a portal since.
 - When the clock jumps, for three days nothing old is destroyed and nobody pays or is blocked because of the time. An alarm says so. What was written with a time that lies ahead is put right, so that work goes on and alarms see again.
 - Every container has limits, no rights of root, and a file system that it cannot write to.
 - Every key and password can be replaced, see [10](docs/10-docker-deployment.md#replacing-secrets).

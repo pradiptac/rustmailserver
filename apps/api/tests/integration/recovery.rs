@@ -1,7 +1,11 @@
 //! What `after-restore` does once the platform, a mail server or both have gone back in
 //! time. The changes in between are real: made through the API and by the workers.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use resellermail_mail_engine::{
     AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
@@ -27,6 +31,8 @@ use crate::{
 
 #[path = "recovery_gone.rs"]
 mod recovery_gone;
+#[path = "recovery_moves.rs"]
+mod recovery_moves;
 #[path = "recovery_review.rs"]
 mod recovery_review;
 
@@ -158,6 +164,8 @@ struct Went {
     since: OffsetDateTime,
     engines: BTreeMap<String, Arc<dyn MailEngine>>,
     gone: Option<Gone>,
+    /// What the servers pass on now.
+    redirected: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Went {
@@ -167,6 +175,7 @@ impl Went {
             since,
             engines: [(NODE.to_owned(), engine)].into(),
             gone: None,
+            redirected: BTreeMap::new(),
         }
     }
 
@@ -178,7 +187,7 @@ impl Went {
         Options {
             apply,
             since: [("platform".to_owned(), self.since)].into(),
-            redirected: Some(BTreeMap::new()),
+            redirected: Some(self.redirected.clone()),
             renumbered: self.engines.keys().cloned().collect(),
             gone: self.gone.clone(),
             series_jump: 1000,

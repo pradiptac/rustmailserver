@@ -350,6 +350,7 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
 | Mail of an erased customer, mail server went back | Closed, destroyed after 7 days, and then the names are erased once more |
 | Domain on two servers, or in a move | Held until you decide |
+| Domain that moved away from a mail server less than a week ago, or whose old copy is still there, and this server went back to before the move | Its old copy is switched off, and the server passes the mail on to the new one again. Until then the server is closed, so whoever sends mail tries again later. Nothing for you to do, except to say that the move goes on |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
@@ -401,6 +402,7 @@ After a restore of a **mail server**:
 
 - **Passwords changed after the moment:** if they were set in a portal, nobody can sign in to these mailboxes until they have a new one. Their customers got an email. The report names the mailboxes: ask those who do not react.
 - **Passwords that people changed themselves in the webmail:** the platform does not know of them, so the old one works again, also a stolen one. The same goes for two-step sign-in and app passwords. Tell all customers of this server.
+- **The platform went back too?** Then nobody knows of passwords that were set in a portal after both moments either. The old ones work again, also stolen ones. The report says from when on. Tell the customers of this server that as well.
 - **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost. If their domain came from another mail server after the moment, the report has a command that brings most of it back from the backup of that server.
 - **Domains made again:** they have new keys for signing. The customer has to change the DKIM records.
 
@@ -410,6 +412,10 @@ For a domain that is held. It stays so until you say where it belongs, and each 
 scripts/after-restore.sh settle example.com --on node01   # it belongs there
 scripts/after-restore.sh settle example.com --go-on       # its move goes on
 ```
+
+- **`--on`** opens the domain on that server and switches every other copy off. The other servers then pass its mail on to that one, because old entries in the DNS live on for a while. Nothing is deleted: the other copy is yours to delete.
+- **`--go-on`** works only if no server of the move went back too far. Otherwise it refuses, changes nothing, and says what to do. If the domain already works on the new server, the old one may have gone back: its copy is deleted a week after the move, as always.
+- **If the domain was on two servers**, both may take mail until you decide, each into its own copy. So decide soon.
 
 Write down what you did and when. If mail or personal data was lost, somebody has to decide whether customers and authorities must be told.
 
@@ -472,6 +478,8 @@ Every step is in the audit log with your reason. The backups from before belong 
 | `cannot be restored`, `missing` | That moment is too old, or a piece of the log is gone. Choose another one |
 | The copy did not finish | The storage or the network. Start the same command again |
 | The backup container does not report | `docker compose ... logs backup-node01`. Without it nobody knows whether its server was restored |
+| `Nothing was changed. The platform went back to before a change of its keys`, with the name of a key | Put the old key behind the new one, see [10](10-docker-deployment.md#encryption-keys), step 5. If nobody has it any more: `scripts/after-restore.sh --without-keys`, then the people concerned set up two-step sign-in again |
+| `... has to pass on the mail for ...` | The move worker could not change the restored server; the lines before say why. It needs `.env.move` with the keys of every mail server. The daily copy of the settings has that file. Then start `after-restore` again |
 | `after-restore` ends without success | It says why. Everything stays locked. Start it again: what is done stays done |
 | The alarm comes although nobody restored anything | Somebody or something replaced a database, or an upgrade was announced and not ended (`scripts/after-restore.sh` says so). **Find out what before you run anything** |
 

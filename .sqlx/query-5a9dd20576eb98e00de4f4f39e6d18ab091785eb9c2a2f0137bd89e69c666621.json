@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.status, s.name AS source, t.name AS target, m.held_since,\n                   m.redirected_at, m.opened_at\n               FROM infrastructure.mail_moves m\n               JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id\n               JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id\n               WHERE m.domain_id = $1 AND m.held_since IS NOT NULL ORDER BY m.id FOR UPDATE OF m",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_nodes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "held_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "held_since"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "redirected_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "redirected_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.mail_moves",
+            "name": "opened_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5a9dd20576eb98e00de4f4f39e6d18ab091785eb9c2a2f0137bd89e69c666621"
+}

@@ -6,6 +6,8 @@
 //! source before the last copy, and opening them at the target at the end. So a
 //! customer that is blocked during a move stays blocked, whatever happens here.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -21,6 +23,27 @@ pub trait Movers: Send + Sync {
     async fn tidy(&self) -> Result<(), MailError>;
     /// Creates short-lived keys on both servers. [`Mover::end`] destroys them.
     async fn open(&self, job: &MoveJob) -> Result<Box<dyn Mover>, MailError>;
+    /// After a restore: puts the way of the mail right, whatever the servers know of it.
+    /// Can be repeated. In this order, so that no mail is refused, kept in an old copy or
+    /// sent round in circles: the domain opens where it belongs, that server no longer
+    /// passes it on, the others do, and only then their copies are switched off.
+    async fn pass_on(&self, way: &PassOn) -> Result<(), MailError>;
+}
+
+/// Where the mail of a domain goes. Servers have the names of the settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassOn {
+    /// Platform ID of the domain: its ownership marker on every server.
+    pub domain_id: Uuid,
+    pub domain: String,
+    /// The domain works here. It has to be there.
+    pub to: String,
+    /// `false`: it must not get mail, so it is switched off there as well.
+    pub accepts: bool,
+    /// These pass its mail on, also if they have no copy of the domain.
+    pub from: BTreeSet<String>,
+    /// So does every other server that has a copy of ours.
+    pub copies: bool,
 }
 
 /// The domain to move. Nodes have the names of the settings.

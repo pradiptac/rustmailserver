@@ -1,5 +1,7 @@
 //! What a person decides after a restore, one domain at a time.
 
+use std::collections::BTreeSet;
+
 use resellermail_audit::{Action, Event};
 use resellermail_mail_engine::{DomainRef, EngineAccount, EngineDomain};
 use resellermail_rbac::{SystemTx, Tenant};
@@ -7,7 +9,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AfterRestore, Note, RecoveryError, after::Step, mail};
+use crate::{AfterRestore, Note, RecoveryError, after::Step, mail, pass_on::Held};
 
 /// Where a held domain belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +18,17 @@ pub enum Place<'a> {
     On(&'a str),
     /// Where the platform thinks. Its held move goes on.
     GoOn,
+}
+
+impl<'a> Place<'a> {
+    /// `--on SERVER` or `--go-on`.
+    pub fn from_arguments(arguments: &'a [String]) -> Option<Self> {
+        match arguments {
+            [how] if how == "--go-on" => Some(Self::GoOn),
+            [how, server] if how == "--on" => Some(Self::On(server)),
+            _ => None,
+        }
+    }
 }
 
 /// What came with a domain.
@@ -60,7 +73,8 @@ impl AfterRestore {
     }
 
     /// Ends the hold of a domain. Its workers go on after that. Possible before and after
-    /// the end of `after-restore`. Returns what else changed.
+    /// the end of `after-restore`. With the keys of the move worker, its mail goes to its
+    /// server from then on, wherever it arrives. Returns what else changed.
     pub async fn settle(&self, name: &str, place: Place<'_>) -> Result<Vec<Note>, RecoveryError> {
         let mut tx = self.db.begin_system().await?;
         let row = sqlx::query!(
@@ -75,7 +89,8 @@ impl AfterRestore {
         .await?
         .ok_or_else(|| refused(format!("the platform has no domain {name}")))?;
         let held = sqlx::query!(
-            r#"SELECT m.id, m.status, s.name AS source, t.name AS target
+            r#"SELECT m.id, m.status, s.name AS source, t.name AS target, m.held_since,
+                   m.redirected_at, m.opened_at
                FROM infrastructure.mail_moves m
                JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
                JOIN infrastructure.mail_nodes t ON t.id = m.target_node_id
@@ -93,10 +108,36 @@ impl AfterRestore {
         }
         let node = match place {
             Place::GoOn => {
+                let mut moves = Vec::new();
+                for one in held {
+                    let times = Self::back_since(&mut tx, one.held_since).await?;
+                    let times: Vec<_> = times.iter().map(|(n, at)| (n.as_str(), *at)).collect();
+                    let one = Held {
+                        name: name.to_owned(),
+                        source: one.source,
+                        target: one.target,
+                        status: one.status,
+                        redirected_at: one.redirected_at,
+                        opened_at: one.opened_at,
+                    };
+                    let restored = one.restored(&times);
+                    if !restored.is_empty() {
+                        return Err(refused(one.refusal(&restored)));
+                    }
+                    moves.push(one);
+                }
                 if own_hold || row.held {
                     return Err(refused(format!(
-                        "{name} was found on another server than expected: say on which it belongs"
+                        "{name} was found on another server than expected. Say on which it belongs: \
+                         scripts/after-restore.sh settle {name} --on SERVER"
                     )));
+                }
+                let opened = moves.iter().filter(|one| one.status == "opened");
+                for one in opened.filter(|_| row.status == "active") {
+                    // Also after an `after-restore` that did not know of this yet.
+                    let from = [one.source.clone()].into();
+                    self.all_to(tx.conn(), (row.id, name), &one.target, from)
+                        .await?;
                 }
                 sqlx::query!(
                     "UPDATE infrastructure.mail_moves SET held_since = NULL, next_run_at = now()
@@ -119,6 +160,12 @@ impl AfterRestore {
         }
         let since = Self::copy_is_from(&mut tx, row.id, node).await?;
         let accounts = self.point_to(&mut tx, row.id, node, &found).await?;
+        // Those that passed its mail on, or would have, also if they have no copy now.
+        let from: BTreeSet<String> = held
+            .iter()
+            .filter(|held| held.target == node && held.redirected_at.is_some())
+            .map(|held| held.source.clone())
+            .collect();
         for held in held {
             // Neither end deletes a copy: that is for a person.
             let there = ["opened", "redirecting"].contains(&held.status.as_str());
@@ -143,6 +190,14 @@ impl AfterRestore {
             .await?;
         }
         record(&mut tx, "domain_settled", row.id, name, Some(node)).await?;
+        let mut step = Step::of(tx);
+        mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
+        self.old_passwords(&mut step, row.id, node, since, &accounts)
+            .await?;
+        // Its copy opens now, so what must not work there was closed before.
+        if row.status == "active" {
+            self.all_to(step.conn(), (row.id, name), node, from).await?;
+        }
         // The others must not take mail or let anybody in.
         for (other, engine) in &self.engines {
             if other == node {
@@ -164,13 +219,26 @@ impl AfterRestore {
                     .map_err(failed)?;
             }
         }
-        let mut step = Step::of(tx);
-        mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
-        self.old_passwords(&mut step, row.id, node, since, &accounts)
-            .await?;
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(notes)
+    }
+
+    /// To which time each server went back in the recoveries since then.
+    async fn back_since(
+        tx: &mut SystemTx,
+        held_since: Option<OffsetDateTime>,
+    ) -> Result<Vec<(String, OffsetDateTime)>, sqlx::Error> {
+        let rows = sqlx::query!(
+            r#"SELECT s.server AS "server!", min(s.until) AS "until!"
+               FROM infrastructure.recoveries r,
+                   jsonb_to_recordset(r.servers) s(server text, until timestamptz)
+               WHERE r.finished_at IS NULL OR r.finished_at >= $1 GROUP BY 1"#,
+            held_since
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.server, r.until)).collect())
     }
 
     /// The copy here is from `since`. Passwords that were replaced after that are not in it.

@@ -14,8 +14,9 @@ use uuid::Uuid;
 
 use crate::{
     RecoveryError,
-    after::{NoteKind, Run, Server, Step, unhurried},
+    after::{NoteKind, Run, Server, Situation, Step, unhurried},
     gone::erase_again,
+    pass_on::Held,
 };
 
 /// What was to be destroyed stays for so long at least, so that a person can look.
@@ -32,6 +33,8 @@ pub(crate) struct Domain {
     engine_id: Option<String>,
     engine_enabled: Option<bool>,
     suspended: bool,
+    /// It or its customer is suspended, so it must not get mail.
+    refuses: bool,
     /// Another row has this name for good.
     name_in_use: bool,
     /// The data of its customer is erased or has to be, so the names here can be gone.
@@ -40,8 +43,10 @@ pub(crate) struct Domain {
     arrived_at: Option<OffsetDateTime>,
     /// An earlier run left it to a person where it belongs, and nobody has said it yet.
     undecided: bool,
-    /// The same for a move of it.
+    /// It has a move that is held, or will be by this run.
     move_held: bool,
+    /// Servers that pass its mail on to its server, as far as the platform knows.
+    moved_from: Vec<String>,
 }
 
 /// A domain on a mail server.
@@ -186,8 +191,9 @@ impl Run<'_> {
     pub async fn mail(&mut self) -> Result<Vec<String>, RecoveryError> {
         let servers = self.servers().await?;
         let redirected = self.options.redirected.clone();
+        let situation = self.situation;
         self.step("moves", async |step| {
-            hold_moves(step).await?;
+            hold_moves(step, situation).await?;
             stray_redirections(step, redirected.as_ref()).await
         })
         .await?;
@@ -231,13 +237,20 @@ impl Run<'_> {
                 .filter(|domain| domain.owner_ref.is_none_or(|owner| !owned.contains(&owner)))
                 .collect();
             let back_to = self.situation.until(node);
+            // What was set in a portal is known up to here, by one side or the other.
+            let forgotten = back_to.zip(self.situation.platform());
+            let forgotten = forgotten.map(|(server, platform)| server.max(platform));
             self.step(&format!("unknown:{node}"), async |step| {
                 // They do that on the mail server itself, so the platform cannot say who.
                 if let Some(until) = back_to {
+                    let portal = forgotten.map_or_else(String::new, |at| {
+                        format!(", or got a new one in a portal after {at},")
+                    });
                     step.check(format!(
-                        "Whoever changed the own password in the webmail of {node} after {until} \
-                         has the old one again, app passwords that people deleted there work again, and two-step \
-                         sign-in that they switched on is off. Tell the customers of this server."
+                        "Whoever changed the own password in the webmail of {node} after \
+                         {until}{portal} has the old one again, also if it was stolen. App passwords \
+                         that people deleted there work again, and two-step sign-in that they \
+                         switched on is off. Tell the customers of this server."
                     ));
                 }
                 for domain in &unknown {
@@ -312,6 +325,7 @@ async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Dom
         Domain,
         r#"SELECT d.id, d.customer_id AS customer, d.name, d.status, n.name AS "node?", d.engine_id,
                d.engine_enabled, d.suspension_reason IS NOT NULL AS "suspended!",
+               coalesce(mail.domain_refuses_mail(d.id), false) AS "refuses!",
                EXISTS (SELECT 1 FROM mail.domains o WHERE o.name = d.name AND o.id <> d.id
                        AND (o.status IN ('verified', 'active', 'deleting')
                             OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))
@@ -326,7 +340,16 @@ async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Dom
                        SELECT 1 FROM infrastructure.mail_moves m WHERE m.domain_id = d.id
                        AND m.status IN ('closing', 'redirecting'))) AS "undecided!",
                EXISTS (SELECT 1 FROM infrastructure.mail_moves m
-                       WHERE m.domain_id = d.id AND m.held_since IS NOT NULL) AS "move_held!"
+                       WHERE m.domain_id = d.id AND m.status <> 'finished'
+                         AND (m.status <> 'cancelled' OR m.clean_at IS NOT NULL
+                              OR m.held_since IS NOT NULL)) AS "move_held!",
+               -- As `pass_on` sees it.
+               ARRAY(SELECT s.name FROM infrastructure.mail_moves m
+                     JOIN infrastructure.mail_nodes s ON s.id = m.source_node_id
+                     WHERE m.domain_id = d.id AND s.id <> d.mail_node_id
+                       AND (m.status = 'opened' AND m.target_node_id = d.mail_node_id
+                            OR m.status = 'finished' AND m.opened_at > now() - interval '7 days'))
+                   AS "moved_from!"
            FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
            WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id"#,
         also
@@ -337,7 +360,7 @@ async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Dom
 
 /// After a restore nobody knows how far a move was. No worker touches it, or the copy at
 /// the target, until a person has decided.
-async fn hold_moves(step: &mut Step) -> Result<(), RecoveryError> {
+async fn hold_moves(step: &mut Step, situation: &Situation) -> Result<(), RecoveryError> {
     let held = sqlx::query!(
         r#"UPDATE infrastructure.mail_moves m SET held_since = now(), leased_until = NULL,
                -- Whoever still works on it has lost it.
@@ -346,29 +369,22 @@ async fn hold_moves(step: &mut Step) -> Result<(), RecoveryError> {
            WHERE d.id = m.domain_id AND s.id = m.source_node_id AND t.id = m.target_node_id
              AND m.held_since IS NULL AND m.status <> 'finished'
              AND (m.status <> 'cancelled' OR m.clean_at IS NOT NULL)
-           RETURNING m.id, m.status, d.name, s.name AS source, t.name AS target"#
+           RETURNING m.id, m.status, d.name, s.name AS source, t.name AS target,
+               m.redirected_at, m.opened_at"#
     )
     .fetch_all(step.conn())
     .await?;
-    for held in held {
-        let state = match held.status.as_str() {
-            "planned" => "was planned",
-            "copying" => "was being copied",
-            "closing" => "was closed for the last copy, so nobody can sign in",
-            "redirecting" => "was on its way, so nobody can sign in",
-            "opened" => "works on the new server, and the old copy is still there",
-            _ => "was cancelled, and what is left on the new server is still there",
+    for row in held {
+        let held = Held {
+            name: row.name,
+            source: row.source,
+            target: row.target,
+            status: row.status,
+            redirected_at: row.redirected_at,
+            opened_at: row.opened_at,
         };
-        step.note(
-            NoteKind::Decide,
-            format!(
-                "{}: its move from {} to {} is held. It {state}. If neither server was restored, it \
-                 can go on: scripts/after-restore.sh settle {} --go-on. Otherwise say where the \
-                 domain belongs: scripts/after-restore.sh settle {} --on SERVER",
-                held.name, held.source, held.target, held.name, held.name
-            ),
-        );
-        step.audit("move_held", ("mail_move", held.id), &held.name)
+        step.note(NoteKind::Decide, held.note(situation));
+        step.audit("move_held", ("mail_move", row.id), &held.name)
             .await?;
     }
     Ok(())
@@ -606,6 +622,21 @@ impl Work<'_> {
         )
     }
 
+    /// Whether this copy is open only because its server went back to before the move. If the
+    /// platform went back too, its server must not have passed the domain on since.
+    fn open_from_before(&self, domain: &Domain, other: &Found<'_>) -> bool {
+        let until = self.situation.until(other.node);
+        let before = until.zip(domain.arrived_at).is_some_and(|(u, at)| u < at);
+        let home = domain.node.as_deref().unwrap_or_default();
+        before
+            && domain.moved_from.iter().any(|node| node == other.node)
+            && (self.situation.platform().is_none()
+                || self.redirected.is_some_and(|all| {
+                    all.get(home)
+                        .is_some_and(|domains| !domains.contains(&domain.name))
+                }))
+    }
+
     /// Which server has the newer mail.
     fn newer_mail(&self, domain: &Domain, found: &[Found<'_>]) -> String {
         let passes_on = |node: &str| {
@@ -657,17 +688,23 @@ impl Work<'_> {
         let home = found.iter().find(|f| f.node == node);
         let elsewhere: Vec<Found<'_>> = found.iter().filter(|f| f.node != node).copied().collect();
         let server = self.situation.compare(node);
-        // The old copy after a move, as it should be.
+        // The old copy after a move: switched off as it should be, or again as it was before,
+        // because its server went back to a moment before the move.
+        let closed = domain.refuses && self.situation.platform().is_none();
         let left_over = domain.arrived_at.is_some()
-            && home.is_some_and(|home| home.domain.enabled)
-            && elsewhere.iter().all(|other| !other.domain.enabled);
+            && home.is_some_and(|home| home.domain.enabled || closed)
+            && elsewhere
+                .iter()
+                .all(|other| !other.domain.enabled || self.open_from_before(domain, other));
+        // Its own server does not know that the domain has moved there, or not all of its mail.
+        let lost_here = matches!(server, Some(Server::Older(until))
+            if domain.arrived_at.is_some_and(|at| at > until));
         let doubtful = if domain.undecided {
             !found.is_empty()
         } else if self.situation.platform().is_some() || domain.move_held {
-            !elsewhere.is_empty() && !left_over
-        } else if let Some(Server::Older(until)) = server {
-            !elsewhere.is_empty()
-                && (home.is_none() || domain.arrived_at.is_some_and(|at| at > until))
+            !elsewhere.is_empty() && (!left_over || lost_here)
+        } else if let Some(Server::Older(_)) = server {
+            !elsewhere.is_empty() && (home.is_none() || lost_here)
         } else {
             false
         };
@@ -675,6 +712,19 @@ impl Work<'_> {
             return self.freeze(step, domain, found).await;
         }
         // The platform is sure where it belongs, so this is a copy from before a move.
+        for one in elsewhere.iter().filter(|_| left_over) {
+            if one.domain.enabled {
+                self.switch_off(step, domain.id, one).await?;
+                let text = format!(
+                    "{} belongs to {node}, and {} has its copy from before the move again. The \
+                     copy is switched off, and {} passes its mail on again.",
+                    domain.name, one.node, one.node
+                );
+                let subject = ("domain", domain.id);
+                step.changed("old_copy_closed", subject, &domain.name, text)
+                    .await?;
+            }
+        }
         for one in &elsewhere {
             if self.situation.compare(one.node).is_some() && !left_over {
                 self.switch_off(step, domain.id, one).await?;
