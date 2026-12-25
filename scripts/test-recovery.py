@@ -456,6 +456,10 @@ def gap():
     world["gap_balance"] = balance(reseller)
     until("documents of the gap", lambda: len(numbers()) >= 5, 60)
     world["numbers"] = numbers()
+    # The platform tells it once a minute. What is erased less than that before a disk fails, is not
+    # in it, see docs/15.
+    listed = ("exec", "-T", "backup-files-reports", "cat", "/gone/customers")
+    until("the list of erased customers", lambda: f"erased {world['leaver']} " in compose(*listed), 90)
 
 
 def moment():
