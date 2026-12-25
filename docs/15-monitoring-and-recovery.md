@@ -76,7 +76,7 @@ With the log, a database can go back to any second within that time, not only to
 | Mail server | About a minute, because the log leaves every minute. Not measured with real sizes. The alarm comes at 15 | Not measured with real sizes |
 | Settings | One day | Under a minute |
 
-Measured in tests with databases of about 40 MB: a restore takes 40 to 50 seconds, `after-restore` 30 to 60, and a new machine with all three databases about 9 minutes. Of these, two minutes for each database are the look at other machines, which a restore does wherever no old data is left. Real mail servers hold very much more, so there the copy decides. **Measure it once with real sizes before you promise anything:** each weekly test restore writes its duration to `GET /backup-jobs`.
+Measured in tests with databases of 30 to 40 MB: a restore takes 18 to 50 seconds, `after-restore` 20 to 70, and a new machine with all three databases about 9 minutes. Of these, two minutes for each database are the look at other machines, which a restore does wherever no old data is left. Real mail servers hold very much more, so there the copy decides. **Measure it once with real sizes before you promise anything:** each weekly test restore writes its duration to `GET /backup-jobs`.
 
 ### Checks
 
@@ -265,6 +265,8 @@ scripts/test-recovery.sh platform node   # only these parts
 ```
 
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+
+Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
 
 #### Practise
 
