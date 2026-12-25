@@ -521,6 +521,10 @@ check_containers() {
     return
   fi
   local running; running="$(compose ps --services --status running 2>/dev/null)"
+  # Some only do one job at the start: they have ended without an error and never start again.
+  ids="$(compose ps -aq --status exited 2>/dev/null)"
+  # shellcheck disable=SC2086 # several words
+  [[ -z "$ids" ]] || running+=$'\n'"$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{.HostConfig.RestartPolicy.Name}} {{.State.ExitCode}}' $ids 2>/dev/null | sed -n 's/ no 0$//p')"
   for service in $all; do grep -qxF "$service" <<<"$running" || missing+=" $service"; done
   if [[ -n "$missing" ]]; then
     WRONG "Not running:$missing. Read \"docker compose logs\" of them."
@@ -529,10 +533,10 @@ check_containers() {
   fi
   ids="$(project)"
   [[ -n "$ids" ]] || return
-  local ill='' unlimited='' published='' floating=''
+  local ill='' unlimited='' published='' floating='' seen=0
   versions=''
   while IFS='|' read -r name image health restarts memory ports; do
-    name="${name#/}"
+    name="${name#/}" seen=$((seen + 1))
     [[ "$health" != unhealthy ]] && ((restarts < 10)) || ill+=" $name"
     ((memory > 0)) || unlimited+=" $name"
     case "$image" in
@@ -543,7 +547,9 @@ check_containers() {
     for port in $ports; do
       [[ "$port" =~ ^(127\.|::1|\[::1) ]] || published+=" ${port##*:}"
     done
-  done < <(docker inspect --format '{{.Name}}|{{.Config.Image}}|{{with .State.Health}}{{.Status}}{{end}}|{{.RestartCount}}|{{.HostConfig.Memory}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' $ids)
+  done < <(docker inspect --format '{{.Name}}|{{.Config.Image}}|{{with index .State "Health"}}{{.Status}}{{end}}|{{.RestartCount}}|{{.HostConfig.Memory}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' $ids)
+  ids=$(($(wc -w <<<"$ids") - seen))
+  ((ids <= 0)) || WRONG "Docker said nothing about $ids of them. Run \"docker inspect\" for each to see why."
   [[ -z "$ill" ]] && ok "All containers are healthy" || WRONG "Ill or restarted often:$ill. Read \"docker logs\" of them."
   [[ -z "$unlimited" ]] && ok "All containers have a limit of memory" ||
     WRONG "Without a limit of memory:$unlimited. One of them could take all of it: set mem_limit in the Compose file."
