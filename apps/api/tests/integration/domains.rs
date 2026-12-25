@@ -355,6 +355,12 @@ async fn a_claim_ends_after_thirty_days_and_can_be_made_again() {
     show(&w, &token, &id).await.expect(200);
     w.sql("UPDATE mail.domains SET created_at = now() - interval '30 days 1 minute'")
         .await;
+    // Unless the clock may be wrong.
+    w.clock_jumps().await;
+    w.provision_later().await;
+    show(&w, &token, &id).await.expect(200);
+    w.look_at_clock().await;
+    w.waiting_is_over().await;
     // Too late, even with the proof.
     w.internet.publish(&first);
     w.provision_later().await;

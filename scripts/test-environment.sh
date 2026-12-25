@@ -456,6 +456,6 @@ compose exec -T postgres psql -XqU postgres -c "CREATE TEMP TABLE one (address t
   INSERT INTO one VALUES ('log-probe@log-probe.example'); INSERT INTO one VALUES (lower('LOG-PROBE@log-probe.example'))" >/dev/null 2>&1 || true
 said="$(compose logs --no-color --since 1m postgres 2>&1)"
 grep -q 'violates unique constraint "one_address_key"' <<<"$said" || fail "the refused row is not in the log of PostgreSQL"
-grep -v STATEMENT <<<"$said" | grep -q 'log-probe@' && fail "PostgreSQL writes the values of a row into its log"
+grep -v STATEMENT <<<"$said" | grep 'log-probe@' >/dev/null && fail "PostgreSQL writes the values of a row into its log"
 pass "the log of PostgreSQL names no values of a refused row"
 echo "All environment checks passed."

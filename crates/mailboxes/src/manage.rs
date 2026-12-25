@@ -808,7 +808,7 @@ impl Mailboxes {
             }
             MailboxStatus::Deleting => {
                 sqlx::query!(
-                    "UPDATE mail.mailboxes SET purge_at = NULL WHERE id = $1",
+                    "UPDATE mail.mailboxes SET purge_at = NULL, destroy_at_once = false WHERE id = $1",
                     id.as_uuid()
                 )
                 .execute(tx.conn())
@@ -854,9 +854,11 @@ impl Mailboxes {
         refuse_while_moving(tx.conn(), before.domain).await?;
         may_remove(&mut tx, actor, &before, rank).await?;
         sqlx::query!(
-            "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2) WHERE id = $1",
+            "UPDATE mail.mailboxes SET purge_at = now() + make_interval(days => $2),
+                 destroy_at_once = $3 WHERE id = $1",
             id.as_uuid(),
-            if permanent { 0 } else { KEEP_DAYS }
+            if permanent { 0 } else { KEEP_DAYS },
+            permanent
         )
         .execute(tx.conn())
         .await?;

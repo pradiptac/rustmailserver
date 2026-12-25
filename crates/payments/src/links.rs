@@ -52,7 +52,9 @@ impl Worker {
              FROM due WHERE r.id = due.id
              RETURNING r.id, r.amount_minor, r.description, r.status, r.provider_ref, r.expires_at,
                  r.failures, r.next_run_at, due.attempted AS "attempted!",
-                 extract(epoch FROM r.expires_at - now())::float8 AS "seconds_left!",
+                 -- While the clock may be wrong, no link has ended.
+                 greatest(extract(epoch FROM r.expires_at - now())::float8,
+                     CASE WHEN NOT infrastructure.time_is_sure() THEN 3600 END) AS "seconds_left!",
                  extract(epoch FROM now() - r.created_at)::float8 AS "age!""#,
             LEASE_SECONDS
         )

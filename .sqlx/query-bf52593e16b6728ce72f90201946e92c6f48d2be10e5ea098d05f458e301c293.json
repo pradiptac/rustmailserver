@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT infrastructure.clock_seen()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "clock_seen",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bf52593e16b6728ce72f90201946e92c6f48d2be10e5ea098d05f458e301c293"
+}

@@ -1173,7 +1173,7 @@ async fn matched(
             && account.settings.access != AccountAccess::Refused;
         if taken_back {
             sqlx::query!(
-                "UPDATE mail.mailboxes SET purge_at = NULL WHERE id = $1",
+                "UPDATE mail.mailboxes SET purge_at = NULL, destroy_at_once = false WHERE id = $1",
                 mailbox.id
             )
             .execute(step.conn())
@@ -1245,6 +1245,7 @@ async fn suspend(step: &mut Step, mailbox: Uuid) -> Result<(), sqlx::Error> {
 async fn postpone(step: &mut Step, mailbox: &Mailbox, address: &str) -> Result<(), RecoveryError> {
     let postponed = sqlx::query!(
         "UPDATE mail.mailboxes SET purge_at = greatest(purge_at, now() + make_interval(days => $2)),
+             destroy_at_once = false,
              status = CASE WHEN status = 'purging' THEN 'active' ELSE status END
          WHERE id = $1
            AND (status = 'purging' OR purge_at < now() + make_interval(days => $2))",
@@ -1734,7 +1735,8 @@ async fn revive(
     };
     sqlx::query!(
         "UPDATE mail.mailboxes SET status = 'active', deleted_at = NULL, engine_id = $2,
-             purge_at = now() + make_interval(days => $3), missing_since = NULL,
+             purge_at = now() + make_interval(days => $3), destroy_at_once = false,
+             missing_since = NULL,
              revoke_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              cancel_mail_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              revision = revision + 1, urgent = true, next_run_at = now(), leased_until = NULL,

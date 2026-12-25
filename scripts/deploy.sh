@@ -27,10 +27,9 @@ usage() { sed -n '2,17p' "$0" >&2; exit 2; }
 
 secret() { openssl rand -hex 24; }
 has() { [[ -n "$(sed -n "s/^$1=//p" .env 2>/dev/null)" ]]; }
-# In one step, so that nothing is lost if this is cut off. Without a value: takes it out.
+# Without a value: takes it out.
 put() { # name [value]
-  { grep -v "^$1=" .env || true; (($# < 2)) || printf '%s=%s\n' "$1" "$2"; } > .env.new
-  mv .env.new .env
+  if (($# < 2)); then store .env "$1" < /dev/null; else store .env < <(printf '%s=%s\n' "$1" "$2"); fi
 }
 add() { has "$1" || put "$1" "$("${@:2}")"; } # name command...
 answer='' # of the last question
@@ -198,37 +197,37 @@ get_images() { # folder-of-the-release version [folder-with-files]
 # Makes these images the ones that Compose uses, in one step. `docker compose` and all
 # scripts find them in .env.
 use_images() { # folder-of-the-release [names to leave as they are...]
-  local folder="$1" kept lines
+  local folder="$1" kept
   shift
   kept="$(printf '%s\n' "$@" | paste -sd'|')"
-  lines="$(grep -vE "^(${kept:-none})=" "$folder/images.env")"
-  { grep -vE "^($(cut -d= -f1 <<<"$lines" | paste -sd'|'))=" .env; echo "$lines"; } > .env.new
-  mv .env.new .env
+  store .env < <(grep -vE "^(${kept:-none})=" "$folder/images.env")
 }
 # The parts of a release that are used from this folder. A file that is the same is not
 # touched: whoever uses it goes on.
 place_files() { # folder-of-the-release
-  local part file mode
+  local part file mode files
   for part in infrastructure docs scripts; do
-    (cd "$1" && find "$part" -type f) | sort > .deploy.files
-    while IFS= read -r file; do
+    mapfile -t files < <(cd "$1" && find "$part" -type f | sort)
+    ((${#files[@]})) || fail "$1/$part is empty. Nothing in $part was changed."
+    for file in "${files[@]}"; do
       # Containers read them as other users. The folder above is closed.
       mode=644
       [[ ! -x "$1/$file" ]] || mode=755
       if cmp -s "$1/$file" "$file" && [[ "$(stat -c %a "$file")" == "$mode" ]]; then continue; fi
-      mkdir -p "$(dirname "$file")"
-      cp "$1/$file" "$file.new"
-      chmod "$mode" "$file.new"
-      mv "$file.new" "$file"
-    done < .deploy.files
-    find "$part" -type f | sort | comm -23 - .deploy.files | while IFS= read -r file; do rm -f "$file"; done
+      place_file "$1/$file" "$file" "$mode"
+    done
+    # Asks the release itself, so nothing goes because a list is not complete.
+    find "$part" -type f | while IFS= read -r file; do [[ -e "$1/$file" ]] || rm -f "$file"; done
     find "$part" -type d -empty -delete
     find "$part" -type d -exec chmod 755 {} +
   done
-  rm -f .deploy.files
   for file in images.lock CHANGELOG.md VERSION; do
-    ! [[ -e "$1/$file" ]] || { cp "$1/$file" "$file.new" && mv "$file.new" "$file"; }
+    ! [[ -e "$1/$file" ]] || place_file "$1/$file" "$file" "$(stat -c %a "$1/$file")"
   done
+}
+place_file() { # from to mode
+  { mkdir -p "$(dirname "$2")" && cp "$1" "$2.new" && chmod "$3" "$2.new" && cmp -s "$1" "$2.new" && mv "$2.new" "$2"; } 2>/dev/null ||
+    { rm -f "$2.new"; not_written "$2"; }
 }
 # The release that was unpacked here, for the way back.
 keep_release() {
@@ -731,7 +730,7 @@ finish_upgrade() {
   use_images "releases/$version"
   put MIGRATE_WITH
   step "Starting version $version"
-  if renew_settings && start_in_order && healthy; then
+  if scripts/deploy.sh renew-settings && start_in_order && healthy; then
     put VERSION "$version"
     echo "$from" > releases/previous
     rm -f .upgrade
@@ -742,18 +741,21 @@ finish_upgrade() {
     # Going back removes the containers, and what they said.
     compose logs --no-color --tail 500 > releases/failed.log 2>&1 || true
     step "Version $version does not work. Back to $from"
-    go_back "$from" || fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
+    scripts/deploy.sh go-back "$from" || fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
     rm -f .upgrade
     fail "Version $from works again. The database has what version $version added; $from does not mind.
 What the programs said is in releases/failed.log. Then try again."
   fi
 }
+# This and the way back run in a process of their own: after `if` or before `||`, bash goes on
+# after an error.
 renew_settings() {
   # Settings that are new in this version.
-  make_secrets && scripts/render-secrets.py >/dev/null && scripts/render-monitoring.py 2>/dev/null || return 1
+  make_secrets
+  scripts/render-secrets.py >/dev/null
+  scripts/render-monitoring.py 2>/dev/null
   [[ "$(setting STALWART_SETUP)" == "$(mail_setup)" ]] || {
     step "New settings for the mail server"
-    # In a process of its own: only there an error ends it.
     scripts/deploy.sh mail-settings
   }
 }
@@ -782,7 +784,7 @@ rollback() {
   [[ -s "releases/$to/images.env" ]] || fail "The files of version $to are not here any more."
   not_restored
   step "Back from $(setting VERSION) to $to"
-  go_back "$to" || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
+  scripts/deploy.sh go-back "$to" || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
   rm -f releases/previous .upgrade
   echo
   echo "Version $to works. Nothing that people have done since was lost."
@@ -843,7 +845,7 @@ apply() {
 
 command="${1:-}" version='' from=''
 shift || usage
-case "$command" in upgrade) version="${1:-}"; shift || usage ;; esac
+case "$command" in upgrade | go-back) version="${1:-}"; shift || usage ;; esac
 while (($#)); do
   case "$1" in
     --from) from="$(cd "${2:?}" 2>/dev/null && pwd)" || fail "There is no folder $2"; shift 2 ;;
@@ -856,6 +858,8 @@ case "$command" in
   finish-upgrade) finish_upgrade ;;
   mail) lock; with_administrator set_up_mail_server; apply ;;
   mail-settings) with_administrator set_up_mail_server; scripts/render-secrets.py >/dev/null ;;
+  renew-settings) renew_settings ;;
+  go-back) go_back "$version" ;;
   rollback) rollback ;;
   status) status ;;
   apply) apply ;;

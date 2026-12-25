@@ -41,6 +41,7 @@ export const ALARMS: readonly (readonly [group: string, names: Readonly<Record<s
     RedisDown: "Redis down",
     ComponentUnreachable: "Part of the platform not reached",
     DatabaseLogGrowing: "Log of a database grows",
+    ClockJumped: "Clock jumped",
     JobFails: "Job fails",
     JobLate: "Job does not run",
     WorkKeepsFailing: "Work keeps failing",

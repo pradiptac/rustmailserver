@@ -35,6 +35,9 @@ def statements(text):
             now += " "
             if given := re.match(r"-- The version before goes on: (\S.*)", part):
                 reason = given[1]
+        # Such a function has its statements without quotes, up to its END.
+        elif part == ";" and re.search(r"\bBEGIN ATOMIC\b", now, re.I) and not re.search(r"\bEND\s*$", now, re.I):
+            now += " "
         elif part == ";":
             yield now, reason
             now, reason = "", None
@@ -91,6 +94,8 @@ def problem(statement, tables, columns, functions):
         return None
     if taken := starts(r"REVOKE EXECUTE ON FUNCTION (.*) FROM PUBLIC$"):
         return None if {name.lower() for name in parts(taken[1])} <= functions else "takes a right away"
+    if taken := starts(rf"REVOKE [A-Z, ]+ ON (?:TABLE )?{NAME} FROM \w+$"):
+        return None if taken[1].lower() in tables else "takes a right away"
     # PostgreSQL itself refuses to replace a view or a function by one with other columns.
     if starts(r"CREATE (OR REPLACE )?(VIEW|FUNCTION)\b") or starts(r"CREATE (SCHEMA|TYPE|SEQUENCE|DOMAIN)\b"):
         return None
@@ -139,7 +144,8 @@ def test():
         ALTER TABLE a.old ADD CONSTRAINT rule CHECK (NOT b OR c > 0); UPDATE a.old SET b = c > 0, c = 1 WHERE d = 2;
         CREATE INDEX name ON a.old (b) WHERE b; -- DROP TABLE a.old;
         CREATE FUNCTION a.f() RETURNS int LANGUAGE sql AS $$ DELETE FROM a.old; SELECT 1 $$;
-        REVOKE EXECUTE ON FUNCTION a.f FROM PUBLIC;
+        REVOKE EXECUTE ON FUNCTION a.f FROM PUBLIC; REVOKE DELETE, UPDATE ON a.new FROM platform_app;
+        CREATE OR REPLACE FUNCTION a.g() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;
         -- The version before goes on: nobody uses it.
         DROP TABLE a.unused;"""
     bad = ["DROP TABLE a.old", "ALTER TABLE a.old DROP COLUMN b", "ALTER TABLE a.old RENAME TO older", "DELETE FROM a.old",
@@ -148,7 +154,9 @@ def test():
            "UPDATE a.old SET b = 1", "ALTER TABLE a.old ADD CHECK (b > 0)", "DO $$ BEGIN DROP TABLE a.old; END $$",
            "CREATE TRIGGER t BEFORE INSERT ON a.old EXECUTE FUNCTION f()", "/* x */ drop view a.v", "CREATE POLICY p ON a.old USING (true)",
            "CREATE TABLE a.new (id int); ALTER TABLE a.old ADD UNIQUE (b)",
-           "REVOKE EXECUTE ON FUNCTION a.g FROM PUBLIC", "-- The version before goes on:\nDROP TABLE a.old",
+           "REVOKE EXECUTE ON FUNCTION a.g FROM PUBLIC",
+           "CREATE TABLE a.new (id int); REVOKE DELETE ON a.new, a.old FROM x", "CREATE TABLE a.new (id int); REVOKE DELETE ON a.old FROM x",
+           "CREATE FUNCTION a.g() RETURNS int BEGIN ATOMIC SELECT 1; END; DROP TABLE a.old", "-- The version before goes on:\nDROP TABLE a.old",
            "-- The version before goes on: true of this one.\nDROP TABLE a.unused; DROP TABLE a.old"]
     if found := list(problems(fine)):
         sys.exit(f"FAIL  refused: {found}")

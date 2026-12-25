@@ -1,5 +1,7 @@
 //! Deletes records that are older than their time, see `docs/11-security-assessment.md`.
-//! Invoices, payments and the ledger are not here: the law wants them kept.
+//! Invoices, payments and the ledger are not here: the law wants them kept. While the clock
+//! may be wrong nothing goes: every statement asks `infrastructure.time_is_sure()`, those in
+//! the functions of the database too.
 
 use resellermail_rbac::Db;
 
@@ -91,7 +93,8 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
                        DELETE FROM identity.outgoing_emails WHERE id = ANY (ARRAY(
                            SELECT o.id FROM (SELECT id, created_at FROM identity.outgoing_emails
                                              WHERE status <> 'queued' ORDER BY id LIMIT $1) o
-                           WHERE o.created_at < now() - interval '1 year'))
+                           WHERE o.created_at < now() - interval '1 year'
+                             AND (SELECT infrastructure.time_is_sure())))
                        RETURNING 1)
                    SELECT count(*) AS "n!" FROM gone"#,
                 i64::from(AT_ONCE)
@@ -106,6 +109,7 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
                        SELECT id FROM identity.user_sessions
                        WHERE least(coalesce(revoked_at, 'infinity'), expires_at)
                              < now() - interval '7 days'
+                         AND (SELECT infrastructure.time_is_sure())
                        LIMIT $1 FOR UPDATE),
                    tokens AS (
                        DELETE FROM identity.refresh_tokens WHERE session_id IN (SELECT id FROM old)),
@@ -126,6 +130,7 @@ async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
                            SELECT token_hash FROM identity.user_tokens
                            WHERE least(coalesce(used_at, 'infinity'), expires_at)
                                  < now() - interval '7 days'
+                             AND (SELECT infrastructure.time_is_sure())
                            LIMIT $1))
                        RETURNING 1)
                    SELECT count(*) AS "n!" FROM gone"#,

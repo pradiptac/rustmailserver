@@ -207,7 +207,9 @@ impl Worker {
              UPDATE billing.payment_webhooks w SET leased_until = now() + make_interval(secs => $1)
              FROM due WHERE w.id = due.id
              RETURNING w.id, w.event, w.body, w.failures, w.received_at,
-                 extract(epoch FROM now() - w.received_at)::float8 AS "age!""#,
+                 -- While the clock may be wrong, nothing has waited for too long.
+                 CASE WHEN infrastructure.time_is_sure()
+                     THEN extract(epoch FROM now() - w.received_at)::float8 ELSE 0 END AS "age!""#,
             LEASE_SECONDS
         )
         .fetch_optional(tx.conn())
@@ -320,7 +322,8 @@ impl Worker {
                  -- Not done, so it counts as given up.
                  last_error = CASE WHEN processed_at IS NULL
                                    THEN coalesce(last_error, 'erased') ELSE last_error END
-             WHERE body IS NOT NULL AND received_at < now() - make_interval(days => $1)",
+             WHERE body IS NOT NULL AND received_at < now() - make_interval(days => $1)
+               AND (SELECT infrastructure.time_is_sure())",
             KEEP_BODIES_DAYS
         )
         .execute(tx.conn())

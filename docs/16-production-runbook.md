@@ -86,6 +86,7 @@ Tell customers before planned work, in the admin portal under maintenance.
 | Nothing answers | Nothing | The console of the provider. If the machine is gone: [a new machine](15-monitoring-and-recovery.md#a-new-machine) |
 | Data is missing or wrong | Perhaps much | **Change nothing more.** [Recovery](15-monitoring-and-recovery.md#recovery): begin with "First" |
 | One mailbox lost mail | All others | [One mailbox](15-monitoring-and-recovery.md#one-mailbox) |
+| `ClockJumped`, or the time is wrong | Most. For three days nothing old is destroyed, and nobody pays or is blocked | `timedatectl`, then [A wrong clock](15-monitoring-and-recovery.md#a-wrong-clock) |
 | The disk is full | Little | Find what grows: `docker system df`. Delete old images, never volumes. Then enlarge the disk |
 | Browsers warn about the certificate | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
 

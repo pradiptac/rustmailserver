@@ -306,7 +306,8 @@ impl Worker {
                 d.leased_until AS "leased_until!",
                 extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8
                     AS "seconds!",
-                d.created_at < now() - make_interval(days => $3) AS "expired!",
+                d.created_at < now() - make_interval(days => $3)
+                    AND (SELECT infrastructure.time_is_sure()) AS "expired!",
                 identity.tenant_active(NULL, d.customer_id) AS "customer_active!"
             "#,
             &*self.node,

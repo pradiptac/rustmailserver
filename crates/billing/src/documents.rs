@@ -7,7 +7,7 @@
 //! Charges of zero are on no invoice, because nothing was sold.
 
 use resellermail_core::{Page, PageRequest, UserId};
-use resellermail_rbac::{Db, Identity, Permission, ScopeFilter};
+use resellermail_rbac::{Db, Identity, Permission, ScopeFilter, SystemTx};
 use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection, types::Json};
@@ -19,7 +19,7 @@ use crate::{
     charge::Buyer,
     gstin::{Party, state_name},
     money::{Tax, sum},
-    period::{fiscal_year, today},
+    period::{fiscal_year, time_is_sure, today},
     tax,
 };
 
@@ -726,11 +726,19 @@ async fn refund_voucher(
 /// Only months that were over before `today`. Tax details cannot change within
 /// one invoice, so a month in which they did gets several.
 pub async fn monthly(db: &Db, today: Date) -> Result<bool, BillingError> {
+    monthly_in(db.begin_system().await?, today).await
+}
+
+/// The same in a transaction from which `today` comes: otherwise the clock could jump
+/// between them.
+pub(crate) async fn monthly_in(mut tx: SystemTx, today: Date) -> Result<bool, BillingError> {
     let this_month = today
         .replace_day(1)
         .map_err(|_| BillingError::Data("month"))?;
-    let mut tx = db.begin_system().await?;
     let conn = tx.conn();
+    if !time_is_sure(conn).await? {
+        return Ok(false);
+    }
     let open = sqlx::query!(
         r#"SELECT c.buyer_reseller_id AS "reseller!", c.seller_state, c.buyer_state, c.tax_rate_bp,
                   date_trunc('month', c.created_at AT TIME ZONE 'Asia/Kolkata')::date AS "month!"

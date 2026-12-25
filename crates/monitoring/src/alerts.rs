@@ -188,7 +188,8 @@ pub async fn clean_up(db: &Db) -> Result<(), sqlx::Error> {
     .await?;
     sqlx::query!(
         "DELETE FROM monitoring.service_alerts
-         WHERE resolved_at IS NOT NULL AND seen_at < now() - make_interval(days => $1)",
+         WHERE resolved_at IS NOT NULL AND seen_at < now() - make_interval(days => $1)
+           AND (SELECT infrastructure.time_is_sure())",
         KEEP_DAYS
     )
     .execute(tx.conn())

@@ -12,6 +12,7 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 | A mail server shows password hashes | Emails of the platform fail or the provider refuses all of them, a job fails repeatedly |
 | No good backup for 26 hours, log older than 15 minutes, gap in the log, failed test restore | No test restore for more than eight days, backup storage above 80% |
 | A database went back in time | Moves wait for a decision after a restore |
+| The clock jumped, or everything was off for more than a day | |
 | One of our addresses is on a blocklist, a mail server reports no events | Mailbox blocked for sending, spam complaint |
 | | A certificate ends within 14 days |
 
@@ -103,7 +104,40 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 | `resolver` | `docker compose restart resolver`. Mail to outside waits in the queue |
 | The whole machine | Start it. Everything starts by itself, in any order. Then `scripts/deploy.sh status` |
 | A full disk | Make room: old images (`docker image prune -a`), never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
-| A wrong clock | `timedatectl`. `scripts/doctor.sh` checks it |
+| A wrong clock | `timedatectl`, then see [below](#a-wrong-clock) |
+
+### A wrong clock
+
+With a clock that is a month ahead, everything looks old and every bill due. So when it jumps by more than a day, `ClockJumped` comes, and **for three days nothing happens only because time has passed:**
+
+- **Nothing is destroyed** because of its age: no deleted mailbox, no old copy after a move, no old record.
+- **Nobody pays, and nobody is blocked:** no renewal, no monthly invoice, no reminder, no end of a cancelled subscription or an unpaid order.
+
+What a person does counts at once, as always: orders, payments, and destroying something for good. An unpaid subscription goes on as soon as the money is there. Afterwards everything is made up for once, and for the right days.
+
+The same happens when everything was off for more than a day, or a backup older than a day was restored. The platform cannot tell these apart. **An outage of some hours stops nothing.** So a clock that is wrong by less than a day is not noticed here: `scripts/doctor.sh` checks that the machine keeps its time right.
+
+1. Compare `timedatectl` with a clock that is right. `timedatectl set-ntp true` keeps it right.
+2. **It was wrong:** once it is right, the alarm ends within two minutes, and the waiting too.
+3. **It is right:** do nothing, or end the waiting. The reason goes into the audit log:
+
+   ```bash
+   docker compose exec provisioning-worker resellermail-provisioning-worker \
+     confirm-clock --reason "Anna compared it with her phone"
+   ```
+
+   It shows the time that it confirms. It refuses if no worker has looked at the clock within the last five minutes.
+
+**Set it right within three days.** After that the platform takes the new time for the real one.
+
+What the waiting does not cover:
+
+- **Trash and junk folders.** The mail server itself empties them of what is older than 30 days, each night and by its own clock. Bring such mail back from a [backup](#one-mailbox).
+- **Dates.** What a person orders or pays meanwhile gets the wrong date: the period, and the invoice. Look at the orders and documents of that time.
+- **Moves to another server** begin when the clock says so.
+- **The alarm itself.** With a clock that is months off, no certificate counts as valid, so perhaps no email leaves. Then the service behind `ALERT_WATCHDOG_URL` calls you.
+
+API keys and links that seemed to have ended work again once the clock is right. People may have to sign in again. A mailbox that somebody deleted meanwhile has a wrong date for its end: delete it again, for good, or restore it.
 
 ### Emails of the platform
 

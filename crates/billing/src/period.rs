@@ -89,6 +89,14 @@ pub async fn today(conn: &mut PgConnection) -> Result<Date, sqlx::Error> {
         .await
 }
 
+/// Whether something may happen only because time has passed. Not for three days after the
+/// clock jumped. Ask it in the transaction that does the work and that reads [`today`].
+pub(crate) async fn time_is_sure(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(r#"SELECT infrastructure.time_is_sure() AS "sure!""#)
+        .fetch_one(conn)
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

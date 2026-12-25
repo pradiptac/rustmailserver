@@ -113,6 +113,9 @@ impl Worker {
             "WITH due AS (
                  SELECT id FROM billing.subscriptions
                  WHERE status IN ('active', 'grace', 'blocked') AND next_run_at <= now()
+                   -- Those that `renew::step` leaves alone while the clock may be wrong.
+                   AND ((status <> 'active' AND NOT cancel_at_period_end)
+                        OR (SELECT infrastructure.time_is_sure()))
                    AND (leased_until IS NULL OR leased_until <= now())
                  ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED
              )
@@ -127,12 +130,26 @@ impl Worker {
         Ok(claimed)
     }
 
+    /// While the clock may be wrong, nobody pays or is blocked. The monitoring worker looks as
+    /// well, but the bills must not depend on that.
+    pub async fn look_at_clock(&self) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let until = sqlx::query_scalar!("SELECT infrastructure.clock_seen()")
+            .fetch_one(tx.conn())
+            .await?;
+        tx.commit().await?;
+        if let Some(until) = until {
+            tracing::warn!(%until, "the clock jumped: until then no bill is due and nothing \
+                old is destroyed");
+        }
+        Ok(())
+    }
+
     /// Writes one missing invoice of an earlier month. `false` if there is none.
     pub async fn invoice_once(&self) -> Result<bool, BillingError> {
         let mut tx = self.db.begin_system().await?;
         let day = today(tx.conn()).await?;
-        tx.commit().await?;
-        documents::monthly(&self.db, day).await
+        documents::monthly_in(tx, day).await
     }
 
     /// Writes the receipt vouchers that could not be written when a person entered

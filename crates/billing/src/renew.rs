@@ -16,7 +16,7 @@ use crate::{
     charge::{Buyer, ChargeKind, Charged, Line, Link, chain, charge},
     emails::{Emails, Notice, Problem},
     money::sum,
-    period::{GRACE_DAYS, Interval, Period, today},
+    period::{GRACE_DAYS, Interval, Period, time_is_sure, today},
     quote::{self, Wanted},
     requests::{self, ForSubscription, Purpose},
     subscriptions::{Open, Status, begin_period, detail, end, lock_open, use_fits},
@@ -183,7 +183,20 @@ pub(crate) async fn step(
         payer,
     };
     let running = open.running(visit.today).is_some();
-    let next = if running {
+    let next = if !time_is_sure(conn).await? {
+        if open.status == Status::Active || open.cancelled {
+            // It stays due: this is made up for once the clock is right.
+            sqlx::query!(
+                "UPDATE billing.subscriptions SET leased_until = NULL WHERE id = $1",
+                subscription
+            )
+            .execute(&mut *conn)
+            .await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        visit.only_pay(conn).await?
+    } else if running {
         Some(visit.before_the_end(conn).await?)
     } else if open.cancelled {
         visit.finish(conn).await?;
@@ -282,6 +295,17 @@ impl Visit<'_> {
         };
         end(conn, self.open.id, day).await?;
         self.audit(conn, Action::SubscriptionEnded, json!({})).await
+    }
+
+    /// It was unpaid before the clock jumped. Money that came meanwhile counts, but time does
+    /// not: no message, and no block. `None` if a new period has begun.
+    async fn only_pay(&mut self, conn: &mut PgConnection) -> Result<Option<Next>, BillingError> {
+        let problem = self.pay(conn, false).await?;
+        Ok(problem.map(|problem| Next {
+            seconds: Some(RETRY_SECONDS),
+            day: self.today + Duration::days(1),
+            error: Some(problem.as_str()),
+        }))
     }
 
     /// `None` if a new period has begun.
@@ -748,6 +772,7 @@ async fn unpaid_order(
         UnpaidOrder,
         "SELECT s.id, s.customer_id FROM billing.subscriptions s
          WHERE s.status = 'pending' AND ($1::uuid IS NULL OR s.id = $1)
+           AND (SELECT infrastructure.time_is_sure())
            AND s.created_at < now() - make_interval(days => $2)
            AND NOT EXISTS (
                SELECT 1 FROM billing.payment_requests r

@@ -381,6 +381,8 @@ After the second one, `releases/failed.log` has what the programs of the new ver
 
 If it was cut off, start the same command again. Only one can run at a time.
 
+**If the disk is full,** it stops and names the file that it could not write. Everything stays as it was. Make room, and start the same command again. `scripts/test-full-disk.sh` proves that no half file and no setting without its secrets stays behind.
+
 ### The way back
 
 ```bash

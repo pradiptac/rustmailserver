@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM monitoring.mail_node_checks WHERE checked_at < now() - make_interval(days => $1)\n             AND (SELECT infrastructure.time_is_sure())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e130e17f8711f40e3e0cef66471c691b5a2020e7fc9df66521a40842887f151"
+}
