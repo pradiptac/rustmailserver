@@ -41,7 +41,7 @@ if [[ "${1:-}" == place ]]; then
 fi
 [[ -n "$(setting BACKUP_S3_ENDPOINT)" ]] || fail "There is no backup storage in .env (BACKUP_S3_*)."
 IMAGE_TAG="$(setting IMAGE_TAG dev)"
-image="resellermail/backup-files:$IMAGE_TAG"
+image="$(setting IMAGE_BACKUP_FILES "resellermail/backup-files:$IMAGE_TAG")"
 
 folder="$(mktemp -d)"
 trap 'rm -rf "$folder"' EXIT

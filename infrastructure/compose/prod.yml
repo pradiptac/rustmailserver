@@ -1,0 +1,346 @@
+# Production on one server: what comes on top of base.yml. scripts/deploy.sh sets it up, see
+# docs/10-docker-deployment.md. Published: 80 and 443 for the proxy, and the ports of mail.
+# Everything else is reached on this machine only, or not at all.
+#
+# Secrets are files. Each container gets its own ones and no other. The values are in .env,
+# which only root reads; scripts/render-secrets.py makes the files.
+name: ${PROJECT_NAME:-resellermail}
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: 50m, max-file: "10", compress: "true" }
+
+# In development these variables hold secrets. Each service takes them out by itself: Compose
+# forgets `!reset` where a block is merged. `docker compose config` would show these two.
+x-rust-env: !reset null
+x-emails-env: !reset null
+x-database: &database
+  RM__ENVIRONMENT: production
+  RM__DATABASE__URL__FILE: /run/secrets/database_url
+x-emails: &emails
+  RM__EMAILS__ENCRYPTION_KEYS__FILE: /run/secrets/emails_encryption_keys
+x-portals: &portals
+  RM__PORTALS__ADMIN_URL: https://${ADMIN_HOST:?missing in .env}
+  RM__PORTALS__RESELLER_URL: https://${RESELLER_HOST:?missing in .env}
+  RM__PORTALS__CUSTOMER_URL: https://${CUSTOMER_HOST:?missing in .env}
+  RM__PORTALS__BRAND_URL: "https://{brand}.${BRAND_ZONE:?missing in .env}"
+  RM__PORTALS__WEBMAIL_URL: https://${WEBMAIL_HOST:?missing in .env}
+  RM__PORTALS__BRAND_WEBMAIL_URL: "https://{brand}-mail.${BRAND_ZONE}"
+
+# Its own resolver, for a mail server. A name that Docker knows is still answered by Docker.
+x-resolver: &resolver ["${DOCKER_SUBNET:-10.213}.1.253"]
+
+services:
+  postgres:
+    <<: *logging
+    environment:
+      POSTGRES_PASSWORD: !reset null
+      PLATFORM_OWNER_PASSWORD: !reset null
+      PLATFORM_APP_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PLATFORM_OWNER_PASSWORD_FILE: /run/secrets/platform_owner_password
+      PLATFORM_APP_PASSWORD_FILE: /run/secrets/platform_app_password
+    secrets: [postgres_password, platform_owner_password, platform_app_password]
+  mail-postgres:
+    <<: *logging
+    environment:
+      POSTGRES_PASSWORD: !reset null
+      MAIL_NODE_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/mail_postgres_password
+      MAIL_NODE_PASSWORD_FILE: /run/secrets/mail_db_password
+    secrets: [mail_postgres_password, mail_db_password]
+  redis:
+    <<: *logging
+    # Not on the command line, which every user of the machine can read.
+    command: !override ["redis-server", "/run/secrets/redis.conf"]
+    environment: !reset {}
+    secrets: [redis.conf]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(sed -n 's/^requirepass //p' /run/secrets/redis.conf) redis-cli ping | grep -q PONG"]
+
+  # Straight to the internet, not through the proxy: it decides by the address of the
+  # visitor. Its own network has IPv6, or visitors with IPv6 would all have the same address.
+  # Never publish 443 and 8080: there it believes any address that a visitor names.
+  stalwart:
+    <<: *logging
+    entrypoint: ["/with-secrets.sh", "/usr/local/bin/stalwart"]
+    command: ["--config", "/etc/stalwart/config.json"]
+    environment:
+      STALWART_DB_PASSWORD: !reset null
+      SECRETS_FROM: STALWART_DB_PASSWORD=/run/secrets/mail_db_password
+    secrets: [mail_db_password, mail_dns_token]
+    volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
+    dns: *resolver
+    ports: ["25:25", "465:465", "587:587", "993:993", "995:995", "4190:4190"]
+    networks:
+      # Our own processes come over HTTPS with the public name, but stay on this machine.
+      mail-admin:
+        ipv4_address: ${DOCKER_SUBNET:-10.213}.1.111
+        aliases: ["${STALWART_HOSTNAME:?missing in .env}"]
+    depends_on:
+      resolver: { condition: service_healthy }
+
+  # Blocklists do not answer the public resolvers.
+  resolver:
+    <<: *logging
+    image: ${IMAGE_UNBOUND:-resellermail/unbound:1.22-1}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 50
+    tmpfs: ["/var/lib/unbound:mode=1777"]
+    networks:
+      resolver:
+      mail-admin: { ipv4_address: "${DOCKER_SUBNET:-10.213}.1.253" }
+
+  migrate:
+    <<: *logging
+    # After a way back to the version before, the database is newer than the program: then
+    # deploy.sh sets `true` here.
+    command: ["${MIGRATE_WITH:-resellermail-api}", "migrate"]
+    environment:
+      <<: *database
+      RM__DATABASE__URL: !reset null
+      RM__DATABASE__MIGRATION_URL: !reset null
+      RM__DATABASE__MIGRATION_URL__FILE: /run/secrets/migration_url
+    secrets: [database_url, migration_url]
+  api:
+    <<: *logging
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      # The proxy and the portals. Whoever comes over another network has the address that he
+      # has.
+      RM__HTTP__TRUSTED_PROXIES: ${DOCKER_SUBNET:-10.213}.7.0/24
+      RM__REDIS__URL: !reset null
+      RM__REDIS__URL__FILE: /run/secrets/redis_url
+      RM__AUTH__SIGNING_KEY: !reset null
+      RM__AUTH__SIGNING_KEY__FILE: /run/secrets/auth_signing_key
+      RM__AUTH__ENCRYPTION_KEYS: !reset null
+      RM__AUTH__ENCRYPTION_KEYS__FILE: /run/secrets/auth_encryption_keys
+      RM__MAIL_NODES__NODE01__API_KEY: !reset null
+      RM__MAIL_NODES__NODE01__API_KEY__FILE: /run/secrets/node01_queue_key
+      RM__MAIL_NODES__NODE02__API_KEY: !reset null
+      RM__MAIL_NODES__NODE02__API_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_queue_key}
+      RM__RAZORPAY__WEBHOOK_SECRET: !reset null
+      RM__RAZORPAY__WEBHOOK_SECRET__FILE: ${RAZORPAY_WEBHOOK_SECRET:+/run/secrets/razorpay_webhook_secret}
+      RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: !reset null
+      RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET__FILE: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:+/run/secrets/razorpay_previous_webhook_secret}
+      # Every other name below the domain of the brands that is in use.
+      RM__DNS__RESERVED_NAMES: ${RESERVED_NAMES:-}
+    secrets: [database_url, emails_encryption_keys, redis_url, auth_signing_key, auth_encryption_keys,
+      node01_queue_key, node02_queue_key, razorpay_webhook_secret, razorpay_previous_webhook_secret]
+  provisioning-worker:
+    <<: *logging
+    environment:
+      <<: *database
+      RM__DATABASE__URL: !reset null
+      RM__MAIL_NODES__NODE01__API_KEY: !reset null
+      RM__MAIL_NODES__NODE01__API_KEY__FILE: /run/secrets/node01_api_key
+      RM__MAIL_NODES__NODE02__API_KEY: !reset null
+      RM__MAIL_NODES__NODE02__API_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_api_key}
+      RM__MAIL_NAMES__CLOUDFLARE_TOKEN: !reset null
+      RM__MAIL_NAMES__CLOUDFLARE_TOKEN__FILE: ${MAIL_NAMES_CLOUDFLARE_TOKEN:+/run/secrets/mail_names_cloudflare_token}
+    secrets: [database_url, node01_api_key, node02_api_key, mail_names_cloudflare_token]
+  billing-worker:
+    <<: *logging
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      RM__RAZORPAY__KEY_ID: !reset null
+      RM__RAZORPAY__KEY_ID__FILE: ${RAZORPAY_KEY_ID:+/run/secrets/razorpay_key_id}
+      RM__RAZORPAY__KEY_SECRET: !reset null
+      RM__RAZORPAY__KEY_SECRET__FILE: ${RAZORPAY_KEY_SECRET:+/run/secrets/razorpay_key_secret}
+    secrets: [database_url, emails_encryption_keys, razorpay_key_id, razorpay_key_secret]
+  move-worker:
+    <<: *logging
+    entrypoint: ["/with-secrets.sh"]
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      ENVIRONMENT_FILE: /run/secrets/move.env
+    env_file: !reset []
+    volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
+    secrets: [database_url, emails_encryption_keys, move.env]
+  monitoring-worker:
+    <<: *logging
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      RM__MAIL_NODES__NODE01__API_KEY: !reset null
+      RM__MAIL_NODES__NODE01__API_KEY__FILE: /run/secrets/node01_monitor_key
+      RM__MAIL_NODES__NODE02__API_KEY: !reset null
+      RM__MAIL_NODES__NODE02__API_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_monitor_key}
+      RM__MAIL_NODES__NODE01__EVENT_SECRET: !reset null
+      RM__MAIL_NODES__NODE01__EVENT_SECRET__FILE: /run/secrets/node01_event_secret
+      RM__MAIL_NODES__NODE02__EVENT_SECRET: !reset null
+      RM__MAIL_NODES__NODE02__EVENT_SECRET__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_event_secret}
+      RM__MAIL_NODES__NODE01__REPORTS_KEY: !reset null
+      RM__MAIL_NODES__NODE01__REPORTS_KEY__FILE: /run/secrets/node01_reports_key
+      RM__MAIL_NODES__NODE02__REPORTS_KEY: !reset null
+      RM__MAIL_NODES__NODE02__REPORTS_KEY__FILE: ${STALWART_NODE02_URL:+/run/secrets/node02_reports_key}
+      RM__MAIL_NODES__NODE01__CERTIFICATE_ADDRESS: ${STALWART_HOSTNAME}:993
+      RM__MAIL_NODES__NODE02__CERTIFICATE_ADDRESS: ${STALWART_NODE02_HOSTNAME:+$STALWART_NODE02_HOSTNAME:993}
+      RM__MONITORING__ALERTS_SECRET: !reset null
+      RM__MONITORING__ALERTS_SECRET__FILE: ${ALERTS_SECRET:+/run/secrets/alerts_secret}
+      RM__ABUSE__BLOCKLIST_RESOLVER: ${DOCKER_SUBNET:-10.213}.1.253:53
+    secrets: [database_url, emails_encryption_keys, node01_monitor_key, node02_monitor_key, node01_event_secret,
+      node02_event_secret, node01_reports_key, node02_reports_key, alerts_secret]
+  usage-worker:
+    <<: *logging
+    environment:
+      <<: [*database, *portals]
+      RM__DATABASE__URL: !reset null
+    secrets: [database_url]
+  notification-worker:
+    <<: *logging
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      # Of a provider: mail about our mail server must arrive when it does not work.
+      RM__SMTP__HOST: ${SMTP_HOST:?missing in .env}
+      RM__SMTP__PORT: ${SMTP_PORT:-465}
+      # `implicit` for port 465, `starttls` for 587.
+      RM__SMTP__TLS: ${SMTP_TLS:-implicit}
+      RM__SMTP__USERNAME: ${SMTP_USERNAME:-}
+      RM__SMTP__PASSWORD__FILE: ${SMTP_PASSWORD:+/run/secrets/smtp_password}
+      RM__SMTP__FROM: ${SMTP_FROM:?missing in .env}
+    networks: [data, monitoring, edge]
+    secrets: [database_url, emails_encryption_keys, smtp_password]
+
+  admin-portal: { <<: *logging }
+  reseller-portal: { <<: *logging }
+  customer-portal: { <<: *logging }
+  webmail:
+    <<: *logging
+    entrypoint: ["/with-secrets.sh", "docker-entrypoint.sh"]
+    command: ["node", "server.js"]
+    environment:
+      SESSION_SECRET: !reset null
+      SECRETS_FROM: SESSION_SECRET=/run/secrets/webmail_session_secret
+      JMAP_SERVER_URL: https://${WEBMAIL_HOST}
+    volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
+    secrets: [webmail_session_secret]
+  webmail-gateway: { <<: *logging }
+
+  # The only way in for browsers. One certificate for all names, which it gets and renews
+  # itself: ../traefik/portals.yml. Its volume must belong to its user, or it goes on with a
+  # certificate that no browser believes; deploy.sh sees to it.
+  proxy:
+    <<: *logging
+    command: !override
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --entryPoints.web.address=:8080
+      - --entryPoints.web.http.redirections.entryPoint.to=:443
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:8443
+      - --entryPoints.websecure.http.tls=true
+      # The default of one minute cuts off big attachments on slow lines.
+      - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=15m
+      - --entryPoints.ping.address=127.0.0.1:8082
+      - --ping.entryPoint=ping
+      - --certificatesResolvers.names.acme.caServer=${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesResolvers.names.acme.email=${ACME_EMAIL:?missing in .env}
+      - --certificatesResolvers.names.acme.storage=/acme/acme.json
+      - --certificatesResolvers.names.acme.dnsChallenge.provider=cloudflare
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+    environment:
+      CF_DNS_API_TOKEN_FILE: /run/secrets/web_dns_token
+      ADMIN_HOST: ${ADMIN_HOST}
+      RESELLER_HOST: ${RESELLER_HOST}
+      CUSTOMER_HOST: ${CUSTOMER_HOST}
+      WEBMAIL_HOST: ${WEBMAIL_HOST}
+      BRAND_ZONE: ${BRAND_ZONE}
+    secrets: [web_dns_token]
+    volumes: !override
+      - ../traefik/portals.yml:/etc/traefik/dynamic/portals.yml:ro
+      - proxy-config:/etc/traefik/dynamic/webmail:ro
+      - acme:/acme
+    networks: { edge: }
+    ports: ["80:8080", "443:8443"]
+
+  prometheus:
+    <<: *logging
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+  alertmanager:
+    <<: *logging
+    ports: ["127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"]
+  node-exporter: { <<: *logging }
+  postgres-exporter: { <<: *logging }
+  mail-postgres-exporter: { <<: *logging }
+  grafana:
+    <<: *logging
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3003}:3000"]
+  backup-platform: { <<: *logging }
+  backup-node01: { <<: *logging }
+  backup-files: { <<: *logging }
+  backup-files-reports: { <<: *logging }
+
+configs:
+  reporter-platform: !override { file: ../../.secrets/reporter_platform.pgpass }
+  reporter-node01: !override { file: ../../.secrets/reporter_node01.pgpass }
+  reporter-node02: !override { file: ../../.secrets/reporter_node02.pgpass }
+  reporter-files: !override { file: ../../.secrets/reporter_files.pgpass }
+  storage-platform: !override { file: ../../.secrets/storage_platform.conf }
+  storage-node01: !override { file: ../../.secrets/storage_node01.conf }
+  storage-node02: !override { file: ../../.secrets/storage_node02.conf }
+  storage-files: !override { file: ../../.secrets/storage_files.curl }
+
+secrets:
+  postgres_password: { file: ../../.secrets/postgres_password }
+  platform_owner_password: { file: ../../.secrets/platform_owner_password }
+  platform_app_password: { file: ../../.secrets/platform_app_password }
+  mail_postgres_password: { file: ../../.secrets/mail_postgres_password }
+  mail_db_password: { file: ../../.secrets/mail_db_password }
+  mail_dns_token: { file: ../../.secrets/mail_dns_token }
+  web_dns_token: { file: ../../.secrets/web_dns_token }
+  redis.conf: { file: ../../.secrets/redis.conf }
+  database_url: { file: ../../.secrets/database_url }
+  migration_url: { file: ../../.secrets/migration_url }
+  redis_url: { file: ../../.secrets/redis_url }
+  auth_signing_key: { file: ../../.secrets/auth_signing_key }
+  auth_encryption_keys: { file: ../../.secrets/auth_encryption_keys }
+  emails_encryption_keys: { file: ../../.secrets/emails_encryption_keys }
+  node01_api_key: { file: ../../.secrets/node01_api_key }
+  node01_queue_key: { file: ../../.secrets/node01_queue_key }
+  node01_monitor_key: { file: ../../.secrets/node01_monitor_key }
+  node01_reports_key: { file: ../../.secrets/node01_reports_key }
+  node01_event_secret: { file: ../../.secrets/node01_event_secret }
+  node02_api_key: { file: ../../.secrets/node02_api_key }
+  node02_queue_key: { file: ../../.secrets/node02_queue_key }
+  node02_monitor_key: { file: ../../.secrets/node02_monitor_key }
+  node02_reports_key: { file: ../../.secrets/node02_reports_key }
+  node02_event_secret: { file: ../../.secrets/node02_event_secret }
+  move.env: { file: ../../.secrets/move.env }
+  razorpay_webhook_secret: { file: ../../.secrets/razorpay_webhook_secret }
+  razorpay_previous_webhook_secret: { file: ../../.secrets/razorpay_previous_webhook_secret }
+  razorpay_key_id: { file: ../../.secrets/razorpay_key_id }
+  razorpay_key_secret: { file: ../../.secrets/razorpay_key_secret }
+  mail_names_cloudflare_token: { file: ../../.secrets/mail_names_cloudflare_token }
+  alerts_secret: { file: ../../.secrets/alerts_secret }
+  smtp_password: { file: ../../.secrets/smtp_password }
+  webmail_session_secret: { file: ../../.secrets/webmail_session_secret }
+
+networks:
+  # With IPv6 the mail server and the proxy see the real address of every visitor. Without
+  # IPv6 on the machine, deploy.sh switches it off.
+  mail-edge: { enable_ipv6: "${IPV6:-true}" }
+  web: { enable_ipv6: "${IPV6:-true}" }
+  # Fixed, because the API believes proxies in this network.
+  edge:
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.7.0/24" }] }
+  # The way out of the resolver.
+  resolver:
+
+volumes:
+  # Certificate and account of the proxy. It is not in the backup: a new one is made.
+  acme:

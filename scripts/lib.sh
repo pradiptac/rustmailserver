@@ -17,3 +17,22 @@ mail_service() { echo "stalwart$(number_of "$1")"; }
 mail_database() { echo "mail-postgres$(number_of "$1")"; }
 # Compose tells on the error output what it does with containers. Nobody needs that.
 without_progress() { grep -vE '^ *(Container|Volume|Network) ' || true; }
+
+# --- Production only
+
+production() { [[ "$(setting COMPOSE_FILE)" == *prod.yml* ]]; }
+# After a change of .env: containers read their secrets from files there.
+render_secrets() { ! production || scripts/render-secrets.py >/dev/null; }
+# A container keeps the files with which it was started. Starts those again that use one
+# that has changed: a secret, or a file of a new version.
+restart_outdated() {
+  local id service started sources outdated=()
+  for id in $(compose ps -q); do
+    IFS=' ' read -r service started < <(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.StartedAt}}' "$id")
+    mapfile -t sources < <(docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' "$id" |
+      grep -E "^$PWD/(infrastructure|\.secrets|\.monitoring|\.certificates)/" || true)
+    ((${#sources[@]})) || continue
+    [[ -z "$(find "${sources[@]}" -type f -newermt "$started" -print -quit)" ]] || outdated+=("$service")
+  done
+  ((${#outdated[@]} == 0)) || compose restart "${outdated[@]}" 2> >(without_progress >&2)
+}

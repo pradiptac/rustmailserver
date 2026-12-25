@@ -2,7 +2,10 @@
 # our own processes reach it. Nobody signs in, and no mail comes or goes.
 services:
   stalwart:
-    networks: !override [mail-data, mail-admin]
+    networks: !override
+      mail-data:
+      # In production our processes reach it by its public name only.
+      mail-admin: { aliases: ["${STALWART_HOSTNAME:-mail.localhost}"] }
     ports: !reset []
   stalwart2:
     networks: !override [mail-data2, mail-admin]
