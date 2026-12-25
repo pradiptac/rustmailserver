@@ -2,6 +2,48 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.10.0
+
+Ready for a real server.
+
+**Deployment**
+
+- `scripts/deploy.sh` installs, upgrades, rolls back and shows the state of a server. An upgrade makes a backup first. If the new version does not work, the old one runs again by itself.
+- HTTPS for all portals, brands and the webmail, with certificates that renew themselves. The mail server renews its own, without a restart.
+- Secrets are files. Each part gets only its own, and `docker inspect` does not show them.
+- A firewall that also covers the ports of Docker, and `scripts/doctor.sh`: says whether a server is ready, from inside and from outside.
+- Every container has limits, no rights of root, and a file system that it cannot write to.
+- Every key and password can be replaced, see [10](docs/10-docker-deployment.md#replacing-secrets).
+- A runbook for whoever runs the platform, see [16](docs/16-production-runbook.md).
+
+**Mail**
+
+- People write only as themselves: the visible sender must be the mailbox or one of its aliases.
+- Mail to a blocked mailbox is refused at once, and not returned later to somebody innocent.
+- A message without a date or a number gets both. Without them, big providers may refuse it.
+- Every domain has `postmaster@` and `abuse@`. They reach its oldest mailbox until the customer changes that.
+- Port 587 beside 465, and DNS records with which mail programs find their settings.
+- A mail server asks its own DNS resolver, because blocklists do not answer public ones.
+
+**Security and privacy**
+
+- If several mailboxes of one customer look stolen, the whole customer cannot send until somebody has looked.
+- After a restore of a mail server, an old password opens nothing. The mailbox waits for a new one, and its mail still arrives.
+- The first setup of two-step sign-in needs a code from an email.
+- A customer gets an email when the reseller changes a password.
+- Sign-ins and sent emails are deleted after one year, the audit log after three. A closed customer can be erased; invoices stay.
+- An export of all data about a customer, by command.
+- A page with all licences and the source of the mail server and the webmail.
+- Repaired: a webmail session that was open could go on reading for up to an hour after its domain was switched off.
+
+**Changed promise:** passwords of mailboxes need 12 characters, in the webmail too. Old ones go on.
+
+**Upgrading from 0.9:**
+
+- Everybody signs in to the portals once more.
+- Programs that send with somebody else's address, like some scanners and shops, are refused. Give them a mailbox or an alias of their own.
+- 0.9 had no form for production. `scripts/deploy.sh install` takes over its database. There is no way back to 0.9 with emails that wait under a new key.
+
 ## 0.9.0
 
 Monitoring, backup, abuse.
