@@ -615,8 +615,7 @@ install() {
 Version $version is installed.
   Admin portal   https://$(setting ADMIN_HOST)
   Next           set the DNS records above, then look at everything:
-                 scripts/deploy.sh status
-                 scripts/doctor.sh$([[ ! -x scripts/doctor.sh ]] || echo "
+                 scripts/deploy.sh status$([[ ! -x scripts/doctor.sh ]] || echo "
                  scripts/doctor.sh")
   First backup   runs now: docker compose logs -f backup-platform backup-node01
 TEXT
