@@ -830,7 +830,8 @@ def upgrade():
     script("scripts/accept-database.sh", "before", "node01", "--reason", "Test without a way back")
     renewed("mail-postgres")
     since = script("scripts/accept-database.sh", "lost", "node01").split("--since ")[1].split()[0]
-    script("scripts/after-restore.sh", "--yes", "--since", since)
+    said = script("scripts/after-restore.sh", "--yes", "--since", since)
+    expect("somebody looks which domains are passed on", "cannot look" in said, False)
     expect("what waits for a comparison", needed(), "{}")
     healthy()
     print(f"        {count(400)}", flush=True)

@@ -14,7 +14,8 @@ use resellermail_move_worker::{Waits, restore_mailbox, work};
 use resellermail_rbac::Db;
 use resellermail_runtime::{Parts, Settings};
 
-const NODES: &str = "move_nodes";
+/// What its container has, for its commands as well.
+const SECRETS: [&str; 2] = ["move_nodes", "emails.encryption_keys"];
 
 fn nodes(settings: &Settings) -> anyhow::Result<Vec<MoveNode>> {
     let mut nodes = Vec::new();
@@ -36,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
         None => false,
         Some("--wait") => true,
         Some("redirections") => {
-            return resellermail_runtime::run_command(&[NODES], async |settings, _| {
+            return resellermail_runtime::run_command(&SECRETS, async |settings, _| {
                 for (node, domains) in StalwartMovers::new(nodes(settings)?)?
                     .redirections()
                     .await?
@@ -49,7 +50,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some("restore-mailbox") => {
             let command = restore_mailbox::Command::parse(std::env::args().skip(2))?;
-            return resellermail_runtime::run_command(&[NODES], async |settings, pool| {
+            return resellermail_runtime::run_command(&SECRETS, async |settings, pool| {
                 command.run(settings, Db::new(pool)).await
             })
             .await;
@@ -61,8 +62,7 @@ async fn main() -> anyhow::Result<()> {
             )
         }
     };
-    let secrets = [NODES, "emails.encryption_keys"];
-    resellermail_runtime::run_worker_until_done("move-worker", &secrets, |settings, pool| {
+    resellermail_runtime::run_worker_until_done("move-worker", &SECRETS, |settings, pool| {
         let emails = settings.emails()?;
         let nodes = nodes(settings)?;
         let names = nodes.iter().map(|node| node.name.clone()).collect();
