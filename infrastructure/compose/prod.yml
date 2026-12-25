@@ -248,6 +248,8 @@ services:
       - --entryPoints.ping.address=127.0.0.1:8082
       - --ping.entryPoint=ping
       - --certificatesResolvers.names.acme.caServer=${ACME_DIRECTORY:-https://acme-v02.api.letsencrypt.org/directory}
+      # How long a certificate of this authority lasts. It is renewed after two thirds of that.
+      - --certificatesResolvers.names.acme.certificatesDuration=${ACME_HOURS:-2160}
       - --certificatesResolvers.names.acme.email=${ACME_EMAIL:?missing in .env}
       - --certificatesResolvers.names.acme.storage=/acme/acme.json
       - --certificatesResolvers.names.acme.dnsChallenge.provider=cloudflare

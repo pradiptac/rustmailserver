@@ -11,19 +11,22 @@
 #   scripts/release.sh save VERSION FOLDER      images-VERSION.tar.gz with all images, for
 #                                               deploy.sh --from. Without images.lock: of the
 #                                               images of this machine
-# The images have to be there: IMAGE_TAG=VERSION scripts/build-images.sh
+# Our images have to be there: IMAGE_TAG=VERSION scripts/build-images.sh. Another image can be
+# named with the variable that prod.yml has for it, such as IMAGE_REDIS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
 command="${1:-}" version="${2:-}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,16p' "$0" >&2; exit 2; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,17p' "$0" >&2; exit 2; }
 postgres='resellermail/postgres:18-pgbackrest-2.60.2-2'
 grep -qF "$postgres" scripts/build-images.sh || fail "release.sh names another image of PostgreSQL than build-images.sh"
 
 # The images that Compose uses: variable and name, from the files themselves.
 images() {
+  local name image
   grep -hoE '\$\{(IMAGE_[A-Z_]+|BACKUP_POSTGRES_IMAGE):-.*\}' infrastructure/compose/{base,prod}.yml | sort -u |
-    sed -E "s/^\\$\\{([A-Z_]+):-(.*)\\}$/\\1 \\2/; s/\\$\\{IMAGE_TAG:-dev\\}/$version/; s#^BACKUP_POSTGRES_IMAGE .*#BACKUP_POSTGRES_IMAGE $postgres#"
+    sed -E "s/^\\$\\{([A-Z_]+):-(.*)\\}$/\\1 \\2/; s/\\$\\{IMAGE_TAG:-dev\\}/$version/; s#^BACKUP_POSTGRES_IMAGE .*#BACKUP_POSTGRES_IMAGE $postgres#" |
+    while read -r name image; do echo "$name ${!name:-$image}"; done
 }
 # IMAGE_ADMIN_PORTAL: admin-portal
 short() { sed 's/^BACKUP_POSTGRES_IMAGE$/IMAGE_POSTGRES/; s/^IMAGE_//; s/_/-/g' <<<"$1" | tr '[:upper:]' '[:lower:]'; }
@@ -38,14 +41,9 @@ case "$command" in
     lock > images.lock.new
     while read -r name image; do
       target="$registry-$(short "$name")"
-      case "$image" in
-        resellermail/*)
-          docker tag "$image" "$target:$version"
-          docker push -q "$target:$version" >/dev/null
-          ;;
-        # Copied as it is, so it keeps its digest.
-        *) docker buildx imagetools create -t "$target:$version" "$image" ;;
-      esac
+      docker image inspect "$image" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$image" >/dev/null
+      docker tag "$image" "$target:$version"
+      docker push -q --platform linux/amd64 "$target:$version" >/dev/null
       digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$target:$version")"
       [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "No digest for $target"
       echo "$name $target@$digest resellermail/$(short "$name"):$version" >> images.lock.new
@@ -97,5 +95,5 @@ case "$command" in
     docker save --platform linux/amd64 "${all[@]}" | gzip -1 > "$folder/images-$version.tar.gz"
     sums "$folder"
     ;;
-  *) sed -n '2,16p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

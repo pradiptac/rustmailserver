@@ -72,7 +72,7 @@ email='^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
 lock() {
   exec 8>.deploy.lock
   # Something that a killed run has started may still be at work.
-  flock -w "${1:-60}" 8 || fail "Another run of this script is going on. Wait for it."
+  flock -w "${DEPLOY_WAIT:-60}" 8 || fail "Another run of this script is going on. Wait for it."
   # And never during a restore.
   exec 9<scripts/restore.sh
   flock -n 9 || fail "scripts/restore.sh or scripts/after-restore.sh is going on. Wait for it."
@@ -374,17 +374,18 @@ is in [ ]."
     ask PUBLIC_IPV6 "Public IPv6 address of this server" '^[0-9a-f:]+$' "$(own_address -6)"
   fi
 
-  echo "
-Tokens of Cloudflare, with the rights \"Zone: Read\" and \"DNS: Edit\" for one domain only. You do
-not see what you type."
-  ask ACME_EMAIL "Your email address, for the authority that makes the certificates" "$email"
-  ask_secret WEB_DNS_TOKEN "Token for the domain of $web"
-  ask_secret MAIL_DNS_TOKEN "Token for the domain of $(setting STALWART_HOSTNAME) (can be the same)"
   if ! grep -q '^MAIL_NAMES_ZONE=' .env; then
     question "Domain for the permanent names of customers' domains, or nothing: "
     [[ -z "$answer" || "$answer" =~ $name ]] || fail "Not possible: $answer"
     put MAIL_NAMES_ZONE "$answer"
   fi
+
+  echo "
+Tokens of Cloudflare, with the rights \"Zone: Read\" and \"DNS: Edit\" for these domains only. You
+do not see what you type."
+  ask ACME_EMAIL "Your email address, for the authority that makes the certificates" "$email"
+  ask_secret WEB_DNS_TOKEN "Token for the domain of $web"
+  ask_secret MAIL_DNS_TOKEN "Token for the domain of $(setting STALWART_HOSTNAME)$(has MAIL_NAMES_ZONE && echo " and that of $(setting MAIL_NAMES_ZONE)")"
   if has MAIL_NAMES_ZONE; then
     ask_secret MAIL_NAMES_CLOUDFLARE_TOKEN "Token for $(setting MAIL_NAMES_ZONE), with which the platform sets them"
   fi
@@ -424,6 +425,8 @@ versions, and its key must not be able to delete them: docs/15-monitoring-and-re
   zone="$(dns_zone "$web" WEB_DNS_TOKEN)" || { put WEB_DNS_TOKEN; fail "Cloudflare does not let the first token read the domain of $web. Start this again and give another one."; }
   zone="$(dns_zone "$(setting STALWART_HOSTNAME)" MAIL_DNS_TOKEN)" || { put MAIL_DNS_TOKEN; fail "Cloudflare does not let the second token read the domain of $(setting STALWART_HOSTNAME). Start this again and give another one."; }
   put MAIL_DNS_ZONE "$zone"
+  ! has MAIL_NAMES_ZONE || dns_zone "$(setting MAIL_NAMES_ZONE)" MAIL_DNS_TOKEN >/dev/null ||
+    { put MAIL_DNS_TOKEN; fail "Cloudflare does not let the second token read the domain of $(setting MAIL_NAMES_ZONE). Start this again and give another one."; }
 }
 signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
 encryption_key() { echo "$1:$(openssl rand -base64 32)"; }
