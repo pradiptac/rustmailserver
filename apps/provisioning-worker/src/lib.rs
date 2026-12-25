@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::Context;
 use resellermail_domains::Names;
 use resellermail_mailboxes::Lane;
+use resellermail_rbac::Db;
 use resellermail_runtime::repeat;
 use tokio::task::JoinSet;
 
@@ -49,6 +50,15 @@ pub async fn work_on_names(names: &Names, idle: Duration) {
         repeat("own_dns_check", idle, || names.look_once()),
         repeat("own_dns_follow", idle, || names.follow_once()),
     );
+}
+
+/// `postmaster@` and `abuse@` of all domains. Never ends. Looks through all of them, and
+/// nobody waits for the result.
+pub async fn work_on_contacts(db: &Db) {
+    repeat("contact_addresses", Duration::from_secs(30), || {
+        resellermail_mailboxes::provide_contacts(db)
+    })
+    .await
 }
 
 fn start(loops: &mut JoinSet<()>, node: &Workers, idle: Duration) {

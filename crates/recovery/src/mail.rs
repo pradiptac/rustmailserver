@@ -891,7 +891,7 @@ impl Work<'_> {
             let wanted = sqlx::query!(
                 r#"SELECT f.local_part, f.destinations, f.status = 'active'
                        AND mail.customer_forwards(c.status, c.suspension_reason,
-                                                  c.sending_blocked_at) AS "wanted!"
+                                                  c.sending_blocked_at, f.automatic) AS "wanted!"
                    FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id
                    WHERE f.id = $1 AND f.domain_id = $2"#,
                 owner_ref,
@@ -1827,7 +1827,8 @@ pub(crate) async fn forwarders(
         }
         sqlx::query!(
             "UPDATE mail.mail_forwarders SET engine_id = $2, on_server = NULL,
-                 destinations = CASE WHEN $3 THEN $4 ELSE destinations END
+                 destinations = CASE WHEN $3 THEN $4 ELSE destinations END,
+                 automatic = automatic AND NOT $3
              WHERE id = $1",
             known.id,
             found.id.0,

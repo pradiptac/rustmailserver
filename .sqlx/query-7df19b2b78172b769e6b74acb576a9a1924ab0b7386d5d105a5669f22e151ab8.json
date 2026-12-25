@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.local_part, f.destinations, f.status = 'active'\n                       AND mail.customer_forwards(c.status, c.suspension_reason,\n                                                  c.sending_blocked_at) AS \"wanted!\"\n                   FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id\n                   WHERE f.id = $1 AND f.domain_id = $2",
+  "query": "SELECT f.local_part, f.destinations, f.status = 'active'\n                       AND mail.customer_forwards(c.status, c.suspension_reason,\n                                                  c.sending_blocked_at, f.automatic) AS \"wanted!\"\n                   FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id\n                   WHERE f.id = $1 AND f.domain_id = $2",
   "describe": {
     "columns": [
       {
@@ -44,5 +44,5 @@
       null
     ]
   },
-  "hash": "a10fde5532083bc23ae8667e54d71978b014c4379f91982d007db8c56f8be420"
+  "hash": "7df19b2b78172b769e6b74acb576a9a1924ab0b7386d5d105a5669f22e151ab8"
 }

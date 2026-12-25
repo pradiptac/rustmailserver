@@ -95,7 +95,8 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             LIMIT audit.at_most(most)))
         RETURNING 1),
     forwarders AS (
-        UPDATE mail.mail_forwarders SET local_part = id::text, destinations = '{deleted}'
+        UPDATE mail.mail_forwarders SET local_part = id::text, destinations = '{deleted}',
+            automatic = false
         WHERE id = ANY (ARRAY(
             SELECT f.id FROM mail.mail_forwarders f
             WHERE f.status = 'deleted' AND f.local_part <> f.id::text

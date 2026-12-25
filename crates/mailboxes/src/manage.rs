@@ -581,8 +581,11 @@ impl Mailboxes {
         let mut names = spec.aliases.clone();
         names.push(spec.address.local_part.clone());
         let taken = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM mail.addresses
-                              WHERE domain_id = $1 AND local_part = ANY($2)) AS "taken!""#,
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM mail.addresses a
+                   LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+                   WHERE a.domain_id = $1 AND a.local_part = ANY($2)
+                     AND f.automatic IS NOT TRUE) AS "taken!""#,
             place.domain,
             &names
         )

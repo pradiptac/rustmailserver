@@ -5,11 +5,12 @@ ALTER TABLE customer.customers
     -- forward. Mail still arrives, and people can sign in. Only the platform ends it.
     ADD COLUMN sending_blocked_at timestamptz;
 
--- Whether the forwarding addresses of a customer pass mail on.
+-- Whether a forwarding address of a customer passes mail on. The automatic postmaster@ and
+-- abuse@ lead to a mailbox of the same domain, so nothing leaves through them.
 CREATE FUNCTION mail.customer_forwards(
-    status text, reason text, sending_blocked_at timestamptz
+    status text, reason text, sending_blocked_at timestamptz, automatic boolean
 ) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE
-RETURN sending_blocked_at IS NULL
+RETURN (sending_blocked_at IS NULL OR automatic)
     AND mail.mailbox_access(NULL, false, status, reason, false, true) <> 'refused';
 
 CREATE OR REPLACE VIEW mail.mailbox_details WITH (security_invoker = true) AS

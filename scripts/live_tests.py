@@ -194,6 +194,8 @@ def clean(customer):
         call("POST", f"/customers/{customer}/restore")
     for kind, query in (("mailboxes", "?permanent=true"), ("forwarders", "")):
         for item in call("GET", f"/{kind}?customer={customer}&limit=200"):
+            if item.get("automatic"):
+                continue  # goes with the last mailbox
             call("DELETE", f"/{kind}/{item['id']}{query}", status=202 if query else 204)
     left = f"SELECT count(*) FROM mail.addresses WHERE customer_id = '{customer}'"
     until("removed addresses", lambda: sql(left) == "0", 90)

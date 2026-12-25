@@ -67,6 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: scripts/build-images.sh monitoring
       - run: scripts/test-alerts.sh
+      - run: sudo scripts/test-doctor.sh
 
   frontend:
     runs-on: ubuntu-24.04

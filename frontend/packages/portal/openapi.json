@@ -13286,7 +13286,7 @@
                 "items": {
                   "$ref": "#/components/schemas/MailServer"
                 },
-                "description": "Whether each of them is allowed says `allowed` of the mailbox. The host is\nthe permanent name of the domain if there is one, else its mail server."
+                "description": "Whether each of them is allowed says `allowed` of the mailbox. Of several with\nthe same protocol the first is the better one. The host is\nthe permanent name of the domain if there is one, else its mail server."
               },
               "username": {
                 "type": "string",
@@ -13545,9 +13545,17 @@
               {
                 "type": "object",
                 "required": [
-                  "records"
+                  "records",
+                  "recommended"
                 ],
                 "properties": {
+                  "recommended": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/RecommendedRecord"
+                    },
+                    "description": "Records that help mail programs to find their servers. Nothing depends on them."
+                  },
                   "records": {
                     "type": "array",
                     "items": {
@@ -13681,6 +13689,7 @@
               "domain",
               "address",
               "destinations",
+              "automatic",
               "status",
               "pending",
               "moving",
@@ -13689,6 +13698,10 @@
             "properties": {
               "address": {
                 "type": "string"
+              },
+              "automatic": {
+                "type": "boolean",
+                "description": "`postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain\nuntil the destinations are changed, and cannot be deleted."
               },
               "created_at": {
                 "type": "string",
@@ -17185,7 +17198,7 @@
             "items": {
               "$ref": "#/components/schemas/MailServer"
             },
-            "description": "Whether each of them is allowed says `allowed` of the mailbox. The host is\nthe permanent name of the domain if there is one, else its mail server."
+            "description": "Whether each of them is allowed says `allowed` of the mailbox. Of several with\nthe same protocol the first is the better one. The host is\nthe permanent name of the domain if there is one, else its mail server."
           },
           "username": {
             "type": "string",
@@ -18130,9 +18143,17 @@
           {
             "type": "object",
             "required": [
-              "records"
+              "records",
+              "recommended"
             ],
             "properties": {
+              "recommended": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecommendedRecord"
+                },
+                "description": "Records that help mail programs to find their servers. Nothing depends on them."
+              },
               "records": {
                 "type": "array",
                 "items": {
@@ -18513,6 +18534,7 @@
           "domain",
           "address",
           "destinations",
+          "automatic",
           "status",
           "pending",
           "moving",
@@ -18521,6 +18543,10 @@
         "properties": {
           "address": {
             "type": "string"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "`postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain\nuntil the destinations are changed, and cannot be deleted."
           },
           "created_at": {
             "type": "string",
@@ -19893,6 +19919,7 @@
                 "domain",
                 "address",
                 "destinations",
+                "automatic",
                 "status",
                 "pending",
                 "moving",
@@ -19901,6 +19928,10 @@
               "properties": {
                 "address": {
                   "type": "string"
+                },
+                "automatic": {
+                  "type": "boolean",
+                  "description": "`postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain\nuntil the destinations are changed, and cannot be deleted."
                 },
                 "created_at": {
                   "type": "string",
@@ -21789,6 +21820,13 @@
           }
         }
       },
+      "MailEncryption": {
+        "type": "string",
+        "enum": [
+          "tls",
+          "starttls"
+        ]
+      },
       "MailMove": {
         "type": "object",
         "required": [
@@ -22691,13 +22729,17 @@
       },
       "MailServer": {
         "type": "object",
-        "description": "One entry in the settings of a mail program. Always with TLS from the first\nbyte (\"SSL/TLS\", not \"STARTTLS\").",
+        "description": "One entry in the settings of a mail program.",
         "required": [
           "protocol",
           "host",
-          "port"
+          "port",
+          "encryption"
         ],
         "properties": {
+          "encryption": {
+            "$ref": "#/components/schemas/MailEncryption"
+          },
           "host": {
             "type": "string"
           },
@@ -24035,6 +24077,52 @@
           }
         }
       },
+      "RecommendedRecord": {
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "value",
+          "found"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is published instead."
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordState",
+                "description": "Absent until this value was checked."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/RecordType"
+          },
+          "value": {
+            "type": "string",
+            "description": "Priority, weight, port and server."
+          }
+        }
+      },
       "RecordPurpose": {
         "type": "string",
         "description": "Why a customer has to publish a record.",
@@ -24060,7 +24148,8 @@
         "type": "string",
         "enum": [
           "TXT",
-          "MX"
+          "MX",
+          "SRV"
         ]
       },
       "RecoveryCodes": {

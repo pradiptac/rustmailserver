@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders\n                     SET destinations = ARRAY[$2::text], revision = revision + 1, next_run_at = now()\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c6f44fda3202cea50b5885c02eb530b3391086bfd20d3f37e0393a50aed0420"
+}

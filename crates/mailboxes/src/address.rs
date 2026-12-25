@@ -5,7 +5,7 @@ use resellermail_rbac::ScopedTx;
 use resellermail_tenants::refuse_while_moving;
 use uuid::Uuid;
 
-use crate::{MailboxError, invalid};
+use crate::{MailboxError, contacts::give_way, invalid};
 
 /// An address in the form of the database: lower case, domain in punycode.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -196,7 +196,7 @@ pub(crate) enum Owner {
 }
 
 /// `false` if one of the names is taken; the transaction must then not be
-/// committed.
+/// committed. An automatic `postmaster@` or `abuse@` gives way.
 pub(crate) async fn reserve(
     tx: &mut ScopedTx,
     place: Place,
@@ -208,6 +208,7 @@ pub(crate) async fn reserve(
         Owner::Alias(id) => (Some(id), None, true),
         Owner::Forwarder(id) => (None, Some(id), false),
     };
+    give_way(tx, place, names).await?;
     let added = sqlx::query!(
         "INSERT INTO mail.addresses
              (domain_id, customer_id, local_part, mailbox_id, forwarder_id, alias)

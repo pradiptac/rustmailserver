@@ -1960,3 +1960,160 @@ async fn a_reset_removes_two_step_only_when_asked() {
     w.provision().await;
     assert!(two_step());
 }
+
+// postmaster@ and abuse@ --------------------------------------------------------
+
+/// As in the running worker: the addresses first, then their way to the server.
+async fn contacts(w: &World) -> [Option<Vec<String>>; 2] {
+    while resellermail_mailboxes::provide_contacts(w.auth.db())
+        .await
+        .unwrap()
+    {}
+    w.provision_later().await;
+    w.provision_later().await;
+    ["postmaster@example.com", "abuse@example.com"].map(|address| w.engine.forwards(address))
+}
+
+async fn forwarder_named(w: &World, token: &str, address: &str) -> Option<Value> {
+    let path = format!("/forwarders?search={address}");
+    let reply = call(w, token, "GET", &path, Value::Null).await.expect(200);
+    reply.data().as_array().unwrap().first().cloned()
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn strangers_reach_somebody_in_every_domain() {
+    let (w, _, token, domain) = ready().await;
+    let to = |address: &str| Some(vec![address.to_owned()]);
+    let (postmaster, abuse) = ("postmaster@example.com", "abuse@example.com");
+    assert_eq!(contacts(&w).await, [None, None], "nobody could read them");
+
+    let anna = id_of(create(&w, &token, ANNA).await.expect(202).data());
+    assert_eq!(contacts(&w).await, [to(ANNA), to(ANNA)]);
+    let shown = forwarder_named(&w, &token, postmaster).await.unwrap();
+    assert_eq!(
+        (
+            &shown["automatic"],
+            &shown["destinations"],
+            &shown["pending"]
+        ),
+        (&json!(true), &json!([ANNA]), &json!(false))
+    );
+    // Nothing more to do, and no surprise in what the subscription counts.
+    let again = resellermail_mailboxes::provide_contacts(w.auth.db()).await;
+    assert!(!again.unwrap());
+    let summary = call(&w, &token, "GET", "/summary", Value::Null).await;
+    assert_eq!(summary.expect(200).data()["usage"]["forwarders"], 0);
+
+    // Another destination makes the address the customer's own.
+    let own = forwarder_named(&w, &token, abuse).await.unwrap();
+    let path = format!("/forwarders/{}", id_of(&own));
+    let elsewhere = json!({"destinations": ["it@example.org"]});
+    let changed = call(&w, &token, "PATCH", &path, elsewhere).await;
+    assert_eq!(changed.expect(200).data()["automatic"], false);
+    assert_eq!(contacts(&w).await, [to(ANNA), to("it@example.org")]);
+    // It can be given back, and the automatic one cannot be deleted.
+    let automatic = format!("/forwarders/{}", id_of(&shown));
+    call(&w, &token, "DELETE", &automatic, Value::Null)
+        .await
+        .expect(409);
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(204);
+    w.provision().await;
+    assert_eq!(contacts(&w).await, [to(ANNA), to(ANNA)]);
+
+    // The mailbox behind it is deleted, restored, or closed for abuse.
+    let ben = id_of(
+        create(&w, &token, "ben@example.com")
+            .await
+            .expect(202)
+            .data(),
+    );
+    remove(&w, &token, &anna, "").await.expect(202);
+    assert_eq!(
+        contacts(&w).await,
+        [to("ben@example.com"), to("ben@example.com")]
+    );
+    mailbox(&w, &token, &anna, "restore", Value::Null)
+        .await
+        .expect(200);
+    assert_eq!(contacts(&w).await, [to(ANNA), to(ANNA)]);
+    mailbox(&w, &token, &anna, "suspend", because("abuse"))
+        .await
+        .expect(200);
+    assert_eq!(
+        contacts(&w).await,
+        [to("ben@example.com"), to("ben@example.com")]
+    );
+    mailbox(&w, &token, &anna, "restore", Value::Null)
+        .await
+        .expect(200);
+
+    // What the customer makes of the names wins, also when the subscription allows no
+    // further forwarding address.
+    w.sql(
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, next_run_at)
+         SELECT gen_random_uuid(), customer_id, id, 'f' || n, '{x@example.org}', now() + interval '1 day'
+         FROM mail.domains, generate_series(1, 20) n",
+    )
+    .await;
+    forward(&w, &token, "team@example.com", &[ANNA])
+        .await
+        .expect(409);
+    let mine = forward(&w, &token, abuse, &["it@example.org"]).await;
+    assert_eq!(mine.expect(202).data()["automatic"], false);
+    w.sql("DELETE FROM mail.mail_forwarders WHERE local_part ~ '^f[0-9]+$'")
+        .await;
+    let csv = json!({"csv": format!("address\n{postmaster}\n")});
+    for how in ["one", "import"] {
+        let post = if how == "one" {
+            id_of(create(&w, &token, postmaster).await.expect(202).data())
+        } else {
+            let made = call(&w, &token, "POST", "/mailboxes/import", csv.clone()).await;
+            id_of(&made.expect(202).data()["mailboxes"][0])
+        };
+        assert_eq!(contacts(&w).await, [None, to("it@example.org")]);
+        assert!(w.engine.account(postmaster).is_some());
+        remove(&w, &token, &post, "?permanent=true")
+            .await
+            .expect(202);
+        // The name is free once the mail server has destroyed the mailbox.
+        contacts(&w).await;
+        assert_eq!(contacts(&w).await, [to(ANNA), to("it@example.org")]);
+    }
+    let path = format!("/mailboxes/{anna}/aliases");
+    for (aliases, wanted) in [(json!(["postmaster"]), None), (json!([]), to(ANNA))] {
+        let body = json!({"aliases": aliases});
+        call(&w, &token, "PUT", &path, body).await.expect(200);
+        assert_eq!(contacts(&w).await, [wanted, to("it@example.org")]);
+    }
+
+    // During a move nothing changes on either server.
+    w.sql("UPDATE mail.domains SET moving_since = now()").await;
+    let while_moving = resellermail_mailboxes::provide_contacts(w.auth.db()).await;
+    assert!(!while_moving.unwrap());
+    w.sql("UPDATE mail.domains SET moving_since = NULL").await;
+
+    // The domain can go with them. A mailbox that waits for its end still holds it.
+    for id in [&anna, &ben] {
+        remove(&w, &token, id, "?permanent=true").await.expect(202);
+    }
+    let mine = forwarder_named(&w, &token, abuse).await.unwrap();
+    let path = format!("/forwarders/{}", id_of(&mine));
+    call(&w, &token, "DELETE", &path, Value::Null)
+        .await
+        .expect(204);
+    w.provision().await;
+    let domain = format!("/domains/{domain}");
+    assert!(forwarder_named(&w, &token, postmaster).await.is_some());
+    call(&w, &token, "DELETE", &domain, Value::Null)
+        .await
+        .expect(204);
+    w.provision().await;
+    w.sql("UPDATE mail.domains SET next_run_at = now()").await;
+    w.provision().await;
+    let left = "SELECT count(*) FROM mail.mail_forwarders WHERE status <> 'deleted' AND id <> $1";
+    assert_eq!(w.count(left, Uuid::nil()).await, 0);
+    assert!(audit_text(&w).await.contains(postmaster));
+}

@@ -8,6 +8,14 @@ dns         development only: asks the DNS server with the given address, and
             delivers to the domains it knows as in reality
 limits      limits how many recipients a sender reaches, and how much forwarded mail
             leaves for one domain: STALWART_FORWARDED_PER_HOUR (1000)
+sending     refuses a sender in a message that is not the mailbox itself or one of its
+            aliases, answers mail to closed mailboxes with an error at once, and
+            opens port 587 beside 465
+own-domain  gives the signing keys of the platform's own domain names that no other
+            server uses. With an address, mail for postmaster@ and abuse@ there,
+            and for "postmaster" without a domain, goes to it
+own-keys    prints the DNS records of these keys, as NAME=VALUE. Needs only the
+            provisioning key, in STALWART_KEY
 events      reports sign-ins and sent mail to the address given, that of
             /hooks/mail-events/<name of the server> of the monitoring worker.
             Reads the secret of these reports from STALWART_EVENT_SECRET
@@ -47,6 +55,7 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -115,8 +124,12 @@ BANS = {
 
 
 def call(method, arguments):
-    """One JMAP method call as the recovery administrator."""
-    user = f"recovery:{os.environ['STALWART_RECOVERY_PASSWORD']}".encode()
+    """One JMAP method call as the recovery administrator, or with STALWART_KEY."""
+    if key := os.environ.get("STALWART_KEY"):
+        access = f"Bearer {key}"
+    else:
+        user = f"recovery:{os.environ['STALWART_RECOVERY_PASSWORD']}".encode()
+        access = "Basic " + base64.b64encode(user).decode()
     url = os.environ["STALWART_URL"].rstrip("/") + "/jmap/"
     body = json.dumps(
         {
@@ -126,7 +139,7 @@ def call(method, arguments):
     )
     headers = {
         "Content-Type": "application/json",
-        "Authorization": "Basic " + base64.b64encode(user).decode(),
+        "Authorization": access,
     }
     if container := os.environ.get("STALWART_CONTAINER"):
         answer = ask_inside(container, url, headers, body)
@@ -281,6 +294,143 @@ def limits():
     print("sending is limited")
 
 
+# Runs for mail of people who are signed in, also from the webmail. Mail programs show
+# this sender, and providers check it, while the server itself looks only at the one of
+# the envelope. The temporary refusal comes first, because an error at run time ends the
+# script and what was decided until then counts. A lookup that failed gives no number.
+#
+# The exception is the server itself: it reminds people of appointments, from an address
+# that nobody has, and only the owner of the calendar gets it.
+SENDER_RULE = """require ["variables", "envelope", "reject", "vnd.stalwart.expressions"];
+reject "451 4.3.0 The sender could not be checked. Please try again in a few minutes.";
+let "me" "account_id(env.authenticated_as)";
+let "from" "account_id(header.from.addr)";
+let "other" "count(header.sender[*].addr[*])";
+let "sender" "me";
+if eval "other > 0" {
+    let "sender" "account_id(header.sender.addr)";
+}
+if eval "is_number(me) && is_number(from) && is_number(sender) && me >= 0" {
+    if eval "count(header.from[*].addr[*]) == 1 && from == me && other <= 1 && sender == me" {
+        keep;
+    } elsif eval "other == 0 && count(header.from[*].addr[*]) == 1 && count(envelope.to) == 1 && account_id(envelope.to) == me && header.from.addr == 'calendar-notification@' + email_part(env.authenticated_as, 'domain')" {
+        keep;
+    } else {
+        reject "550 5.7.1 The sender must be the address of your mailbox or one of its aliases. Please correct it in your mail program.";
+    }
+}
+"""
+# Without this the server accepts such a message and returns it later, to an address that
+# is often forged. If the rule fails, that happens again.
+RECIPIENT_RULE = """require ["envelope", "reject", "vnd.stalwart.expressions"];
+if eval "account_id(envelope.to) >= 0 && !has_permission(account_id(envelope.to), 'emailReceive')" {
+    reject "550 5.2.1 This mailbox does not accept mail.";
+}
+"""
+
+
+def sending():
+    for name, description, contents in (
+        ("resellermail-sender", "ResellerMail: whose name may be used", SENDER_RULE),
+        ("resellermail-recipient", "ResellerMail: closed mailboxes", RECIPIENT_RULE),
+    ):
+        script = {"description": description, "isActive": True, "contents": contents}
+        provide("SieveSystemScript", name, script)
+    signed_in = "!is_empty(authenticated_as)"
+    # Big providers refuse mail without a date or number, and some printers send it.
+    missing = {"match": {"0": {"if": f"local_port == 25 || {signed_in}", "then": "true"}}, "else": "false"}
+    data = {
+        "script": {
+            "match": {"0": {"if": signed_in, "then": "'resellermail-sender'"}},
+            "else": "false",
+        },
+        "addDateHeader": missing,
+        "addMessageIdHeader": missing,
+    }
+    call("x:MtaStageData/set", {"update": {"singleton": data}})
+    recipient = {"script": {"match": {}, "else": "'resellermail-recipient'"}}
+    call("x:MtaStageRcpt/set", {"update": {"singleton": recipient}})
+    # Filters that people write themselves do not pass the rule for the sender.
+    # The first four are Stalwart's own.
+    headers = ("Original-Subject", "Original-From", "Received", "Auto-Submitted", "From", "Sender")
+    filters = {
+        "protectedHeaders": dict.fromkeys(headers, True),
+        # These write a new message with any sender, and no header protects them. What is
+        # left is `vacation :from`: only to somebody who wrote first, and without a
+        # signature. The absence messages of the server need `vacation`.
+        "disableCapabilities": {"replace": True, "enclose": True, "enotify": True},
+    }
+    call("x:SieveUserInterpreter/set", {"update": {"singleton": filters}})
+    # Beside 465, because many printers and shops know only this one. The server offers no
+    # sign-in before STARTTLS, and none at all on port 25: `saslMechanisms`.
+    listener = {
+        "bind": {"[::]:587": True},
+        "protocol": "smtp",
+        "useTls": True,
+        "implicitTls": False,
+    }
+    provide("NetworkListener", "submission", listener)
+    print("people send only as themselves, also on port 587")
+
+
+def own_keys():
+    """Name and value of the DNS record of each signing key of the own domain."""
+    domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
+    zone = call("x:Domain/get", {"ids": [domain]})["list"][0]["dnsZoneFile"]
+    # A long value is split into several pieces in round brackets.
+    entry = re.compile(r"^(\S+\._domainkey\.\S+?)\.? IN TXT (\(.*?\)|\".*?\")$", re.M | re.S)
+    return {name: "".join(re.findall(r'"(.*?)"', value)) for name, value in entry.findall(zone)}
+
+
+def own_domain(address=""):
+    # Every server has the domain with keys of its own. Stalwart puts only the date into
+    # their names, so two servers made on one day would need two values for one record.
+    template = f"{NODE}-{{algorithm}}-{{date-%Y%m%d}}"
+    domain = call("x:Domain/query", {"filter": {"name": DOMAIN}})["ids"][0]
+    if any(not name.startswith(f"{NODE}-") for name in own_keys()) or not own_keys():
+        keys = call("x:DkimSignature/get", {"ids": None})["list"]
+        old = [key["id"] for key in keys if key["domainId"] == domain]
+        manual, automatic = {"@type": "Manual"}, {"@type": "Automatic", "selectorTemplate": template}
+        call("x:Domain/set", {"update": {domain: {"dkimManagement": manual}}})
+        if old:
+            call("x:DkimSignature/set", {"destroy": old})
+        # This change lets the server make new ones, in a moment.
+        call("x:Domain/set", {"update": {domain: {"dkimManagement": automatic}}})
+        for _ in range(60):
+            if len(own_keys()) >= 2:
+                break
+            time.sleep(0.5)
+        else:
+            sys.exit(f"{DOMAIN} has no signing keys")
+    if address:
+        provide_contacts(domain, address)
+    print("signing keys of the own domain:", " ".join(own_keys()))
+
+
+def provide_contacts(domain, address):
+    """Mail for the people behind the platform. The server takes "postmaster" without a
+    domain as postmaster@ of its own domain."""
+    if address.partition("@")[2] == DOMAIN:
+        sys.exit(f"MAIL_POSTMASTER_TO must be read by a person, and nobody reads {address}")
+    contacts = {
+        "description": "ResellerMail: people behind the platform",
+        "domainId": domain,
+        "recipients": {address: True},
+        "aliases": {"0": {"name": "abuse", "domainId": domain}},
+    }
+    known = call("x:MailingList/get", {"ids": None})["list"]
+    found = [entry["id"] for entry in known if (entry["name"], entry["domainId"]) == ("postmaster", domain)]
+    if found:
+        call("x:MailingList/set", {"update": {found[0]: contacts}})
+    else:
+        call("x:MailingList/set", {"create": {"new": {"name": "postmaster", **contacts}}})
+
+
+def print_own_keys():
+    for name, value in own_keys().items():
+        print(f"{name}={value}")
+
+
 def events(url):
     path = f"/hooks/mail-events/{NODE}"
     if not url.endswith(path):
@@ -307,6 +457,8 @@ def events(url):
 def reports(address=""):
     name, _, domain = address.partition("@")
     if address and domain == DOMAIN:
+        if name in ("postmaster", "abuse"):
+            sys.exit(f"MAIL_REPORTS_TO cannot be {address}: people read that. Take reports@{DOMAIN}")
         # Reports are taken in before they reach it. A small quota, because anything else
         # that is sent there stays.
         account = service_account(name, "Reports of other providers", role="User")
@@ -736,6 +888,9 @@ if __name__ == "__main__":
         "relay": (relay, 1),
         "dns": (dns, 1),
         "limits": (limits, 0),
+        "sending": (sending, 0),
+        "own-domain": (own_domain, None),
+        "own-keys": (print_own_keys, 0),
         "events": (events, 1),
         "reports": (reports, None),
         "bans": (bans, None),

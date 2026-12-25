@@ -52,6 +52,8 @@ add AUTH_ENCRYPTION_KEYS encryption_key dev1
 add EMAILS_ENCRYPTION_KEYS encryption_key emails1
 add WEBMAIL_SESSION_SECRET secret
 add MAIL_REPORTS_TO echo reports@platform.test
+# Somebody outside: here Mailpit.
+add MAIL_POSTMASTER_TO echo operator@outside.test
 add STALWART_HOSTNAME echo mail.localhost
 add COMPOSE_FILE echo infrastructure/compose/base.yml:infrastructure/compose/dev.yml
 IMAGE_TAG="$(setting IMAGE_TAG dev)" DOCKER_SUBNET="$(setting DOCKER_SUBNET 10.213)"
@@ -180,7 +182,7 @@ scripts/split-mail-databases.sh "${nodes[@]}"
 # All keys are issued together. An environment from before a key existed, or with
 # an older setup of the mail node, gets a new set; its mail data is not touched.
 # Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=9
+mail_setup=10
 incomplete=()
 curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
 authority() {

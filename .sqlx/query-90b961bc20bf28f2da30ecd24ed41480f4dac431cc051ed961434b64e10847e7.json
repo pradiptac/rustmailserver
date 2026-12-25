@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH customers AS MATERIALIZED (\n                SELECT c.id FROM customer.customers c\n                WHERE ($1 OR c.id = $3\n                       OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                            WHERE ancestor_id = $2))\n                  AND ($9::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))\n            )\n            SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n                   AS customer_sending_blocked_at,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n            WHERE f.status <> 'deleted' AND (($1 AND $9::uuid IS NULL) OR f.customer_id IN (SELECT id FROM customers))\n              AND ($4::uuid IS NULL OR f.customer_id = $4)\n              AND ($5::uuid IS NULL OR f.domain_id = $5)\n              AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)\n              AND ($7::uuid IS NULL OR f.id < $7)\n            ORDER BY f.id DESC LIMIT $8\n            ",
+  "query": "\n            WITH customers AS MATERIALIZED (\n                SELECT c.id FROM customer.customers c\n                WHERE ($1 OR c.id = $3\n                       OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                            WHERE ancestor_id = $2))\n                  AND ($9::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $9))\n            )\n            SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.automatic AS \"automatic!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n                   AS customer_sending_blocked_at,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n            WHERE f.status <> 'deleted' AND (($1 AND $9::uuid IS NULL) OR f.customer_id IN (SELECT id FROM customers))\n              AND ($4::uuid IS NULL OR f.customer_id = $4)\n              AND ($5::uuid IS NULL OR f.domain_id = $5)\n              AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)\n              AND ($7::uuid IS NULL OR f.id < $7)\n            ORDER BY f.id DESC LIMIT $8\n            ",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,17 @@
       },
       {
         "ordinal": 5,
+        "name": "automatic!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "status!",
         "type_info": "Text",
         "origin": {
@@ -65,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "server_work!",
         "type_info": "Bool",
         "origin": {
@@ -76,13 +87,13 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
@@ -93,7 +104,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -104,13 +115,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "customer_sending_blocked_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -137,6 +148,7 @@
       false,
       false,
       false,
+      false,
       null,
       false,
       true,
@@ -144,5 +156,5 @@
       null
     ]
   },
-  "hash": "78224318a7b03b6b741bbb8e66ad7a2fcf86f216121c24ed49c3cdc4e075c180"
+  "hash": "90b961bc20bf28f2da30ecd24ed41480f4dac431cc051ed961434b64e10847e7"
 }

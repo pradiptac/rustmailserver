@@ -241,6 +241,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   );
 }
 
+const ENCRYPTION = { tls: "SSL/TLS", starttls: "STARTTLS" } as const;
 const PROTOCOLS = {
   imap: { name: "Incoming mail (IMAP)", use: "imap" },
   pop3: { name: "Incoming mail (POP3)", use: "pop3" },
@@ -255,6 +256,7 @@ function Connection({ box }: { box: Mailbox }) {
       <Loaded from={settings}>
         {({ username, servers, webmail_url }) => {
           const usable = servers.filter(({ protocol }) => box.allowed[PROTOCOLS[protocol].use]);
+          const ways = (["imap", "pop3", "smtp"] as const).map((protocol) => usable.filter((server) => server.protocol === protocol));
           return (
             <div className="space-y-5">
               <p>
@@ -269,11 +271,18 @@ function Connection({ box }: { box: Mailbox }) {
                 <>
                   <CopyValue label="User name" value={username} hint="The password is that of the mailbox, or an app password." />
                   <div className="grid gap-5 md:grid-cols-2">
-                    {usable.map(({ protocol, host, port }) => (
-                      <div key={protocol}>
-                        <CopyValue label={PROTOCOLS[protocol].name} value={host} hint={`Port ${port}, encryption SSL/TLS`} />
-                      </div>
-                    ))}
+                    {ways.map(
+                      ([first, ...others]) =>
+                        first && (
+                          <div key={first.protocol}>
+                            <CopyValue
+                              label={PROTOCOLS[first.protocol].name}
+                              value={first.host}
+                              hint={[first, ...others].map(({ port, encryption }) => `Port ${port}, encryption ${ENCRYPTION[encryption]}`).join(". Or: ")}
+                            />
+                          </div>
+                        ),
+                    )}
                   </div>
                 </>
               )}

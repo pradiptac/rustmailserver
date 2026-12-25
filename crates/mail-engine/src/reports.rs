@@ -114,7 +114,7 @@ struct DmarcRecord {
 
 /// Strangers write these texts. PostgreSQL refuses a NUL, and one such report would keep all
 /// others waiting for ever.
-fn is_text(text: &String) -> bool {
+fn is_text(text: &str) -> bool {
     !text.is_empty() && !text.contains(char::is_control)
 }
 
@@ -128,11 +128,11 @@ impl From<Complaint> for ReportAbout {
             sender: report
                 .original_mail_from
                 .map(|sender| sender.trim_matches(['<', '>', ' ']).to_owned())
-                .filter(is_text),
+                .filter(|sender| is_text(sender)),
             domains: report
                 .reported_domains
                 .into_keys()
-                .filter(is_text)
+                .filter(|text| is_text(text))
                 .collect(),
             source: report.source_ip,
         }

@@ -212,7 +212,22 @@ async fn deleted_addresses_payers_and_cases_are_forgotten() {
              deleted_at = now() - interval '13 months';",
     )
     .await;
-    assert_eq!(forget_old(&db).await.unwrap(), 1, "the payer");
+    sqlx::query(
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations,
+             automatic, status, deleted_at)
+         SELECT uuidv7(), customer_id, id, 'abuse', '{anna@example.com}', true, 'deleted',
+                now() - interval '13 months'
+         FROM mail.domains WHERE customer_id = $1",
+    )
+    .bind(customer)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(
+        forget_old(&db).await.unwrap(),
+        2,
+        "the payer and the address"
+    );
     let known = "SELECT count(*) FROM billing.payment_webhooks WHERE body <> '{}'";
     assert_eq!(count(&w, known).await, 2);
     // The address is needed while somebody works on the case.

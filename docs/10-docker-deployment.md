@@ -46,7 +46,7 @@ They find each other as in the internet, through MX records. A small DNS server 
 |---|---|---|
 | Name in settings and database | `node01` | `node02` |
 | Public name in DNS | `mail.platform.test` | `node02.platform.test` |
-| SMTP and IMAP on `127.0.0.1` | 10465, 10993 | 10466, 10994 |
+| SMTP, SMTP with STARTTLS and IMAP on `127.0.0.1` | 10465, 10587, 10993 | 10466, 10588, 10994 |
 
 - `python3 scripts/test-nodes.py` lets both write to each other, passes on the mail of a moved domain, and shows that they do not ban each other.
 - The zone for permanent names is `mailzone.test`, in `MAIL_NAMES_ZONE`.
@@ -218,7 +218,26 @@ Bulwark handles mail from strangers in the browser, so install security releases
 
 **`.env.move`** holds two keys for each server that open every mailbox, for the move worker only: `RM__MOVE_NODES__<NAME>__BASE_URL`, `..._API_KEY` and `..._PROVISIONING_KEY`. They work from the networks in `MAIL_MOVE_FROM` only. Give the file to no other process and start the move worker only for a move.
 
+`MAIL_POSTMASTER_TO` in `.env` is the person who reads `postmaster@` and `abuse@` of the [own domain](08-stalwart-integration.md#our-own-domain), at an address elsewhere.
+
 What the script changes on the servers that exist: [08](08-stalwart-integration.md#several-mail-servers).
+
+## Is the server ready
+
+`scripts/doctor.sh` looks at everything that a new or changed server can have wrong, and changes nothing. Each line is `ok`, `WRONG` with the repair, or `LOOK` where a person has to look. The exit code is 1 if something is `WRONG`.
+
+```bash
+scripts/own-dns.sh                 # DNS records of our own domain and servers
+sudo scripts/doctor.sh             # on the server
+sudo scripts/doctor.sh mail alarms # only some groups
+./doctor.sh --outside mail.example.com example.com  # on any other machine
+```
+
+- **Run it from both sides.** Only another machine sees which ports are really open, and whether mail gets in. Copy the one file there; it needs `openssl`, and `python3` or `dig`.
+- **On the server:** names, DNS of the own domain, mail servers, certificates, blocklists, disk, memory, clock, rights of secret files, containers, backups with their test restore, alarms and firewall.
+- **Blocklists** do not answer big public resolvers. `DOCTOR_DNS=<address>` names your own.
+- **From outside, records are compared only roughly:** the script does not know the signing keys there.
+- `scripts/test-doctor.sh` tests each check, once right and once broken, without starting the system.
 
 ## Production (Phase 10)
 
@@ -231,7 +250,7 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - **Rules of Traefik:** `admin`, `reseller`, `my` and the brands go in a file that is part of the deployment; the webmail's file comes from the usage worker, in the same directory. The names `<name>-mail` are listed one by one there, and Traefik prefers the longer rule: give the wildcard rule for brands a low `priority`. Hosts without a rule get `404`.
 - **Certificates:** `*.example.com` covers `acme.example.com` and `acme-mail.example.com`, because `-mail` is no further level. It needs the DNS challenge, so Traefik holds a DNS token for this zone only. Give it as the default certificate of the entry point; the worker's rules only switch TLS on, on the entry point `websecure`.
 - **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
-- Traefik serves HTTP only. Ports 25, 465, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
+- Traefik serves HTTP only. Ports 25, 465, 587, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
 - Each mail server has a name of letters and digits, which is part of its settings: `RM__MAIL_NODES__NODE01__BASE_URL`, `..._API_KEY`. The name never changes.
 - `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: without permanent names, customers copy it into their mail programs. It must be the name in the server's certificate.
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).

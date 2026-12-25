@@ -36,6 +36,9 @@ pub struct Forwarder {
     pub domain: Uuid,
     pub address: String,
     pub destinations: Vec<String>,
+    /// `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
+    /// until the destinations are changed, and cannot be deleted.
+    pub automatic: bool,
     pub status: ForwarderStatus,
     /// The mail server does not have the latest change yet.
     pub pending: bool,
@@ -75,6 +78,7 @@ struct Row {
     domain_id: Uuid,
     address: String,
     destinations: Vec<String>,
+    automatic: bool,
     status: String,
     server_work: bool,
     moving: bool,
@@ -92,6 +96,7 @@ impl Row {
             domain: self.domain_id,
             address: self.address,
             destinations: self.destinations,
+            automatic: self.automatic,
             status: match self.status.as_str() {
                 "active" => ForwarderStatus::Active,
                 "deleting" => ForwarderStatus::Deleting,
@@ -114,6 +119,7 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
         Row,
         r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.automatic AS "automatic!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
@@ -214,7 +220,8 @@ async fn check_chain(
                coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS "onward!",
                coalesce(bool_or(EXISTS (
                    SELECT FROM unnest(f.destinations) destination
-                   WHERE regexp_replace(destination, '\+[^@]*@', '@') = $2)), false) AS "from_other!"
+                   WHERE regexp_replace(destination, '\+[^@]*@', '@') = $2)
+                   AND NOT f.automatic), false) AS "from_other!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
            WHERE f.customer_id = $1 AND f.status = 'active'"#,
         customer,
@@ -267,6 +274,7 @@ impl Mailboxes {
             )
             SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
+               f.automatic AS "automatic!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
@@ -346,7 +354,7 @@ impl Mailboxes {
         }
         Limits::of(&mut tx, place.customer)
             .await?
-            .forwarder(&mut tx, place.domain)
+            .forwarder(&mut tx, place.domain, &address.local_part)
             .await?;
         check_chain(&mut tx, place.customer, &address.to_string(), &destinations).await?;
         let id = Uuid::now_v7();
@@ -403,7 +411,7 @@ impl Mailboxes {
         check_chain(&mut tx, before.customer, "", &destinations).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
-             SET destinations = $2, revision = revision + 1, next_run_at = now()
+             SET destinations = $2, automatic = false, revision = revision + 1, next_run_at = now()
              WHERE id = $1",
             id,
             &destinations
@@ -429,7 +437,8 @@ impl Mailboxes {
         Ok(after)
     }
 
-    /// The address is free again once the mail server has removed it.
+    /// The address is free again once the mail server has removed it. `postmaster@` and
+    /// `abuse@` then come back as automatic ones.
     pub async fn delete_forwarder(
         &self,
         actor: &Identity,
@@ -442,6 +451,12 @@ impl Mailboxes {
             return Ok(());
         }
         refuse_while_moving(tx.conn(), before.domain).await?;
+        if before.automatic {
+            return Err(MailboxError::Conflict(
+                "Every domain with a mailbox has this address, because others report problems \
+                 there. Choose another destination instead.",
+            ));
+        }
         sqlx::query!(
             "UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()
              WHERE id = $1",

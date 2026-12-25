@@ -9,6 +9,7 @@
 mod address;
 mod aliases;
 mod app_passwords;
+mod contacts;
 mod forwarders;
 mod import;
 mod limits;
@@ -19,6 +20,7 @@ mod work;
 
 pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
+pub use contacts::provide_contacts;
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use lost_passwords::tell_lost_passwords;

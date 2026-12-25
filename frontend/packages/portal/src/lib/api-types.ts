@@ -3020,7 +3020,8 @@ export interface components {
         ApiResponse_Connection: {
             data: {
                 /**
-                 * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+                 * @description Whether each of them is allowed says `allowed` of the mailbox. Of several with
+                 *     the same protocol the first is the better one. The host is
                  *     the permanent name of the domain if there is one, else its mail server.
                  */
                 servers: components["schemas"]["MailServer"][];
@@ -3097,6 +3098,8 @@ export interface components {
         /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_DomainDetail: {
             data: components["schemas"]["Domain"] & {
+                /** @description Records that help mail programs to find their servers. Nothing depends on them. */
+                recommended: components["schemas"]["RecommendedRecord"][];
                 /**
                  * @description What the owner has to publish: first the proof of ownership, then the
                  *     records for mail.
@@ -3151,6 +3154,11 @@ export interface components {
             /** @description An address without a mailbox. Mail to it goes to all destinations. */
             data: {
                 address: string;
+                /**
+                 * @description `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
+                 *     until the destinations are changed, and cannot be deleted.
+                 */
+                automatic: boolean;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: uuid */
@@ -4410,7 +4418,8 @@ export interface components {
         };
         Connection: {
             /**
-             * @description Whether each of them is allowed says `allowed` of the mailbox. The host is
+             * @description Whether each of them is allowed says `allowed` of the mailbox. Of several with
+             *     the same protocol the first is the better one. The host is
              *     the permanent name of the domain if there is one, else its mail server.
              */
             servers: components["schemas"]["MailServer"][];
@@ -4803,6 +4812,8 @@ export interface components {
             verified: number;
         };
         DomainDetail: components["schemas"]["Domain"] & {
+            /** @description Records that help mail programs to find their servers. Nothing depends on them. */
+            recommended: components["schemas"]["RecommendedRecord"][];
             /**
              * @description What the owner has to publish: first the proof of ownership, then the
              *     records for mail.
@@ -4933,6 +4944,11 @@ export interface components {
         /** @description An address without a mailbox. Mail to it goes to all destinations. */
         Forwarder: {
             address: string;
+            /**
+             * @description `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
+             *     until the destinations are changed, and cannot be deleted.
+             */
+            automatic: boolean;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -5472,6 +5488,11 @@ export interface components {
         ListResponse_Forwarder: {
             data: {
                 address: string;
+                /**
+                 * @description `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
+                 *     until the destinations are changed, and cannot be deleted.
+                 */
+                automatic: boolean;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: uuid */
@@ -6295,6 +6316,8 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending: boolean;
         };
+        /** @enum {string} */
+        MailEncryption: "tls" | "starttls";
         MailMove: {
             /**
              * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
@@ -6698,11 +6721,9 @@ export interface components {
              */
             total: number;
         };
-        /**
-         * @description One entry in the settings of a mail program. Always with TLS from the first
-         *     byte ("SSL/TLS", not "STARTTLS").
-         */
+        /** @description One entry in the settings of a mail program. */
         MailServer: {
+            encryption: components["schemas"]["MailEncryption"];
             host: string;
             /** Format: int32 */
             port: number;
@@ -7089,6 +7110,17 @@ export interface components {
             /** @description Why this is not possible as long as the customer uses so much. */
             too_much?: string | null;
         };
+        RecommendedRecord: {
+            /** Format: date-time */
+            checked_at?: string | null;
+            /** @description What is published instead. */
+            found: string[];
+            name: string;
+            state?: components["schemas"]["RecordState"] | null;
+            type: components["schemas"]["RecordType"];
+            /** @description Priority, weight, port and server. */
+            value: string;
+        };
         /**
          * @description Why a customer has to publish a record.
          * @enum {string}
@@ -7097,7 +7129,7 @@ export interface components {
         /** @enum {string} */
         RecordState: "missing" | "incorrect" | "propagating" | "verified" | "provider_failure";
         /** @enum {string} */
-        RecordType: "TXT" | "MX";
+        RecordType: "TXT" | "MX" | "SRV";
         RecoveryCodes: {
             /** @description Shown once. Each works one time. */
             recovery_codes: string[];
@@ -8011,6 +8043,7 @@ export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
+export type MailEncryption = components['schemas']['MailEncryption'];
 export type MailMove = components['schemas']['MailMove'];
 export type MailMoveComparison = components['schemas']['MailMoveComparison'];
 export type MailMoveCounts = components['schemas']['MailMoveCounts'];
@@ -8069,6 +8102,7 @@ export type PublicBrand = components['schemas']['PublicBrand'];
 export type QueuedMessage = components['schemas']['QueuedMessage'];
 export type QueuedRecipient = components['schemas']['QueuedRecipient'];
 export type Quote = components['schemas']['Quote'];
+export type RecommendedRecord = components['schemas']['RecommendedRecord'];
 export type RecordPurpose = components['schemas']['RecordPurpose'];
 export type RecordState = components['schemas']['RecordState'];
 export type RecordType = components['schemas']['RecordType'];

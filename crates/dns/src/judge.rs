@@ -70,6 +70,27 @@ pub(crate) fn judge(expected: &ExpectedRecord, answers: &[String]) -> Judgement 
     }
 }
 
+/// One SRV record at the name, for this port and server. Priority and weight only choose
+/// between several.
+pub(crate) fn judge_service(expected: &str, answers: &[String]) -> Judgement {
+    let place = |value: &str| {
+        let mut words = value.split_ascii_whitespace().skip(2);
+        let port: u16 = words.next()?.parse().ok()?;
+        let host = words.next()?.trim_end_matches('.').to_ascii_lowercase();
+        words.next().is_none().then_some((port, host))
+    };
+    let right = |value: &String| place(value).is_some() && place(value) == place(expected);
+    Judgement {
+        verdict: match answers {
+            [] => Verdict::Nothing,
+            all if all.iter().all(right) => Verdict::Right,
+            _ => Verdict::Wrong,
+        },
+        found: text::clean_all(answers.iter().map(String::as_str)),
+        suggestion: None,
+    }
+}
+
 /// Whether a value is an attempt at the expected record. Everything else at the
 /// name belongs to other services.
 pub(crate) fn is_relevant(expected: &ExpectedRecord, value: &str) -> bool {
@@ -419,6 +440,27 @@ mod tests {
                 "{answers:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_service_has_one_place() {
+        let ours = "0 1 993 mail.example.net";
+        let of = |answers: &[&str]| {
+            let answers: Vec<String> = answers.iter().map(|&a| a.into()).collect();
+            judge_service(ours, &answers).verdict
+        };
+        assert_eq!(of(&[]), Verdict::Nothing);
+        assert_eq!(of(&["10 5 993 Mail.Example.net."]), Verdict::Right);
+        for wrong in [
+            "0 1 143 mail.example.net",
+            "0 0 0 .",
+            "0 1 993 other.net",
+            "mail.example.net",
+            "0 1 993",
+        ] {
+            assert_eq!(of(&[wrong]), Verdict::Wrong, "{wrong}");
+        }
+        assert_eq!(of(&[ours, "0 1 993 other.net"]), Verdict::Wrong);
     }
 
     #[test]

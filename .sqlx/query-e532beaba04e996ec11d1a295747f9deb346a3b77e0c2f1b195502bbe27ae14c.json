@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH made AS (\n                         INSERT INTO mail.mail_forwarders\n                             (id, customer_id, domain_id, local_part, destinations, automatic)\n                         VALUES ($1, $2, $3, $4, ARRAY[$5::text], true)\n                         RETURNING id)\n                     INSERT INTO mail.addresses (domain_id, customer_id, local_part, forwarder_id)\n                     SELECT $3, $2, $4, id FROM made",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e532beaba04e996ec11d1a295747f9deb346a3b77e0c2f1b195502bbe27ae14c"
+}

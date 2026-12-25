@@ -56,7 +56,24 @@ impl Scene {
             .await
             .expect(202);
         s.w.provision().await;
+        // The worker makes postmaster@ and abuse@.
+        while resellermail_mailboxes::provide_contacts(&s.db)
+            .await
+            .unwrap()
+        {}
+        s.w.provision().await;
         s.w.deliver().await;
+        sqlx::query(
+            "INSERT INTO mail.program_dns_records (domain_id, customer_id, name, value, state, found)
+             SELECT id, customer_id, '_imaps._tcp.' || name, '0 1 993 x.test', 'incorrect',
+                    ARRAY['mail.zorbax.test']
+             FROM mail.domains WHERE customer_id = $1
+             ON CONFLICT (domain_id, name) DO UPDATE SET found = excluded.found",
+        )
+        .bind(customer)
+        .execute(&s.w.root)
+        .await
+        .unwrap();
         sqlx::query(
             "UPDATE audit.audit_logs SET ip = '203.0.113.77' WHERE actor_user_id IN
                  (SELECT id FROM identity.users WHERE customer_id = $1)",
@@ -306,10 +323,13 @@ async fn data_is_handed_out_without_secrets() {
     assert_eq!(all["customer"][0]["name"], "Quillon Traders");
     assert_eq!(all["users"][0]["display_name"], "zorbax");
     assert_eq!(all["mailboxes"][0]["local_part"], "zorbax");
-    assert_eq!(
-        all["forwarding_addresses"][0]["destinations"][0],
-        "zorbax@elsewhere.test"
-    );
+    let forwarders = all["forwarding_addresses"].as_array().unwrap();
+    assert_eq!(forwarders[0]["destinations"][0], "zorbax@elsewhere.test");
+    assert_eq!(forwarders[0]["automatic"], false);
+    assert_eq!(forwarders.len(), 3, "with postmaster@ and abuse@");
+    assert_eq!(forwarders[1]["automatic"], true);
+    let records = &all["dns_records_for_mail_programs"];
+    assert_eq!(records[0]["found"][0], "mail.zorbax.test");
     for part in [
         "sign_ins",
         "sessions",

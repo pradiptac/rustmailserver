@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n                   AS customer_sending_blocked_at,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3\n               OR f.customer_id IN (\n                   SELECT c.id FROM customer.customers c\n                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                   WHERE h.ancestor_id = $2))",
+  "query": "SELECT f.id AS \"id!\", f.customer_id AS \"customer_id!\", f.domain_id AS \"domain_id!\",\n               f.local_part || '@' || d.name AS \"address!\", f.destinations AS \"destinations!\",\n               f.automatic AS \"automatic!\",\n               f.status AS \"status!\", f.server_work AS \"server_work!\",\n               d.moving_since IS NOT NULL AS \"moving!\",\n               f.created_at AS \"created_at!\", f.last_error,\n               (SELECT c.sending_blocked_at FROM customer.customers c WHERE c.id = f.customer_id)\n                   AS customer_sending_blocked_at,\n               (SELECT c.name FROM customer.customers c WHERE c.id = f.customer_id) AS \"customer_name!\"\n           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id\n           WHERE f.id = $4 AND f.status <> 'deleted' AND ($1 OR f.customer_id = $3\n               OR f.customer_id IN (\n                   SELECT c.id FROM customer.customers c\n                   JOIN reseller.reseller_hierarchy h ON h.descendant_id = c.reseller_id\n                   WHERE h.ancestor_id = $2))",
   "describe": {
     "columns": [
       {
@@ -55,6 +55,17 @@
       },
       {
         "ordinal": 5,
+        "name": "automatic!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "status!",
         "type_info": "Text",
         "origin": {
@@ -65,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "server_work!",
         "type_info": "Bool",
         "origin": {
@@ -76,13 +87,13 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_at!",
         "type_info": "Timestamptz",
         "origin": {
@@ -93,7 +104,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "last_error",
         "type_info": "Text",
         "origin": {
@@ -104,13 +115,13 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "customer_sending_blocked_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -132,6 +143,7 @@
       false,
       false,
       false,
+      false,
       null,
       false,
       true,
@@ -139,5 +151,5 @@
       null
     ]
   },
-  "hash": "6545cdecda6d70d9bd189aebc39f29424516a860615e8d243604d591ba822ff8"
+  "hash": "4578b7bc3d62a67a31429910572bb7885064a0fb856dcb359fe32cc1a9273a0d"
 }

@@ -41,7 +41,8 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
       hint={
         <>
           An address without a mailbox that passes its mail on to others, here or elsewhere. To forward the mail of a mailbox, with a copy
-          that stays, its owner sets that up in <Webmail />.
+          that stays, its owner sets that up in <Webmail />. Mail to postmaster@ and abuse@, where others report problems with your mail,
+          goes to the oldest mailbox of the domain until you choose another destination here.
         </>
       }
       section={section}
@@ -80,9 +81,11 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
                       <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Change ${row.address}`} onClick={() => setOpen({ edit: row })}>
                         <Pencil className="size-4" aria-hidden />
                       </button>
-                      <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Delete ${row.address}`} onClick={() => setOpen({ remove: row })}>
-                        <Trash2 className="size-4" aria-hidden />
-                      </button>
+                      {!row.automatic && (
+                        <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Delete ${row.address}`} onClick={() => setOpen({ remove: row })}>
+                          <Trash2 className="size-4" aria-hidden />
+                        </button>
+                      )}
                     </span>
                   ),
               },
@@ -124,10 +127,14 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
             await list.reload();
           }}
         >
-          <p>
-            Mail to {open.remove.address} is then refused, and senders get an error. Mail that was passed on is not touched. This cannot be
-            undone, but you can create the address again.
-          </p>
+          {/^(postmaster|abuse)@/.test(open.remove.address) ? (
+            <p>Mail to {open.remove.address} then goes to the oldest mailbox of the domain again. Every domain needs this address.</p>
+          ) : (
+            <p>
+              Mail to {open.remove.address} is then refused, and senders get an error. Mail that was passed on is not touched. This cannot be
+              undone, but you can create the address again.
+            </p>
+          )}
         </FormDialog>
       )}
     </Screen>
@@ -155,6 +162,7 @@ function State({ forwarder }: { forwarder: Forwarder }) {
   }
   if (forwarder.last_error) return <Badge tone="warning">{words(forwarder.last_error)}, tried again</Badge>;
   if (forwarder.pending) return <Badge tone="info">Being set up</Badge>;
+  if (forwarder.automatic) return <Badge tone="success">Active, made automatically</Badge>;
   return <Badge tone="success">Active</Badge>;
 }
 

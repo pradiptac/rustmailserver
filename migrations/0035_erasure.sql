@@ -81,7 +81,8 @@ BEGIN
     WHERE id = ANY (ARRAY(SELECT id FROM mail.mailboxes WHERE customer_id = of.id
         AND status = 'deleted' AND local_part <> id::text LIMIT pieces));
     IF FOUND THEN RETURN true; END IF;
-    UPDATE mail.mail_forwarders SET local_part = id::text, destinations = '{deleted}'
+    UPDATE mail.mail_forwarders SET local_part = id::text, destinations = '{deleted}',
+        automatic = false
     WHERE id = ANY (ARRAY(SELECT id FROM mail.mail_forwarders WHERE customer_id = of.id
         AND status = 'deleted' AND local_part <> id::text LIMIT pieces));
     IF FOUND THEN RETURN true; END IF;
@@ -107,6 +108,7 @@ BEGIN
     WHERE id = ANY (people);
     DELETE FROM abuse.sign_in_networks WHERE customer_id = of.id;
     DELETE FROM abuse.dmarc_days WHERE customer_id = of.id;
+    DELETE FROM mail.program_dns_records WHERE customer_id = of.id;
     UPDATE abuse.case_events SET text = 'Erased' WHERE customer_id = of.id AND text IS NOT NULL;
     UPDATE identity.support_grants SET reason = 'Erased with the customer' WHERE customer_id = of.id;
     -- What the platform and former sellers noted about it.

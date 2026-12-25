@@ -816,7 +816,7 @@ impl Worker {
                     r#"
                     SELECT f.id, f.domain_id, f.customer_id, f.local_part || '@' || d.name AS "address!",
                         d.name AS domain, f.local_part, f.destinations, f.status = 'deleting' AS "deleting!",
-                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at)
+                        NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)
                             AS "refused!",
                         d.engine_id AS "domain_engine_id?", f.engine_id, f.on_server, f.revision,
                         f.failures, $3::boolean AS "unconfirmed!", f.next_run_at, f.leased_until AS "leased_until!"
@@ -854,7 +854,8 @@ impl Worker {
                 destinations: if wanted {
                     forwarder.destinations.clone()
                 } else {
-                    vec![format!("postmaster@{}", forwarder.domain)]
+                    // Not a name that can be the address itself.
+                    vec![format!("nobody@gone.{}", forwarder.domain)]
                 },
             };
             match self.engine.provide_forwarder(request).await {
@@ -1043,7 +1044,7 @@ impl Worker {
     }
 }
 
-async fn record(
+pub(crate) async fn record(
     tx: &mut SystemTx,
     action: Action,
     resource: (&'static str, Uuid),

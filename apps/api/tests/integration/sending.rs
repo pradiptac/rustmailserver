@@ -926,6 +926,12 @@ async fn several_stolen_mailboxes_stop_the_whole_customer() {
         .await
         .expect(202);
     s.w.provision().await;
+    let contacts = async || {
+        let db = s.w.auth.db();
+        while resellermail_mailboxes::provide_contacts(db).await.unwrap() {}
+        s.w.provision().await;
+    };
+    contacts().await;
     let forwards = |address: &str| {
         let all = s.w.engine.forwarders.lock().unwrap();
         all.contains_key(address)
@@ -967,6 +973,9 @@ async fn several_stolen_mailboxes_stop_the_whole_customer() {
     // It still receives, and people can sign in.
     assert_eq!(access("dora"), AccountAccess::NoSending);
     assert!(!forwards("sales@example.com"));
+    // They lead to a mailbox of the domain, and somebody may write there about the break-in.
+    contacts().await;
+    assert!(forwards("abuse@example.com") && forwards("postmaster@example.com"));
     let emails = s.w.deliver().await;
     let whole = emails
         .iter()
@@ -980,7 +989,9 @@ async fn several_stolen_mailboxes_stop_the_whole_customer() {
         assert_eq!(one["access"], "no_sending");
     }
     let forwarders = s.read(&s.owner, "/forwarders").await;
-    assert!(forwarders[0]["customer_sending_blocked_at"].is_string());
+    let mut forwarders = forwarders.as_array().unwrap().iter();
+    let sales = forwarders.find(|one| one["address"] == "sales@example.com");
+    assert!(sales.unwrap()["customer_sending_blocked_at"].is_string());
 
     // What is new begins closed as well.
     s.mailbox("eva@example.com", 1005).await;
