@@ -685,7 +685,11 @@ def events():
             return known()
 
         def some(number):
-            return sum(send(SENDERS[n % 12], READERS[n % 2], f"counted {uuid.uuid4().hex}") for n in range(number))
+            done = 0
+            for n in range(number):
+                time.sleep(0.3)  # The mail server takes five connections a second from one address.
+                done += send(SENDERS[n % 12], READERS[n % 2], f"counted {uuid.uuid4().hex}")
+            return done
         before = told(10**9, 10)
         stop("monitoring-worker")
         sent = some(24)
