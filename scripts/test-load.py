@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The measurements of scripts/test-load.sh, in the platform that it started."""
 
-import http.client, itertools, json, os, queue, random, statistics, sys, threading, time, urllib.parse
+import asyncio, http.client, itertools, json, os, queue, random, statistics, sys, threading, time, urllib.parse
 
 from live_tests import *
 
@@ -224,10 +224,10 @@ def api():
             status, text = Client().request("GET", path, person.token)
             if status in (403, 404):
                 continue
-            if status != 200:
-                sys.exit(f"{person.role} {path}: {status} {text[:300]}")
-            page = json.loads(text)
             made.append((f"{person.role} {path}", person.get(path)))
+            if status != 200:
+                continue  # counts as failed later
+            page = json.loads(text)
             after = (page.get("page") or {}).get("next_cursor")
             if after:
                 more = f"{path}{'&' if '?' in path else '?'}cursor={urllib.parse.quote(str(after))}"
@@ -237,10 +237,8 @@ def api():
                 for row in rows[:2]:
                     if row.get("id"):
                         status, text = Client().request("GET", pattern.format(row["id"]), person.token)
-                        if status == 200:
+                        if status not in (403, 404):
                             made.append((f"{person.role} {pattern}", person.get(pattern.format(row["id"]))))
-                        elif status not in (403, 404):
-                            sys.exit(f"{person.role} {pattern}: {status} {text[:300]}")
         return made
 
     groups = [[calls(person) for person in some] for some in (admins, masters, resellers, customers, big, one)]
@@ -326,7 +324,215 @@ def suspend():
     print(f"All {all_of_them} mailboxes are on the server after {taken:.0f} s, {all_of_them / taken:.0f} a second, load average {load()}")
 
 
+# Mail -----------------------------------------------------------------------
+
+
+class Mailbox:
+    """One IMAP connection of a program that waits for mail, as phones do all day."""
+
+    def __init__(self, address):
+        self.address, self.expected, self.taken = address, [], []
+
+    async def line(self):
+        return (await asyncio.wait_for(self.reader.readline(), 60)).decode(errors="replace")
+
+    async def ask(self, text):
+        self.writer.write(f"a {text}\r\n".encode())
+        while not (line := await self.line()).startswith("a "):
+            if not line:
+                raise ConnectionError(f"{self.address}: closed during {text.split()[0]}")
+        if not line.startswith("a OK"):
+            raise ConnectionError(f"{self.address}: {line.strip()}")
+
+    async def open(self, port):
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port, ssl=TLS)
+        await self.line()
+        begin = time.monotonic()
+        await self.ask(f'LOGIN "{self.address}" "{PASSWORD}"')
+        self.sign_in = time.monotonic() - begin
+        await self.ask("SELECT INBOX")
+        self.writer.write(b"i IDLE\r\n")
+        while not (await self.line()).startswith("+"):
+            pass
+        self.waits = asyncio.create_task(self.wait())
+
+    async def wait(self):
+        while line := await self.reader.readline():
+            if b" EXISTS" in line and self.expected:
+                # One line can stand for several messages.
+                now = time.monotonic()
+                self.taken += [now - at for at in self.expected]
+                self.expected = []
+
+
+class Sender:
+    """A foreign mail server with one connection to port 25 at a time."""
+
+    def __init__(self, host):
+        self.host, self.left = host, 0
+
+    async def open(self):
+        """The server takes ten messages in one connection."""
+        self.reader, self.writer = await asyncio.open_connection(self.host, 25)
+        self.left = 10
+        await self.reply()
+        await self.say("EHLO sender.load.test")
+
+    async def close(self):
+        self.left = 0
+        self.writer.write(b"QUIT\r\n")
+        self.writer.close()
+
+    async def reply(self):
+        while (line := (await asyncio.wait_for(self.reader.readline(), 60)).decode()) and line[3:4] == "-":
+            pass
+        return line or "the server closed the connection"
+
+    async def say(self, text):
+        self.writer.write(f"{text}\r\n".encode())
+        return await self.reply()
+
+    async def send(self, number, to):
+        """What the server said if it did not take the message."""
+        sender = f"person{number}@company{number % 997}.test"
+        if not self.left:
+            await self.open()
+        self.left -= 1
+        for line in (f"MAIL FROM:<{sender}>", f"RCPT TO:<{to}>"):
+            if not (reply := await self.say(line)).startswith("250"):
+                await self.say("RSET")
+                return reply
+        await self.say("DATA")
+        text = f"From: Person <{sender}>\r\nTo: {to}\r\nSubject: Notes {number}\r\nDate: {email.utils.formatdate()}\r\n"
+        text += f"Message-ID: <{uuid.uuid4()}@company{number % 997}.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n"
+        words = random.choices(["meeting", "invoice", "project", "customer", "Monday", "report", "order", "price", "team", "delivery"], k=2500)
+        text += "\r\n".join(" ".join(words[at : at + 10]) for at in range(0, len(words), 10))
+        reply = await self.say(text + "\r\n.")
+        return None if reply.startswith("250") else reply
+
+
+async def many(boxes, port, at_once=20):
+    """Opens them; returns what went wrong."""
+    turn, wrong = asyncio.Semaphore(at_once), []
+
+    async def one(box):
+        async with turn:
+            try:
+                await box.open(port)
+            except (OSError, ConnectionError, asyncio.TimeoutError) as error:
+                wrong.append(repr(error))
+
+    await asyncio.gather(*(one(box) for box in boxes))
+    return wrong
+
+
+async def flow(host, boxes, rate, seconds):
+    """So many messages a second from outside; how long until the waiting programs know."""
+    senders = [Sender(host) for _ in range(max(10, rate // 2))]
+    free = asyncio.Queue()
+    for sender in senders:
+        free.put_nowait(sender)
+    refused, tasks, begin = [], [], time.monotonic()
+    for box in boxes:
+        box.taken, box.expected = [], []
+
+    async def one(number, due):
+        box = random.choice(boxes)
+        sender = await free.get()
+        # The time counts from when it should have been sent.
+        for other in box.others:
+            other.expected.append(due)
+        try:
+            try:
+                reply = await sender.send(number, box.address)
+            except (OSError, asyncio.TimeoutError) as error:
+                sender.left, reply = 0, repr(error)
+            if reply:
+                refused.append(reply.strip())
+                for other in box.others:
+                    if due in other.expected:
+                        other.expected.remove(due)
+        finally:
+            free.put_nowait(sender)
+
+    for number in range(rate * seconds):
+        due = begin + number / rate
+        await asyncio.sleep(max(0, due - time.monotonic()))
+        tasks.append(asyncio.create_task(one(number, due)))
+    await asyncio.gather(*tasks)
+    accepted = time.monotonic() - begin
+    for _ in range(300):
+        if not any(box.expected for box in boxes):
+            break
+        await asyncio.sleep(0.1)
+    for sender in senders:
+        if sender.left:
+            await sender.close()
+    taken = [one for box in boxes for one in box.taken]
+    lost = sum(len(box.expected) for box in boxes)
+    return accepted, taken, lost, refused
+
+
+def mail():
+    admin = f"mail-{RUN}@load.test"
+    sign_in(admin)
+    customer = call("POST", "/customers", {"name": f"Mail {RUN}"}, 201)["id"]
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
+    domain, number = f"mail{RUN}.example", 40 if SMALL else 200
+    make_domain(customer, domain)
+    rows = "".join(f"n{n}@{domain},{PASSWORD}\n" for n in range(number))
+    made = call("POST", "/mailboxes/import", {"csv": f"address,password\n{rows}"}, 202)["id"]
+    until("the mailboxes", lambda: call("GET", f"/mailboxes/imports/{made}")["done"] == number, 300)
+    imap = port("stalwart", 993)
+    container = compose("ps", "-q", "stalwart").strip()
+    host = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container],
+                          capture_output=True, text=True).stdout.split()[0]
+
+    async def measure():
+        boxes = []
+        steps = (100,) if SMALL else (1000, 2000, 4000)
+        for wanted in steps:
+            new = [Mailbox(f"n{n % number}@{domain}") for n in range(len(boxes), wanted)]
+            begin = time.monotonic()
+            wrong = await many(new, imap)
+            taken = time.monotonic() - begin
+            boxes += [box for box in new if hasattr(box, "waits")]
+            times = [box.sign_in for box in new if hasattr(box, "sign_in")] or [0]
+            print(f"\n{len(boxes)} open IMAP connections: {len(new)} sign-ins in {taken:.0f} s ({len(new) / taken:.0f} a second), "
+                  f"95 % under {share(times, 0.95):.2f} s, {len(wrong)} failed {wrong[:2]}, load average {load()}")
+            memory()
+            if wrong:
+                if wanted == steps[0]:
+                    failures.append("open IMAP connections")
+                break
+            if wanted == steps[0]:
+                await rates(boxes)
+        for box in boxes:
+            box.writer.close()
+
+    async def rates(boxes):
+        of = {}
+        for box in boxes:
+            of.setdefault(box.address, []).append(box)
+            box.others = of[box.address]
+        print("\n| messages a second | taken in after, s | seen half under, s | seen 95 % under, s | not seen | refused | load |\n"
+              "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        for rate in (20,) if SMALL else (20, 50, 100, 200):
+            seconds = 5 if SMALL else 30
+            accepted, taken, lost, refused = await flow(host, boxes, rate, seconds)
+            taken = taken or [999]
+            print(f"| {rate} | {accepted:.0f} of {seconds} | {statistics.median(taken):.2f} | {share(taken, 0.95):.2f} | {lost} | "
+                  f"{len(refused)} {refused[:1]} | {load()} |", flush=True)
+            slow = accepted > seconds * 1.2 or share(taken, 0.95) > 10
+            if rate == 20 and (refused or lost or slow):
+                failures.append("20 messages a second")
+            if refused or lost or slow:
+                break
+
+    asyncio.run(measure())
+
+
 if __name__ == "__main__":
-    {"people": people, "api": api, "suspend": suspend}[sys.argv[1]]()
+    {"people": people, "api": api, "suspend": suspend, "mail": mail}[sys.argv[1]]()
     if failures:
         sys.exit(f"\nTargets missed or calls failed: {', '.join(failures)}")

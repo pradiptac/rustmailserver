@@ -372,7 +372,8 @@ UPDATE reseller.reseller_wallets w SET balance_minor = l.total, credit_limit_min
 FROM (SELECT reseller_id, sum(credit_minor - debit_minor) AS total FROM reseller.wallet_ledger GROUP BY 1) l WHERE l.reseller_id = w.reseller_id;
 
 -- Whoever buys from the platform directly gets documents: a voucher for each payment of a master,
--- an invoice for each month that is over, and for customers one for each payment.
+-- an invoice for each month that is over, and for customers one for each payment. Those of
+-- the last month are still to be written.
 CREATE TEMP TABLE documents AS
 SELECT load.id(at, 'doc' || kind || key) AS id, *, row_number() OVER (PARTITION BY kind, year ORDER BY at, key) AS count
 FROM (SELECT t.*, extract(year FROM t.issued_on - interval '3 months')::integer AS year FROM (
@@ -382,7 +383,7 @@ FROM (SELECT t.*, extract(year FROM t.issued_on - interval '3 months')::integer 
     UNION ALL
     SELECT 'invoice', c.buyer, NULL, ((c.month + interval '1 month')::timestamp + interval '1 hour') AT TIME ZONE 'Asia/Kolkata',
            (c.month + interval '1 month')::date, sum(c.net), sum(c.net) * 118 / 100, NULL, NULL, c.month, c.buyer::text || c.month
-    FROM charges c WHERE c.buyer IS NOT NULL AND c.taxed AND c.month < date_trunc('month', billing.today()) GROUP BY c.buyer, c.month
+    FROM charges c WHERE c.buyer IS NOT NULL AND c.taxed AND c.month < date_trunc('month', billing.today()) - interval '1 month' GROUP BY c.buyer, c.month
     UNION ALL
     SELECT 'invoice', NULL, c.buyer_customer, c.at, (c.at AT TIME ZONE 'Asia/Kolkata')::date, c.net, c.net * 118 / 100, NULL, c.id, NULL, c.id::text
     FROM charges c WHERE c.buyer_customer IS NOT NULL) t) u;
@@ -425,6 +426,7 @@ DROP SCHEMA load CASCADE;
 COMMIT;
 
 -- Whether it could be a real platform ----------------------------------------
+ANALYZE;
 \echo checking
 DO $$
 DECLARE

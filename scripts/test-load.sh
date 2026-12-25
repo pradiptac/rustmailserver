@@ -40,6 +40,18 @@ renew() {
   cp -a scripts infrastructure "$folder/"
   # Everybody signs in from an address of their own, so this machine names them.
   sed -i "s|RM__HTTP__TRUSTED_PROXIES: 172|RM__HTTP__TRUSTED_PROXIES: $SUBNET.0.0/16,172|" "$folder/infrastructure/compose/dev.yml"
+  # The limits for each sender, and for new connections of one address, are not what a
+  # machine can do. They are lifted here only.
+  python3 - "$folder/scripts/stalwart_bootstrap.py" <<'PYTHON'
+import re, sys
+text = open(sys.argv[1]).read()
+begin, end = text.index("LIMITS = ("), text.index("FORWARDED = (")
+limits, count = re.subn(r"\b\d+(,\s*(?:24 \* )?HOUR)", r"1000000\1", text[begin:end])
+assert count == 5, count
+address = '    ("Sender IP throttle", ["remoteIp"], "true", 1000000, HOUR),\n'
+limits = limits.replace("LIMITS = (\n", "LIMITS = (\n" + address)
+open(sys.argv[1], "w").write(text[:begin] + limits + text[end:])
+PYTHON
 }
 
 start() {
@@ -68,10 +80,10 @@ start() {
   echo "==> Data"
   inside docker compose stop api {provisioning,billing,monitoring,usage,notification}-worker 2>/dev/null
   # Nothing here is worth keeping if the machine fails.
-  restart_with "fsync=off" "full_page_writes=off" "shared_preload_libraries=pg_stat_statements"
+  restart_with fsync=off full_page_writes=off shared_buffers=2GB shared_preload_libraries=pg_stat_statements
   sql -v part="$part" <scripts/load-data.sql
   sql -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
-  restart_with "shared_preload_libraries=pg_stat_statements"
+  restart_with shared_preload_libraries=pg_stat_statements
   inside docker compose up -d --wait api {provisioning,billing,monitoring,usage,notification}-worker >/dev/null 2>&1
   inside python3 scripts/test-load.py people
 }

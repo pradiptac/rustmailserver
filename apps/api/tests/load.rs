@@ -3,6 +3,7 @@
 //! should. Needs the database of `scripts/test-load.sh`, which runs this.
 
 use std::{
+    cell::Cell,
     fs,
     future::Future,
     time::{Duration, Instant},
@@ -152,10 +153,10 @@ async fn jobs_end_in_time() {
         resellermail_brands::live(&db).await.map(|_| false)
     })
     .await;
-    let mut call = 0;
+    let call = Cell::new(0);
     r.job("mail_events", 20, async || {
-        call += 1;
-        let taken = resellermail_abuse::take(&db, "node01", &events(call)).await?;
+        call.set(call.get() + 1);
+        let taken = resellermail_abuse::take(&db, "node01", &events(call.get())).await?;
         assert_eq!(taken.repeated, 0);
         Ok::<_, resellermail_abuse::IngestError>(true)
     })
