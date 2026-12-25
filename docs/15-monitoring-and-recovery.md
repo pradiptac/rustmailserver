@@ -30,11 +30,15 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 | `ALERT_REPEAT` | How often an open alarm is repeated |
 | `MONITOR_HOSTS` | Machines whose processor, memory and disk are watched |
 
-After a change, run `scripts/dev-up.sh` again. It warns if nobody would be told.
+After a change: `scripts/deploy.sh apply` (in development `scripts/dev-up.sh`). It warns if nobody would be told.
 
 **To know:** a mail server that is down is reported after about two and a half minutes. "Over" comes two to four minutes late for alarms that explain others, on purpose. Without a capacity in the admin portal, there is no alarm about the storage of a mail server.
 
 ### Checking
+
+**In production,** once after the installation and after every change of these settings: `docker compose stop redis`. Within a few minutes an urgent alarm must come by email and by Telegram. Then `docker compose start redis`, and "over" must come too. People can work all the time.
+
+**In development** two scripts do it, which are not on a production server:
 
 ```bash
 scripts/test-alerts.sh
@@ -110,8 +114,17 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 | Email provider | Read its answer in the log of `notification-worker`. Emails wait for a day and leave by themselves, see below |
 | `resolver` | `docker compose restart resolver`. Mail to outside waits in the queue |
 | The whole machine | Start it. Everything starts by itself, in any order. Then `scripts/deploy.sh status` |
-| A full disk | Make room: `docker system df` shows what is large. Delete images of old versions by name, but keep those of the version before, because `rollback` needs them. Never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
+| A full disk | See [below](#a-full-disk) |
 | A wrong clock | `timedatectl`, then see [below](#a-wrong-clock) |
+
+### A full disk
+
+Make room, in this order. **Never delete a volume.** A database that stopped starts by itself as soon as there is room.
+
+1. **Old data of a restore.** It is as large as the database. `docker compose exec DATABASE sh -c 'du -sh /var/lib/postgresql/18/docker.before-*'` shows it, with `postgres` or `mail-postgres` as DATABASE. In the first week after the restore leave it. After that: `docker compose exec DATABASE rm -r /var/lib/postgresql/18/docker.before-...` with the full name of the folder. If the database does not run, begin with step 2.
+2. **Images of old versions.** `docker images` lists them. Delete them by name with `docker rmi`, but keep those of the version before: `rollback` needs them.
+3. **The log of a database** grows while the backup storage does not answer. Repair the storage, never delete the log.
+4. Then enlarge the disk.
 
 ### A wrong clock
 
@@ -182,7 +195,7 @@ So **never stop both at once**: first bring `monitoring-worker` up, wait ten sec
 
 ## Backup
 
-`scripts/dev-up.sh --backup` switches it on. Without it there is no backup, and nothing that is lost comes back.
+In production it is always on. In development `scripts/dev-up.sh --backup` switches it on.
 
 Everything is encrypted before it leaves the machine. It goes to a storage with the S3 interface, which must be with another company or at another place.
 
@@ -228,7 +241,7 @@ scripts/backup-secrets.sh list                       # copies of the settings
 |---|---|
 | `BACKUP_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_KEY_ID`, `_KEY_SECRET` | The storage. `_PATH` for a folder in it, `_CA_FILE` for a certificate of your own |
 | `BACKUP_CIPHER_PLATFORM`, `_NODE01`, `_NODE02` | Passphrases. **Never change them:** older backups cannot be opened with a new one |
-| `BACKUP_REPORT_PASSWORD_PLATFORM`, `_FILES`, `_NODE01`, `_NODE02` | With these the backup containers tell the platform what they did. Each has its own and can speak for its own server only. After a change: `scripts/backup-reporters.sh` |
+| `BACKUP_REPORT_PASSWORD_PLATFORM`, `_FILES`, `_NODE01`, `_NODE02` | With these the backup containers tell the platform what they did. Each has its own and can speak for its own server only. To change them: [10](10-docker-deployment.md#replacing-secrets) |
 | `BACKUP_AGE_RECIPIENT` | Public half of the key for the settings |
 | `BACKUP_STORAGE_GB` | What you have bought, for the alarm at 80% |
 | `BACKUP_PLATFORM_AT`, `_NODE01_AT`, `_NODE02_AT`, `_FILES_AT` | Time of day in UTC (20:30, 21:00, 21:30, 20:00) |
@@ -241,12 +254,29 @@ scripts/backup-secrets.sh list                       # copies of the settings
 
 The passphrases are in `.env`, and `.env` is in the backup, encrypted with a key of its own. Without the private half of that key a burnt machine means that **everything is lost for good**.
 
-1. On another computer: `age-keygen -o backup.key`. Put only the public half (`age1...`) into `BACKUP_AGE_RECIPIENT`.
-2. Print `backup.key` or put it on two USB sticks. **Two people** keep one each, at different places.
-3. Beside it, each keeps the address of the storage, the region, the bucket and the key for it, and `BACKUP_S3_PATH` if it is used. Without those nobody finds the backups.
-4. Twice a year both try it: `scripts/backup-secrets.sh open backup.key /tmp/opened`, look, and delete the folder.
+The installation makes this key and shows it **once**. The server keeps only the public half (`BACKUP_AGE_RECIPIENT`).
+
+1. Write down the line that begins with `AGE-SECRET-KEY-`, on two papers or in two password managers that do not need this server. **Two people** keep one each, at different places. The two lines above it are not needed.
+2. Beside it, each keeps the address of the storage, the region, the bucket, ID and secret of its key, and `BACKUP_S3_PATH` if it is used. Without those nobody finds the backups.
+3. Twice a year both try it on the server. `/run` is in memory, so nothing stays on the disk:
+
+   ```bash
+   nano /run/backup.key                                          # only the line AGE-SECRET-KEY-...
+   scripts/backup-secrets.sh open /run/backup.key /run/opened
+   ls -A /run/opened/platform                                    # must have .env
+   rm -r /run/backup.key /run/opened
+   ```
 
 In development the private half is in `.env.backup-key`, for tests only.
+
+#### A new offline key
+
+Only if somebody else may have seen the old one, or it is lost:
+
+1. On another computer, with the package `age`: `age-keygen -o backup.key`. It shows the public half (`age1...`).
+2. On the server, put the public half into `BACKUP_AGE_RECIPIENT` in `.env`, then `scripts/deploy.sh apply` and `scripts/backup-secrets.sh now`.
+3. Both people get the new key and try it as above.
+4. Keep the old one for 16 days. Until then it opens the older copies. If a stranger has it, also [replace all secrets](10-docker-deployment.md#replacing-secrets): it opens copies of `.env`.
 
 ## Recovery
 
@@ -316,42 +346,37 @@ It refuses a backup that does not lead to that moment, before anything stops.
 
 ### A new machine
 
-You need: this repository, Docker, the key from the safe, and the storage (address, region, bucket, key).
+You need: the archive of the version that ran last (`resellermail-VERSION.tar.gz`), a token for the registry, the key from the safe, and the storage (address, region, bucket, ID and secret of its key).
 
 **First switch the old machine off for good**, if it still runs or could start again. Two machines that write into the same backups destroy them: the next restore of one brings back the other. `restore.sh` looks for two minutes whether another machine still writes, and then refuses. A mail server that nobody uses can write nothing in that time, so do not rely on it.
 
-```bash
-export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=... BACKUP_S3_KEY_SECRET=...
-scripts/build-images.sh                                # or load them from the registry
-scripts/backup-secrets.sh open backup.key opened       # decrypts the settings
-scripts/backup-secrets.sh place opened                 # puts them in place
-rm -r opened
-scripts/restore.sh platform --newest
-scripts/restore.sh node01 --newest                     # and every other mail server
-scripts/after-restore.sh
-scripts/dev-up.sh
-```
+1. Unpack the archive into `/opt/resellermail` as for an [installation](10-docker-deployment.md#install), but do not start `install` yet.
+2. Write the one line `AGE-SECRET-KEY-...` from the paper into `/run/backup.key`, with an editor. `/run` is in memory, not on the disk.
+3. Open the settings and put them in place. The third line asks for the secret of the storage and shows nothing, so that it does not stay in the history of the shell:
 
-Take `backup.key` off the machine again. If the public address changed: change the DNS and `.mail-nodes`.
+   ```bash
+   cd /opt/resellermail
+   docker login ghcr.io
+   read -rs BACKUP_S3_KEY_SECRET; export BACKUP_S3_KEY_SECRET
+   export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=...
+   export IMAGE_BACKUP_FILES="$(sed -n 's/^IMAGE_BACKUP_FILES \([^ ]*\) .*/\1/p' images.lock)"
+   scripts/backup-secrets.sh open /run/backup.key opened
+   scripts/backup-secrets.sh place opened
+   rm -r opened /run/backup.key
+   ```
+4. If the public address changed, change `PUBLIC_IPV4` and `PUBLIC_IPV6` in `.env`.
+5. Bring everything back:
 
-**In production** the images come from the registry, and `deploy.sh` starts everything. Use the archive of the version that ran last. Unpack it into `/opt/resellermail` as for an [installation](10-docker-deployment.md#install), but do not start `install` yet:
+   ```bash
+   scripts/deploy.sh install                              # stops at the databases, and says so
+   scripts/restore.sh platform --newest
+   scripts/restore.sh node01 --newest
+   scripts/after-restore.sh
+   scripts/deploy.sh install                              # the rest
+   ```
+6. If the public address changed, change the DNS records (`scripts/deploy.sh records`) and the reverse DNS name.
 
-```bash
-cd /opt/resellermail
-docker login ghcr.io
-export IMAGE_BACKUP_FILES="$(sed -n 's/^IMAGE_BACKUP_FILES \([^ ]*\) .*/\1/p' images.lock)"
-export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=... BACKUP_S3_KEY_SECRET=...
-scripts/backup-secrets.sh open /root/backup.key opened
-scripts/backup-secrets.sh place opened
-rm -r opened
-scripts/deploy.sh install                              # stops at the databases, and says so
-scripts/restore.sh platform --newest
-scripts/restore.sh node01 --newest
-scripts/after-restore.sh
-scripts/deploy.sh install                              # the rest
-```
-
-If the public address changed, change `PUBLIC_IPV4` and `PUBLIC_IPV6` in `.env` before `install`, and the DNS records after it (`scripts/deploy.sh records`).
+**In development:** get the images with `scripts/build-images.sh`, leave out the first `install`, and take `scripts/dev-up.sh` for the second. The address is in `.mail-nodes`.
 
 ### What `after-restore` does
 
@@ -452,10 +477,20 @@ scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, c
 scripts/accept-database.sh accept platform                            # counts again, then opens and makes a new backup
 ```
 
-The upgrade itself, for a volume with the folder `18/docker`. IMAGE is an image that has the programs of **both** versions; the official ones have one each, so build it from `postgres:19` with the package `postgresql-18`:
+The upgrade itself, for a volume with the folder `18/docker`. It needs an image with the programs of **both** versions; the official ones have one each. Make it before you say `before`:
 
 ```bash
-docker run --rm -it --network none --user postgres -v resellermail_postgres:/var/lib/postgresql --entrypoint bash IMAGE
+docker build -t postgres-18-and-19 - <<'FILE'
+FROM postgres:19
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-18 && rm -rf /var/lib/apt/lists/*
+FILE
+docker run --rm postgres-18-and-19 ls /usr/lib/postgresql   # must say 18 and 19
+```
+
+**This image was never built and never tried with 19.** The package is from the same source as the official image. Try all of it on a copy first.
+
+```bash
+docker run --rm -it --network none --user postgres -v resellermail_postgres:/var/lib/postgresql --entrypoint bash postgres-18-and-19
 cd /var/lib/postgresql && mkdir 19 && /usr/lib/postgresql/19/bin/initdb -D 19/docker -U postgres --auth-host=scram-sha-256 --auth-local=trust
 cd /tmp && /usr/lib/postgresql/19/bin/pg_upgrade -U postgres \
   -b /usr/lib/postgresql/18/bin -B /usr/lib/postgresql/19/bin \
@@ -484,7 +519,7 @@ Every step is in the audit log with your reason. The backups from before belong 
 
 ### Never
 
-- **Never start a restored mail server or worker by hand.** It would send old mail again or destroy newer mail. `scripts/dev-up.sh` refuses it too.
+- **Never start a restored mail server or worker by hand.** It would send old mail again or destroy newer mail. `scripts/deploy.sh` refuses it too.
 - **Never delete the backup storage, a volume or files of a database** to make room.
 - **Never copy a volume of a database** in place of a restore. The platform cannot always see that such a copy is old, and works on with it.
 - **Never end the lock by changing the database.** It is there because both sides do not fit together.
@@ -495,7 +530,9 @@ Every step is in the audit log with your reason. The backups from before belong 
 
 | It says | Do |
 |---|---|
+| `password authentication failed`, after a change in `.env` | `.env` and the database have different passwords. No restore is needed: [10](10-docker-deployment.md#if-it-says-password-authentication-failed) |
 | `wrong passphrase` | The `.env` is not the one that belongs to these backups. Nothing was changed |
+| The log up to that moment is not in the storage yet | It leaves every minute. Wait a minute and start **the same command** again. Do not take `--newest`: it would bring the mistake back. Only if the database itself is gone, `--newest` is right |
 | `cannot be restored`, `missing` | That moment is too old, or a piece of the log is gone. Choose another one |
 | The copy did not finish | The storage or the network. Start the same command again. Always at the same place: the backup is [damaged](#a-damaged-file-in-the-storage) |
 | `A FILE OF THE LOG IS DAMAGED` | Nothing was opened, nothing is lost yet. See [there](#a-damaged-file-in-the-storage) |
@@ -506,6 +543,8 @@ Every step is in the audit log with your reason. The backups from before belong 
 | The alarm comes although nobody restored anything | Somebody or something replaced a database, or an upgrade was announced and not ended (`scripts/after-restore.sh` says so). **Find out what before you run anything** |
 
 ### Testing it
+
+These scripts are for development, and not on a production server:
 
 ```bash
 scripts/test-recovery.sh                 # everything, one after another
@@ -520,13 +559,14 @@ Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 
 
 #### Practise
 
-Once a year, on another machine, by somebody who has not done it before, with only this page. **Never with the real storage:** the machine for practice would write into the backups, and the next real restore would bring back what was practised.
+Twice a year, on another machine, by somebody who has not done it before, with only this page. **Never with the real storage:** the machine for practice would write into the backups, and the next real restore would bring back what was practised.
 
 1. Copy the bucket into another one, with a key of its own that knows only the copy.
-2. Follow "A new machine" with that copy, but stop after `backup-secrets.sh place`. In the new `.env`, change all `BACKUP_S3_*` to the copy. It still has the real ones. Take out `RAZORPAY_*` as well.
-3. Run `restore.sh` for each server and note how long it takes. **Stop there.** `after-restore` and `dev-up` would start a second platform with real customers, which sends real emails.
-4. Look whether the newest changes are there: `docker compose exec postgres psql -U postgres -d resellermail_platform -c "SELECT max(created_at) FROM audit.audit_logs"`
-5. Delete the machine with its disk, the copy of the bucket and its key. All of it is personal data.
+2. Follow "A new machine" with that copy, but stop after `backup-secrets.sh place`. **In the new `.env`, change all `BACKUP_S3_*` to the copy.** It still has the real ones. Take out `RAZORPAY_*` as well.
+3. Run the first `scripts/deploy.sh install`. It stops at the databases, and before that it writes the files of the secrets again. Without it, the restore would still use the key of the real storage.
+4. Run `restore.sh` for each server and note how long it takes. **Stop there.** `after-restore` and a second `install` would start a second platform with real customers, which sends real emails.
+5. Look whether the newest changes are there: `docker compose exec postgres psql -U postgres -d resellermail_platform -c "SELECT max(created_at) FROM audit.audit_logs"`
+6. Delete the machine with its disk, the copy of the bucket and its key. All of it is personal data.
 
 ## One mailbox
 
@@ -536,7 +576,9 @@ If somebody deleted mail by accident, it can come back without touching anything
 scripts/restore-mailbox.sh anna@example.com --to "2026-12-24 14:05:00" --reason "Deleted by mistake, ticket 123" --by admin@example.com
 ```
 
-The time is UTC and must be before the mistake. `--newest` takes the last moment in the backup. The customer can read the reason in the audit log.
+The time is UTC and must be before the mistake. The customer can read the reason in the audit log; it needs at least 10 characters.
+
+**If it says that the log up to that moment is not in the storage yet,** wait a minute and start the same command again. `--newest` takes the last moment in the backup, so it would include the mistake.
 
 - **It only adds.** What the mailbox had at that moment and has nowhere any more comes into the folder "Restored", with the old folders below it. The temporary key for it can neither change nor delete mail.
 - **If it fails, start it again.** It adds nothing twice.
