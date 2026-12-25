@@ -48,7 +48,8 @@ pub async fn work_on_names(names: &Names, idle: Duration) {
     let ((), (), ()) = tokio::join!(
         repeat("own_dns_publish", idle, || names.publish_once()),
         repeat("own_dns_check", idle, || names.look_once()),
-        repeat("own_dns_follow", idle, || names.follow_once()),
+        // Looks through all domains.
+        repeat("own_dns_follow", idle * 15, || names.follow_once()),
     );
 }
 

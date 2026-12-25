@@ -42,7 +42,7 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
 | 8 | **Open:** choose the neutral domain for the permanent names before the first customer. It can practically never be changed. Check how many DNS entries the plan at Cloudflare allows: one or two per domain |
 | 8 | **Open:** the first real move with a mailbox of several GB: note its time, and look at the junk folder of the new server afterwards |
-| 9 | **Open:** measure a restore with real sizes before promising a time. The weekly test restore writes down how long it took |
+| 9 | **Open:** measure a restore with 10 GB and more on the real server before promising a time. Our tests had room for less, see [18](18-load.md#how-long-a-mail-server-takes-to-come-back). The weekly test restore writes down how long it took |
 | 9 | **Open:** an accountant confirms that numbers of invoices may be left out after a disaster, with a written explanation |
 | 9 | **Open:** a block of sending belongs to one address. Counting blocks per customer would be the next step if somebody abuses that |
 | 10 | Wildcard certificate, Traefik and the addresses of the brands on a real server |

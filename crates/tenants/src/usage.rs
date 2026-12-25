@@ -53,25 +53,54 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
     )
     .execute(tx.conn())
     .await?;
-    // Once for each finished day, an hour after its end, because events come late. A day
-    // on which nothing was counted for anybody stays unknown. Counts are kept 30 days.
-    // They are per hour of UTC, so half an hour can belong to the day before.
-    sqlx::query!(
-        "WITH counted AS (
-             SELECT customer_id, (hour AT TIME ZONE 'Asia/Kolkata')::date AS day,
-                    sum(messages)::bigint AS messages
-             FROM abuse.sending_counts GROUP BY 1, 2)
-         UPDATE tenant.usage_daily u SET messages_sent = coalesce(
-             (SELECT c.messages FROM counted c WHERE (c.customer_id, c.day) = (u.customer_id, u.day)), 0)
-         WHERE u.messages_sent IS NULL AND u.day > billing.today() - 28
-           AND u.day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date
-           AND u.day IN (SELECT day FROM counted)"
-    )
-    .execute(tx.conn())
-    .await?;
     sqlx::query!("DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'")
         .execute(tx.conn())
         .await?;
+    // Once for each finished day, an hour after its end, because events come late. Counts
+    // are kept 30 days. They are per hour of UTC, so half an hour can belong to the day before.
+    let days = sqlx::query_as!(
+        Finished,
+        r#"SELECT day AS "day!", day::timestamp AT TIME ZONE 'Asia/Kolkata' AS "begin!",
+                  (day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' AS "end!"
+           FROM tenant.usage_daily
+           WHERE messages_sent IS NULL AND day > billing.today() - 28
+             AND day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date
+           GROUP BY day ORDER BY day"#
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    tx.commit().await?;
+    for day in days {
+        fill_in_messages(db, day).await?;
+    }
+    Ok(())
+}
+
+struct Finished {
+    day: Date,
+    begin: OffsetDateTime,
+    end: OffsetDateTime,
+}
+
+/// A day on which nothing was counted for anybody stays unknown. One day at a time, because
+/// each has a few hundred thousand counts. The times are parameters: PostgreSQL does not use
+/// an index for a time that it has to work out in a table with policies.
+async fn fill_in_messages(db: &Db, of: Finished) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    sqlx::query!(
+        "WITH counted AS MATERIALIZED (
+             SELECT customer_id, sum(messages)::bigint AS messages FROM abuse.sending_counts
+             WHERE hour >= $2 AND hour < $3 GROUP BY 1)
+         UPDATE tenant.usage_daily u SET messages_sent = coalesce(c.messages, 0)
+         FROM customer.customers k LEFT JOIN counted c ON c.customer_id = k.id
+         WHERE u.customer_id = k.id AND u.day = $1 AND u.messages_sent IS NULL
+           AND EXISTS (SELECT 1 FROM counted)",
+        of.day,
+        of.begin,
+        of.end
+    )
+    .execute(tx.conn())
+    .await?;
     tx.commit().await
 }
 
@@ -306,6 +335,11 @@ async fn series(
 ) -> Result<Vec<TenantUsage>, sqlx::Error> {
     let scope = tx.scope().filter();
     let ids: Vec<Uuid> = tenants.iter().filter_map(|tenant| tenant.id).collect();
+    // Without this PostgreSQL keeps one plan after five runs, and reads the days of everybody
+    // for the usage of one customer. For most other queries planning anew costs more.
+    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+        .execute(tx.conn())
+        .await?;
     let rows = sqlx::query_as!(
         PointRow,
         r#"WITH customers AS MATERIALIZED (

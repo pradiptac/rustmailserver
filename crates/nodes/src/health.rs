@@ -265,8 +265,10 @@ async fn select(tx: &mut ScopedTx, id: Option<Uuid>) -> Result<Vec<MailNode>, No
             SELECT * FROM monitoring.mail_node_checks c WHERE c.mail_node_id = n.id
             ORDER BY c.checked_at DESC LIMIT 1) latest ON true
         LEFT JOIN LATERAL (
-            SELECT max(c.checked_at) AS at FROM monitoring.mail_node_checks c
-            WHERE c.mail_node_id = n.id AND c.reachable) success ON true
+            -- Not max(): then all checks would be read below, and not only the later ones.
+            SELECT c.checked_at AS at FROM monitoring.mail_node_checks c
+            WHERE c.mail_node_id = n.id AND c.reachable
+            ORDER BY c.checked_at DESC LIMIT 1) success ON true
         -- Failures since the last success, or since the last gap after it.
         CROSS JOIN LATERAL (
             SELECT count(*) FILTER (WHERE f.gaps = 0) AS failures,

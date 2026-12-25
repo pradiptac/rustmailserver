@@ -97,6 +97,7 @@ python3 scripts/test-nodes.py  # two mail servers write to each other; after scr
 [Monitoring and recovery](docs/15-monitoring-and-recovery.md) ·
 [Production runbook](docs/16-production-runbook.md) ·
 [Gap audit](docs/17-gap-audit-zoho-mail.md) ·
+[Load](docs/18-load.md) ·
 [Open questions](docs/assumptions.md)
 
 ## Claude Code plugins

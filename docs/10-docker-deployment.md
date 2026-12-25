@@ -103,7 +103,23 @@ Every container starts with nothing: no rights of root (`cap_drop: [ALL]`), no w
 
 PostgreSQL and Redis need no right at all: they start as their own user. Volumes from before 0.10 work without a change.
 
-The databases and the mail server get 4 GB of memory each, `docker compose config` shows the others. With many mailboxes, set `LIMIT_POSTGRES_MEMORY`, which counts for each database, and `LIMIT_STALWART_MEMORY` in `.env`, for example `8g`. Together they may be more than the machine has. **A program that reaches its limit is ended and starts again,** so watch the memory in the charts and raise a limit in time.
+The databases and the mail server get 4 GB of memory each, `docker compose config` shows the others. Together they may be more than the machine has. **A program that reaches its limit is ended and starts again,** so watch the memory in the charts and raise a limit in time.
+
+### Settings for the size of the machine
+
+Without these lines in `.env`, everything is set for 4 cores and 16 GB. How much a machine carries is in [18](18-load.md).
+
+| In `.env` | 16 GB | 32 GB | What it is |
+|---|---|---|---|
+| `LIMIT_POSTGRES_MEMORY` | `4g` | `8g` | Most memory of each database server. There is one for the platform and one for each mail server |
+| `POSTGRES_BUFFERS` | `1GB` | `2GB` | What PostgreSQL keeps in memory itself: a quarter of the limit |
+| `POSTGRES_CACHE` | `3GB` | `6GB` | What it may expect to find in memory: three quarters of the limit. It takes nothing, it only helps to choose the fastest way |
+| `LIMIT_STALWART_MEMORY` | `4g` | `8g` | Most memory of the mail server |
+
+- **Change the first three together.** With a limit below 2 GB and the usual buffers, PostgreSQL is ended when many work at the same time.
+- `scripts/deploy.sh apply` puts them into effect. The databases start again, which takes some seconds.
+- The other settings are in `infrastructure/compose/base.yml` with their reasons: 16 MB for each step that sorts, solid state disks, cleaning up large tables earlier, 150 connections. The platform uses 82 at most: 10 for the API, 12 for each of six workers.
+- **Slow queries** are in the log of the program that asked, from one second on: `slow statement`, with the text of the query and without the values in it. PostgreSQL's own log says which rule a refused row broke, but not the values of the row.
 
 ### Rules of production
 

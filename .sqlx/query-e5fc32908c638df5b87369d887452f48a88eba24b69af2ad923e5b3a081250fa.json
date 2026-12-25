@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS MATERIALIZED (\n             SELECT customer_id, sum(messages)::bigint AS messages FROM abuse.sending_counts\n             WHERE hour >= $2 AND hour < $3 GROUP BY 1)\n         UPDATE tenant.usage_daily u SET messages_sent = coalesce(c.messages, 0)\n         FROM customer.customers k LEFT JOIN counted c ON c.customer_id = k.id\n         WHERE u.customer_id = k.id AND u.day = $1 AND u.messages_sent IS NULL\n           AND EXISTS (SELECT 1 FROM counted)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e5fc32908c638df5b87369d887452f48a88eba24b69af2ad923e5b3a081250fa"
+}

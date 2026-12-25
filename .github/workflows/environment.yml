@@ -52,6 +52,8 @@ jobs:
       - run: python3 scripts/test-nodes.py
       - run: scripts/test-environment.sh
       - run: python3 scripts/test-monitoring.py
+      # A second platform with 2,000 mailboxes. The full size is for a machine of one's own.
+      - run: docker compose stop && SMALL=1 scripts/test-load.sh
       - if: failure()
         run: docker compose logs --tail 200
 

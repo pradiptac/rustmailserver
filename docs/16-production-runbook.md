@@ -38,7 +38,7 @@ Take the steps in this order. Some need days, because others have to answer.
 - [ ] Write to Gmail, Outlook, Yahoo and Zoho, and back. Look into the spam folder. In Gmail, "Show original" must say `PASS` for SPF, DKIM and DMARC.
 - [ ] Register at Google Postmaster Tools and at Microsoft SNDS. They tell how your address is seen.
 - [ ] A real payment of a small amount, and give it back.
-- [ ] [Practise](15-monitoring-and-recovery.md#practise) one restore with real sizes, and write down how long it took. Promise customers no shorter time.
+- [ ] [Practise](15-monitoring-and-recovery.md#practise) one restore with real sizes, and write down how long it took. Our tests had only little mail, see [18](18-load.md#how-long-a-mail-server-takes-to-come-back). Promise customers no shorter time.
 - [ ] Look at the use of memory and disk in Grafana.
 
 ### 4. The first customers
