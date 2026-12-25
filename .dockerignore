@@ -8,3 +8,5 @@ docs
 .mail-nodes
 .certificates
 .monitoring
+.secrets
+releases
