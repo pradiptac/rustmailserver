@@ -6,10 +6,12 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { API, assert, unique } from "./common.mjs";
 
-const POSTGRES = process.env.POSTGRES ?? "resellermail-dev-postgres-1";
+// The database of the system in this folder, never by a fixed name: with several systems on
+// one machine, the rows would land in that of somebody else.
+const place = process.env.POSTGRES ? ["exec", "-i", process.env.POSTGRES] : ["compose", "exec", "-T", "postgres"];
 const sql = (text) =>
-  execFileSync("docker", ["exec", "-i", POSTGRES, "psql", "-U", "postgres", "-d", "resellermail_platform", "-qtA", "-v", "ON_ERROR_STOP=1"], {
-    encoding: "utf8", input: text, stdio: ["pipe", "pipe", "pipe"],
+  execFileSync("docker", [...place, "psql", "-U", "postgres", "-d", "resellermail_platform", "-qtA", "-v", "ON_ERROR_STOP=1"], {
+    encoding: "utf8", input: text, cwd: new URL("../..", import.meta.url).pathname, stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 
 const CUSTOMER = "Northwind Traders";
