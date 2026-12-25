@@ -231,6 +231,34 @@ def person(pid, *command):
     sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
 
 
+def old(image):
+    """A database as version 0.9 leaves it, with its first administrator. That version had no
+    form for production, so this is all that can come from it."""
+    known = dict(line.split("=", 1) for line in on_server("cat", ".env").splitlines() if "=" in line)
+
+    def database(role, password):
+        return f"postgres://{role}:{known[password]}@postgres/resellermail_platform"
+
+    settings = {
+        "RM__ENVIRONMENT": "development", "RM__DATABASE__URL": database("platform_app", "PLATFORM_APP_PASSWORD"),
+        "RM__REDIS__URL": f"redis://:{known['REDIS_PASSWORD']}@redis/0", "RM__AUTH__SIGNING_KEY": known["AUTH_SIGNING_KEY"],
+        "RM__AUTH__ENCRYPTION_KEYS": known["AUTH_ENCRYPTION_KEYS"], "RM__MAIL_NODES__NODE01__BASE_URL": "http://127.0.0.1:9",
+        "RM__MAIL_NODES__NODE01__API_KEY": "none", "RM__PORTALS__ADMIN_URL": "https://admin.example.com",
+        "RM__PORTALS__RESELLER_URL": "https://reseller.example.com", "RM__PORTALS__CUSTOMER_URL": "https://my.example.com",
+        "RM__PORTALS__BRAND_URL": "https://{brand}.example.com", "RM__PORTALS__WEBMAIL_URL": "https://webmail.example.com",
+        "RM__PORTALS__BRAND_WEBMAIL_URL": "https://{brand}-mail.example.com"}
+
+    def run(more, *command):
+        options = [part for name, value in {**settings, **more}.items() for part in ("-e", f"{name}={value}")]
+        return on_server("docker", "run", "--rm", "--network", "resellermail_data", *options, image, "resellermail-api", *command)
+
+    run({"RM__DATABASE__MIGRATION_URL": database("platform_owner", "PLATFORM_OWNER_PASSWORD")}, "migrate")
+    link = run({}, "create-admin", "admin@partner.example.org")
+    with open(f"{WORLD}/link", "w") as file:
+        file.write(re.search(r"https://\S+#token=\S+", link)[0])
+    ok(f"a database made by {image}, with {sql('SELECT count(*) FROM _sqlx_migrations')} migrations and an administrator")
+
+
 # --- A visitor
 
 TLS = ssl.create_default_context(cafile=f"{WORLD}/bundle.crt") if os.path.exists(f"{WORLD}/bundle.crt") else None
@@ -575,5 +603,5 @@ def renew():
     ok("renewal: proxy and mail server got new certificates by themselves, without a restart")
 
 
-{"cloudflare": cloudflare, "storage": storage, "override": override, "person": person, "web": web, "mail": mail,
+{"cloudflare": cloudflare, "storage": storage, "override": override, "person": person, "old": old, "web": web, "mail": mail,
  "scan": scan, "secrets": secrets, "note": note, "same": same, "renew": renew}[sys.argv[1]](*sys.argv[2:])

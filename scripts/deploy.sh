@@ -244,7 +244,16 @@ keep_release() {
 
 mail_setup() { sed -n 's/^mail_setup=//p' scripts/dev-up.sh; }
 all_services() { compose config --services | grep -vx migrate; }
-up() { compose up -d --wait "$@" 2> >(without_progress >&2); }
+# Compose makes the new container of a service under another name before it removes the old
+# one. If it is cut off there, it takes the unfinished one for the right one afterwards.
+clear_unfinished() {
+  local id name
+  while read -r id name; do
+    [[ ! "$name" =~ ^[0-9a-f]{12}_ ]] || docker rm "$id" >/dev/null
+  done < <(docker ps -a --filter "label=com.docker.compose.project.working_dir=$PWD/infrastructure/compose" \
+    --filter status=created --format '{{.ID}} {{.Names}}')
+}
+up() { clear_unfinished; compose up -d --wait "$@" 2> >(without_progress >&2); }
 start_all() {
   local all; mapfile -t all < <(all_services)
   up --remove-orphans "${all[@]}" || return 1
@@ -702,7 +711,7 @@ start_in_order() {
 migrate() {
   local said
   # The version before works on meanwhile: migrations only add.
-  said="$(compose run --rm --no-deps -T migrate 2>&1)" || { tail -5 <<<"$said" >&2; return 1; }
+  said="$(compose run --rm --no-deps -T migrate 2>&1)" || { without_progress <<<"$said" | tail -5 >&2; return 1; }
 }
 finish_upgrade() {
   local version from
@@ -722,11 +731,13 @@ finish_upgrade() {
     echo
     echo "Version $version works. If you find a mistake: scripts/deploy.sh rollback"
   else
+    # Going back removes the containers, and what they said.
+    compose logs --no-color --tail 500 > releases/failed.log 2>&1 || true
     step "Version $version does not work. Back to $from"
     go_back "$from" || fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
     rm -f .upgrade
     fail "Version $from works again. The database has what version $version added; $from does not mind.
-See why it did not work: docker compose logs. Then try again."
+What the programs said is in releases/failed.log. Then try again."
   fi
 }
 renew_settings() {

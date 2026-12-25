@@ -246,7 +246,7 @@ down() {
   local file pid side
   [[ -e "$folder/.deploy-test" ]] || { say "There is no lab in $folder"; return 0; }
   # After a start of the machine these numbers are those of other programs.
-  cmp -s /proc/sys/kernel/random/boot_id "$folder/.deploy-test" || rm -f "${folder:?}"/{pids,server.pid,docker.pid}
+  [[ "$(cat "$folder/.deploy-test")" == "$(cat /proc/sys/kernel/random/boot_id)" ]] || rm -f "${folder:?}"/{pids,server.pid,docker.pid}
   if [[ -e "$folder/server.pid" ]] && on_server test -e /run/ready 2>/dev/null; then
     # shellcheck disable=SC2016
     on_server bash -c 'docker ps -aq | xargs -r docker rm -fv' >/dev/null 2>&1 || true
@@ -270,6 +270,16 @@ down() {
 deploy() { server scripts/deploy.sh "$@"; }
 # scripts/test-deploy.py is the person on the server: it answers the questions.
 person() { python3 scripts/test-deploy.py person "$(cat "$folder/server.pid")" "$@"; }
+# Data of version 0.9 takes the way of a real upgrade: its database, then the new programs.
+old_data() {
+  local image="${TEST_OLD_IMAGE:-resellermail/platform:0.9}"
+  docker image inspect "$image" >/dev/null 2>&1 || { say "$image is not here: no data of version 0.9"; return; }
+  docker save --platform linux/amd64 "$image" | server docker load -q >/dev/null
+  server scripts/render-secrets.py >/dev/null
+  server docker compose up -d --wait postgres redis >/dev/null 2>&1
+  check old "$image"
+  server docker image rm "$image" >/dev/null
+}
 part_install() {
   # As the instructions say: unpack a release into an empty folder, start the script.
   tar -xzf "$folder/world/releases/0.90.0/resellermail-0.90.0.tar.gz" -C "$folder/server/opt" --strip-components=1
@@ -291,11 +301,12 @@ ENV
   local moment
   # Cut off at many moments with a kill that nothing can catch.
   if [[ -z "${TEST_SMOOTH:-}" ]]; then
-    for moment in 'Images of version' '==> Databases' '==> Mail server' '==> node01 and the other' 'waiting for the certificate of' '==> Starting everything'; do
-      person --kill "$moment" 3 scripts/deploy.sh install > "$folder/log/install-cut" 2>&1 || true
+    for moment in 'Images of version' '==> Firewall' '==> Databases' '==> Mail server' '==> node01 and the other' 'waiting for the certificate of' '==> Starting everything'; do
+      person --kill "$moment" "$([[ "$moment" == *Firewall ]] && echo 0.5 || echo 3)" scripts/deploy.sh install > "$folder/log/install-cut" 2>&1 || true
       grep -q '^KILLED' "$folder/log/install-cut" || { tail -20 "$folder/log/install-cut"; fail "The install never came to: $moment"; }
+      [[ "$moment" != '==> Firewall' ]] || old_data
     done
-    ok "install: killed six times"
+    ok "install: killed seven times"
   fi
   person scripts/deploy.sh install > "$folder/log/install" 2>&1 || { tail -30 "$folder/log/install"; fail "install"; }
   grep -q 'is installed' "$folder/log/install" || { tail -30 "$folder/log/install"; fail "install did not reach its end"; }
