@@ -89,6 +89,7 @@ jobs:
       - run: sudo scripts/test-doctor.sh
       - run: sudo scripts/test-full-disk.sh
       - run: scripts/test-gone-list.sh
+      - run: scripts/test-log-files.sh
 
   frontend:
     runs-on: ubuntu-24.04

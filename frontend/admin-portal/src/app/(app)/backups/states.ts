@@ -20,6 +20,8 @@ const ERRORS: Record<string, string> = {
   damaged_pages: "The database has damaged pages, so the backup has them too. Look at its disk.",
   no_backup: "The storage has no good backup.",
   gap: "A piece of the log of changes is missing, so not every moment can be brought back. A new full backup starts by itself.",
+  damaged_log:
+    "A file of the log of changes is damaged in the storage, so what came after it cannot be brought back. A new full backup starts by itself. The log of its backup container names the file. Put back its version from before the damage soon: the storage keeps older ones for some days only.",
   no_space: "The disk has no room to try it.",
   restore_failed: "The backup could not be read back.",
   replay_failed: "The changes after the backup could not be repeated.",

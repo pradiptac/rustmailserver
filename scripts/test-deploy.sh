@@ -197,7 +197,7 @@ images_and_releases() {
     all+=("$name/${variable,,}:test")
   done < <(grep -hoE '\$\{IMAGE_[A-Z_]+:-[^$]*\}' infrastructure/compose/{base,prod}.yml | grep -v IMAGE_TAG | sort -u | sed -E 's/^\$\{([A-Z_]+):-(.*)\}$/\1 \2/')
   for image in platform backup-files admin-portal reseller-portal customer-portal; do all+=("resellermail/$image:$tag"); done
-  all+=(resellermail/postgres:18-pgbackrest-2.60.2-3)
+  all+=(resellermail/postgres:18-pgbackrest-2.60.2-4)
   say "copying the images"
   docker save --platform linux/amd64 "${all[@]}" | server docker load -q >/dev/null
   docker image rm "${all[@]:0:${#others[@]}}" >/dev/null

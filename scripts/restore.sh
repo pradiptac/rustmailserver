@@ -2,7 +2,8 @@
 # Brings a database back from its backup.
 #   scripts/restore.sh platform|NODE --newest
 #   scripts/restore.sh platform|NODE --to "2026-12-24 14:05:00"     UTC
-#   --yes     without the question, for tests
+#   --backup LABEL   not from the newest backup but from this one, if the newest is damaged
+#   --yes            without the question, for tests
 # NODE is the name of a mail server, for example node01.
 #
 # The platform and each mail server go back alone. After it, nothing works on: the
@@ -17,20 +18,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 fail() { echo "$*" >&2; exit 1; }
-usage() { sed -n '2,7p' "$0" >&2; exit 2; }
+usage() { sed -n '2,8p' "$0" >&2; exit 2; }
 
-server="${1:-}" moment='' newest='' yes=''
+server="${1:-}" moment='' newest='' backup_label='' yes=''
 shift || usage
 while (($#)); do
   case "$1" in
     --newest) newest=yes ;;
     --to) moment="$(date -u -d "${2:?} UTC" +%s 2>/dev/null)" || fail "Not a time: $2"; shift ;;
+    --backup) backup_label="${2:?}"; shift ;;
     --yes) yes=yes ;;
     *) usage ;;
   esac
   shift
 done
 [[ -n "$newest$moment" && -z "${newest:+$moment}" ]] || usage
+utc() { date -u -d "@$1" +'%F %T'; }
+again="scripts/restore.sh $server $([[ -n "$newest" ]] && echo --newest || echo "--to \"$(utc "$moment")\"")"
 case "$server" in
   platform) database=postgres users=(api provisioning-worker billing-worker move-worker monitoring-worker
     usage-worker notification-worker mail-dns-records) ;;
@@ -50,7 +54,7 @@ flock -w 5 9 || fail "Another restore, or scripts/after-restore.sh, is going on.
 echo "==> Looking at the backups of $server"
 # On a new machine the volumes do not exist yet; Compose makes them.
 in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }
-plan="$(in_volume check ${moment:+"$moment"} 2> >(without_progress >&2))" ||
+plan="$(in_volume check "${moment:-newest}" ${backup_label:+"$backup_label"} 2> >(without_progress >&2))" ||
   fail "Nothing was changed."
 read -r label stop timeline size free old <<<"$plan"
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
@@ -115,7 +119,22 @@ echo "==> Copying"
 id="$(cat /proc/sys/kernel/random/uuid)"
 said="$(in_volume restore "$id" "$label" "$timeline" ${moment:+"$moment"} 2>&1)" || {
   tail -15 <<<"$said" | cut -c1-300 >&2
-  fail "The copy did not finish. The old data is safe. Start this again when the cause is gone."
+  echo "
+The copy did not finish. The old data is safe. If the storage or the network was away, start this
+again when the cause is gone:
+  $again${backup_label:+ --backup $backup_label}" >&2
+  # Those of the changes since this one need it.
+  others="$(in_volume backups "${moment:-newest}" 2>/dev/null | awk -v no="$label" 'index($1, no) != 1')" || others=''
+  if [[ -n "$others" ]]; then
+    echo "
+If it always stops at the same place, this backup is damaged. An older one and the log hold
+the same, it only takes longer. These can be used:" >&2
+    while read -r name end; do echo "  $name   finished $(utc "$end") UTC"; done <<<"$others" >&2
+    before="$(awk -v end="$stop" '$2 < end { print $1; exit }' <<<"$others")"
+    echo "Try the one before:
+  $again --backup ${before:-$(head -1 <<<"$others" | cut -d' ' -f1)}" >&2
+  fi
+  exit 1
 }
 copied="$(date +%s)"
 
@@ -124,9 +143,48 @@ echo "==> Repeating the changes up to that moment"
 compose up -d --no-deps --wait "$backup" >/dev/null 2>&1 || fail "The backup container does not start: docker compose logs $backup"
 compose up -d --no-deps "$database" >/dev/null 2>&1
 sql() { compose exec -T "$database" psql -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
+# Otherwise it would try the same file for ever.
+stop_at_damage() { # name of the file
+  local old='' path='' last='' folder="/var/lib/postgresql/18"
+  compose stop "$database" >/dev/null 2>&1
+  { read -r old; read -r path; read -r last; } < <(in_volume damaged "$1" ${backup_label:+"$backup_label"} 2>/dev/null) || true
+  cat >&2 <<TEXT
+
+A FILE OF THE LOG IS DAMAGED IN THE BACKUP STORAGE. $server was not opened, because all changes
+after this place would be missing.
+
+  File       ${path:-$1}
+TEXT
+  [[ "${old:-none}" == none ]] || echo "  Old data   still there. In the volume: $folder/${old##*/}" >&2
+  cat >&2 <<TEXT
+
+Nothing is lost if the file comes back. The storage keeps older versions of a file, but only for
+some days: docs/15-monitoring-and-recovery.md, "A damaged file in the storage". Put back the
+version from before the damage, then:
+  $again${backup_label:+ --backup $backup_label}
+TEXT
+  if [[ "$last" =~ ^[0-9]+$ ]]; then
+    cat >&2 <<TEXT
+
+Without that file, this is the last moment that can be restored. Everything that changed after it is
+lost then, also what the files after the damaged one hold:
+  scripts/restore.sh $server --to "$(utc "$last")"${backup_label:+ --backup $backup_label}
+TEXT
+  elif [[ "$last" == none ]]; then
+    echo "
+Without that file, no moment before it can be restored: there is no backup that is old enough." >&2
+  else
+    echo "
+Why no other moment can be named: docker compose run --rm --no-deps restore-$server damaged $1" >&2
+  fi
+  exit 1
+}
 said=''
 until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
   sleep 1
+  damaged="$(compose logs --no-log-prefix --tail 200 "$database" 2>&1 |
+    sed -nE 's/^The file ([0-9A-F]{24}) of the log is damaged in the backup storage\.$/\1/p' | tail -1)" || true
+  [[ -z "$damaged" ]] || stop_at_damage "$damaged"
   if [[ -z "$said" ]] && (($(date +%s) - copied > 60)); then
     said=yes
     echo "    This can take long. If the storage does not answer, it stops, tries again and loses"
@@ -135,7 +193,7 @@ until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
 done
 # So that the comparison knows from when on something is missing.
 last="$(sql -c "SELECT to_char(coalesce(pg_last_xact_replay_timestamp(), to_timestamp($stop)) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")"
-sql -c "ALTER SYSTEM SET resellermail.restored_to = '$last'" -c 'SELECT pg_reload_conf()' >/dev/null
+sql -c "ALTER SYSTEM SET resellermail.restored_to = '$last'" -c 'ALTER SYSTEM RESET recovery_prefetch' -c 'SELECT pg_reload_conf()' >/dev/null
 [[ "$(sql -c "SELECT current_setting('resellermail.restore_id', true)")" == "$id" ]] ||
   fail "The database does not know that it was restored. Do not start anything; run this script again."
 

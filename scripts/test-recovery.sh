@@ -6,12 +6,14 @@
 #   platform   the platform goes back, the mail servers do not
 #   node       one mail server goes back, the platform does not
 #   both       all go back to the same moment
-#   faults     wrong passphrase, storage away, a gap in the log, workers started too early,
+#   faults     wrong passphrase, storage away, a gap in the log, damaged files in it and
+#              in a backup, workers started too early,
 #              programs killed in the middle, a second restore, a new machine
 #   again      one restore after another, in the wrong order
 # KEEP=1 leaves the environments running: target/test-recovery-NAME/.
-# RECOVERY_NAME, _SUBNET (two numbers), _PORTS (three digits) and _IMAGE_TAG allow a
-# second one on this machine. The next part at the same time gets the next numbers.
+# RECOVERY_NAME, _SUBNET (two numbers), _PORTS (three digits), _IMAGE_TAG and
+# _POSTGRES_IMAGE (the whole name) allow a second one on this machine. The next part at the
+# same time gets the next numbers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME="${RECOVERY_NAME:-test-recovery}" SUBNET="${RECOVERY_SUBNET:-10.230}" PORTS="${RECOVERY_PORTS:-280}"
@@ -21,7 +23,7 @@ for word in "$@"; do
   case "$word" in
     --at-once) at_once=yes ;;
     platform | node | both | faults | again) parts+=("$word") ;;
-    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,17p' "$0" >&2; exit 2 ;;
   esac
 done
 ((${#parts[@]})) || parts=(platform node both faults again)
@@ -57,6 +59,7 @@ one() { # part number
     {
       echo "COMPOSE_PROJECT_NAME=$project"
       echo "IMAGE_TAG=$TAG"
+      [[ -z "${RECOVERY_POSTGRES_IMAGE:-}" ]] || echo "BACKUP_POSTGRES_IMAGE=$RECOVERY_POSTGRES_IMAGE"
       echo "DOCKER_SUBNET=$subnet"
       for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAIL2_ADMIN SMTPS2 IMAPS2 MAILPIT STORAGE SUBMISSION SUBMISSION2; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$ports" "$i"
