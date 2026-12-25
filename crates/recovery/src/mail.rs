@@ -246,8 +246,17 @@ impl Run<'_> {
                     let portal = forgotten.map_or_else(String::new, |at| {
                         format!(", or got a new one in a portal after {at},")
                     });
+                    // One that was restored earlier says when it was opened again, and has
+                    // everything since then.
+                    let who = if self.situation.compare(node) == Some(Server::Newer) {
+                        format!(
+                            "If {node} went back now, and not only in an earlier restore: whoever"
+                        )
+                    } else {
+                        "Whoever".to_owned()
+                    };
                     step.check(format!(
-                        "Whoever changed the own password in the webmail of {node} after \
+                        "{who} changed the own password in the webmail of {node} after \
                          {until}{portal} has the old one again, also if it was stolen. App passwords \
                          that people deleted there work again, and two-step sign-in that they \
                          switched on is off. Tell the customers of this server."
@@ -417,7 +426,8 @@ async fn stray_redirections(
             {
                 step.check(format!(
                     "{node} passes on mail for {domain}, but no open move says so. If the domain \
-                     belongs to {node}, take the entry away there: lookup key `moved` of {domain}."
+                     belongs to {node}, take the entry away there: lookup key `moved` of {domain}. \
+                     If the domain is held, `settle` does it."
                 ));
             }
         }

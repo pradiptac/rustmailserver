@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The parts of scripts/test-recovery.sh, which starts an environment for each and runs
-this inside it: platform, node, both, faults, again."""
+this inside it: platform, node, both, faults, again, moved."""
 
 import collections, shutil, signal, threading
 import live_tests as live
@@ -1045,9 +1045,173 @@ def new_machine():
     ok("a new machine: all from the storage, the encrypted copy of .env and one key")
 
 
+# --- a domain that has moved to the other mail server --------------------
+
+def from_a_stranger(subject, node="node01"):
+    """A letter to anna on port 25. `taken`, or the code of the refusal, or `closed` if
+    nobody answers: then the sender tries again later."""
+    network = f"{PROJECT}_mail-edge"
+    near = json.loads(compose_output("docker", "network", "inspect", network))[0]["IPAM"]["Config"][0]["Subnet"]
+    text = f"From: info@outside.test\r\nTo: anna@{A}\r\nSubject: {subject}\r\n"
+    text += f"Message-ID: <{uuid.uuid4()}@outside.test>\r\nDate: {email.utils.formatdate()}\r\n\r\nHello.\r\n"
+    near = near.rsplit(".", 1)[0]
+    # SPF of outside.test allows this address.
+    address, own = f"{near}.{11 if node == 'node01' else 12}", f"{near}.140"
+    done = subprocess.run(
+        ["docker", "run", "--rm", "-i", "--network", network, "--ip", own, "--entrypoint", "curl",
+         f"resellermail/platform:{setting('IMAGE_TAG')}", "-sS", "-m", "20", f"smtp://{address}/mail.outside.test",
+         "--mail-from", "info@outside.test", "--mail-rcpt", f"anna@{A}", "-T", "-"],
+        input=text, capture_output=True, text=True)
+    if done.returncode == 0:
+        return "taken"
+    code = re.search(r"\b([45]\d\d)\b", done.stderr)
+    return code[1] if code else "closed"
+
+
+def compose_output(*command):
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+
+
+def letters_go_to_the_new_server(word):
+    """Whichever server they come to."""
+    for node in ("node01", "node02"):
+        subject = f"{word} {node}"
+        until(f"{subject} is taken", lambda: from_a_stranger(subject, node) == "taken", 60)
+        arrives(f"anna@{A}", subject, node="node02")
+    expect("signing in at the old server", inbox(f"anna@{A}"), None)
+
+
+def move_worker():
+    """Does what is due, and ends."""
+    compose("--profile", "moves", "run", "--rm", "--no-deps", "-T", "move-worker")
+
+
+def move(domain):
+    """From node01 to node02, with all waits left out."""
+    move_worker()
+    sql(f"""UPDATE mail.domain_dns_records r SET state = 'verified', value = CASE purpose
+            WHEN 'mx' THEN '10 ' || d.mail_code || '.{setting("MAIL_NAMES_ZONE")}'
+            ELSE 'v=spf1 include:_spf.{setting("MAIL_NAMES_ZONE")} ~all' END
+            FROM mail.domains d WHERE d.id = r.domain_id AND purpose IN ('mx', 'spf') AND d.id = '{domain}'""")
+    later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 30 * 3600))
+    target = sql("SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02'")
+    call("POST", "/mail-moves", {"domain": domain, "mail_node": target, "close_at": later}, 201)
+
+    def opened():
+        move_worker()
+        sql("UPDATE infrastructure.mail_moves SET next_run_at = now(), close_at = least(close_at, now()) WHERE status <> 'opened'")
+        return sql("SELECT status FROM infrastructure.mail_moves") == "opened"
+    until("the move", opened, 300, lambda: sql("SELECT to_jsonb(m) FROM infrastructure.mail_moves m"))
+
+
+def goes_on(domain):
+    """The held move works again: a step that asks both servers ends well."""
+    script("scripts/after-restore.sh", "settle", A, "--go-on")
+    sql("UPDATE infrastructure.mail_moves SET next_run_at = now()")
+    move_worker()
+    state = sql("SELECT status || ' ' || failures || ' ' || coalesce(last_error, 'well') FROM infrastructure.mail_moves")
+    expect("the move after it goes on", state, "opened 0 well")
+
+
+def moved_part():
+    global secret
+    secret = sign_in(ADMIN)
+    customer = call("POST", "/customers", {"name": f"Recovery {RUN}"}, 201)["id"]
+    sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
+    domain = make_domain(customer, A)
+    make_mailbox(f"anna@{A}")
+    expect("a letter", from_a_stranger("before"), "taken")
+    arrives(f"anna@{A}", "before")
+    back_up(["platform", "node01", "node02"])
+    copying = moment()
+    move(domain)
+    letters_go_to_the_new_server("moved")
+    ok("a domain has moved, and the old server passes its mail on")
+    after_move = moment()
+
+    # The old server goes back, and somebody writes to it every second meanwhile.
+    in_storage("node01")
+    back("node01", "--to", copying)
+    answers, over = [], threading.Event()
+
+    def writes():
+        while not over.is_set():
+            subject = f"meanwhile {len(answers)}"
+            answers.append((subject, from_a_stranger(subject)))
+            time.sleep(0.5)
+    writer = threading.Thread(target=writes)
+    writer.start()
+    report = script("scripts/after-restore.sh", "--yes", show=[A])
+    time.sleep(5)
+    over.set()
+    writer.join()
+    said = collections.Counter(answer for _, answer in answers)
+    print(f"              answers to {len(answers)} letters: {dict(said)}", flush=True)
+    expect("letters refused for good", [a for a in answers if a[1].startswith("5")], [])
+    expect("the server was closed at first", said["closed"] > 0, True)
+    says(report, [A, "passes its mail on to node02 again"])
+    letters_go_to_the_new_server("after the first")
+    for subject, answer in answers:
+        if answer == "taken":
+            arrives(f"anna@{A}", subject, node="node02")
+    goes_on(domain)
+    ok("the old server went back to before the move: no letter is refused or lost, and the move goes on")
+
+    # Both go back. The platform knows of the move, the old server does not.
+    for server in ("platform", "node01"):
+        in_storage(server)
+    back("platform", "--to", after_move)
+    back("node01", "--to", copying)
+    says(script("scripts/after-restore.sh", "--yes"), [A, "passes its mail on to node02 again"], ["in a portal after"])
+    enter()
+    letters_go_to_the_new_server("after the second")
+    goes_on(domain)
+    ok("both went back, the old server further: the same")
+
+    # Only the platform goes back, to before the move and before a change of its keys.
+    keys = setting("AUTH_ENCRYPTION_KEYS")
+    old = keys.split(":")[0]
+    new = f"new{RUN}:{base64.b64encode(os.urandom(32)).decode()}"
+    changed_setting("AUTH_ENCRYPTION_KEYS", f"{new},{keys}")
+    script("scripts/dev-up.sh", "--backup", "--nodes", "2")
+    compose("exec", "-T", "api", "resellermail-api", "renew-encryption")
+    changed_setting("AUTH_ENCRYPTION_KEYS", new)
+    script("scripts/dev-up.sh", "--backup", "--nodes", "2")
+    enter()
+    in_storage("platform")
+    back("platform", "--to", copying)
+    steps = "SELECT count(*) FROM infrastructure.recoveries WHERE finished_at IS NULL"
+    refusal = script("scripts/after-restore.sh", "--yes", good=False)
+    says(refusal, [f"AUTH_ENCRYPTION_KEYS has no key named {old}"], ["Nothing was changed"])
+    for key in keys.split(",") + [new]:
+        expect("a key in what it says", key.split(":", 1)[1] in refusal, False)
+    expect("a recovery that has begun", sql(steps), "0")
+    changed_setting("AUTH_ENCRYPTION_KEYS", f"{new},{keys}")
+    says(script("scripts/after-restore.sh", "--yes"), ["DECIDE", A, "settle"])
+    enter()
+    ok("a key that is missing is named before anything is changed, and people can sign in with a code after that")
+    # The mail servers know better, and nothing changes the way of the mail.
+    letters_go_to_the_new_server("undecided")
+    script("scripts/after-restore.sh", "settle", A, "--on", "node02")
+    letters_go_to_the_new_server("decided")
+    script("scripts/after-restore.sh", "settle", A, "--go-on", good=False)
+    ok("only the platform went back: the mail goes where it went, before and after the decision")
+
+    # Both forget the move. The new server has the newer mail, and only a person knows it.
+    for server in ("platform", "node01"):
+        in_storage(server)
+        back(server, "--to", copying)
+    says(script("scripts/after-restore.sh", "--yes"), ["DECIDE", A, "settle"])
+    enter()
+    script("scripts/after-restore.sh", "settle", A, "--on", "node02")
+    letters_go_to_the_new_server("at the end")
+    ok("both had forgotten the move: after the decision the old server passes the mail on")
+
+
 def main():
     print(f"      mail for {A} and {B}", flush=True)
-    {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part, "again": again_part}[PART]()
+    {"platform": platform_part, "node": node_part, "both": both_part, "faults": faults_part, "again": again_part,
+     "moved": moved_part}[PART]()
 
 
 main()
