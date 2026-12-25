@@ -73,7 +73,11 @@ groups:
           action: Look at the state and the log of the container postgres, and at the free disk space.
 
       - alert: MailDatabaseDown
-        expr: pg_up{node!=""} == 0 unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
+        # If it hangs, its exporter hangs too, and there is no pg_up.
+        expr: >
+          (pg_up{node!=""} == 0
+          or up{job="databases",node!=""} == 0 and on (node) resellermail_mail_server_up == 0)
+          unless on (node) last_over_time(resellermail_mail_server_watched[1h]) == 0
         for: 1m
         keep_firing_for: 4m
         labels: { severity: urgent, causes: mail_database }
@@ -87,8 +91,8 @@ groups:
         keep_firing_for: 2m
         labels: { severity: urgent, causes: redis }
         annotations:
-          summary: Redis is down, so nobody can sign in to the portals.
-          action: Look at the state and the log of the container redis, then start it again.
+          summary: Redis is down. The portals work on, but everybody can try to sign in only half as often.
+          action: Look at the state and the log of the container redis, and at the free disk space, then start it again.
 
       - alert: ComponentUnreachable
         expr: resellermail_component_up{component!="wallet_ledger"} == 0
@@ -116,7 +120,7 @@ groups:
           / on (service, task) group_left () count by (service, task) (resellermail_job_interval_seconds) >= 5
           and increase(resellermail_job_failures_total[1m]) > 0
           unless on () (
-            count(count_over_time(ALERTS{alertname=~"DatabaseDown|RedisDown", alertstate="firing"}[20m])) > 0)
+            count(count_over_time(ALERTS{alertname="DatabaseDown", alertstate="firing"}[20m])) > 0)
           unless on (task) label_replace(
             count(min_over_time(resellermail_mail_server_up[20m]) == 0
               or min_over_time(up{job="mail_servers"}[20m]) == 0) > 0,
@@ -124,7 +128,7 @@ groups:
         # It still fails: a database that starts again within a minute is no alarm. And the
         # check of the mail servers may come a minute after the first failure.
         for: 2m
-        labels: { severity: important, hidden_by: database redis recovery }
+        labels: { severity: important, hidden_by: database recovery }
         annotations:
           summary: "The job {{ $labels.task }} of {{ $labels.service }} fails again and again."
           action: "Read the errors in the log of the container {{ $labels.service }}."
@@ -136,7 +140,7 @@ groups:
           > 3 * resellermail_job_interval_seconds + 300
           unless on (service, task) increase(resellermail_job_failures_total[15m]) >= 5
         for: 1m
-        labels: { severity: important, hidden_by: database redis recovery }
+        labels: { severity: important, hidden_by: database recovery }
         annotations:
           summary: "The job {{ $labels.task }} of {{ $labels.service }} has done nothing for {{ $value | humanizeDuration }}."
           action: "Read the log of the container {{ $labels.service }}. If it is silent, start the container again."
@@ -161,16 +165,30 @@ groups:
           summary: "Work keeps failing{{ with $labels.node }} on {{ . }}{{ end }} ({{ $labels.kind }}: {{ $value }})."
           action: Read the log of the worker. The rows have last_error and failures in the database.
 
+      # One that waits long, several that wait, and links that ended before their email left:
+      # they work for half an hour only, so that such emails do not wait long. A wrong address
+      # is no alarm.
       - alert: EmailsFailing
         expr: >
           resellermail_emails{state="failed"} >= 5
           or min_over_time(resellermail_emails{state="late"}[10m]) >= 5
           or min_over_time(resellermail_emails{state="late"}[1h]) >= 1
+          or resellermail_emails{state="outdated"} >= 1
         for: 1m
         labels: { severity: important, hidden_by: database recovery }
         annotations:
           summary: "Emails of the platform to its users do not leave ({{ $labels.state }}: {{ $value }}), such as links for passwords."
           action: Read the log of the container notification-worker, and check the account at the email provider.
+
+      # It takes none, although the addresses are different ones: our account is blocked, or
+      # our sender is not allowed there.
+      - alert: EmailProviderRefuses
+        expr: resellermail_emails{state="refused"} >= 2
+        for: 10m
+        labels: { severity: important, hidden_by: database recovery }
+        annotations:
+          summary: "The email provider refuses every email of the platform ({{ $value }} wait)."
+          action: Read its answer in the log of the container notification-worker, then sign in at the provider. The emails wait for a day and leave by themselves.
 
       - alert: MoveStuck
         expr: resellermail_moves_stuck > 0

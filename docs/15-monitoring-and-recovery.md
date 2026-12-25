@@ -9,7 +9,7 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 | Mail server, database, Redis, API or a worker down | Mail queue growing, storage or disk above 80% |
 | Books of a wallet differ | Razorpay refuses the key, a payment notification was given up |
 | A move is stuck after the redirection | A mailbox is missing on the mail server |
-| A mail server shows password hashes | Emails of the platform fail, a job fails repeatedly |
+| A mail server shows password hashes | Emails of the platform fail or the provider refuses all of them, a job fails repeatedly |
 | No good backup for 26 hours, log older than 15 minutes, gap in the log, failed test restore | No test restore for more than eight days, backup storage above 80% |
 | A database went back in time | Moves wait for a decision after a restore |
 | One of our addresses is on a blocklist, a mail server reports no events | Mailbox blocked for sending, spam complaint |
@@ -50,6 +50,64 @@ breaks the running development system on purpose and waits for the messages in a
 
 Grafana has dashboards for servers, databases, queues, delivery, sign-ins and jobs. It is internal: never publish it. The admin portal shows the most important figures itself and does not need Grafana.
 
+## What users notice when a single part fails
+
+Measured with `scripts/test-failover.sh`. All the time people send and read mail, order mailboxes, sign in and invite others, while one part after the other is killed, stopped or hangs. Afterwards every message, mailbox and invitation is counted: **each was there, and once,** unless the table says otherwise. The times are those of a small machine with little mail.
+
+| What fails | What users notice | Alarm after | When it is back |
+|---|---|---|---|
+| PostgreSQL of the platform, killed | Portals: 1 second | none | By itself |
+| the same, stopped or hangs | No portal, no sign-in, no order. **Mail works** | `DatabaseDown`, 1.5 min | Everything within 30 s |
+| Redis, killed, stopped or hangs | Nothing. Limits are half as high | `RedisDown`, 1.5 min | By itself |
+| Mail server, killed | Mail programs: 2 seconds | none | By itself |
+| the same, stopped or hangs | No mail program works. **Portals work;** orders wait | `MailServerDown`, 3 min | Waiting orders within 2 min |
+| PostgreSQL of a mail server, killed | Mail programs: 2 to 4 seconds | none | By itself |
+| the same, stopped or hangs | No mail program works. Portals work, orders wait. Mail programs show "temporary failure", not a wrong password | `MailDatabaseDown`: stopped 1.5 min, hangs 3.5 min | Within 1.5 min |
+| A worker, killed 6 times | Nothing | none | By itself. Its work goes on within 2 min |
+| A worker, stopped or hangs | Orders, emails or figures wait | `ProcessDown` or `MonitoringWorkerDown`, 2.5 min | Within 1 min |
+| API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
+| the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
+| A portal, Traefik, HAProxy or the webmail | FRONT | **none,** see below | By itself, or after `docker compose up -d` |
+MORE
+
+### What to do
+
+First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail 100 <part>`. A part that ended by itself is started again by Docker at once. So an alarm mostly means that it cannot start, or hangs.
+
+| Part | In this order |
+|---|---|
+| `postgres` | Read its log. Full disk: see below. Hangs: `docker compose restart postgres`. The rest comes back by itself. If the files are damaged: [recovery](#recovery) |
+| `mail-postgres` | The same. The mail server finds it again by itself |
+| `redis` | Not in a hurry: everything works, only every limit is half as high. `docker compose restart redis` |
+| `stalwart` | See that `monitoring-worker` runs, then `docker compose restart stalwart`. Other servers keep their mail for days |
+| A worker | `docker compose restart <worker>`. Work that was begun is done again, not twice |
+| `api`, `proxy`, a portal, `webmail`, `webmail-gateway` | `docker compose restart <part>` |
+| Backup storage | Look at the provider of the storage. The databases keep their log until it answers and **need disk space for that**. Afterwards: `docker compose exec backup-platform backup.sh log_check` |
+| `prometheus`, `alertmanager` | Nobody is warned meanwhile, except by the service that waits for the watchdog. `docker compose restart prometheus alertmanager` |
+| Email provider | Read its answer in the log of `notification-worker`. Emails wait for a day and leave by themselves, see below |
+| `resolver` | `docker compose restart resolver`. Mail to outside waits in the queue |
+| The whole machine | Start it. Everything starts by itself, in any order. Then `scripts/deploy.sh status` |
+| A full disk | Make room: old images (`docker image prune -a`), never volumes. Then enlarge the disk. A database that stopped starts by itself as soon as there is room |
+| A wrong clock | `timedatectl`. `scripts/doctor.sh` checks it |
+
+### Emails of the platform
+
+Invitations, links for a new password and notices are tried for at least 24 hours, with pauses that grow to 15 minutes.
+
+- **A link that ended is not sent.** Most work for half an hour only. The alarm `EmailsFailing` comes then, and the person has to ask again.
+- **One address that is wrong** is given up as soon as the provider takes others. That is no alarm.
+- **If the provider refuses every address,** they all wait, and `EmailProviderRefuses` comes. Mostly our account or sender is blocked there.
+- **A given-up email cannot be sent again:** its content is erased on purpose, because it can sign somebody in. Invite the person again, or let them ask for a new link.
+- **Twice:** if the worker is killed in the second in which the provider takes an email, it comes twice. Both have the same `Message-ID`, so many mail programs show one.
+
+### Events that are lost
+
+The mail server tells the monitoring worker what is sent and who signs in. What it could not tell yet waits in its memory: for an hour at most, and at most 65,536 events. **If the mail server stops before the worker has them, they are gone,** and nobody can find them out later: it keeps no figures for each mailbox. A stolen mailbox is then noticed later. Its limits hold all the same, because the mail server itself watches them.
+
+EVENTS
+
+So **never stop both at once**: first bring `monitoring-worker` up, wait ten seconds, then restart the mail server. `deploy.sh` keeps to this.
+
 ## Backup
 
 `scripts/dev-up.sh --backup` switches it on. Without it there is no backup, and nothing that is lost comes back.
@@ -64,7 +122,7 @@ Everything is encrypted before it leaves the machine. It goes to a storage with 
 
 With the log, a database can go back to any second within that time, not only to a backup.
 
-**Not in the backup:** Redis (everybody signs in again), the figures of Prometheus, emails of the platform that waited to be sent, and the programs themselves. Those come from Git and the image registry.
+**Not in the backup:** Redis (the limits begin to count anew), the figures of Prometheus, emails of the platform that waited to be sent, and the programs themselves. Those come from Git and the image registry.
 
 **Our promise:** a mailbox is destroyed 30 days after its deletion, and is gone from the backups at most 21 days later: 14 days kept, 2 until the next whole backup, 1 to make it, 4 in which the storage keeps deleted files. The last 4 are a rule of the storage. Set it there yourself (remove older versions after 4 days). No script checks it.
 
@@ -259,6 +317,29 @@ scripts/after-restore.sh settle example.com --go-on       # its move goes on
 
 Write down what you did and when. If mail or personal data was lost, somebody has to decide whether customers and authorities must be told.
 
+### Upgrading PostgreSQL
+
+`scripts/deploy.sh upgrade` never changes the main version of PostgreSQL (from 18 to 19). You do that by hand, one server at a time, and nobody can use it meanwhile.
+
+**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same.
+
+```bash
+scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, counts, stops the database
+# now the upgrade, see below
+scripts/accept-database.sh accept platform                            # counts again, then opens and makes a new backup
+```
+
+`node01` instead of `platform` for a mail server. Nothing works in the portals from `before` to `accept`, and the mail server of that database stands still; other servers wait with their mail. Counting reads everything once before and once after. **Try it on a copy first** to know how long it takes with your size.
+
+| It says | Do |
+|---|---|
+| `does not hold the same as before`, with names of tables | The upgrade lost something. Put the old folder back and repeat it. Everything stays locked |
+| `no upgrade of ... was announced` | Nobody said `before`, or an older copy of the platform came back. Nothing can be proven then: `scripts/after-restore.sh --since platform=TIME`, with the time of the last change |
+| You changed your mind | `scripts/accept-database.sh cancel platform`, while the old database is in place |
+| Rows are gone, and no old folder is left | `scripts/accept-database.sh lost platform`, then `scripts/after-restore.sh --since ...` as it says |
+
+Every step is in the audit log with your reason. The backups from before belong to the old database, and stay restorable for their time.
+
 ### Never
 
 - **Never start a restored mail server or worker by hand.** It would send old mail again or destroy newer mail. `scripts/dev-up.sh` refuses it too.
@@ -277,7 +358,7 @@ Write down what you did and when. If mail or personal data was lost, somebody ha
 | The copy did not finish | The storage or the network. Start the same command again |
 | The backup container does not report | `docker compose ... logs backup-node01`. Without it nobody knows whether its server was restored |
 | `after-restore` ends without success | It says why. Everything stays locked. Start it again: what is done stays done |
-| The alarm comes although nobody restored anything | Somebody or something replaced a database. **Find out what before you run anything** |
+| The alarm comes although nobody restored anything | Somebody or something replaced a database, or an upgrade was announced and not ended (`scripts/after-restore.sh` says so). **Find out what before you run anything** |
 
 ### Testing it
 

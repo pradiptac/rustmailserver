@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT server FROM infrastructure.planned_upgrades WHERE ended_at IS NULL\n             ORDER BY server LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "server",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "server"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "acf62a61a6d54a10de1b176158ed37a9826039109d66298b1b66cf20c8f4ab59"
+}

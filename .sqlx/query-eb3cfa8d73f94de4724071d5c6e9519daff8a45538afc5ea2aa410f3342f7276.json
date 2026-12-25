@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT waiting.late AS \"late!\", waiting.refused AS \"refused!\",\n                      ended.failed AS \"failed!\", ended.address AS \"address!\",\n                      ended.outdated AS \"outdated!\"\n               FROM (SELECT count(*) FILTER (WHERE created_at < now() - interval '5 minutes') AS late,\n                         count(*) FILTER (WHERE refused_since > coalesce(\n                             (SELECT max(finished_at) FROM identity.outgoing_emails\n                              WHERE status = 'done' AND kind = 'message'), '-infinity')) AS refused\n                     FROM identity.outgoing_emails WHERE status = 'queued') waiting,\n                    (SELECT count(*) FILTER (WHERE given_up IS NULL OR given_up = 'provider') AS failed,\n                         count(*) FILTER (WHERE given_up = 'address') AS address,\n                         count(*) FILTER (WHERE given_up = 'outdated'\n                             AND finished_at > now() - interval '1 hour') AS outdated\n                     FROM identity.outgoing_emails\n                     WHERE status = 'failed' AND finished_at > now() - interval '1 day') ended",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "late!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "refused!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "outdated!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "eb3cfa8d73f94de4724071d5c6e9519daff8a45538afc5ea2aa410f3342f7276"
+}

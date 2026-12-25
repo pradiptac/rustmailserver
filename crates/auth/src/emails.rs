@@ -1,4 +1,5 @@
-use resellermail_notifications::{Envelope, Message};
+use resellermail_crypto::sha256;
+use resellermail_notifications::{Envelope, Message, Validity};
 
 /// Emails about an account. Plain text, so they look the same everywhere.
 pub enum Notice<'a> {
@@ -26,6 +27,19 @@ pub(crate) fn link(portal: &str, page: &str, token: &str) -> String {
 }
 
 impl Notice<'_> {
+    /// How long the link or the code in it works. Later the email is not sent any more.
+    pub(crate) fn validity(&self) -> Option<Validity> {
+        let (minutes, token) = match self {
+            Self::Invitation { token, days } => (days * 24 * 60, Some(token)),
+            Self::PasswordReset { token, minutes } => (*minutes, Some(token)),
+            Self::ConfirmEmail { token, hours } => (hours * 60, Some(token)),
+            Self::MfaSetupCode { minutes, .. } => (*minutes, None),
+            _ => return None,
+        };
+        let link = token.map(|token| sha256(token.as_bytes()));
+        Some(Validity { minutes, link })
+    }
+
     pub(crate) fn message(&self, to: &str, envelope: &Envelope) -> Message {
         let Envelope {
             portal, product, ..

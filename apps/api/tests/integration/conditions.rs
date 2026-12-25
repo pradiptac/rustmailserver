@@ -115,10 +115,14 @@ impl Conditions for Broken {
     fn clear(&self) {}
 }
 
+/// Whoever looks at the figures about emails holds this.
+pub static EMAIL_FIGURES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn emails_that_do_not_leave_are_counted() {
     let w = World::new().await;
+    let _one = EMAIL_FIGURES.lock().await;
     sqlx::query(
         "INSERT INTO identity.outgoing_emails (id, kind, status, payload, created_at, finished_at)
          VALUES (gen_random_uuid(), 'message', 'queued', 'x', now(), NULL),

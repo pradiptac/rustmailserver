@@ -94,11 +94,11 @@ tests:
           - exp_labels: { severity: urgent, causes: recovery }
             exp_annotations:
               summary: A database went back in time, so the whole platform stands still.
-              action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
+              action: If a restore is going on, finish it with scripts/after-restore.sh, and an upgrade of PostgreSQL with scripts/accept-database.sh. If nobody did either, find out why before you do anything.
           - exp_labels: { severity: urgent, causes: recovery, node: node01 }
             exp_annotations:
               summary: The mail server node01 was restored and is closed, so its customers have no mail.
-              action: If a restore is going on, finish it with scripts/after-restore.sh. If nobody restored anything, find out why before you do.
+              action: If a restore is going on, finish it with scripts/after-restore.sh, and an upgrade of PostgreSQL with scripts/accept-database.sh. If nobody did either, find out why before you do anything.
       - eval_time: 61m
         alertname: BackupStorageFillsUp
         exp_alerts:

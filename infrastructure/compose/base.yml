@@ -30,10 +30,11 @@ x-rust: &rust
   pids_limit: 200
   image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
   restart: unless-stopped
+  # Open requests get 20 seconds of it; see `serve` in crates/runtime.
+  stop_grace_period: 30s
   networks: [data, monitoring]
   depends_on: &data-ready
     postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
     migrate: { condition: service_completed_successfully }
 
 x-portal: &portal
@@ -157,6 +158,8 @@ x-backup: &backup
   init: true
   user: postgres
   entrypoint: ["server.sh"]
+  # That of the image is for PostgreSQL, and a waiting shell does not end with it.
+  stop_signal: SIGTERM
   healthcheck:
     test: ["CMD", "pgbackrest", "server-ping", "--log-level-console=off"]
     interval: 5s
@@ -354,6 +357,8 @@ services:
     networks: [data, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
+      # It works without.
+      redis: { condition: service_started }
       stalwart: { condition: service_healthy }
 
   provisioning-worker:
@@ -541,6 +546,8 @@ services:
     pids_limit: 200
     image: ${IMAGE_TRAEFIK:-docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d}
     restart: unless-stopped
+    # It gives open requests ten seconds itself.
+    stop_grace_period: 20s
     user: "65532:65532"
     command:
       - --providers.file.directory=/etc/traefik/dynamic

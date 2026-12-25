@@ -2,12 +2,15 @@
 //!
 //! Payloads contain links that sign a person in, so they are encrypted and
 //! erased as soon as they are handled.
+//!
+//! While the email provider is away, emails wait and are tried again for a day. One whose
+//! link no longer works is dropped. See [`fail`] for what counts as a wrong address.
 
 mod envelope;
 mod mailer;
 
 pub use envelope::{Envelope, PRODUCT};
-pub use mailer::{Mailer, MailerError};
+pub use mailer::{Mailer, Unsent, WrongSettings};
 
 use resellermail_core::UserId;
 use resellermail_crypto::{CryptoError, Sealer};
@@ -16,7 +19,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-const MAX_ATTEMPTS: i16 = 8;
+/// An email that nobody takes is given up after so many tries and so many hours, whichever is
+/// later: also after a worker that did not run for days, each gets its chance.
+const LEAST_ATTEMPTS: i16 = 8;
+const PATIENCE_HOURS: i32 = 24;
+/// 10 s, 20 s, 40 s, ... and at most this.
+const LONGEST_PAUSE_SECONDS: f64 = 900.0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum QueueError {
@@ -48,6 +56,14 @@ pub enum Job {
     },
 }
 
+/// How long an email is of use.
+#[derive(Clone, Copy)]
+pub struct Validity {
+    pub minutes: i32,
+    /// `token_hash` of the link in it.
+    pub link: Option<[u8; 32]>,
+}
+
 pub struct Claimed {
     pub id: Uuid,
     /// 1 for the first try.
@@ -66,18 +82,33 @@ pub async fn enqueue(
     user: Option<UserId>,
     job: &Job,
 ) -> Result<(), QueueError> {
+    enqueue_valid(conn, sealer, user, job, None).await
+}
+
+/// The same for an email that is of use for some time only.
+pub async fn enqueue_valid(
+    conn: &mut PgConnection,
+    sealer: &Sealer,
+    user: Option<UserId>,
+    job: &Job,
+    validity: Option<Validity>,
+) -> Result<(), QueueError> {
     let id = Uuid::now_v7();
     let payload = sealer.seal(&context(id), &serde_json::to_vec(job)?)?;
     let kind = match job {
         Job::Message(_) => "message",
         Job::ResetRequest { .. } => "reset_request",
     };
+    let link = validity.and_then(|validity| validity.link);
     sqlx::query!(
-        "INSERT INTO identity.outgoing_emails (id, kind, user_id, payload) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO identity.outgoing_emails (id, kind, user_id, payload, valid_until, link_hash)
+         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5), $6)",
         id,
         kind,
         user.map(UserId::as_uuid),
         payload,
+        validity.map(|validity| validity.minutes),
+        link.as_ref().map(|link| &link[..]),
     )
     .execute(conn)
     .await?;
@@ -86,34 +117,50 @@ pub async fn enqueue(
 
 /// Takes the next due job and hides it for two minutes. If the worker dies,
 /// the job becomes due again. A job that is sealed with a key we do not have waits, until we
-/// get that key or [`reseal`] has replaced it.
+/// get that key or [`reseal`] has replaced it. Drops those whose link no longer works.
 pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueError> {
-    let mut tx = db.begin_system().await?;
-    let row = sqlx::query!(
-        r#"
-        UPDATE identity.outgoing_emails SET
-            attempts = attempts + 1,
-            next_attempt_at = now() + interval '2 minutes'
-        WHERE id = (SELECT id FROM identity.outgoing_emails
-                    WHERE status = 'queued' AND next_attempt_at <= now()
-                      AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark
-                                  WHERE substring(payload FROM 1 FOR length(mark)) = mark)
-                    ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id, attempts, payload AS "payload!"
-        "#,
-        &sealer.marks()
-    )
-    .fetch_optional(tx.conn())
-    .await?;
-    tx.commit().await?;
-    Ok(row.map(|row| Claimed {
-        id: row.id,
-        attempt: row.attempts,
-        job: sealer
-            .open(&context(row.id), &row.payload)
-            .map_err(QueueError::from)
-            .and_then(|payload| Ok(serde_json::from_slice(&payload)?)),
-    }))
+    loop {
+        let mut tx = db.begin_system().await?;
+        let row = sqlx::query!(
+            r#"
+            UPDATE identity.outgoing_emails e SET
+                attempts = attempts + 1,
+                next_attempt_at = now() + interval '2 minutes'
+            WHERE id = (SELECT id FROM identity.outgoing_emails
+                        WHERE status = 'queued' AND next_attempt_at <= now()
+                          AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark
+                                      WHERE substring(payload FROM 1 FOR length(mark)) = mark)
+                        ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING id, attempts, payload AS "payload!",
+                coalesce(valid_until <= now(), false) AS "outdated!",
+                (link_hash IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM identity.user_tokens t
+                    WHERE t.token_hash = e.link_hash AND t.used_at IS NULL)) AS "replaced!"
+            "#,
+            &sealer.marks()
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        if row.outdated || row.replaced {
+            let why = if row.replaced { "replaced" } else { "outdated" };
+            give_up(&mut tx, row.id, why, "its link no longer works").await?;
+            tx.commit().await?;
+            tracing::warn!(email_id = %row.id, why, "email dropped, its link no longer works");
+            continue;
+        }
+        tx.commit().await?;
+        return Ok(Some(Claimed {
+            id: row.id,
+            attempt: row.attempts,
+            job: sealer
+                .open(&context(row.id), &row.payload)
+                .map_err(QueueError::from)
+                .and_then(|payload| Ok(serde_json::from_slice(&payload)?)),
+        }));
+    }
 }
 
 /// What became of sealed values that did not have the newest key.
@@ -182,37 +229,77 @@ pub async fn finish(tx: &mut SystemTx, id: Uuid) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Schedules another try, or gives up. `error` must not contain the message.
-pub async fn fail(
-    db: &Db,
-    claimed: &Claimed,
-    error: &str,
-    permanent: bool,
-) -> Result<(), sqlx::Error> {
+async fn give_up(tx: &mut SystemTx, id: Uuid, why: &str, error: &str) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE identity.outgoing_emails
+         SET status = 'failed', payload = NULL, finished_at = now(), given_up = $2, last_error = $3
+         WHERE id = $1 AND status = 'queued'",
+        id,
+        why,
+        error
+    )
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Schedules another try, or gives up and says so. The text in `unsent` must not contain the
+/// message.
+///
+/// A provider that has blocked our account may refuse every email as if its address were
+/// wrong. So a refusal that does not name the address counts as final only if the provider
+/// took another email since, or if this is the only one that it has refused for a minute.
+pub async fn fail(db: &Db, claimed: &Claimed, unsent: &Unsent) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin_system().await?;
-    if permanent || claimed.attempt >= MAX_ATTEMPTS {
-        sqlx::query!(
-            "UPDATE identity.outgoing_emails
-             SET status = 'failed', payload = NULL, finished_at = now(), last_error = $2
-             WHERE id = $1 AND status = 'queued'",
-            claimed.id,
-            error
-        )
-        .execute(tx.conn())
-        .await?;
-    } else {
-        // 10 s, 20 s, 40 s, ... about 20 minutes in total.
-        let delay = 10.0 * f64::from(1_u32 << (claimed.attempt.clamp(1, 8) - 1));
-        sqlx::query!(
-            "UPDATE identity.outgoing_emails
-             SET next_attempt_at = now() + make_interval(secs => $2), last_error = $3
-             WHERE id = $1 AND status = 'queued'",
-            claimed.id,
-            delay,
-            error
-        )
-        .execute(tx.conn())
-        .await?;
+    let (error, refused) = match unsent {
+        Unsent::Address(error) => {
+            give_up(&mut tx, claimed.id, "address", error).await?;
+            tx.commit().await?;
+            return Ok(true);
+        }
+        Unsent::Refused(error) => (error, true),
+        Unsent::Later(error) => (error, false),
+    };
+    let exponent = i32::from(claimed.attempt.clamp(1, 16)) - 1;
+    let state = sqlx::query!(
+        r#"
+        WITH accepted AS (
+            SELECT max(finished_at) AS last FROM identity.outgoing_emails
+            WHERE status = 'done' AND kind = 'message')
+        UPDATE identity.outgoing_emails e SET
+            next_attempt_at = now() + make_interval(secs => $2),
+            last_error = $3,
+            refused_since = CASE WHEN $4 THEN coalesce(refused_since, now()) ELSE refused_since END
+        FROM accepted
+        WHERE e.id = $1 AND e.status = 'queued'
+        RETURNING
+            (attempts >= $5 AND created_at < now() - make_interval(hours => $6)) AS "old!",
+            coalesce(accepted.last > refused_since, false) AS "others_accepted!",
+            (refused_since <= now() - interval '1 minute') IS TRUE AS "long_refused!",
+            EXISTS (SELECT 1 FROM identity.outgoing_emails o
+                    WHERE o.id <> e.id AND o.refused_since > now() - interval '1 day'
+                      AND o.refused_since > coalesce(accepted.last, '-infinity')) AS "others_refused!"
+        "#,
+        claimed.id,
+        (10.0 * 2_f64.powi(exponent)).min(LONGEST_PAUSE_SECONDS),
+        error,
+        refused,
+        LEAST_ATTEMPTS,
+        PATIENCE_HOURS
+    )
+    .fetch_optional(tx.conn())
+    .await?;
+    let why = state.and_then(|state| {
+        let alone = state.long_refused && !state.others_refused;
+        if refused && (state.others_accepted || alone) {
+            Some("address")
+        } else {
+            state.old.then_some("provider")
+        }
+    });
+    if let Some(why) = why {
+        give_up(&mut tx, claimed.id, why, error).await?;
     }
-    tx.commit().await
+    tx.commit().await?;
+    Ok(why.is_some())
 }

@@ -7,7 +7,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | Endpoint | Purpose |
 |---|---|
 | `GET /health/live` | Process runs |
-| `GET /health/ready` | PostgreSQL, Redis and mail engine answer; `503` names those that do not (without PostgreSQL that includes the mail engine when both share a server, as in development) |
+| `GET /health/ready` | PostgreSQL, Redis and mail engine answer, and each has its state. `503` if one is down without which the API cannot work; without Redis it can (without PostgreSQL that includes the mail engine when both share a server, as in development) |
 | `GET /api/v1/openapi.json` | Contract |
 | `/api/v1/auth/...` | Login, second factor, refresh, logout, forgotten password, invitation, new email address |
 | `/api/v1/me/...` | Own user with name of the tenant, sessions, login history, password, email address, two-step sign-in; contact of the own tenant |

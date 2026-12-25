@@ -3077,6 +3077,13 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
         a.master,
     )
     .await;
+    let upgrade = one(
+        "INSERT INTO infrastructure.planned_upgrades
+             (id, server, reason, system, timeline, ended_at, result)
+         VALUES ($1, 'node01', 'For this test', '1', '00000001', now(), 'cancelled') RETURNING id",
+        Uuid::now_v7(),
+    )
+    .await;
     let sold = one(
         "SELECT id FROM billing.prices WHERE seller_id = $1 LIMIT 1",
         a.reseller,
@@ -3194,6 +3201,7 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
         ("tax_settings", tax, platform, "name", "Legal"),
         ("platform", Uuid::nil(), platform, "name", "Platform"),
         ("recovery", recovery, platform, "name", "platform, node01"),
+        ("planned_upgrade", upgrade, platform, "name", "node01"),
     ];
     let named: BTreeSet<String> = cases.iter().map(|case| case.0.to_owned()).collect();
     assert_eq!(kinds_in_the_sources(), named);

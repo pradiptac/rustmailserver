@@ -32,6 +32,7 @@ resellermail-brands = { path = "crates/brands" }
 resellermail-billing = { path = "crates/billing" }
 resellermail-documents-pdf = { path = "crates/documents-pdf" }
 resellermail-payments = { path = "crates/payments" }
+resellermail-notification-worker = { path = "apps/notification-worker" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-mail-moves = { path = "crates/mail-moves" }
 resellermail-abuse = { path = "crates/abuse" }

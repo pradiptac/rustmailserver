@@ -87,7 +87,7 @@ Every setting can come from a file: `RM__DATABASE__URL__FILE=/run/secrets/databa
 
 ### Each process has only its own secrets
 
-A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it.
+A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it. The API works without it too, see [06](06-authentication.md): its state is shown, but nothing waits for it to start.
 
 ### Rights and limits of the containers
 
@@ -120,6 +120,19 @@ Without these lines in `.env`, everything is set for 4 cores and 16 GB. How much
 - `scripts/deploy.sh apply` puts them into effect. The databases start again, which takes some seconds.
 - The other settings are in `infrastructure/compose/base.yml` with their reasons: 16 MB for each step that sorts, solid state disks, cleaning up large tables earlier, 150 connections. The platform uses 82 at most: 10 for the API, 12 for each of six workers.
 - **Slow queries** are in the log of the program that asked, from one second on: `slow statement`, with the text of the query and without the values in it. PostgreSQL's own log says which rule a refused row broke, but not the values of the row.
+
+### Stopping
+
+Docker asks a process to end, and kills it when its time (`stop_grace_period`) is over.
+
+| Service | Time | What it does with it |
+|---|---|---|
+| API, workers | 30 s | Open requests get 20 s, then they are cut off and undone. A job is dropped where it is, and the next start does it again |
+| PostgreSQL | 60 s | Hands over the last piece of its log |
+| Traefik | 20 s | Open requests get 10 s |
+| Others | 10 s | The webmail is ended after it while people use it. It holds no work of its own |
+
+`scripts/test-failover.sh shutdown` measures every one of them, with people who stay connected.
 
 ### Rules of production
 

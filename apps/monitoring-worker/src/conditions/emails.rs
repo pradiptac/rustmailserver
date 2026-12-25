@@ -10,7 +10,8 @@ use super::{Conditions, figure};
 static EMAILS: LazyLock<Gauges> = LazyLock::new(|| {
     Gauges::new(
         "resellermail_emails",
-        "Emails to users: waiting for more than five minutes, or given up in the last day",
+        "Emails to users: late and refused ones wait, for more than five minutes or because the \
+         provider refuses them; given up in the last day, or the last hour if outdated",
         &["state"],
     )
 });
@@ -25,15 +26,31 @@ impl Conditions for Emails {
 
     async fn collect(&self, tx: &mut SystemTx) -> Result<(), sqlx::Error> {
         let found = sqlx::query!(
-            r#"SELECT
-                   (SELECT count(*) FROM identity.outgoing_emails WHERE status = 'queued'
-                      AND created_at < now() - interval '5 minutes') AS "late!",
-                   (SELECT count(*) FROM identity.outgoing_emails WHERE status = 'failed'
-                      AND finished_at > now() - interval '1 day') AS "failed!""#
+            // Three questions, because each has an index and all of a year together have none.
+            r#"SELECT waiting.late AS "late!", waiting.refused AS "refused!",
+                      ended.failed AS "failed!", ended.address AS "address!",
+                      ended.outdated AS "outdated!"
+               FROM (SELECT count(*) FILTER (WHERE created_at < now() - interval '5 minutes') AS late,
+                         count(*) FILTER (WHERE refused_since > coalesce(
+                             (SELECT max(finished_at) FROM identity.outgoing_emails
+                              WHERE status = 'done' AND kind = 'message'), '-infinity')) AS refused
+                     FROM identity.outgoing_emails WHERE status = 'queued') waiting,
+                    (SELECT count(*) FILTER (WHERE given_up IS NULL OR given_up = 'provider') AS failed,
+                         count(*) FILTER (WHERE given_up = 'address') AS address,
+                         count(*) FILTER (WHERE given_up = 'outdated'
+                             AND finished_at > now() - interval '1 hour') AS outdated
+                     FROM identity.outgoing_emails
+                     WHERE status = 'failed' AND finished_at > now() - interval '1 day') ended"#
         )
         .fetch_one(tx.conn())
         .await?;
-        for (state, number) in [("late", found.late), ("failed", found.failed)] {
+        for (state, number) in [
+            ("late", found.late),
+            ("refused", found.refused),
+            ("failed", found.failed),
+            ("wrong_address", found.address),
+            ("outdated", found.outdated),
+        ] {
             EMAILS.set(&[state], figure(number));
         }
         Ok(())

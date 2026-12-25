@@ -59,7 +59,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | `user_tokens` | Invitations, password resets and new email addresses (`new_email`): hashed, single use, expiring |
 | `attempt_delays` | Growing delay per hashed address or user |
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |
-| `outgoing_emails` | Encrypted queue; the content is erased once handled |
+| `outgoing_emails` | Encrypted queue; the content is erased once handled. `valid_until` and `link_hash` (`0039_failures.sql`): an email whose link has ended or was replaced is not sent. `given_up` says why one was not |
 | `api_keys` | Phase 6. SHA-256 of the key, its first characters to recognise it, permissions, networks, expiry. Belongs to a user |
 
 ## Domains (Phase 4)
@@ -160,6 +160,7 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 - `monitoring.service_alerts` (Phase 9, `0023_alerts.sql`): the history of alarms, one row for each alarm and time that it began. Prometheus and the Alertmanager do not need it. Kept for a year.
 - `monitoring.findings` (Phase 9): what only one process can find out, such as wallets whose books differ.
 - `infrastructure.backup_servers`, `backup_jobs` (Phase 9, `0024_backups.sql`): the latest state of each backup, and what was done. Written only through `infrastructure.report_backup`, the one thing that the database role of the backup containers may call.
+- `infrastructure.planned_upgrades` (`0039_failures.sql`): an upgrade of PostgreSQL that a person announced, and what the database held before. While one is open, `infrastructure.recovery_needed()` names its server, so the platform is locked.
 - `infrastructure.recovery_state` (Phase 9): the history (timeline) and the ID of the last restore of every database that the platform works with. `infrastructure.recovery_needed()` compares it with what is there now. While they differ, no job runs, see [15](15-monitoring-and-recovery.md).
 - `infrastructure.recoveries`, `recovery_steps` (Phase 9): each run of `after-restore` and its report. Steps are never changed.
 - `audit.audit_logs` (Phase 1): category, actor, action, resource, tenant of the resource, IP address, request ID, detail. Insert and read only.

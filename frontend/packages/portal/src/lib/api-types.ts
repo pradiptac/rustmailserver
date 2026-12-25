@@ -16359,7 +16359,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every dependency answers */
+            /** @description Everything answers that this process needs. A component can be down that it can do without: Redis */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16368,7 +16368,7 @@ export interface operations {
                     "application/json": components["schemas"]["HealthReport"];
                 };
             };
-            /** @description At least one dependency is down */
+            /** @description Something is down that this process needs */
             503: {
                 headers: {
                     [name: string]: unknown;

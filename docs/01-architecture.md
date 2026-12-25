@@ -36,7 +36,7 @@ flowchart LR
 |---|---|
 | Modular monolith plus worker binaries | One schema and one deployable image. Workers are separate processes so a stuck job cannot slow the API. |
 | Mail changes go through workers, not API requests | A mail node may be slow or down. The API records intent and answers at once. Exceptions are the mail queue and Cloudflare, where someone waits for the answer. |
-| PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox. |
+| PostgreSQL holds every durable fact; Redis only speeds things up | Losing Redis must lose no job, payment or mailbox, and must not stop the portals. |
 | `MailEngine` trait between platform and Stalwart | Business code never sees Stalwart types, so upgrades are contained in one crate. |
 | Payment behind a `PaymentProvider` trait, asked by the worker | A notification is only a hint, so nobody can credit money by forging one. See [13](13-billing.md#online-payment-razorpay) |
 | One PostgreSQL server per mail server, and one for the platform | Independent Stalwart servers cannot share one database. Going back in time works for a whole PostgreSQL server only, so repairing the platform must not throw back anybody's mail. This refines the blueprint's single `stalwart_mail`. |

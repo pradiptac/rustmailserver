@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.outgoing_emails\n         SET status = 'failed', payload = NULL, finished_at = now(), given_up = $2, last_error = $3\n         WHERE id = $1 AND status = 'queued'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aaa957d315e1653e8e89008ed1d0e62f2f97e7a803ad5cbf361bdb5debe045a8"
+}

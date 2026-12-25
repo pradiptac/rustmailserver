@@ -383,14 +383,15 @@ pass "recovery administrator is gone"
 
 ready() { curl -s --noproxy '*' -m 10 -w ' %{http_code}' "$api/health/ready"; }
 [[ "$(ready)" == *' 200' ]] || fail "not ready: $(ready)"
-# Exactly this component must be down.
+# Exactly this component must be down. Without Redis the API works on.
 for service in postgres redis; do
+  if [[ "$service" == redis ]]; then code=200; else code=503; fi
   compose stop -t 5 "$service" >/dev/null 2>&1
   report="$(ready)"
   compose up -d --wait "$service" >/dev/null 2>&1
   down="$(grep -oE '"(postgres|redis)":"down"' <<<"$report" | cut -d'"' -f2 | sort | paste -sd,)"
-  [[ "$report" == *' 503' && "$down" == "$service" ]] || fail "$service stopped, expected only it down: $report"
-  for _ in $(seq 20); do [[ "$(ready)" == *' 200' ]] && break; sleep 1; done
+  [[ "$report" == *" $code" && "$down" == "$service" ]] || fail "$service stopped, expected $code and only it down: $report"
+  for _ in $(seq 20); do [[ "$(ready)" != *':"down"'* ]] && break; sleep 1; done
   pass "stopping $service reports exactly $service down"
 done
 # One mail server of several must not take the platform with it.

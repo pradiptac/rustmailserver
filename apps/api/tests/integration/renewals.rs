@@ -1868,3 +1868,62 @@ async fn a_payment_and_the_end_of_an_order_exclude_each_other() {
     }
     println!("ended {}, paid {}", seen[0], seen[1]);
 }
+
+/// Renewals, payments and suspensions meet at the same customers, resellers and wallets. All
+/// of them take their locks in the same order, so nobody waits for the other in a circle.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn renewals_payments_and_suspensions_at_once_stop_nobody() {
+    let Shop { w, t, plan, boss } = shop().await;
+    let token = w.sign_in(&boss).await;
+    let mut all = vec![subscribe(&w, t.customer, plan, 0).await];
+    for reseller in [t.reseller, t.reseller, t.master, t.reseller, t.master] {
+        let customer = w.customer(Some(reseller)).await;
+        all.push(subscribe(&w, customer, plan, 0).await);
+    }
+    let renews = async {
+        for round in 0..6 {
+            futures_join((0..3).map(|_| renew(&w))).await;
+            summarize(&w).await;
+            for id in &all {
+                ends_in(&w, *id, -round).await;
+            }
+        }
+    };
+    let pays = async {
+        for _ in 0..12 {
+            tokio::join!(fill(&w, t.reseller, 45_000), fill(&w, t.master, 35_000));
+        }
+    };
+    let suspends = async {
+        for path in [
+            format!("customers/{}", t.customer),
+            format!("resellers/{}", t.reseller),
+            format!("resellers/{}", t.master),
+        ]
+        .iter()
+        .cycle()
+        .take(12)
+        {
+            post(
+                &w,
+                &token,
+                &format!("{path}/suspend"),
+                json!({"reason": "admin"}),
+            )
+            .await
+            .expect(200);
+            post(&w, &token, &format!("{path}/restore"), json!({}))
+                .await
+                .expect(200);
+        }
+    };
+    tokio::join!(renews, pays, suspends);
+    assert_eq!(crate::charging::deadlocks(&w).await, 0);
+    books_are_right(&w).await;
+    let charged: i64 = sqlx::query_scalar("SELECT count(*) FROM billing.charges")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    assert!(charged > 10, "{charged}: nothing met");
+}
