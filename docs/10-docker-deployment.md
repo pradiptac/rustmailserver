@@ -296,7 +296,20 @@ If it stops or is cut off, start the same command again. What is done stays done
 | `scripts/deploy.sh certificate` | The mail server tries again to get a certificate |
 | `docker compose logs -f api` | What a program says. 500 MB are kept for each |
 
-`docker compose` works in this folder without further options. **Never use `docker compose down -v`:** it deletes all mail.
+`docker compose` works in this folder without further options. What `status` says when all is well:
+
+```
+Version      0.10.1, before it 0.10.0
+Services     all work
+Portals      https://admin.example.com  notAfter=... issuer=...
+Mail server  mail1.example.com  notAfter=... issuer=...
+Backup       platform: 3 hours ago
+Backup       node01: 3 hours ago
+Firewall     The firewall is in place. Open: 22, 25, 80, 443, 465, 587, 993, 995, 4190
+Disk         310G free
+```
+
+**Never use `docker compose down -v`:** it deletes all mail.
 
 ### Upgrade
 
@@ -308,8 +321,17 @@ scripts/deploy.sh upgrade 0.10.1
 
 1. **Before anything changes:** all services work, there is room on the disk, the last backups are at most 26 hours old, no restore is open. It gets the release and all images and checks them. It makes a full backup of the platform and of the settings.
 2. The migrations run while the old version still works. They only add.
-3. The parts start again one after the other. Portals and webmail are away for some seconds, mail programs only if the mail server itself changes.
+3. The parts start again one after the other. Portals and webmail are away for some seconds, mail programs only if the mail server itself changes or needs new settings. Then it is away for about a minute.
 4. It looks at everything from outside. **If something does not work, it goes back by itself** and says so.
+
+The last line is one of these:
+
+```
+Version 0.10.1 works. If you find a mistake: scripts/deploy.sh rollback
+Version 0.10.0 works again. The database has what version 0.10.1 added; 0.10.0 does not mind.
+```
+
+After the second one, `releases/failed.log` has what the programs of the new version said.
 
 If it was cut off, start the same command again. Only one can run at a time.
 
