@@ -25,6 +25,8 @@ if [[ "${1:-}" == place ]]; then
   for name in .env .env.move .mail-nodes .certificates; do
     [[ ! -e "$from/platform/$name" ]] || cp -a "$from/platform/$name" "$name"
   done
+  # The services below read theirs from files.
+  render_secrets
   # Through the services, so that Compose makes the volumes.
   volume() { # folder service path
     [[ -d "$from/$1" ]] || return 0
