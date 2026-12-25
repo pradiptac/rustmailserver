@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Replaces every key and password of the platform that needs no mail server, on a small
+platform of its own, and shows that nobody has to sign in again and no email is lost. This
+is how docs/10-docker-deployment.md says to do it.
+
+    python3 scripts/test-keys.py
+    OLD_IMAGE=resellermail/platform:0.9 python3 scripts/test-keys.py   begins with version 0.9
+
+PLATFORM_IMAGE is the image to test. BINARIES names a folder with programs that are newer
+than those in the image. All secrets are given as files. Touches nothing else on this
+machine, and removes everything at the end."""
+
+import base64, hashlib, hmac, http.cookies, json, os, re, secrets, shutil, struct, subprocess, sys
+import tempfile, time, urllib.error, urllib.request
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+NAME = os.environ.get("TEST_NAME", "resellermail-keys-test")
+NEW = os.environ.get("PLATFORM_IMAGE", "resellermail/platform:dev")
+OLD = os.environ.get("OLD_IMAGE")
+BINARIES = os.environ.get("BINARIES")
+ORIGIN = "http://localhost:3000"
+EMAIL, PASSWORD = "admin@keys.example.com", "orbit-lantern-violet-42"
+NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+FOLDER = tempfile.mkdtemp(prefix="keys-test-")
+os.chmod(FOLDER, 0o755)  # the programs run as another user
+
+
+def docker(*args, check=True):
+    done = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if check and done.returncode:
+        sys.exit(f"FAIL  docker {args[0]} {args[1]}: {done.stderr[-600:]}")
+    return done.stdout.strip()
+
+
+def ok(text):
+    print(f"ok    {text}", flush=True)
+
+
+def expect(what, value, wanted):
+    if value != wanted:
+        sys.exit(f"FAIL  {what}: {value!r} instead of {wanted!r}")
+
+
+def until(what, check, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        if value := check():
+            return value
+        time.sleep(0.25)
+    sys.exit(f"FAIL  no result in {seconds} s: {what}")
+
+
+def key(name):
+    return f"{name}:{base64.b64encode(secrets.token_bytes(32)).decode()}"
+
+
+def signing_key():
+    made = subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-outform", "DER"],
+                          check=True, capture_output=True).stdout
+    return base64.b64encode(made).decode()
+
+
+def public_half(private):
+    """The command of the instructions."""
+    command = "openssl base64 -d -A | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | openssl base64 -A"
+    return subprocess.run(command, shell=True, check=True, input=private.encode(), capture_output=True).stdout.decode()
+
+
+# What is in the files of the processes.
+secret = {
+    "postgres": secrets.token_hex(24), "redis": secrets.token_hex(24), "signing": signing_key(), "public": "",
+    "two_step": key("a1"), "emails": key("e1"),
+}
+
+
+def database(role="platform_app"):
+    return f"postgres://{role}:{secret['postgres']}@{NAME}-pg/resellermail_platform"
+
+
+def settings(program, old):
+    common = {"RM__ENVIRONMENT": "development"}
+    hidden = {"RM__DATABASE__URL": database()}
+    if program == "migrate" or old:
+        hidden["RM__REDIS__URL"] = f"redis://:{secret['redis']}@{NAME}-redis/0"
+    if program == "migrate":
+        hidden["RM__DATABASE__MIGRATION_URL"] = database("platform_owner")
+        return common, hidden
+    portals = {"ADMIN": ORIGIN, "RESELLER": "http://localhost:3001", "CUSTOMER": "http://localhost:3002",
+               "BRAND": "http://{brand}.localhost:3002", "WEBMAIL": "http://webmail.localhost:8090",
+               "BRAND_WEBMAIL": "http://{brand}-mail.localhost:8090"}
+    common |= {f"RM__PORTALS__{name}_URL": value for name, value in portals.items()}
+    if program == "api":
+        hidden["RM__REDIS__URL"] = f"redis://:{secret['redis']}@{NAME}-redis/0"
+        # Nobody is there. Only the mail queue would need it.
+        common["RM__MAIL_NODES__NODE01__BASE_URL"] = "http://127.0.0.1:9"
+        hidden["RM__MAIL_NODES__NODE01__API_KEY"] = "none"
+        common["RM__AUTH__PREVIOUS_PUBLIC_KEYS"] = secret["public"]
+    else:
+        common |= {"RM__SMTP__HOST": f"{NAME}-mailpit", "RM__SMTP__PORT": "1025", "RM__SMTP__TLS": "none",
+                   "RM__SMTP__FROM": "Keys <no-reply@keys.example.com>"}
+    if program == "api" or old:
+        hidden |= {"RM__AUTH__SIGNING_KEY": secret["signing"], "RM__AUTH__ENCRYPTION_KEYS": secret["two_step"]}
+    if not old:
+        hidden["RM__EMAILS__ENCRYPTION_KEYS"] = secret["emails"]
+    return common, hidden
+
+
+def start(program, *command, old=False, wait=True):
+    """The program with the present secrets, instead of the one that runs."""
+    docker("rm", "-f", f"{NAME}-{program}", check=False)
+    common, hidden = settings(program, old)
+    if old:  # version 0.9 cannot read files
+        common |= hidden
+    else:
+        folder = os.path.join(FOLDER, program)
+        os.makedirs(folder, exist_ok=True)
+        for name, value in hidden.items():
+            with open(os.path.join(folder, name), "w") as file:
+                file.write(value + "\n")
+            common[f"{name}__FILE"] = f"/run/secrets/{name}"
+    binary = "resellermail-notification-worker" if program == "worker" else "resellermail-api"
+    options = ["-v", f"{FOLDER}/{program}:/run/secrets:ro"] if not old else []
+    if BINARIES and not old:
+        options += ["-v", f"{os.path.abspath(BINARIES)}/{binary}:/usr/local/bin/{binary}:ro"]
+    if program == "api":
+        options += ["-p", "127.0.0.1::8000"]
+    environment = [part for name, value in common.items() for part in ("-e", f"{name}={value}")]
+    image = OLD if old else NEW
+    if program == "migrate":
+        docker("run", "--rm", "--network", NAME, *options, *environment, image, binary, *command)
+        return
+    docker("run", "-d", "--name", f"{NAME}-{program}", "--network", NAME, *options, *environment, image, binary,
+           *command)
+    if wait:
+        health = ["exec", f"{NAME}-{program}", "curl", "-sf", "http://127.0.0.1:8000/health/ready"]
+        try:
+            until(f"{program} is ready", lambda: docker(*health, check=False))
+        except SystemExit:
+            print(docker("logs", "--tail", "20", f"{NAME}-{program}", check=False))
+            raise
+
+
+def stop(program):
+    docker("rm", "-f", f"{NAME}-{program}")
+
+
+def port(name, inside):
+    return docker("port", f"{NAME}-{name}", str(inside)).splitlines()[0].rsplit(":", 1)[1]
+
+
+token = cookie = None
+
+
+def call(method, path, body=None, status=200):
+    global cookie
+    headers = {"content-type": "application/json", "origin": ORIGIN}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
+    if cookie:
+        headers["cookie"] = f"rm_refresh={cookie}"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"http://127.0.0.1:{port('api', 8000)}/api/v1{path}", data, headers, method=method)
+    try:
+        reply = NO_PROXY.open(request, timeout=30)
+    except urllib.error.HTTPError as error:
+        reply = error
+    with reply:
+        text = reply.read()
+        jar = http.cookies.SimpleCookie(reply.headers.get("set-cookie", ""))
+        if "rm_refresh" in jar:
+            cookie = jar["rm_refresh"].value
+        if status is None:
+            return reply.status
+        expect(f"{method} {path} {text[:300]}", reply.status, status)
+        return json.loads(text).get("data") if text else None
+
+
+last_step = 0
+
+
+def code(shared):
+    """Each one works once, so it may have to wait for the next."""
+    global last_step
+    last_step = until("a new code", lambda: (now := int(time.time()) // 30) > last_step and now)
+    digest = hmac.new(base64.b32decode(shared), struct.pack(">Q", last_step), hashlib.sha1).digest()
+    return f"{(struct.unpack('>I', digest[digest[19] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06}"
+
+
+def sign_in(shared):
+    """A new sign-in that needs the stored secret. The session that is open stays."""
+    global token, cookie
+    kept, token, cookie = (token, cookie), None, None
+    answer = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})
+    expect("stage", answer["stage"], "mfa_pending")
+    token = answer["access_token"]
+    expect("stage", call("POST", "/auth/mfa/verify", {"code": code(shared)})["stage"], "active")
+    token, cookie = kept
+
+
+def session_goes_on(what):
+    expect(f"{what}: the access token", call("GET", "/me", status=None), 200)
+    refresh(what)
+
+
+def refresh(what):
+    global token
+    token = call("POST", "/auth/refresh")["access_token"]
+    expect(what, call("GET", "/me", status=None), 200)
+
+
+def reset_emails():
+    with NO_PROXY.open(f"http://127.0.0.1:{port('mailpit', 8025)}/api/v1/search?query=subject:password") as reply:
+        return json.load(reply)["messages_count"]
+
+
+def queue_email():
+    call("POST", "/auth/password/forgot", {"email": EMAIL}, status=None)
+
+
+def waiting():
+    return sql("SELECT count(*) FROM identity.outgoing_emails WHERE status = 'queued'")
+
+
+def sql(text):
+    return docker("exec", f"{NAME}-pg", "psql", "-U", "postgres", "-d", "resellermail_platform", "-qtAc", text)
+
+
+def renew():
+    print("      " + docker("exec", f"{NAME}-api", "resellermail-api", "renew-encryption").replace("\n", "\n      "))
+
+
+def remove():
+    for part in ("api", "worker", "pg", "redis", "mailpit"):
+        docker("rm", "-fv", f"{NAME}-{part}", check=False)
+    docker("network", "rm", NAME, check=False)
+
+
+def everything():
+    global token
+    docker("network", "create", NAME)
+    docker("run", "-d", "--name", f"{NAME}-pg", "--network", NAME, "--tmpfs", "/var/lib/postgresql",
+           "-e", "POSTGRES_PASSWORD=x", "-e", f"PLATFORM_OWNER_PASSWORD={secret['postgres']}",
+           "-e", f"PLATFORM_APP_PASSWORD={secret['postgres']}",
+           "-v", f"{ROOT}/infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro",
+           "docker.io/library/postgres:18", "-c", "fsync=off")
+    docker("run", "-d", "--name", f"{NAME}-redis", "--network", NAME, "docker.io/library/redis:8",
+           "redis-server", "--requirepass", secret["redis"])
+    docker("run", "-d", "--name", f"{NAME}-mailpit", "--network", NAME, "-p", "127.0.0.1::8025",
+           "docker.io/axllent/mailpit:v1.35.1")
+    ready = ["exec", f"{NAME}-pg", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    until("PostgreSQL", lambda: "accepting" in docker(*ready, check=False))
+
+    first = {"old": bool(OLD)}
+    start("migrate", "migrate", **first)
+    start("api", **first)
+    link = docker("exec", f"{NAME}-api", "resellermail-api", "create-admin", EMAIL)
+    invitation = re.search(r"#token=(\S+)", link)[1]
+    call("POST", "/auth/invitation/accept", {"token": invitation, "password": PASSWORD, "display_name": "Key Test"}, None)
+    token = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})["access_token"]
+    shared = call("POST", "/me/mfa/setup", {})["secret"]
+    token = call("POST", "/me/mfa/confirm", {"code": code(shared)})["sign_in"]["access_token"]
+    until("nothing waits", lambda: start("worker", **first) or waiting() == "0")
+    stop("worker")
+    sent = reset_emails()
+    queue_email()
+    expect("emails that wait", waiting(), "1")
+
+    if OLD:
+        # Nothing but the new version and one new setting.
+        start("migrate", "migrate")
+        start("worker")
+        time.sleep(5)
+        expect("emails that wait for their key", (waiting(), sql("SELECT max(attempts) FROM identity.outgoing_emails WHERE status = 'queued'")), ("1", "0"))
+        start("api")
+        session_goes_on("after the upgrade")
+        sign_in(shared)
+        sent = until("the email from before the upgrade", lambda: reset_emails() > sent and reset_emails())
+        ok("upgrade from version 0.9: the email that waited arrives, session and second factor go on")
+    else:
+        start("worker")
+        sent = until("the email", lambda: reset_emails() > sent and reset_emails())
+
+    # --- Keys of emails: new one in front, everywhere at once; encrypt again; old one away.
+    stop("worker")
+    queue_email()
+    former = secret["emails"]
+    secret["emails"] = f"{key('e2')},{former}"
+    start("api")
+    renew()
+    secret["emails"] = secret["emails"].split(",")[0]
+    start("api")
+    start("worker")
+    until("the email that waited", lambda: reset_emails() > sent)
+    ok("key of emails: replaced while an email waited, which then arrived")
+
+    # --- Keys of two-step sign-in.
+    former = secret["two_step"]
+    secret["two_step"] = f"{key('a2')},{former}"
+    start("api")
+    renew()
+    secret["two_step"] = secret["two_step"].split(",")[0]
+    start("api")
+    sign_in(shared)
+    session_goes_on("after the key of two-step sign-in")
+    secret["two_step"], newest = former, secret["two_step"]
+    start("api")
+    problem = docker("exec", f"{NAME}-api", "resellermail-api", "renew-encryption", check=False)
+    expect("what the leaked key opens", "1 cannot be opened" in problem, True)
+    secret["two_step"] = newest
+    start("api")
+    ok("key of two-step sign-in: replaced, the same phone goes on working, the old key opens nothing")
+
+    # --- Key of sessions, in peace and after a leak.
+    secret["public"], secret["signing"] = public_half(secret["signing"]), signing_key()
+    start("api")
+    session_goes_on("with the former public key")
+    former = token
+    secret["public"], secret["signing"] = "", signing_key()
+    start("api")
+    expect("a token of the leaked key", call("GET", "/me", status=None), 401)
+    refresh("a new token without a new sign-in")
+    expect("another token", token != former, True)
+    ok("key of sessions: open sessions go on, and tokens of a leaked key end at once")
+
+    # --- Passwords. The new one counts for new connections, so the programs start again.
+    secret["postgres"] = secrets.token_hex(24)
+    for role in ("platform_app", "platform_owner"):
+        sql(f"ALTER ROLE {role} PASSWORD '{secret['postgres']}'")
+    start("migrate", "migrate")
+    start("api")
+    start("worker")
+    session_goes_on("after the password of PostgreSQL")
+    former, secret["redis"] = secret["redis"], secrets.token_hex(24)
+    changed = docker("exec", "-e", f"REDISCLI_AUTH={former}", f"{NAME}-redis", "redis-cli", "CONFIG", "SET",
+                     "requirepass", secret["redis"])
+    expect("the answer of Redis", changed, "OK")
+    start("api")
+    session_goes_on("after the password of Redis")
+    ok("passwords of PostgreSQL and Redis: replaced, open sessions go on")
+
+    # --- What must not work.
+    with open(f"{FOLDER}/worker/RM__AUTH__SIGNING_KEY", "w") as file:
+        file.write(secret["signing"])
+    refused = subprocess.run(
+        ["docker", "run", "--rm", "--network", NAME, "-v", f"{FOLDER}/worker:/run/secrets:ro",
+         *(["-v", f"{os.path.abspath(BINARIES)}:/new:ro"] if BINARIES else []),
+         "-e", "RM__ENVIRONMENT=development", "-e", "RM__DATABASE__URL__FILE=/run/secrets/RM__DATABASE__URL",
+         "-e", "RM__DATABASE__MIGRATION_URL__FILE=/run/secrets/RM__DATABASE__URL",
+         NEW, f"{'/new/' if BINARIES else ''}resellermail-usage-worker"], capture_output=True, text=True)
+    text = refused.stdout + refused.stderr
+    expect(f"a process with the secret of another one: {text}",
+           (refused.returncode != 0, "database.migration_url" in text, secret["postgres"] in text), (True, True, False))
+    logs = "".join(docker("logs", f"{NAME}-{name}", check=False) for name in ("api", "worker"))
+    shown = docker("inspect", f"{NAME}-api", f"{NAME}-worker")
+    for name, value in secret.items():
+        for part in value.split(","):
+            part = part.split(":")[-1]
+            if part and part in logs + shown:
+                sys.exit(f"FAIL  {name} is in the logs or in docker inspect")
+    ok("a process refuses the secrets of others, and no secret is in the logs or in docker inspect")
+
+
+remove()
+try:
+    everything()
+    print("All keys and passwords could be replaced.")
+finally:
+    if not os.environ.get("KEEP"):
+        remove()
+        shutil.rmtree(FOLDER, ignore_errors=True)

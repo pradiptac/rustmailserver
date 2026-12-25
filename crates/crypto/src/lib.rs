@@ -49,8 +49,22 @@ impl Sealer {
                     .map_err(|_| CryptoError::InvalidKeys("a key must have 32 bytes"))?;
                 Ok((id.to_owned(), key))
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<(String, _)>, _>>()?;
+        // Only the first of them would be tried.
+        if (1..keys.len()).any(|i| keys[..i].iter().any(|(id, _)| *id == keys[i].0)) {
+            return Err(CryptoError::InvalidKeys("two keys have the same ID"));
+        }
         Ok(Self { keys })
+    }
+
+    /// How everything begins that these keys can open, the newest first. So a query can
+    /// tell what is sealed with which key. None is the beginning of another.
+    pub fn marks(&self) -> Vec<Vec<u8>> {
+        let marks = self.keys.iter().map(|(id, _)| {
+            let length = u8::try_from(id.len()).unwrap_or_default();
+            [&[length], id.as_bytes()].concat()
+        });
+        marks.collect()
     }
 
     pub fn seal(&self, context: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
@@ -190,6 +204,20 @@ mod tests {
         for keys in ["", "a", "a:!!", "a:c2hvcnQ=", ":AAAA"] {
             assert!(Sealer::new(&SecretString::from(keys)).is_err(), "{keys}");
         }
+        // What the second one has sealed could not be opened any more.
+        let twice = format!("{},{}", key("a", 1), key("a", 2));
+        assert!(Sealer::new(&SecretString::from(twice)).is_err());
+    }
+
+    #[test]
+    fn a_mark_shows_the_key() {
+        let old = sealer(&key("a", 1));
+        let both = sealer(&format!("{},{}", key("ab", 2), key("a", 1)));
+        let marks = both.marks();
+        assert_eq!(marks.len(), 2);
+        assert!(both.seal("x", b"secret").unwrap().starts_with(&marks[0]));
+        let sealed = old.seal("x", b"secret").unwrap();
+        assert!(sealed.starts_with(&marks[1]) && !sealed.starts_with(&marks[0]));
     }
 
     /// Test case 2 of RFC 4231.

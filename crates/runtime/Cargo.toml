@@ -14,6 +14,7 @@ anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 redis.workspace = true
+rustls.workspace = true
 resellermail-api-common.workspace = true
 resellermail-config.workspace = true
 resellermail-database.workspace = true

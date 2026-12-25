@@ -18,7 +18,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
-use resellermail_config::{AuthSettings, PortalSettings, Portals};
+use resellermail_config::{AuthSettings, EmailSettings, PortalSettings, Portals};
 use resellermail_crypto::OpaqueToken;
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Names, Pace, ReservedNames, Worker};
@@ -354,8 +354,34 @@ pub fn portals() -> Portals {
     .unwrap()
 }
 
+/// Of emails that wait to be sent.
 pub fn encryption_keys() -> SecretString {
     format!("t1:{}", STANDARD.encode([7; 32])).into()
+}
+
+/// Of the secrets of two-step sign-in, which only the API has.
+pub fn two_step_keys() -> SecretString {
+    format!("two1:{}", STANDARD.encode([8; 32])).into()
+}
+
+/// As the API starts with these keys.
+pub fn auth_with(
+    app: &PgPool,
+    signing_key: &[u8],
+    two_step: &SecretString,
+    emails: &SecretString,
+) -> Auth {
+    let settings = AuthSettings {
+        signing_key: STANDARD.encode(signing_key).into(),
+        previous_public_keys: String::new(),
+        encryption_keys: two_step.clone(),
+        portal_url: None,
+    };
+    let emails = EmailSettings {
+        encryption_keys: emails.clone(),
+        portal_url: None,
+    };
+    Auth::new(Db::new(app.clone()), &settings, &emails, portals()).unwrap()
 }
 
 pub fn random_ip() -> IpAddr {
@@ -414,13 +440,7 @@ impl World {
             .unwrap()
             .as_ref()
             .to_vec();
-        let settings = AuthSettings {
-            signing_key: STANDARD.encode(&signing_key).into(),
-            previous_public_keys: String::new(),
-            encryption_keys: encryption_keys(),
-            portal_url: None,
-        };
-        let auth = Auth::new(Db::new(app.clone()), &settings, portals()).unwrap();
+        let auth = auth_with(&app, &signing_key, &two_step_keys(), &encryption_keys());
         let limits = Limits::new(redis).unwrap();
         let root = pool(admin);
         let queue = Arc::new(FakeQueue {
@@ -911,12 +931,16 @@ impl World {
     /// Does the worker's job and returns the emails it would send.
     pub async fn deliver(&self) -> Vec<Message> {
         let mut sent = Vec::new();
-        while let Some(claimed) = claim(self.auth.db(), self.auth.sealer()).await.unwrap() {
+        while let Some(claimed) = claim(self.auth.db(), self.auth.email_sealer())
+            .await
+            .unwrap()
+        {
             let mut tx = self.auth.db().begin_system().await.unwrap();
             match claimed.job.unwrap() {
                 Job::Message(message) => sent.push(message),
                 Job::ResetRequest { email } => {
                     self.auth
+                        .emails()
                         .handle_reset_request(&mut tx, &email)
                         .await
                         .unwrap();

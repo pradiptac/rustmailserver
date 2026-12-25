@@ -13,6 +13,17 @@ use resellermail_payments::WebhookSecrets;
 use resellermail_rbac::Db;
 use secrecy::ExposeSecret;
 
+/// For emails that were queued with the key of an older version, and for keys that somebody
+/// replaced.
+const RENEW_ENCRYPTION_EVERY: Duration = Duration::from_secs(60);
+/// The secrets that this process needs. It faces the internet.
+const SECRETS: [&str; 4] = [
+    "auth",
+    "emails.encryption_keys",
+    "mail_nodes.api_key",
+    "razorpay.webhook_secret",
+];
+
 /// Well below the time limit of a request, so that a failure is still recorded.
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -68,23 +79,95 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("two-step sign-in removed; all sessions of this user ended");
             Ok(())
         }
+        Some("renew-encryption") => renew_encryption(&auth(&settings)?).await,
         Some(other) => bail!(
             "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
-             `create-admin` or `reset-admin-mfa`"
+             `create-admin`, `reset-admin-mfa` or `renew-encryption`"
         ),
     }
 }
 
+/// After a new key was put in front. When it ends without an error, nothing in the database
+/// needs an older one.
+async fn renew_encryption(auth: &Auth) -> anyhow::Result<()> {
+    let mut out = std::io::stdout();
+    let first = auth.renew_encryption().await?;
+    // A process with the former settings may have written meanwhile.
+    let second = auth.renew_encryption().await?;
+    let mut unreadable = 0;
+    for (what, first, second) in [
+        ("Two-step sign-in", first.two_step, second.two_step),
+        ("Waiting emails", first.emails, second.emails),
+    ] {
+        unreadable += second.unreadable;
+        writeln!(
+            out,
+            "{what}: {} still had an older key and were encrypted again, {} cannot be opened by any key",
+            first.renewed + second.renewed,
+            second.unreadable
+        )?;
+    }
+    if unreadable > 0 {
+        bail!(
+            "keep all keys: one that is still needed is missing in RM__AUTH__ENCRYPTION_KEYS or \
+             RM__EMAILS__ENCRYPTION_KEYS"
+        );
+    }
+    writeln!(
+        out,
+        "Nothing uses an older key. Keep only the first of each."
+    )?;
+    Ok(())
+}
+
 fn auth(settings: &Settings) -> anyhow::Result<Auth> {
     let pool = resellermail_runtime::database_pool(settings)?;
-    let auth = settings
-        .auth
-        .as_ref()
-        .context("the auth settings are missing")?;
-    Ok(Auth::new(Db::new(pool), auth, settings.portals()?)?)
+    auth_with(settings, Db::new(pool))
+}
+
+fn auth_with(settings: &Settings, db: Db) -> anyhow::Result<Auth> {
+    let portals = settings.portals()?;
+    Ok(Auth::new(
+        db,
+        settings.auth()?,
+        settings.emails()?,
+        portals,
+    )?)
+}
+
+/// Runs beside the API, because no other process has the keys of two-step sign-in.
+async fn keep_renewing(auth: Arc<Auth>) {
+    let unreadable = std::sync::atomic::AtomicU64::new(0);
+    resellermail_runtime::repeat::<_, _, (), _>(
+        "encryption_keys",
+        RENEW_ENCRYPTION_EVERY,
+        async || -> Result<bool, resellermail_auth::AuthError> {
+            let done = auth.renew_encryption().await?;
+            let renewed = done.two_step.renewed + done.emails.renewed;
+            if renewed > 0 {
+                tracing::info!(
+                    two_step = done.two_step.renewed,
+                    emails = done.emails.renewed,
+                    "encrypted with the newest key"
+                );
+            }
+            // Once, not every minute.
+            let now = done.two_step.unreadable + done.emails.unreadable;
+            if unreadable.swap(now, std::sync::atomic::Ordering::Relaxed) != now && now > 0 {
+                tracing::error!(
+                    two_step = done.two_step.unreadable,
+                    emails = done.emails.unreadable,
+                    "no key opens these; one is missing in the settings"
+                );
+            }
+            Ok(false)
+        },
+    )
+    .await;
 }
 
 async fn serve(settings: Settings) -> anyhow::Result<()> {
+    settings.refuse_secrets_except(&SECRETS)?;
     let trusted_proxies = settings
         .http
         .trusted_proxies
@@ -99,12 +182,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         .collect::<anyhow::Result<Vec<_>>>()?;
     let pool = resellermail_runtime::database_pool(&settings)?;
     let redis = resellermail_runtime::redis_client(&settings)?;
-    let auth_settings = settings
-        .auth
-        .as_ref()
-        .context("the API needs auth settings")?;
     let portals = settings.portals()?;
-    let auth = Auth::new(Db::new(pool.clone()), auth_settings, portals.clone())?;
+    let auth = auth_with(&settings, Db::new(pool.clone()))?;
     let mut nodes = Nodes::new(Db::new(pool.clone()), queues(&settings)?, QUEUE_TIMEOUT);
     if settings.environment == Environment::Production {
         nodes = nodes.with_public_addresses_only();
@@ -134,20 +213,6 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         let prometheus = Prometheus::new(url).context("monitoring.prometheus_url")?;
         state = state.with_monitoring(Monitoring::new(Db::new(pool.clone()), Some(prometheus)));
     }
-    if !settings.move_nodes.is_empty() {
-        bail!("move_nodes is only for the move worker; this process faces the internet");
-    }
-    if settings.mail_names.cloudflare_token.is_some() {
-        bail!(
-            "mail_names.cloudflare_token is only for the provisioning worker; this process faces \
-             the internet"
-        );
-    }
-    if settings.razorpay.key_secret.is_some() {
-        bail!(
-            "razorpay.key_secret is only for the billing worker; this process faces the internet"
-        );
-    }
     match settings.razorpay.webhook_secret.clone() {
         Some(current) => {
             let previous = settings.razorpay.previous_webhook_secret.clone();
@@ -156,7 +221,8 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
     }
 
-    let checks = Arc::new(resellermail_runtime::base_checks(pool, redis));
+    tokio::spawn(keep_renewing(Arc::clone(&state.auth)));
+    let checks = Arc::new(resellermail_runtime::base_checks(pool, Some(redis)));
     let router = router(state, Arc::clone(&checks));
     resellermail_runtime::serve(&settings, router, checks).await
 }

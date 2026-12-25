@@ -275,7 +275,7 @@ impl Moves {
         domain: &str,
         notice: Notice,
     ) -> Result<(), MoveError> {
-        let (sealer, portals) = (self.auth.sealer(), self.auth.portals());
+        let (sealer, portals) = (self.auth.email_sealer(), self.auth.portals());
         tell(tx.conn(), sealer, portals, customer, domain, notice).await?;
         Ok(())
     }
@@ -351,7 +351,7 @@ impl Moves {
         let why = Cancel {
             reason: "person",
             person: Some((actor.user_id, client)),
-            sealer: self.auth.sealer(),
+            sealer: self.auth.email_sealer(),
             portals: self.auth.portals(),
         };
         if !change::cancel(tx.conn(), id, why).await? {

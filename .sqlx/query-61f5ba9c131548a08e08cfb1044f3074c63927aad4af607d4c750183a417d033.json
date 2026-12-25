@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        UPDATE identity.outgoing_emails SET\n            attempts = attempts + 1,\n            next_attempt_at = now() + interval '2 minutes'\n        WHERE id = (SELECT id FROM identity.outgoing_emails\n                    WHERE status = 'queued' AND next_attempt_at <= now()\n                    ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n        RETURNING id, attempts, payload AS \"payload!\"\n        ",
+  "query": "\n        UPDATE identity.outgoing_emails SET\n            attempts = attempts + 1,\n            next_attempt_at = now() + interval '2 minutes'\n        WHERE id = (SELECT id FROM identity.outgoing_emails\n                    WHERE status = 'queued' AND next_attempt_at <= now()\n                      AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark\n                                  WHERE substring(payload FROM 1 FOR length(mark)) = mark)\n                    ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n        RETURNING id, attempts, payload AS \"payload!\"\n        ",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "ByteaArray"
+      ]
     },
     "nullable": [
       false,
@@ -46,5 +48,5 @@
       true
     ]
   },
-  "hash": "b24df3354555f82a38a870ce8dfacb82da98c36a7794e7d20e9df75173072a61"
+  "hash": "61f5ba9c131548a08e08cfb1044f3074c63927aad4af607d4c750183a417d033"
 }
