@@ -32,7 +32,7 @@ render_secrets() { ! production || scripts/render-secrets.py >/dev/null; }
 # A container keeps the files with which it was started. Starts those again that use one
 # that has changed: a secret, or a file of a new version.
 restart_outdated() {
-  local id service started sources outdated=()
+  local id service started sources outdated=() mail=() others=()
   for id in $(compose ps -q); do
     IFS=' ' read -r service started < <(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.StartedAt}}' "$id")
     mapfile -t sources < <(docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' "$id" |
@@ -40,5 +40,12 @@ restart_outdated() {
     ((${#sources[@]})) || continue
     [[ -z "$(find "${sources[@]}" -type f -newermt "$started" -print -quit)" ]] || outdated+=("$service")
   done
-  ((${#outdated[@]} == 0)) || compose restart "${outdated[@]}" 2> >(without_progress >&2)
+  ((${#outdated[@]})) || return 0
+  # The mail servers first, while the monitoring worker runs: what a mail server has not told
+  # it yet, about sent mail and sign-ins, is gone when it stops.
+  for service in "${outdated[@]}"; do
+    if [[ "$service" == stalwart* ]]; then mail+=("$service"); else others+=("$service"); fi
+  done
+  ((${#mail[@]} == 0)) || compose restart "${mail[@]}" 2> >(without_progress >&2) || return
+  ((${#others[@]} == 0)) || compose restart "${others[@]}" 2> >(without_progress >&2)
 }
