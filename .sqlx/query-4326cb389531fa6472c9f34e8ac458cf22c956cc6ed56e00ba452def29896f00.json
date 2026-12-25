@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH customers AS MATERIALIZED (\n               SELECT c.id, CASE WHEN $5 THEN c.reseller_id ELSE c.id END AS tenant\n               FROM customer.customers c\n               WHERE ($1 OR c.id = $3\n                      OR c.reseller_id IN (SELECT descendant_id\n                          FROM reseller.reseller_hierarchy WHERE ancestor_id = $2))\n                 AND CASE WHEN $5 THEN c.reseller_id = ANY($4)\n                                       OR ($6 AND $1 AND c.reseller_id IS NULL)\n                          ELSE c.id = ANY($4) END\n           -- First the last day of each period, then the figures of these days only.\n           ), periods AS MATERIALIZED (\n               SELECT c.tenant, date_trunc($7, u.day::timestamp)::date AS period,\n                      max(u.day) AS day, sum(u.messages_sent) AS sent\n               FROM customers c JOIN tenant.usage_daily u ON u.customer_id = c.id\n               WHERE u.day BETWEEN $8 AND $9\n               GROUP BY 1, 2\n           )\n           SELECT p.tenant, p.period AS \"period!\", p.day AS \"day!\",\n                  sum(u.domains)::bigint AS \"domains!\", sum(u.mailboxes)::bigint AS \"mailboxes!\",\n                  sum(u.storage_used_bytes)::bigint AS \"storage_used_bytes!\",\n                  sum(u.storage_booked_bytes)::bigint AS \"storage_booked_bytes!\",\n                  p.sent::bigint AS messages_sent\n           FROM periods p JOIN customers c ON c.tenant IS NOT DISTINCT FROM p.tenant\n           JOIN tenant.usage_daily u ON u.customer_id = c.id AND u.day = p.day\n           GROUP BY p.tenant, p.period, p.day, p.sent\n           ORDER BY p.tenant, p.period",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "period!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "domains!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "storage_used_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "storage_booked_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "messages_sent",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Bool",
+        "Bool",
+        "Text",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4326cb389531fa6472c9f34e8ac458cf22c956cc6ed56e00ba452def29896f00"
+}

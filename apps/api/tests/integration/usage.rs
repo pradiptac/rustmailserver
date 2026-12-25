@@ -508,7 +508,10 @@ async fn sent_messages_are_filled_in_once_when_a_day_is_over() {
     let mailbox = mail_in(&w, busy, domain).await.mailbox;
     let now = today(&w).await;
     let (unknown, over) = (now - Duration::days(3), now - Duration::days(2));
+    // Two days wait: the job did not run yesterday.
+    let earlier = now - Duration::days(6);
     for customer in [busy, quiet] {
+        day(&w, customer, earlier, [1, 1, 1, 1], None).await;
         day(&w, customer, unknown, [1, 1, 1, 1], None).await;
         day(&w, customer, over, [1, 1, 1, 1], None).await;
     }
@@ -529,17 +532,20 @@ async fn sent_messages_are_filled_in_once_when_a_day_is_over() {
     // Midnight in India is at half past six in the evening, UTC.
     count(over - Duration::days(1), 19, 4).await;
     count(over, 12, 3).await;
+    count(earlier, 18, 2).await;
+    // The day after, of which there is no row.
+    count(earlier, 19, 90).await;
     count(now, 0, 50).await;
     let sent = async |customer| -> Vec<Option<i64>> {
         rows(&w, customer).await.iter().map(|row| row.5).collect()
     };
 
     record_usage(w.auth.db()).await.unwrap();
-    assert_eq!(sent(busy).await, [None, Some(7), None]);
-    assert_eq!(sent(quiet).await, [None, Some(0), None]);
+    assert_eq!(sent(busy).await, [Some(2), None, Some(7), None]);
+    assert_eq!(sent(quiet).await, [Some(0), None, Some(0), None]);
 
     // What comes later still does not change a report that somebody has read.
     count(over, 13, 9).await;
     record_usage(w.auth.db()).await.unwrap();
-    assert_eq!(sent(busy).await, [None, Some(7), None]);
+    assert_eq!(sent(busy).await, [Some(2), None, Some(7), None]);
 }

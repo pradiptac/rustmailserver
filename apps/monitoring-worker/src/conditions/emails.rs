@@ -25,11 +25,11 @@ impl Conditions for Emails {
 
     async fn collect(&self, tx: &mut SystemTx) -> Result<(), sqlx::Error> {
         let found = sqlx::query!(
-            r#"SELECT count(*) FILTER (WHERE status = 'queued'
-                          AND created_at < now() - interval '5 minutes') AS "late!",
-                      count(*) FILTER (WHERE status = 'failed'
-                          AND finished_at > now() - interval '1 day') AS "failed!"
-               FROM identity.outgoing_emails"#
+            r#"SELECT
+                   (SELECT count(*) FROM identity.outgoing_emails WHERE status = 'queued'
+                      AND created_at < now() - interval '5 minutes') AS "late!",
+                   (SELECT count(*) FROM identity.outgoing_emails WHERE status = 'failed'
+                      AND finished_at > now() - interval '1 day') AS "failed!""#
         )
         .fetch_one(tx.conn())
         .await?;

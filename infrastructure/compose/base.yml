@@ -71,6 +71,9 @@ x-postgres: &postgres
   # As root it would need five rights, only to give itself this user.
   user: postgres
   mem_limit: ${LIMIT_POSTGRES_MEMORY:-4g}
+  # Where the processes of one large query share what they sort. Docker gives 64 MB, and
+  # then such a query fails.
+  shm_size: 1g
   cpu_shares: 2048
   pids_limit: 500
   # With backups our own image, which hands the log to the backup
@@ -86,6 +89,39 @@ x-postgres: &postgres
     # 60 seconds, or 0 for never.
     - -c
     - archive_timeout=${BACKUP_LOG:+6}0
+    # A quarter of LIMIT_POSTGRES_MEMORY, and three quarters of it. "Settings for the size
+    # of the machine" in docs/10-docker-deployment.md has them for larger ones.
+    - -c
+    - shared_buffers=${POSTGRES_BUFFERS:-1GB}
+    - -c
+    - effective_cache_size=${POSTGRES_CACHE:-3GB}
+    # For each step of a query that sorts or adds up.
+    - -c
+    - work_mem=16MB
+    - -c
+    - maintenance_work_mem=256MB
+    - -c
+    - autovacuum_work_mem=128MB
+    # Solid state disks: a jump costs hardly more than the next page.
+    - -c
+    - random_page_cost=1.1
+    # Fewer forced writes of everything while much is imported, and less to back up.
+    - -c
+    - max_wal_size=2GB
+    - -c
+    - wal_compression=lz4
+    # The largest tables get and lose a thirtieth each day.
+    - -c
+    - autovacuum_vacuum_scale_factor=0.05
+    - -c
+    - autovacuum_analyze_scale_factor=0.02
+    # Without the lines that repeat the values of a row, which can be an email address. The
+    # workers and the API write slow queries to their own logs, without values as well.
+    - -c
+    - log_error_verbosity=terse
+    # At most 82 for the API and the six workers, the rest for backups, charts and people.
+    - -c
+    - max_connections=150
   # Enough time to hand over the last piece of the log.
   stop_grace_period: 1m
   healthcheck:

@@ -53,25 +53,47 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
     )
     .execute(tx.conn())
     .await?;
-    // Once for each finished day, an hour after its end, because events come late. A day
-    // on which nothing was counted for anybody stays unknown. Counts are kept 30 days.
-    // They are per hour of UTC, so half an hour can belong to the day before.
-    sqlx::query!(
-        "WITH counted AS (
-             SELECT customer_id, (hour AT TIME ZONE 'Asia/Kolkata')::date AS day,
-                    sum(messages)::bigint AS messages
-             FROM abuse.sending_counts GROUP BY 1, 2)
-         UPDATE tenant.usage_daily u SET messages_sent = coalesce(
-             (SELECT c.messages FROM counted c WHERE (c.customer_id, c.day) = (u.customer_id, u.day)), 0)
-         WHERE u.messages_sent IS NULL AND u.day > billing.today() - 28
-           AND u.day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date
-           AND u.day IN (SELECT day FROM counted)"
-    )
-    .execute(tx.conn())
-    .await?;
     sqlx::query!("DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'")
         .execute(tx.conn())
         .await?;
+    // Once for each finished day, an hour after its end, because events come late. A day
+    // on which nothing was counted for anybody stays unknown. Counts are kept 30 days.
+    // They are per hour of UTC, so half an hour can belong to the day before.
+    let days = sqlx::query_scalar!(
+        r#"SELECT d.day AS "day!" FROM (
+               SELECT DISTINCT day FROM tenant.usage_daily
+               WHERE messages_sent IS NULL AND day > billing.today() - 28
+                 AND day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date) d
+           WHERE EXISTS (SELECT 1 FROM abuse.sending_counts c
+               WHERE c.hour >= d.day::timestamp AT TIME ZONE 'Asia/Kolkata'
+                 AND c.hour < (d.day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+           ORDER BY 1"#
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    tx.commit().await?;
+    for day in days {
+        fill_in_messages(db, day).await?;
+    }
+    Ok(())
+}
+
+/// One day at a time, because there are a few hundred thousand counts for each.
+async fn fill_in_messages(db: &Db, day: Date) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    sqlx::query!(
+        "WITH counted AS MATERIALIZED (
+             SELECT customer_id, sum(messages)::bigint AS messages FROM abuse.sending_counts
+             WHERE hour >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata'
+               AND hour < ($1::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'
+             GROUP BY 1)
+         UPDATE tenant.usage_daily u SET messages_sent = coalesce(c.messages, 0)
+         FROM customer.customers k LEFT JOIN counted c ON c.customer_id = k.id
+         WHERE u.customer_id = k.id AND u.day = $1 AND u.messages_sent IS NULL",
+        day
+    )
+    .execute(tx.conn())
+    .await?;
     tx.commit().await
 }
 
@@ -317,20 +339,23 @@ async fn series(
                  AND CASE WHEN $5 THEN c.reseller_id = ANY($4)
                                        OR ($6 AND $1 AND c.reseller_id IS NULL)
                           ELSE c.id = ANY($4) END
-           ), days AS (
-               SELECT c.tenant, u.day, date_trunc($7, u.day::timestamp)::date AS period,
-                      sum(u.domains) AS domains, sum(u.mailboxes) AS mailboxes,
-                      sum(u.storage_used_bytes) AS used, sum(u.storage_booked_bytes) AS booked,
-                      sum(u.messages_sent) AS sent
+           -- First the last day of each period, then the figures of these days only.
+           ), periods AS MATERIALIZED (
+               SELECT c.tenant, date_trunc($7, u.day::timestamp)::date AS period,
+                      max(u.day) AS day, sum(u.messages_sent) AS sent
                FROM customers c JOIN tenant.usage_daily u ON u.customer_id = c.id
                WHERE u.day BETWEEN $8 AND $9
                GROUP BY 1, 2
            )
-           SELECT DISTINCT ON (tenant, period) tenant, period AS "period!", day AS "day!",
-                  domains::bigint AS "domains!", mailboxes::bigint AS "mailboxes!",
-                  used::bigint AS "storage_used_bytes!", booked::bigint AS "storage_booked_bytes!",
-                  (sum(sent) OVER (PARTITION BY tenant, period))::bigint AS messages_sent
-           FROM days ORDER BY tenant, period, day DESC"#,
+           SELECT p.tenant, p.period AS "period!", p.day AS "day!",
+                  sum(u.domains)::bigint AS "domains!", sum(u.mailboxes)::bigint AS "mailboxes!",
+                  sum(u.storage_used_bytes)::bigint AS "storage_used_bytes!",
+                  sum(u.storage_booked_bytes)::bigint AS "storage_booked_bytes!",
+                  p.sent::bigint AS messages_sent
+           FROM periods p JOIN customers c ON c.tenant IS NOT DISTINCT FROM p.tenant
+           JOIN tenant.usage_daily u ON u.customer_id = c.id AND u.day = p.day
+           GROUP BY p.tenant, p.period, p.day, p.sent
+           ORDER BY p.tenant, p.period"#,
         scope.all,
         scope.reseller,
         scope.customer,
