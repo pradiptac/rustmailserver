@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-image=resellermail/monitoring:3.17.0
+image=resellermail/monitoring:3.17.0-2
 docker image inspect "$image" >/dev/null 2>&1 || scripts/build-images.sh monitoring
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

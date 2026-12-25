@@ -84,6 +84,9 @@ open_all() {
   # So that no process waits for its next look.
   compose up -d --wait "${all[@]}" >/dev/null 2>&1 ||
     fail "The platform is set right, but not everything runs yet: docker compose ps -a"
+  # Those that ran all the time still have the old keys.
+  ! production || { restart_outdated && compose up -d --wait "${all[@]}" >/dev/null 2>&1; } ||
+    fail "The platform is set right, but not everything runs yet: docker compose ps -a"
   echo "Everything works again."
 }
 # Whether an earlier run was cut off between its last step and the opening.
@@ -128,6 +131,7 @@ if ((${#nodes[@]})); then
   echo "==> Settings and new keys of ${nodes[*]}"
   STALWART_RECOVERY_PASSWORD="$password" scripts/add-node.sh --restored "${pairs[@]}" ||
     fail "The settings of a restored mail server cannot be changed. Everything stays locked."
+  render_secrets
 fi
 
 # Domains that the mail servers pass on to each other.

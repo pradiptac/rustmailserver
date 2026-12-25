@@ -25,6 +25,8 @@ if [[ "${1:-}" == place ]]; then
   for name in .env .env.move .mail-nodes .certificates; do
     [[ ! -e "$from/platform/$name" ]] || cp -a "$from/platform/$name" "$name"
   done
+  # The services below read theirs from files.
+  render_secrets
   # Through the services, so that Compose makes the volumes.
   volume() { # folder service path
     [[ -d "$from/$1" ]] || return 0
@@ -41,7 +43,7 @@ if [[ "${1:-}" == place ]]; then
 fi
 [[ -n "$(setting BACKUP_S3_ENDPOINT)" ]] || fail "There is no backup storage in .env (BACKUP_S3_*)."
 IMAGE_TAG="$(setting IMAGE_TAG dev)"
-image="resellermail/backup-files:$IMAGE_TAG"
+image="$(setting IMAGE_BACKUP_FILES "resellermail/backup-files:$IMAGE_TAG")"
 
 folder="$(mktemp -d)"
 trap 'rm -rf "$folder"' EXIT

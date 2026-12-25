@@ -33,7 +33,12 @@ RUN set -eu; cd /releases; mkdir -p /out/bin /out/licenses; \
     for folder in */; do name="${folder%%-*}"; mkdir "/out/licenses/$name"; \
       cp "$folder/LICENSE" "$folder/NOTICE" "/out/licenses/$name/"; done
 
+# The authorities: without them no alarm reaches anybody over TLS. From the image that the
+# one for backups is built with, so that the build needs no apt.
+FROM docker.io/library/python:3.13-trixie AS authorities
+
 FROM debian:trixie-slim
+COPY --from=authorities /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=unpacked /out/bin/ /usr/local/bin/
 COPY --from=unpacked /out/licenses/ /usr/share/licenses/
 # Volumes take over who owns them.

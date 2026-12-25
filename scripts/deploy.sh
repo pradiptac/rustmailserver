@@ -1,0 +1,863 @@
+#!/usr/bin/env bash
+# Runs a production system on this server. Everything is in the folder of the release, for
+# example /opt/resellermail. As root:
+#   scripts/deploy.sh install [--from FOLDER]    a new system. Asks for what it needs. Can be
+#                                                started again at any time, also after an error
+#   scripts/deploy.sh upgrade VERSION [--from FOLDER]
+#   scripts/deploy.sh rollback                   back to the version before
+#   scripts/deploy.sh status
+#   scripts/deploy.sh apply                      after a change in .env
+#   scripts/deploy.sh mail                       gives the mail server all settings and new keys again
+#   scripts/deploy.sh certificate                the mail server tries again to get one
+#   scripts/deploy.sh records                    the DNS records to set
+#
+# --from FOLDER: takes the release (resellermail-VERSION.tar.gz, images-VERSION.tar.gz and
+# SHA256SUMS) from this folder and nothing from the registry.
+#
+# .env has all settings and secrets. Only root can read it. docs/10-docker-deployment.md
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+. scripts/lib.sh
+fail() { echo; echo "$*" >&2; exit 1; }
+step() { echo; echo "==> $*"; }
+usage() { sed -n '2,17p' "$0" >&2; exit 2; }
+
+# --- Settings
+
+secret() { openssl rand -hex 24; }
+has() { [[ -n "$(sed -n "s/^$1=//p" .env 2>/dev/null)" ]]; }
+# In one step, so that nothing is lost if this is cut off. Without a value: takes it out.
+put() { # name [value]
+  { grep -v "^$1=" .env || true; (($# < 2)) || printf '%s=%s\n' "$1" "$2"; } > .env.new
+  mv .env.new .env
+}
+add() { has "$1" || put "$1" "$("${@:2}")"; } # name command...
+answer='' # of the last question
+about='' # what comes before the next question
+question() { # text
+  [[ -z "$about" ]] || echo "$about"
+  about=''
+  read -rp "$1" answer || fail "No answer. Start this again; what is done stays done."
+}
+# Asks only for what is not in .env yet.
+ask() { # name text pattern [default]
+  has "$1" && return
+  while true; do
+    question "$2${4:+ [$4]}: "
+    answer="${answer:-${4:-}}"
+    [[ ! "$answer" =~ $3 ]] || break
+    [[ -t 0 ]] || fail "Not possible for $1: \"$answer\""
+    echo "  That is not possible. Please try again."
+  done
+  put "$1" "$answer"
+}
+# Nobody sees it on the screen, and it is no argument of a program, which others could see.
+ask_secret() { # name text [optional]
+  # Also an empty one is an answer.
+  ! grep -q "^$1=" .env || return 0
+  [[ -z "$about" ]] || echo "$about"
+  about=''
+  while true; do
+    read -rsp "$2: " answer || fail "No answer. Start this again; what is done stays done."
+    echo
+    [[ -z "$answer" && -z "${3:-}" ]] || [[ "$answer" =~ [[:space:]] ]] || break
+    [[ -t 0 ]] || fail "Nothing was given for $1"
+  done
+  put "$1" "$answer"
+}
+yes() { # text
+  question "$1 [yes/no]: "
+  [[ "$answer" == yes ]]
+}
+name='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
+email='^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
+
+# --- One at a time
+
+lock() {
+  exec 8>.deploy.lock
+  # Something that a killed run has started may still be at work.
+  flock -w "${DEPLOY_WAIT:-60}" 8 || fail "Another run of this script is going on. Wait for it."
+  # And never during a restore.
+  exec 9<scripts/restore.sh
+  flock -n 9 || fail "scripts/restore.sh or scripts/after-restore.sh is going on. Wait for it."
+}
+sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d resellermail_platform -c "$1"; }
+not_restored() {
+  local restored
+  restored="$(sql "SELECT array_to_string(infrastructure.recovery_needed(), ', ')")" ||
+    fail "The database of the platform does not answer: docker compose logs postgres"
+  [[ -z "$restored" ]] || fail "Restored and not compared yet: $restored. First run scripts/after-restore.sh"
+}
+
+# --- The machine
+
+check_machine() {
+  local missing=() tool version free memory
+  [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
+  [[ "$(uname -m)" == x86_64 ]] || fail "The images are for x86_64 only, and this is $(uname -m)."
+  grep -qE '^ID=(debian|ubuntu)$' /etc/os-release || fail "Only Debian and Ubuntu were tried. This is another system."
+  for tool in openssl:openssl python3:python3 curl:curl nft:nftables flock:util-linux; do
+    command -v "${tool%%:*}" >/dev/null || missing+=("${tool#*:}")
+  done
+  ((${#missing[@]} == 0)) || fail "Missing on this server. Install it with:
+  apt-get update && apt-get install ${missing[*]}"
+  version="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || fail "Docker is missing or does not run.
+Install Docker Engine from Docker's own packages: https://docs.docker.com/engine/install/"
+  ((${version%%.*} >= 28)) || fail "Docker is too old: $version. At least 28 is needed, from https://docs.docker.com/engine/install/"
+  version="$(docker compose version --short 2>/dev/null || echo 0)"
+  version="${version#v}"
+  [[ "$(printf '%s\n' 2.30 "$version" | sort -V | head -1)" == 2.30 ]] ||
+    fail "Docker Compose is missing or too old. At least 2.30 is needed: apt-get install docker-compose-plugin"
+  # Not on the first run only: an older one may have left them open.
+  chmod 700 .
+  free="$(($(df --output=avail -k "$(docker info -f '{{.DockerRootDir}}')" | tail -1) / 1000000))"
+  ((free >= ${DEPLOY_LEAST_GB:-30})) || fail "Only $free GB are free where Docker keeps its data. At least ${DEPLOY_LEAST_GB:-30} are needed."
+  memory="$(awk '/^MemTotal/ { print int($2 / 1000000) }' /proc/meminfo)"
+  ((memory >= 15)) || echo "Note: this server has $memory GB of memory. For real customers it should have 16 or more."
+  [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" != no ]] ||
+    echo "Note: the clock of this server is not synchronized. Sign-in with a second step and certificates need the right time."
+}
+# Before the first start only: later our own containers use them.
+check_ports() {
+  [[ -z "$(compose ps -q 2>/dev/null)" ]] || return 0
+  local used
+  used="$(python3 - <<'PY'
+import socket
+for port in (25, 80, 443, 465, 587, 993, 995, 4190):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            print(port, end=" ")
+PY
+)"
+  [[ -z "$used" ]] || fail "Something else on this server uses port ${used% }. Often it is a mail program: systemctl disable --now postfix exim4"
+}
+has_ipv6() { [[ -n "$(ip -6 route show default 2>/dev/null)" && "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" == 0 ]]; }
+own_address() { # -4|-6
+  ip "$1" route get "$([[ "$1" == -4 ]] && echo 1.1.1.1 || echo 2606:4700:4700::1111)" 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p'
+}
+
+# --- Images and releases
+
+version_here() { cat VERSION 2>/dev/null || fail "There is no file VERSION. Unpack a release into this folder."; }
+# Where a release is in the registry, from the lock file of the one that is here.
+registry() { sed -n 's/^IMAGE_PLATFORM \(.*\)-platform@.*/\1/p' images.lock; }
+log_in() { # address
+  local host="${1%%/*}"
+  [[ "$host" == *.* ]] || return 0
+  ! grep -q "\"$host\"" "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null || return 0
+  echo "The images are in the private registry $host. Use a token that can only read packages."
+  question "User name there: "
+  local user="$answer"
+  read -rsp "Token: " answer || fail "No answer."
+  echo
+  docker login "$host" -u "$user" --password-stdin <<<"$answer" 2> >(grep -v -i 'unencrypted\|credential' >&2) || fail "$host does not accept them."
+}
+sums() { # folder files...
+  (cd "$1" && for file in "${@:2}"; do grep -E "  $file\$" SHA256SUMS || { echo "$file is not in SHA256SUMS" >&2; exit 1; }; done | sha256sum --check --quiet) ||
+    fail "The checksums in $1 are wrong. Nothing was changed."
+}
+# Gets all images of an unpacked release, and writes down in images.env which ones to use.
+get_images() { # folder-of-the-release version [folder-with-files]
+  local folder="$1" version="$2" from="${3:-}" name locked local_name reference label new="$1/images.env.new"
+  : > "$new"
+  if [[ -n "$from" ]]; then
+    sums "$from" "images-$version.tar.gz"
+    gunzip -c "$from/images-$version.tar.gz" | docker load -q >/dev/null || fail "Docker cannot load $from/images-$version.tar.gz"
+  else
+    log_in "$(sed -n 's/^IMAGE_PLATFORM \([^ ]*\).*/\1/p' "$folder/images.lock")"
+  fi
+  while read -r name locked local_name; do
+    [[ -n "$name" && "$name" != \#* ]] || continue
+    reference="$locked"
+    if [[ -n "$from" ]]; then
+      reference="$local_name"
+    elif ! docker image inspect "$reference" >/dev/null 2>&1; then
+      echo "    ${reference%@*}"
+      docker pull -q "$reference" >/dev/null || fail "Cannot get $reference. Nothing was changed."
+    fi
+    [[ "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$reference" 2>/dev/null)" == linux/amd64 ]] ||
+      fail "$reference is missing or not for this machine. Nothing was changed."
+    case "$name" in
+      IMAGE_PLATFORM | IMAGE_*_PORTAL | IMAGE_BACKUP_FILES)
+        label="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$reference")"
+        [[ "$label" == "$version" ]] || fail "$reference is version ${label:-unknown} and not $version. Nothing was changed."
+        ;;
+    esac
+    echo "$name=$reference" >> "$new"
+  done < "$folder/images.lock"
+  # It can be started, and it is what it should be.
+  docker run --rm --network none "$(sed -n 's/^IMAGE_PLATFORM=//p' "$new")" resellermail-api openapi >/dev/null ||
+    fail "The program in the new image does not start. Nothing was changed."
+  mv "$new" "$folder/images.env"
+}
+# Makes these images the ones that Compose uses, in one step. `docker compose` and all
+# scripts find them in .env.
+use_images() { # folder-of-the-release [names to leave as they are...]
+  local folder="$1" kept lines
+  shift
+  kept="$(printf '%s\n' "$@" | paste -sd'|')"
+  lines="$(grep -vE "^(${kept:-none})=" "$folder/images.env")"
+  { grep -vE "^($(cut -d= -f1 <<<"$lines" | paste -sd'|'))=" .env; echo "$lines"; } > .env.new
+  mv .env.new .env
+}
+# The parts of a release that are used from this folder. A file that is the same is not
+# touched: whoever uses it goes on.
+place_files() { # folder-of-the-release
+  local part file mode
+  for part in infrastructure docs scripts; do
+    (cd "$1" && find "$part" -type f) | sort > .deploy.files
+    while IFS= read -r file; do
+      # Containers read them as other users. The folder above is closed.
+      mode=644
+      [[ ! -x "$1/$file" ]] || mode=755
+      if cmp -s "$1/$file" "$file" && [[ "$(stat -c %a "$file")" == "$mode" ]]; then continue; fi
+      mkdir -p "$(dirname "$file")"
+      cp "$1/$file" "$file.new"
+      chmod "$mode" "$file.new"
+      mv "$file.new" "$file"
+    done < .deploy.files
+    find "$part" -type f | sort | comm -23 - .deploy.files | while IFS= read -r file; do rm -f "$file"; done
+    find "$part" -type d -empty -delete
+    find "$part" -type d -exec chmod 755 {} +
+  done
+  rm -f .deploy.files
+  for file in images.lock CHANGELOG.md VERSION; do
+    ! [[ -e "$1/$file" ]] || { cp "$1/$file" "$file.new" && mv "$file.new" "$file"; }
+  done
+}
+# The release that was unpacked here, for the way back.
+keep_release() {
+  local version; version="$(version_here)"
+  [[ ! -d "releases/$version/scripts" ]] || return 0
+  rm -rf "releases/$version.new"
+  mkdir -p "releases/$version.new"
+  cp -a scripts infrastructure docs images.lock VERSION "releases/$version.new/"
+  [[ ! -e CHANGELOG.md ]] || cp CHANGELOG.md "releases/$version.new/"
+  mv "releases/$version.new" "releases/$version"
+}
+
+# --- Starting
+
+mail_setup() { sed -n 's/^mail_setup=//p' scripts/dev-up.sh; }
+all_services() { compose config --services | grep -vx migrate; }
+# Compose makes the new container of a service under another name before it removes the old
+# one. If it is cut off there, it takes the unfinished one for the right one afterwards.
+clear_unfinished() {
+  local id name
+  while read -r id name; do
+    [[ ! "$name" =~ ^[0-9a-f]{12}_ ]] || docker rm "$id" >/dev/null
+  done < <(docker ps -a --filter "label=com.docker.compose.project.working_dir=$PWD/infrastructure/compose" \
+    --filter status=created --format '{{.ID}} {{.Names}}')
+}
+up() { clear_unfinished; compose up -d --wait "$@" 2> >(without_progress >&2); }
+start_all() {
+  local all; mapfile -t all < <(all_services)
+  up --remove-orphans "${all[@]}" || return 1
+  restart_outdated
+  up "${all[@]}"
+}
+# Its volumes belong to root when they are new.
+prepare_volumes() {
+  compose run --rm --no-deps -T --user 0:0 --cap-add CHOWN --cap-add FOWNER --entrypoint sh proxy \
+    -c 'chown 65532:65532 /acme && chmod 700 /acme' 2> >(without_progress >&2) || fail "The volume of the proxy cannot be prepared."
+}
+end_recovery() {
+  unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_PASSWORD
+  # Without the variable the container is made anew, and the administrator is gone. If that
+  # does not work, better no mail server than one that is open.
+  up --no-deps stalwart || { compose stop stalwart; return 1; }
+}
+# Runs a function while the mail server has an administrator with a password for this time
+# only.
+with_administrator() {
+  local password; password="$(secret)"
+  trap end_recovery EXIT
+  up mail-postgres resolver
+  export STALWART_RECOVERY_ADMIN="recovery:$password"
+  up --no-deps stalwart
+  export STALWART_RECOVERY_PASSWORD="$password"
+  "$@"
+  trap - EXIT
+  end_recovery
+}
+restart_node() { compose restart stalwart 2>/dev/null; compose up -d --no-deps --wait stalwart 2>/dev/null; }
+psql_as_admin() { compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD mail-postgres psql -U postgres "$@"; }
+stalwart() {
+  STALWART_NODE=node01 STALWART_HOSTNAME="$(setting STALWART_HOSTNAME)" \
+    STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN)" \
+    STALWART_URL="http://$(setting DOCKER_SUBNET 10.213).1.111:8080" python3 scripts/stalwart_bootstrap.py "$@"
+}
+mail_certificate() {
+  local zone; zone="$(setting MAIL_NAMES_ZONE)"
+  ACME_DIRECTORY="$(setting ACME_DIRECTORY)" ACME_EMAIL="$(setting ACME_EMAIL)" ACME_RENEW_BEFORE="$(setting ACME_RENEW_BEFORE)" \
+    stalwart own-certificate "$(setting MAIL_DNS_ZONE)" /run/secrets/mail_dns_token \
+    "$(setting STALWART_HOSTNAME)" ${zone:+"*.$zone"}
+}
+set_up_mail_server() {
+  local subnet host; subnet="$(setting DOCKER_SUBNET 10.213)" host="$(setting STALWART_HOSTNAME)"
+  export -f compose restart_node psql_as_admin
+  if ! grep -q '^node01 ' .mail-nodes 2>/dev/null; then
+    echo "node01 http://$subnet.1.111:8080 $host $(setting PUBLIC_IPV4)$(has PUBLIC_IPV6 && echo ",$(setting PUBLIC_IPV6)") https://$host" > .mail-nodes
+  fi
+  # Never banned: our processes, and the way of our own containers to the public address.
+  STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN)" MAIL_TRUSTED="$subnet.1.0/24 $subnet.2.1" \
+    MAIL_MOVE_FROM="$subnet.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
+    MAIL_EVENTS_URL=http://monitoring-worker:8000 \
+    scripts/add-node.sh node01 2> >(grep -vE '^(The certificate of node01|Customers cannot use the permanent names)' >&2)
+  stalwart resolver "$subnet.1.253"
+  mail_certificate
+  # New keys: this has to be the last step.
+  put STALWART_SETUP "$(mail_setup)"
+}
+refresh_monitoring() {
+  scripts/render-monitoring.py
+  up postgres mail-postgres
+  metrics_role postgres METRICS_DB_PASSWORD
+  metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
+}
+metrics_role() { # service password
+  METRICS_PASSWORD="$(setting "$2")" compose exec -T -e METRICS_PASSWORD -e PGOPTIONS=-cclient_min_messages=warning "$1" \
+    psql -U postgres -q < infrastructure/postgres/monitoring.sql
+}
+# Whether the whole system does its work, seen from outside.
+healthy() {
+  local name host code
+  for name in $(all_services); do
+    [[ "$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}' "$(compose ps -q "$name")" 2>/dev/null)" == "running healthy" ]] ||
+      { echo "$name does not work: docker compose logs $name" >&2; return 1; }
+  done
+  compose exec -T api curl -fsS -m 10 http://127.0.0.1:8000/health/ready >/dev/null || { echo "The API is not ready." >&2; return 1; }
+  for host in ADMIN_HOST RESELLER_HOST CUSTOMER_HOST; do
+    host="$(setting "$host")"
+    # Longer than the first answer of a portal takes.
+    code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' --noproxy '*' --resolve "$host:443:127.0.0.1" -L "https://$host/")" || code="$code no connection"
+    [[ "$code" == 200 ]] || { echo "https://$host answers with $code." >&2; return 1; }
+  done
+}
+wait_for_web_certificate() {
+  local host; host="$(setting ADMIN_HOST)"
+  echo "waiting for the certificate of the portals"
+  for _ in $(seq 100); do
+    ! curl -s -m 10 -o /dev/null --noproxy '*' --resolve "$host:443:127.0.0.1" "https://$host/" || return 0
+    sleep 3
+  done
+  compose logs --no-log-prefix --tail 400 proxy | grep -i 'acme\|certificate' | grep -E 'ERR|WRN' | tail -5 >&2 || true
+  fail "The portals have no valid certificate after five minutes. Above is what the proxy says. Often the token for DNS is wrong
+(WEB_DNS_TOKEN in .env). Correct it, then start this again."
+}
+
+# --- install
+
+# Finds the zone of a name, and so also whether the token is right.
+dns_zone() { # name token-setting
+  local zone="$1" found
+  while [[ "$zone" == *.* ]]; do
+    found="$(curl -sS -m 20 --config <(echo "header = \"Authorization: Bearer $(setting "$2")\"") \
+      "https://api.cloudflare.com/client/v4/zones?name=$zone" |
+      python3 -c 'import json, sys; answer = json.load(sys.stdin); print(answer["result"][0]["name"] if answer.get("success") and answer["result"] else "refused" if not answer.get("success") else "")')" || return 1
+    [[ "$found" != refused ]] || return 1
+    [[ -z "$found" ]] || { echo "$found"; return 0; }
+    zone="${zone#*.}"
+  done
+  return 1
+}
+questions() {
+  local web zone
+  about="
+Names. All of them must be your own, in domains that are at Cloudflare. Press Enter for what
+is in [ ]."
+  ask BRAND_ZONE "Domain of the portals. Every brand gets a name directly below it, such as acme.example.com" "$name"
+  web="$(setting BRAND_ZONE)"
+  ask ADMIN_HOST "Address of the admin portal" "$name" "admin.$web"
+  ask RESELLER_HOST "Address of the reseller portal" "$name" "reseller.$web"
+  ask CUSTOMER_HOST "Address of the customer portal" "$name" "my.$web"
+  ask WEBMAIL_HOST "Address of the webmail" "$name" "webmail.$web"
+  ask STALWART_HOSTNAME "Name of the mail server. It must also be the name of its address (reverse DNS)" "$name" "mail1.$web"
+  ask STALWART_PLATFORM_DOMAIN "Domain for mail of the platform itself, used by nothing else" "$name" "post.$web"
+  ask MAIL_REPORTS_TO "Address in that domain for reports of others about mail. A program reads them" "$email" "reports@$(setting STALWART_PLATFORM_DOMAIN)"
+  ask MAIL_POSTMASTER_TO "Address of a person elsewhere, for mail to postmaster@ and abuse@" "$email"
+  # What arrives there may be about this mail server not working.
+  [[ "$(setting MAIL_POSTMASTER_TO | tr '[:upper:]' '[:lower:]')" != *[@.]"$(setting STALWART_PLATFORM_DOMAIN)" ]] || {
+    put MAIL_POSTMASTER_TO
+    fail "The address for postmaster@ and abuse@ must be outside of $(setting STALWART_PLATFORM_DOMAIN). Start this again and give another one."
+  }
+  ask PUBLIC_IPV4 "Public IPv4 address of this server" '^([0-9]{1,3}\.){3}[0-9]{1,3}$' "$(own_address -4)"
+  if ! grep -q '^IPV6=' .env; then
+    if has_ipv6; then put IPV6 true; else put IPV6 false; fi
+  fi
+  if [[ "$(setting IPV6)" == true ]]; then
+    ask PUBLIC_IPV6 "Public IPv6 address of this server" '^[0-9a-f:]+$' "$(own_address -6)"
+  fi
+
+  if ! grep -q '^MAIL_NAMES_ZONE=' .env; then
+    question "Domain for the permanent names of customers' domains, or nothing: "
+    [[ -z "$answer" || "$answer" =~ $name ]] || fail "Not possible: $answer"
+    put MAIL_NAMES_ZONE "$answer"
+  fi
+
+  about="
+Tokens of Cloudflare, with the rights \"Zone: Read\" and \"DNS: Edit\" for these domains only. You
+do not see what you type."
+  ask ACME_EMAIL "Your email address, for the authority that makes the certificates" "$email"
+  ask_secret WEB_DNS_TOKEN "Token for the domain of $web"
+  ask_secret MAIL_DNS_TOKEN "Token for the domain of $(setting STALWART_HOSTNAME)$(has MAIL_NAMES_ZONE && echo " and that of $(setting MAIL_NAMES_ZONE)")"
+  if has MAIL_NAMES_ZONE; then
+    ask_secret MAIL_NAMES_CLOUDFLARE_TOKEN "Token for $(setting MAIL_NAMES_ZONE), with which the platform sets them"
+  fi
+
+  about="
+Emails of the platform itself. They need a provider elsewhere: whoever forgot a password
+must get an email also when our mail server does not work."
+  ask SMTP_HOST "Its mail server" "$name"
+  ask SMTP_PORT "Port" '^(465|587|2525)$' 465
+  has SMTP_TLS || put SMTP_TLS "$([[ "$(setting SMTP_PORT)" == 465 ]] && echo implicit || echo starttls)"
+  ask SMTP_USERNAME "User name" '^[^[:space:]]+$'
+  ask_secret SMTP_PASSWORD "Password"
+  ask SMTP_FROM "Sender of these emails" "$email" "no-reply@$web"
+
+  about="
+Alarms. Without them nobody hears of a problem."
+  ask ALERT_EMAIL_TO "Email address for alarms, not on this server" "$email" "$(setting MAIL_POSTMASTER_TO)"
+  has ALERT_EMAIL_HOST || {
+    put ALERT_EMAIL_HOST "$(setting SMTP_HOST):$(setting SMTP_PORT)"
+    put ALERT_EMAIL_FROM "$(setting SMTP_FROM)"
+    put ALERT_EMAIL_USERNAME "$(setting SMTP_USERNAME)"
+    put ALERT_EMAIL_PASSWORD "$(setting SMTP_PASSWORD)"
+  }
+  if ! grep -q '^ALERT_WATCHDOG_URL=' .env; then
+    question "Address of a watchdog service that is called every minute (such as healthchecks.io), or nothing: "
+    put ALERT_WATCHDOG_URL "$answer"
+  fi
+
+  about="
+Backup storage, compatible with S3, at another company or place. The bucket must keep older
+versions, and its key must not be able to delete them: docs/15-monitoring-and-recovery.md"
+  ask BACKUP_S3_ENDPOINT "Address of the storage, without https://" '^[a-z0-9.-]+(:[0-9]+)?$'
+  ask BACKUP_S3_REGION "Region" '^[A-Za-z0-9-]+$' us-east-1
+  ask BACKUP_S3_BUCKET "Name of the bucket" '^[a-z0-9.-]+$'
+  ask BACKUP_S3_KEY_ID "ID of the key" '^[^[:space:]]+$'
+  ask_secret BACKUP_S3_KEY_SECRET "Its secret part"
+  about=''
+  zone="$(dns_zone "$web" WEB_DNS_TOKEN)" || { put WEB_DNS_TOKEN; fail "Cloudflare does not let the first token read the domain of $web. Start this again and give another one."; }
+  zone="$(dns_zone "$(setting STALWART_HOSTNAME)" MAIL_DNS_TOKEN)" || { put MAIL_DNS_TOKEN; fail "Cloudflare does not let the second token read the domain of $(setting STALWART_HOSTNAME). Start this again and give another one."; }
+  put MAIL_DNS_ZONE "$zone"
+  ! has MAIL_NAMES_ZONE || dns_zone "$(setting MAIL_NAMES_ZONE)" MAIL_DNS_TOKEN >/dev/null ||
+    { put MAIL_DNS_TOKEN; fail "Cloudflare does not let the second token read the domain of $(setting MAIL_NAMES_ZONE). Start this again and give another one."; }
+}
+signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
+encryption_key() { echo "$1:$(openssl rand -base64 32)"; }
+make_secrets() {
+  local setting
+  for setting in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD STALWART_DB_PASSWORD \
+    MAIL_POSTGRES_PASSWORD REDIS_PASSWORD WEBMAIL_SESSION_SECRET ALERTS_SECRET METRICS_DB_PASSWORD \
+    MAIL_METRICS_DB_PASSWORD GRAFANA_PASSWORD BACKUP_REPORT_PASSWORD_PLATFORM BACKUP_REPORT_PASSWORD_FILES \
+    BACKUP_REPORT_PASSWORD_NODE01 BACKUP_CIPHER_PLATFORM BACKUP_CIPHER_NODE01; do
+    add "$setting" secret
+  done
+  add AUTH_SIGNING_KEY signing_key
+  add AUTH_ENCRYPTION_KEYS encryption_key "k$(date +%Y%m)"
+  add EMAILS_ENCRYPTION_KEYS encryption_key "e$(date +%Y%m)"
+}
+# The key that opens the copies of the settings must not stay here: whoever takes over this
+# server would have it, and if the server is lost, so would be the key.
+offline_key() {
+  ! has BACKUP_AGE_RECIPIENT || return 0
+  local key public
+  step "The key for the backup of the settings"
+  key="$(docker run --rm --network none --entrypoint age-keygen "$(setting IMAGE_BACKUP_FILES)" 2>/dev/null)" || fail "No key could be made."
+  public="$(sed -n 's/^# public key: //p' <<<"$key")"
+  cat <<TEXT
+
+Without this key nobody can open the backup of the settings, and without them the other
+backups are worth nothing. It is shown now and never again. Put it on paper into a safe, or
+into a password manager that does not depend on this server:
+
+$(sed 's/^/    /' <<<"$key")
+
+TEXT
+  question "Type its last six characters: "
+  [[ "$answer" == "${key: -6}" ]] || fail "That is not right. Start this again; you get a new key."
+  put BACKUP_AGE_RECIPIENT "$public"
+}
+dns_records() {
+  local web type address host
+  web="$(setting BRAND_ZONE)"
+  echo "DNS records to set at your DNS provider. Not through its proxy (\"DNS only\")."
+  for type in A:PUBLIC_IPV4 AAAA:PUBLIC_IPV6; do
+    address="$(setting "${type#*:}")"
+    [[ -n "$address" ]] || continue
+    printf '%s\t%s\t%s\n' "*.$web" "${type%%:*}" "$address"
+    # What the record above does not cover.
+    for host in ADMIN_HOST RESELLER_HOST CUSTOMER_HOST WEBMAIL_HOST; do
+      host="$(setting "$host")"
+      [[ "${host#*.}" == "$web" ]] || printf '%s\t%s\t%s\n' "$host" "${type%%:*}" "$address"
+    done
+    [[ -x scripts/own-dns.sh ]] || printf '%s\t%s\t%s\n' "$(setting STALWART_HOSTNAME)" "${type%%:*}" "$address"
+  done
+  if [[ -x scripts/own-dns.sh ]]; then
+    scripts/own-dns.sh
+  else
+    printf '%s\t%s\t%s\n' "$(setting STALWART_PLATFORM_DOMAIN)" MX "10 $(setting STALWART_HOSTNAME)"
+  fi
+  echo "Lines with PTR are set where you rent the server (\"reverse DNS\")."
+}
+first_administrator() {
+  [[ "$(sql "SELECT count(*) FROM identity.user_roles WHERE role = 'SUPER_ADMIN'")" == 0 ]] || return 0
+  step "The first administrator"
+  question "Email address of the first administrator: "
+  [[ "$answer" =~ $email ]] || fail "Not an email address: $answer. Start this again."
+  compose exec -T api resellermail-api create-admin "$answer"
+}
+know_mail_server() {
+  local ipv6=NULL
+  ! has PUBLIC_IPV6 || ipv6="'$(setting PUBLIC_IPV6)'"
+  for _ in $(seq 60); do
+    # The monitoring worker enters it.
+    [[ -z "$(sql "UPDATE infrastructure.mail_nodes SET ipv4 = coalesce(ipv4, '$(setting PUBLIC_IPV4)'), ipv6 = coalesce(ipv6, $ipv6),
+      status = CASE WHEN status = 'new' AND ipv4 IS NULL THEN 'active' ELSE status END WHERE name = 'node01' RETURNING 1")" ]] || return 0
+    sleep 1
+  done
+  fail "The platform does not know its mail server: docker compose logs monitoring-worker"
+}
+install() {
+  local from="${1:-}" version
+  check_machine
+  lock
+  version="$(version_here)"
+  [[ ! -s .upgrade ]] || fail "An upgrade was cut off. Finish it with: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade)"
+  touch .env
+  chmod 600 .env
+  [[ -z "$(tail -c 1 .env)" ]] || echo >> .env
+  add COMPOSE_FILE echo infrastructure/compose/base.yml:infrastructure/compose/prod.yml
+  production || fail ".env belongs to a development system. Use an empty folder."
+  if ! has VERSION; then
+    put RM_ENVIRONMENT production
+    put STALWART_SETUP 0
+  else
+    [[ "$(setting VERSION)" == "$version" ]] || fail "This system has version $(setting VERSION), and here is $version. Use: scripts/deploy.sh upgrade"
+  fi
+  questions
+  put STALWART_URL "https://$(setting STALWART_HOSTNAME)"
+  add PROMETHEUS_URL echo http://prometheus:9090
+  add COMPOSE_PROFILES echo monitoring,grafana,backup
+  make_secrets
+  add BACKUP_LOG echo on
+
+  step "Images of version $version"
+  keep_release
+  [[ -s "releases/$version/images.env" ]] || get_images "releases/$version" "$version" "$from"
+  use_images "releases/$version"
+  put VERSION "$version"
+  compose config -q || fail "The settings in .env do not fit."
+  check_ports
+  offline_key
+  scripts/render-secrets.py >/dev/null
+  # Before any port is open.
+  step "Firewall"
+  if scripts/firewall.sh status >/dev/null 2>&1; then
+    scripts/firewall.sh status
+  else
+    scripts/firewall.sh show
+    if yes "Put these rules in place?"; then
+      scripts/firewall.sh apply
+    else
+      echo "Then use another one that also holds for ports of Docker. Go on without."
+    fi
+  fi
+  scripts/render-monitoring.py 2>/dev/null
+  prepare_volumes
+
+  step "Databases"
+  if ! up postgres mail-postgres redis resolver; then
+    # The settings came from the backup of another machine, and its data is not here yet.
+    ! compose logs --tail 20 postgres mail-postgres 2>/dev/null | grep -q 'there are backups of it' || fail "The settings are from a backup. Now bring back the data, then start this again:
+  scripts/restore.sh platform --newest
+  scripts/restore.sh node01 --newest
+  scripts/after-restore.sh"
+    fail "A database does not start: docker compose logs postgres mail-postgres redis resolver"
+  fi
+  compose run --rm --no-deps -T migrate >/dev/null 2>&1 || {
+    compose run --rm --no-deps -T migrate 2>&1 | tail -5 >&2
+    fail "The database could not be prepared."
+  }
+  not_restored
+
+  if [[ "$(setting STALWART_SETUP)" != "$(mail_setup)" ]]; then
+    step "Mail server"
+    with_administrator set_up_mail_server
+    scripts/render-secrets.py >/dev/null
+  fi
+  step "Monitoring"
+  refresh_monitoring
+  step "Starting everything"
+  start_all || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
+  scripts/backup-reporters.sh
+  # From now on an empty volume is an accident.
+  if ! has BACKED_UP_SERVERS; then
+    put BACKED_UP_SERVERS platform,node01
+    start_all
+  fi
+  # They read their settings again. A mistake there is only in their log.
+  reload_monitoring
+  wait_for_web_certificate
+  know_mail_server
+  healthy || fail "Not everything works yet. Start this again when the cause is gone."
+  first_administrator
+  step "DNS"
+  dns_records
+  cat <<TEXT
+
+Version $version is installed.
+  Admin portal   https://$(setting ADMIN_HOST)
+  Next           set the DNS records above, then look at everything:
+                 scripts/deploy.sh status$([[ ! -x scripts/doctor.sh ]] || echo "
+                 scripts/doctor.sh")
+  First backup   runs now: docker compose logs -f backup-platform backup-node01
+TEXT
+}
+
+# --- upgrade and rollback
+
+numbers() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Not a version: \"$1\". It looks like 0.10.1"; }
+newer() { [[ "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }
+last_backup_hours() { # container
+  local newest
+  newest="$(compose exec -T "$1" sh -c 'cat /var/lib/pgbackrest/full /var/lib/pgbackrest/differential 2>/dev/null' | sort -n | tail -1)" || true
+  echo $((($(date +%s) - ${newest:-0}) / 3600))
+}
+get_release() { # version [folder]
+  local version="$1" from="${2:-}" archive="resellermail-$1.tar.gz" folder id
+  folder="releases/$version"
+  [[ ! -d "$folder/scripts" ]] || return 0
+  rm -rf "$folder.new" "$folder.archive"
+  mkdir -p "$folder.new" "$folder.archive"
+  if [[ -n "$from" ]]; then
+    cp "$from/$archive" "$from/SHA256SUMS" "$folder.archive/" || fail "$archive or SHA256SUMS is not in $from."
+  else
+    # The archive lies beside the images, so the server needs one token only, that reads.
+    log_in "$(registry)"
+    docker pull -q "$(registry)-release:$version" >/dev/null || fail "There is no version $version in the registry."
+    id="$(docker create "$(registry)-release:$version" none)"
+    docker cp -q "$id:/." "$folder.archive/" || { docker rm "$id" >/dev/null; fail "The release cannot be read."; }
+    docker rm "$id" >/dev/null
+  fi
+  sums "$folder.archive" "$archive"
+  tar -xzf "$folder.archive/$archive" -C "$folder.new" --strip-components=1 --no-same-owner
+  [[ "$(cat "$folder.new/VERSION")" == "$version" ]] || fail "The archive has another version. Nothing was changed."
+  rm -rf "$folder.archive"
+  mv "$folder.new" "$folder"
+}
+upgrade() { # version [folder]
+  local version="${1:-}" from="${2:-}" now hours free checked
+  [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
+  lock
+  if [[ -s .upgrade ]]; then
+    [[ "$version" == "$(sed -n 's/^TO=//p' .upgrade)" ]] ||
+      fail "An upgrade to $(sed -n 's/^TO=//p' .upgrade) was cut off. Finish it first: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade), or go back: scripts/deploy.sh rollback"
+    echo "The upgrade to $version was cut off. It goes on."
+    exec scripts/deploy.sh finish-upgrade
+  fi
+  numbers "$version"
+  now="$(setting VERSION)"
+  [[ -n "$now" ]] || fail "Nothing is installed here. Use: scripts/deploy.sh install"
+  newer "$version" "$now" || fail "This system has version $now. $version is not newer."
+  step "From $now to $version. Before anything changes"
+  not_restored
+  healthy || fail "First repair what does not work now. An upgrade would hide it."
+  free="$(($(df --output=avail -k "$(docker info -f '{{.DockerRootDir}}')" | tail -1) / 1000000))"
+  ((free >= ${DEPLOY_UPGRADE_GB:-10})) || fail "Only $free GB are free. The new images need up to ${DEPLOY_UPGRADE_GB:-10}."
+  if [[ "$(setting BACKUP_LOG)" == on ]]; then
+    for server in platform node01; do
+      hours="$(last_backup_hours "backup-$server")"
+      ((hours <= 26)) || fail "The last backup of $server is $hours hours old. First find out why: docker compose logs backup-$server"
+    done
+  else
+    yes "THERE ARE NO BACKUPS. Go on without?" || fail "Nothing was changed."
+  fi
+  keep_release
+  get_release "$version" "$from"
+  step "Images"
+  [[ -s "releases/$version/images.env" ]] || get_images "releases/$version" "$version" "$from"
+  # Whether the new files and the settings fit, before anything stops.
+  checked="$(mktemp)"
+  grep -vE '^IMAGE_|^BACKUP_POSTGRES_IMAGE=' .env > "$checked"
+  cat "releases/$version/images.env" >> "$checked"
+  (cd "releases/$version" && docker compose --project-directory infrastructure/compose --env-file "$checked" -f infrastructure/compose/base.yml \
+    -f infrastructure/compose/prod.yml config -q) || { rm -f "$checked"; fail "The new version needs other settings, see CHANGELOG.md in releases/$version. Nothing was changed."; }
+  rm -f "$checked"
+  if [[ "$(setting BACKUP_LOG)" == on ]]; then
+    step "A new backup"
+    compose exec -T backup-platform backup.sh full || fail "The backup did not work. Nothing was changed."
+    compose exec -T backup-files files.sh now || fail "The backup of the settings did not work. Nothing was changed."
+    # The program of the mail server changes its database itself.
+    if ! grep -qx "IMAGE_STALWART=$(setting IMAGE_STALWART)" "releases/$version/images.env"; then
+      compose exec -T backup-node01 backup.sh differential || fail "The backup of the mail server did not work. Nothing was changed."
+    fi
+  fi
+  printf 'FROM=%s\nTO=%s\n' "$now" "$version" > .upgrade.new
+  mv .upgrade.new .upgrade
+  # From here on the new version does it: it knows what it needs.
+  place_files "releases/$version"
+  exec scripts/deploy.sh finish-upgrade
+}
+# In the order in which they need each other. Nothing stops that stays the same.
+start_in_order() {
+  up --no-deps postgres mail-postgres redis resolver &&
+    { [[ -n "$(setting MIGRATE_WITH)" ]] || migrate; } &&
+    up --no-deps stalwart &&
+    up --no-deps api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker &&
+    up --no-deps admin-portal reseller-portal customer-portal webmail-gateway webmail proxy &&
+    start_all
+}
+migrate() {
+  local said
+  # The version before works on meanwhile: migrations only add.
+  said="$(compose run --rm --no-deps -T migrate 2>&1)" || { without_progress <<<"$said" | tail -5 >&2; return 1; }
+}
+finish_upgrade() {
+  local version from
+  lock
+  [[ -s .upgrade ]] || fail "No upgrade is going on."
+  version="$(sed -n 's/^TO=//p' .upgrade)" from="$(sed -n 's/^FROM=//p' .upgrade)"
+  # A kill may have come in the middle of it.
+  place_files "releases/$version"
+  use_images "releases/$version"
+  put MIGRATE_WITH
+  step "Starting version $version"
+  if renew_settings && start_in_order && healthy; then
+    put VERSION "$version"
+    echo "$from" > releases/previous
+    rm -f .upgrade
+    clean_up "$version" "$from"
+    echo
+    echo "Version $version works. If you find a mistake: scripts/deploy.sh rollback"
+  else
+    # Going back removes the containers, and what they said.
+    compose logs --no-color --tail 500 > releases/failed.log 2>&1 || true
+    step "Version $version does not work. Back to $from"
+    go_back "$from" || fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
+    rm -f .upgrade
+    fail "Version $from works again. The database has what version $version added; $from does not mind.
+What the programs said is in releases/failed.log. Then try again."
+  fi
+}
+renew_settings() {
+  # Settings that are new in this version.
+  make_secrets && scripts/render-secrets.py >/dev/null && scripts/render-monitoring.py 2>/dev/null || return 1
+  [[ "$(setting STALWART_SETUP)" == "$(mail_setup)" ]] || {
+    step "New settings for the mail server"
+    # In a process of its own: only there an error ends it.
+    scripts/deploy.sh mail-settings
+  }
+}
+# The images and files of the version before. The databases stay: all migrations only add, so
+# it can use them. Two programs keep their new version, because they may have changed their own data.
+go_back() { # version
+  local stays=(IMAGE_STALWART BACKUP_POSTGRES_IMAGE)
+  place_files "releases/$1"
+  use_images "releases/$1" "${stays[@]}"
+  put MIGRATE_WITH true
+  scripts/render-secrets.py >/dev/null
+  scripts/render-monitoring.py 2>/dev/null
+  start_in_order && healthy || return 1
+  put VERSION "$1"
+}
+rollback() {
+  local to
+  [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
+  lock
+  if [[ -s .upgrade ]]; then
+    to="$(sed -n 's/^FROM=//p' .upgrade)"
+  else
+    [[ -s releases/previous ]] || fail "There is no version to go back to. Only one step back is possible."
+    to="$(cat releases/previous)"
+  fi
+  [[ -s "releases/$to/images.env" ]] || fail "The files of version $to are not here any more."
+  not_restored
+  step "Back from $(setting VERSION) to $to"
+  go_back "$to" || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
+  rm -f releases/previous .upgrade
+  echo
+  echo "Version $to works. Nothing that people have done since was lost."
+}
+# Keeps this version and the one before.
+clean_up() { # versions to keep
+  local folder image
+  for folder in releases/*/; do
+    folder="${folder%/}"
+    [[ " $* " != *" ${folder#releases/} "* ]] || continue
+    if [[ -s "$folder/images.env" ]]; then
+      while IFS='=' read -r _ image; do
+        grep -qF "=$image" .env releases/*/images.env --exclude-dir="${folder#releases/}" 2>/dev/null &&
+          [[ "$(grep -lF "=$image" .env releases/*/images.env | grep -vc "^$folder/")" != 0 ]] ||
+          docker image rm "$image" >/dev/null 2>&1 || true
+      done < "$folder/images.env"
+    fi
+    rm -rf "$folder"
+  done
+}
+
+# --- the rest
+
+ends() { # address name [starttls options]
+  timeout 10 openssl s_client -connect "$1" -servername "$2" </dev/null 2>/dev/null | openssl x509 -noout -enddate -issuer 2>/dev/null | paste -sd' ' || true
+}
+status() {
+  local bad='' name restored
+  [[ -s .env ]] && production || fail "There is no production system in this folder."
+  echo "Version      $(setting VERSION)$([[ ! -s releases/previous ]] || echo ", before it $(cat releases/previous)")"
+  [[ ! -s .upgrade ]] || { echo "UPGRADE      to $(sed -n 's/^TO=//p' .upgrade) was cut off: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade)"; bad=yes; }
+  restored="$(sql "SELECT array_to_string(infrastructure.recovery_needed(), ', ')" 2>/dev/null)" || true
+  [[ -z "$restored" ]] || { echo "RESTORED     $restored, not compared yet: scripts/after-restore.sh"; bad=yes; }
+  if healthy; then echo "Services     all work"; else bad=yes; fi
+  echo "Portals      https://$(setting ADMIN_HOST)  $(ends 127.0.0.1:443 "$(setting ADMIN_HOST)")"
+  echo "Mail server  $(setting STALWART_HOSTNAME)  $(ends 127.0.0.1:993 "$(setting STALWART_HOSTNAME)")"
+  if [[ "$(setting BACKUP_LOG)" == on ]]; then
+    for name in platform node01; do echo "Backup       $name: $(last_backup_hours "backup-$name") hours ago"; done
+  else
+    echo "BACKUP       there is none"; bad=yes
+  fi
+  echo "Firewall     $(scripts/firewall.sh status 2>&1 || true)"
+  echo "Disk         $(df -h --output=avail "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -d ' ') free"
+  [[ -z "$bad" ]]
+}
+apply() {
+  lock
+  [[ -s .env ]] && production || fail "There is no production system in this folder."
+  [[ ! -s .upgrade ]] || fail "An upgrade was cut off. Finish it first."
+  compose config -q || fail "The settings in .env do not fit. Nothing was changed."
+  scripts/render-secrets.py >/dev/null
+  scripts/render-monitoring.py
+  start_all || fail "Not everything works yet: docker compose ps -a"
+  reload_monitoring
+  healthy || exit 1
+  echo "The settings in .env are in use."
+}
+
+command="${1:-}" version='' from=''
+shift || usage
+case "$command" in upgrade) version="${1:-}"; shift || usage ;; esac
+while (($#)); do
+  case "$1" in
+    --from) from="$(cd "${2:?}" 2>/dev/null && pwd)" || fail "There is no folder $2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+case "$command" in
+  install) install "$from" ;;
+  upgrade) upgrade "$version" "$from" ;;
+  finish-upgrade) finish_upgrade ;;
+  mail) lock; with_administrator set_up_mail_server; apply ;;
+  mail-settings) with_administrator set_up_mail_server; scripts/render-secrets.py >/dev/null ;;
+  rollback) rollback ;;
+  status) status ;;
+  apply) apply ;;
+  certificate) lock; with_administrator mail_certificate ;;
+  records) dns_records ;;
+  *) usage ;;
+esac

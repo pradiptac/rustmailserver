@@ -1,0 +1,69 @@
+# Addresses of the portals and brands, for production. Traefik fills in the names from its
+# variables. Those of the webmail come from the usage worker, in the folder beside this file:
+# they name one host each, so they win over the rule for all brands.
+{{ $brand := printf "HostRegexp(`^[a-z0-9-]+\\.%s$`)" (env "BRAND_ZONE" | replace "." "\\.") }}
+{{ $fixed := printf "Host(`%s`) || Host(`%s`) || Host(`%s`)" (env "ADMIN_HOST") (env "RESELLER_HOST") (env "CUSTOMER_HOST") }}
+http:
+  routers:
+    # Straight to the API, without the way through a portal.
+    api:
+      rule: {{ printf "(%s) && PathPrefix(`/api/v1/`)" $fixed | quote }}
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: api
+    admin:
+      rule: {{ printf "Host(`%s`)" (env "ADMIN_HOST") | quote }}
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: admin
+    reseller:
+      rule: {{ printf "Host(`%s`)" (env "RESELLER_HOST") | quote }}
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: reseller
+    customer:
+      rule: {{ printf "Host(`%s`)" (env "CUSTOMER_HOST") | quote }}
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: customer
+    brand-api:
+      rule: {{ printf "%s && PathPrefix(`/api/v1/`)" $brand | quote }}
+      priority: 2
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: api
+    brand:
+      rule: {{ $brand | quote }}
+      priority: 1
+      entryPoints: [websecure]
+      middlewares: [secure]
+      service: customer
+  middlewares:
+    secure:
+      headers:
+        stsSeconds: 31536000
+  services:
+    api: { loadBalancer: { servers: [{ url: "http://api:8000" }] } }
+    admin: { loadBalancer: { servers: [{ url: "http://admin-portal:3000" }] } }
+    reseller: { loadBalancer: { servers: [{ url: "http://reseller-portal:3000" }] } }
+    customer: { loadBalancer: { servers: [{ url: "http://customer-portal:3000" }] } }
+
+tls:
+  options:
+    default: { minVersion: VersionTLS12 }
+  stores:
+    default:
+      # Without such a certificate every other host name gets the same one, so a visitor of
+      # an unknown name sees 404 and no names of ours.
+      defaultGeneratedCert:
+        resolver: names
+        domain:
+          main: {{ env "BRAND_ZONE" | quote }}
+          sans:
+            - {{ printf "*.%s" (env "BRAND_ZONE") | quote }}
+            {{ range $host := list (env "ADMIN_HOST") (env "RESELLER_HOST") (env "CUSTOMER_HOST") (env "WEBMAIL_HOST") }}
+            {{ $label := splitList "." $host | first }}
+            {{ if ne $host (printf "%s.%s" $label (env "BRAND_ZONE")) }}
+            - {{ $host | quote }}
+            {{ end }}
+            {{ end }}

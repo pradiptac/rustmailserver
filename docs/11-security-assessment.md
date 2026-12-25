@@ -217,7 +217,10 @@ The usage worker deletes old records every hour, a few thousand at a time. The a
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.
 - Development certificates are self-signed; the live test accepts them. The production client has no option to skip verification.
-- Base images are pinned by tag, not digest, until Phase 10.
+- In development, images are pinned by tag. Production uses digests only, also for images of others.
+- Whoever is root on the server, or may use Docker, can read all secrets and all mail. There is no protection against that on a single server.
+- For about a minute while the mail server is set up, its temporary administrator is in a variable of its container.
+- The tests of a release use actions of GitHub by tag, with a token that can only read. The job that pushes images uses none.
 
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
 - A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs. Both stay in the same session until it is replaced or ended.

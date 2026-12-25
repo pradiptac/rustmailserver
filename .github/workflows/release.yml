@@ -1,0 +1,80 @@
+# A tag such as v0.10.0 becomes a release: images in the private registry, and an archive
+# with their digests. Never for a pull request, so nobody else's code gets these rights. It
+# uses no actions of others: they would run with the right to publish.
+# scripts/deploy.sh installs what comes out here. docs/10-docker-deployment.md
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions: {}
+concurrency:
+  group: release
+  cancel-in-progress: false
+env:
+  # Read access to this repository, for this run only.
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  tests:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Get the source of the tag
+        run: |
+          gh auth setup-git
+          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: The tag is the version of the programs
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$version\"" Cargo.toml
+          grep -q "^## $version\b\|^## \[$version\]" CHANGELOG.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/resellermail" >> "$GITHUB_ENV"
+      # Nothing of it is needed, and the images take a lot.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: IMAGE_TAG="$VERSION" scripts/build-images.sh
+        env:
+          BUILD_PROGRESS: plain
+      - name: The images start
+        run: |
+          docker run --rm --network none "resellermail/platform:$VERSION" resellermail-api openapi >/dev/null
+          docker run --rm --network none --entrypoint unbound-checkconf resellermail/unbound:1.22-1
+      - name: Push them, and the archive with their digests
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          scripts/release.sh push "$VERSION" "$REGISTRY"
+          scripts/release.sh archive "$VERSION" out
+          scripts/release.sh publish "$VERSION" "$REGISTRY" out
+          cat images.lock out/SHA256SUMS
+      - name: Nobody else can get them
+        run: |
+          docker logout ghcr.io
+          ! docker manifest inspect "$REGISTRY-platform:$VERSION" >/dev/null 2>&1 || { echo "The images are public. Make the packages private."; exit 1; }
+
+  # Alone, because only this one may write to the repository.
+  release:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/resellermail-release:${GITHUB_REF_NAME#v}"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          mkdir out
+          docker cp "$(docker create "$image" none):/." out/
+          (cd out && sha256sum --check SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" out/*.tar.gz out/SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Version ${GITHUB_REF_NAME#v}" --notes "What is new: CHANGELOG.md in the archive. How to install: docs/10-docker-deployment.md in the archive."

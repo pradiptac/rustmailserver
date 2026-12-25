@@ -1,7 +1,10 @@
 name: CI
 on:
+  # A tag starts release.yml, which runs this file first.
   push:
+    branches: ["**"]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -9,6 +12,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The version before must be able to go on: scripts/deploy.sh rollback counts on it.
+      - run: |
+          scripts/check-migrations.py --test
+          last="$(git tag --list 'v*' --sort=-v:refname | grep -vx "${GITHUB_REF_NAME:-none}" | head -1)"
+          scripts/check-migrations.py ${last:+--since "$last"}
+
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

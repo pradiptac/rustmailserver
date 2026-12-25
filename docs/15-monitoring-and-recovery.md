@@ -187,6 +187,25 @@ scripts/dev-up.sh
 
 Take `backup.key` off the machine again. If the public address changed: change the DNS and `.mail-nodes`.
 
+**In production** the images come from the registry, and `deploy.sh` starts everything. Use the archive of the version that ran last. Unpack it into `/opt/resellermail` as for an [installation](10-docker-deployment.md#install), but do not start `install` yet:
+
+```bash
+cd /opt/resellermail
+docker login ghcr.io
+export IMAGE_BACKUP_FILES="$(sed -n 's/^IMAGE_BACKUP_FILES \([^ ]*\) .*/\1/p' images.lock)"
+export BACKUP_S3_ENDPOINT=... BACKUP_S3_REGION=... BACKUP_S3_BUCKET=... BACKUP_S3_KEY_ID=... BACKUP_S3_KEY_SECRET=...
+scripts/backup-secrets.sh open /root/backup.key opened
+scripts/backup-secrets.sh place opened
+rm -r opened
+scripts/deploy.sh install                              # stops at the databases, and says so
+scripts/restore.sh platform --newest
+scripts/restore.sh node01 --newest
+scripts/after-restore.sh
+scripts/deploy.sh install                              # the rest
+```
+
+If the public address changed, change `PUBLIC_IPV4` and `PUBLIC_IPV6` in `.env` before `install`, and the DNS records after it (`scripts/deploy.sh records`).
+
 ### What `after-restore` does
 
 From the restore until its end **the whole platform is locked**: every change is refused (`503`), no job runs, and a restored mail server can be reached by nobody. An alarm says so and hides those that follow from it.

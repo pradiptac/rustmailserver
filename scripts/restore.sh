@@ -135,16 +135,20 @@ sql -c "ALTER SYSTEM SET resellermail.restored_to = '$last'" -c 'SELECT pg_reloa
   fail "The database does not know that it was restored. Do not start anything; run this script again."
 
 # The passwords in the backup can be older than those in .env.
-{ echo '\set ON_ERROR_STOP on'; echo '\getenv password POSTGRES_PASSWORD'; echo "ALTER ROLE postgres PASSWORD :'password';"
+password_of() { # variable of the container, or of its file
+  echo "\\set password \`echo \"\${$1:-\$(cat \"\$$1_FILE\")}\"\`"
+  echo "SELECT 1 / (length(:'password') > 0)::int AS there_is_a_password \\gset"
+}
+{ echo '\set ON_ERROR_STOP on'; password_of POSTGRES_PASSWORD; echo "ALTER ROLE postgres PASSWORD :'password';"
   if [[ "$server" == platform ]]; then
-    echo '\getenv password PLATFORM_OWNER_PASSWORD'; echo "ALTER ROLE platform_owner PASSWORD :'password';"
-    echo '\getenv password PLATFORM_APP_PASSWORD'; echo "ALTER ROLE platform_app PASSWORD :'password';"
+    password_of PLATFORM_OWNER_PASSWORD; echo "ALTER ROLE platform_owner PASSWORD :'password';"
+    password_of PLATFORM_APP_PASSWORD; echo "ALTER ROLE platform_app PASSWORD :'password';"
   else
-    echo '\getenv password MAIL_NODE_PASSWORD'; echo "ALTER ROLE stalwart_$server PASSWORD :'password';"
+    password_of MAIL_NODE_PASSWORD; echo "ALTER ROLE stalwart_$server PASSWORD :'password';"
   fi; } | sql >/dev/null || fail "Cannot set the passwords from .env."
 if [[ "$server" == platform ]]; then
   scripts/backup-reporters.sh ||
-    echo "The backup containers cannot report yet; dev-up.sh repairs that." >&2
+    echo "The backup containers cannot report yet; scripts/backup-reporters.sh repairs that." >&2
 fi
 replayed="$(date +%s)"
 # This is what stops the platform. Both can be gone: then it is told when both are back.

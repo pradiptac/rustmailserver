@@ -1015,6 +1015,8 @@ mod tests {
                 .blocklists()
                 .is_empty()
         );
+        let own = abuse("RM__ABUSE__BLOCKLIST_RESOLVER", "10.0.0.2:53").unwrap();
+        assert!(own.blocklist_resolver.is_some());
         for (name, value) in [
             ("RM__ABUSE__HOURS_AT_LIMIT", "1"),
             ("RM__ABUSE__NETWORKS", "2"),
@@ -1025,6 +1027,8 @@ mod tests {
             ("RM__ABUSE__CUSTOMER_MAILBOXES", "21"),
             ("RM__ABUSE__CUSTOMER_PERCENT", "0"),
             ("RM__ABUSE__CUSTOMER_HOURS", "169"),
+            ("RM__ABUSE__BLOCKLIST_RESOLVER", "9.9.9.9:53"),
+            ("RM__ABUSE__BLOCKLIST_RESOLVER", "10.0.0.2"),
         ] {
             assert!(abuse(name, value).is_err(), "{name}");
         }

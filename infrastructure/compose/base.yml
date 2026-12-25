@@ -28,7 +28,7 @@ x-rust: &rust
   mem_limit: 1g
   cpus: 1
   pids_limit: 200
-  image: resellermail/platform:${IMAGE_TAG:-dev}
+  image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
   restart: unless-stopped
   networks: [data, monitoring]
   depends_on: &data-ready
@@ -60,7 +60,7 @@ x-stalwart: &stalwart
   mem_limit: ${LIMIT_STALWART_MEMORY:-4g}
   cpu_shares: 2048
   pids_limit: 1000
-  image: resellermail/stalwart:1.3.2-agpl
+  image: ${IMAGE_STALWART:-resellermail/stalwart:1.3.2-agpl}
   restart: unless-stopped
   init: true
 
@@ -163,7 +163,7 @@ x-nodes-env: &nodes-env
 # everything else is down, so it depends on nothing. Settings: scripts/render-monitoring.py.
 x-monitoring: &monitoring
   <<: [*logging, *confined]
-  image: resellermail/monitoring:3.17.0
+  image: ${IMAGE_MONITORING:-resellermail/monitoring:3.17.0-2}
   profiles: [monitoring]
   restart: unless-stopped
   user: "65534:65534"
@@ -228,7 +228,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 50
-    image: docker.io/library/redis:8
+    image: ${IMAGE_REDIS:-docker.io/library/redis:8}
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}
@@ -283,7 +283,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 100
-    image: resellermail/platform:${IMAGE_TAG:-dev}
+    image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
     command: ["resellermail-api", "migrate"]
     networks: [data]
     environment:
@@ -401,7 +401,7 @@ services:
   admin-portal:
     <<: [*logging, *portal]
     tmpfs: ["/app/admin-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
-    image: resellermail/admin-portal:${IMAGE_TAG:-dev}
+    image: ${IMAGE_ADMIN_PORTAL:-resellermail/admin-portal:${IMAGE_TAG:-dev}}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -412,7 +412,7 @@ services:
   reseller-portal:
     <<: [*logging, *portal]
     tmpfs: ["/app/reseller-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
-    image: resellermail/reseller-portal:${IMAGE_TAG:-dev}
+    image: ${IMAGE_RESELLER_PORTAL:-resellermail/reseller-portal:${IMAGE_TAG:-dev}}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -423,7 +423,7 @@ services:
   customer-portal:
     <<: [*logging, *portal]
     tmpfs: ["/app/customer-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
-    image: resellermail/customer-portal:${IMAGE_TAG:-dev}
+    image: ${IMAGE_CUSTOMER_PORTAL:-resellermail/customer-portal:${IMAGE_TAG:-dev}}
     restart: unless-stopped
     environment:
       API_BASE_URL: http://api:8000
@@ -437,7 +437,7 @@ services:
     mem_limit: 1g
     cpus: 1
     pids_limit: 200
-    image: resellermail/webmail:1.25.1
+    image: ${IMAGE_WEBMAIL:-resellermail/webmail:1.25.1}
     restart: unless-stopped
     init: true
     tmpfs: ["/tmp:mode=1777", "/app/.next/cache:uid=1001,gid=1001,mode=0700"]
@@ -478,7 +478,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 100
-    image: docker.io/library/haproxy:3.2@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
+    image: ${IMAGE_HAPROXY:-docker.io/library/haproxy:3.2@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8}
     restart: unless-stopped
     environment:
       NODE01: stalwart
@@ -503,7 +503,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 200
-    image: docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    image: ${IMAGE_TRAEFIK:-docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d}
     restart: unless-stopped
     user: "65532:65532"
     command:
@@ -619,7 +619,7 @@ services:
   # Charts. The profile is on where the image could be had.
   grafana:
     <<: [*logging, *confined]
-    image: docker.io/grafana/grafana:13.4.1
+    image: ${IMAGE_GRAFANA:-docker.io/grafana/grafana:13.4.1}
     profiles: [grafana]
     restart: unless-stopped
     mem_limit: 512m
@@ -749,7 +749,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 100
-    image: resellermail/backup-files:${IMAGE_TAG:-dev}
+    image: ${IMAGE_BACKUP_FILES:-resellermail/backup-files:${IMAGE_TAG:-dev}}
     profiles: [backup]
     restart: unless-stopped
     init: true

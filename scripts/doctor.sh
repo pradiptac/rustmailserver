@@ -24,6 +24,8 @@ set -uo pipefail
 self="$(cd "$(dirname "$0")" && pwd)"
 
 wrong=0 look=0
+# What sets up the mail server again, and what makes a change of .env count.
+set_up=scripts/add-node.sh apply=scripts/render-monitoring.py
 ok() { echo "ok     $*"; }
 WRONG() { echo "WRONG  $*"; wrong=$((wrong + 1)); }
 LOOK() { echo "LOOK   $*"; look=$((look + 1)); }
@@ -207,7 +209,7 @@ certificate() { # address port starttls|"" name
     days=$((($(date -d "$(openssl x509 -noout -enddate <<<"$pem" | cut -d= -f2)" +%s) - $(date +%s)) / 86400))
     # They are renewed 30 days before the end.
     if ((days < 14)); then
-      WRONG "The certificate of $4 on port $2 ends in $days days, so its renewal does not work. Read the log of the proxy."
+      WRONG "The certificate of $4 on port $2 ends in $days days, so its renewal does not work. Read the log of the proxy, or of the mail server."
     else
       ok "Certificate of $4 on port $2, $days days left"
     fi
@@ -224,7 +226,7 @@ mail_server() { # address name
     if [[ "$(head -1 <<<"$said")" == "220 $name "* ]]; then
       ok "$at calls itself $name"
     else
-      WRONG "$at calls itself \"$(head -1 <<<"$said" | cut -c5-70)\". It must use its public name $name: run scripts/add-node.sh again."
+      WRONG "$at calls itself \"$(head -1 <<<"$said" | cut -c5-70)\". It must use its public name $name: run $set_up again."
     fi
     # The answers: greeting, EHLO, sender, two recipients.
     if [[ "$(grep -cE '^250 ' <<<"$(sed '/^221/,$d' <<<"$said")")" -gt 3 ]]; then
@@ -242,7 +244,7 @@ mail_server() { # address name
   fi
   said="$(talk "$at" 587 "EHLO doctor.invalid" "AUTH PLAIN AA==" QUIT)"
   if [[ "$said" != 220* ]]; then
-    WRONG "Port 587 of $at does not answer. Open it in the firewall, and run: scripts/add-node.sh"
+    WRONG "Port 587 of $at does not answer. Open it in the firewall, and run: $set_up"
   elif grep -qE '^250[- ]AUTH|^(235|334|535) ' <<<"$said" || ! grep -qE '^250[- ]STARTTLS' <<<"$said"; then
     WRONG "Port 587 of $name takes passwords without encryption. Look at saslMechanisms of the mail server."
   else
@@ -358,6 +360,7 @@ if [[ -f .mail-nodes ]]; then
   done <.mail-nodes
 fi
 MAIL_AUTHORITY="$(setting MAIL_AUTHORITY)"
+if production; then set_up="scripts/deploy.sh mail" apply="scripts/deploy.sh apply"; fi
 project() { compose ps -q 2>/dev/null; }
 
 # Names of the portals and the webmail, from the settings that the API runs with.
@@ -449,6 +452,8 @@ check_certificates() {
 check_blocklists() {
   title "Blocklists"
   local entry at address
+  # The lists answer the resolver of our mail server.
+  ! production || local DOCTOR_DNS="${DOCTOR_DNS:-$(setting DOCKER_SUBNET 10.213).1.253}"
   for entry in "${nodes[@]}"; do
     read -r _ _ at <<<"$entry"
     for address in ${at//,/ }; do blocklists "$address"; done
@@ -492,7 +497,7 @@ check_secrets() {
   title "Secrets"
   local file mode bad='' seen=''
   # The keys of the certificates are read by the containers, but the folder keeps others out.
-  for file in .env .env.* "$(setting MAIL_CERTIFICATES)" .certificates .backup* "${DOCTOR_SECRETS:-/etc/resellermail}"; do
+  for file in .env .env.* .secrets "$(setting MAIL_CERTIFICATES)" .certificates .backup* "${DOCTOR_SECRETS:-/etc/resellermail}"; do
     [[ -n "$file" && -e "$file" ]] || continue
     seen=yes mode="$(stat -c %a "$file")"
     [[ "$mode" != *00 ]] || continue
@@ -535,7 +540,7 @@ check_containers() {
   [[ -n "$ids" ]] || return
   local ill='' unlimited='' published='' floating='' seen=0
   versions=''
-  while IFS='|' read -r name image health restarts memory ports; do
+  while IFS='|' read -r name image health restarts memory ports release; do
     name="${name#/}" seen=$((seen + 1))
     [[ "$health" != unhealthy ]] && ((restarts < 10)) || ill+=" $name"
     ((memory > 0)) || unlimited+=" $name"
@@ -543,11 +548,14 @@ check_containers() {
       *:latest | *:dev) floating+=" $name" ;;
     esac
     # One release has one tag for all images of ours that change with it.
-    [[ ! "$image" =~ (platform|admin-portal|reseller-portal|customer-portal):([^@]+) ]] || versions+="${BASH_REMATCH[2]}"$'\n'
+    # From the registry they have a digest instead, and the version is written in the image.
+    if [[ "$image" =~ (platform|admin-portal|reseller-portal|customer-portal)(:([^@]+))?(@|$) ]]; then
+      versions+="${BASH_REMATCH[3]:-$release}"$'\n'
+    fi
     for port in $ports; do
       [[ "$port" =~ ^(127\.|::1|\[::1) ]] || published+=" ${port##*:}"
     done
-  done < <(docker inspect --format '{{.Name}}|{{.Config.Image}}|{{with index .State "Health"}}{{.Status}}{{end}}|{{.RestartCount}}|{{.HostConfig.Memory}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' $ids)
+  done < <(docker inspect --format '{{.Name}}|{{.Config.Image}}|{{with index .State "Health"}}{{.Status}}{{end}}|{{.RestartCount}}|{{.HostConfig.Memory}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}|{{index .Config.Labels "org.opencontainers.image.version"}}' $ids)
   ids=$(($(wc -w <<<"$ids") - seen))
   ((ids <= 0)) || WRONG "Docker said nothing about $ids of them. Run \"docker inspect\" for each to see why."
   [[ -z "$ill" ]] && ok "All containers are healthy" || WRONG "Ill or restarted often:$ill. Read \"docker logs\" of them."
@@ -602,7 +610,7 @@ check_backups() {
     fi
   done
   if [[ "$(query "SELECT count(*) FROM infrastructure.backup_jobs WHERE kind = 'files' AND result = 'ok' AND finished_at > now() - interval '26 hours'")" == 0 ]]; then
-    WRONG "The settings and certificates were not saved in the last day. Run: scripts/backup-secrets.sh"
+    WRONG "The settings and certificates were not saved in the last day. Run: scripts/backup-secrets.sh now"
   else
     ok "The settings and certificates were saved in the last day"
   fi
@@ -618,7 +626,7 @@ check_alarms() {
     return
   fi
   if [[ -z "$(setting ALERT_EMAIL_TO)$(setting ALERT_TELEGRAM_CHAT)" ]]; then
-    WRONG "Alarms go nowhere. Set ALERT_EMAIL_TO or ALERT_TELEGRAM_CHAT in .env, then run: scripts/render-monitoring.py"
+    WRONG "Alarms go nowhere. Set ALERT_EMAIL_TO or ALERT_TELEGRAM_CHAT in .env, then run: $apply"
   else
     ok "Alarms go to a person"
   fi
@@ -640,8 +648,11 @@ check_firewall() {
     WRONG "There is no firewall. Set it up as in docs/10-docker-deployment.md."
   else
     rules="$(nft list ruleset 2>/dev/null)"
+    if production && rules="$(scripts/firewall.sh status 2>&1)"; then
+      ok "${rules%%$'\n'*}"
+      [[ "$rules" != *$'\n'* ]] || LOOK "${rules#*$'\n'}"
     # Of those for this machine; Docker has tables of its own.
-    if grep -qE 'hook input .*policy drop' <<<"$rules"; then
+    elif grep -qE 'hook input .*policy drop' <<<"$rules"; then
       ok "The firewall closes what is not opened"
     else
       WRONG "The firewall lets everything in. Set it up as in docs/10-docker-deployment.md."

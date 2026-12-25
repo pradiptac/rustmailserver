@@ -49,6 +49,9 @@ def settings():
 def write(path, text):
     """In one step, so that no program reads half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    # What is the same stays, so that nothing starts again because of it.
+    if path.exists() and path.read_text() == text:
+        return
     new = path.with_name(path.name + ".new")
     new.write_text(text)
     new.chmod(0o644)
@@ -221,10 +224,14 @@ def prometheus(known, folder):
 
 
 def main():
+    # Whoever started this may want new files for himself only.
+    os.umask(0o022)
     known = settings()
     folder = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".monitoring"
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
+    for inside in folder.rglob("*/"):
+        inside.chmod(0o755)
     prometheus(known, folder / "prometheus")
     for name, setting in (
         ("platform", "METRICS_DB_PASSWORD"),

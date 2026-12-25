@@ -1,5 +1,7 @@
 //! When a mailbox looks stolen: `RM__ABUSE__...`, for the monitoring worker.
 
+use std::net::SocketAddr;
+
 use serde::Deserialize;
 
 use crate::ConfigError;
@@ -30,6 +32,10 @@ pub struct AbuseSettings {
     pub customer_hours: u32,
     /// Comma-separated blocklists for addresses of mail servers. Empty: none is asked.
     pub blocklists: String,
+    /// Address and port of a resolver of our own that asks them, on a private network. Many
+    /// lists, zen.spamhaus.org too, do not answer the public resolvers that are asked without
+    /// it.
+    pub blocklist_resolver: Option<SocketAddr>,
 }
 
 impl Default for AbuseSettings {
@@ -46,6 +52,7 @@ impl Default for AbuseSettings {
             customer_mailboxes_most: 20,
             customer_hours: 24,
             blocklists: "zen.spamhaus.org,bl.spamcop.net,psbl.surriel.com".into(),
+            blocklist_resolver: None,
         }
     }
 }
@@ -96,6 +103,13 @@ impl AbuseSettings {
         if !self.blocklists().iter().all(name) {
             return Err(ConfigError::Invalid(
                 "abuse.blocklists: comma-separated names such as bl.spamcop.net",
+            ));
+        }
+        // Its answers are not protected on the way.
+        let far = |address: SocketAddr| !crate::production::is_near(&address.ip().to_string());
+        if self.blocklist_resolver.is_some_and(far) {
+            return Err(ConfigError::Invalid(
+                "abuse.blocklist_resolver: a resolver of your own at a private address",
             ));
         }
         Ok(())

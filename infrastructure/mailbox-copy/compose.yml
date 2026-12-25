@@ -56,7 +56,7 @@ services:
 
   mail:
     <<: *once
-    image: resellermail/stalwart:1.3.2-agpl
+    image: ${IMAGE_STALWART:-resellermail/stalwart:1.3.2-agpl}
     environment:
       # No queue, no tasks, no reports, no events, only requests at port 8080.
       STALWART_RECOVERY_MODE: "1"
@@ -79,21 +79,28 @@ services:
   # The program of the move worker, which alone has the keys that open mailboxes.
   worker:
     <<: *once
-    image: resellermail/platform:${IMAGE_TAG:-dev}
-    entrypoint: [resellermail-move-worker, restore-mailbox]
+    image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
+    entrypoint: [/with-secrets.sh, resellermail-move-worker, restore-mailbox]
+    volumes: ["../compose/with-secrets.sh:/with-secrets.sh:ro"]
     # It ends the parcel that is on its way, and writes down how much was added.
     stop_grace_period: 30s
     environment:
       RM__ENVIRONMENT: ${RM_ENVIRONMENT:-development}
-      RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?}@postgres/resellermail_platform
-    env_file:
-      - { path: ../../.env.move, required: false }
+      RM__DATABASE__URL__FILE: /run/secrets/database_url
+      ENVIRONMENT_FILE: /run/secrets/move_env
+    secrets: [database_url, move_env]
     cap_drop: [ALL]
     healthcheck: { disable: true }
     networks: [platform, servers, copy]
 
 configs:
   storage: { content: "[global]\nrepo1-s3-key=${BACKUP_S3_KEY_ID:-}\nrepo1-s3-key-secret=${BACKUP_S3_KEY_SECRET:-}\nrepo1-cipher-pass=${COPY_CIPHER:-}\n" }
+
+# As files, which `docker inspect` does not show. restore-mailbox.sh makes them. What the
+# other containers here have in variables is made for one run and opens only this copy.
+secrets:
+  database_url: { file: "${COPY_SECRETS:?}/database_url" }
+  move_env: { file: "${COPY_SECRETS}/move_env" }
 
 networks:
   # Fixed, because the key of the worker is for this network only.

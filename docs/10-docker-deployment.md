@@ -239,26 +239,210 @@ sudo scripts/doctor.sh mail alarms # only some groups
 - **From outside, records are compared only roughly:** the script does not know the signing keys there.
 - `scripts/test-doctor.sh` tests each check, once right and once broken, without starting the system.
 
-## Production (Phase 10)
+## Production
 
-Separate Compose projects as in blueprint section 21: `control-plane`, `database`, one per mail node, `monitoring`, `backup`.
+Everything runs on one server, in one folder: `/opt/resellermail`. `scripts/deploy.sh` does the work. The backups must be somewhere else, and a watchdog outside must call when the server is silent.
 
-- Images are pinned by digest and built in CI. Stalwart is built with upstream's link settings (`STALWART_LTO=true STALWART_CODEGEN_UNITS=1`).
-- Traefik sends `/api/v1` straight to the API and must overwrite `X-Forwarded-For`. The portal drops that header unless `BEHIND_PROXY=true`, which is only safe if the portal cannot be reached directly. Without it, everyone who comes through the portal shares the limits of one address. `RM__HTTP__TRUSTED_PROXIES` names Traefik's network only.
-- **Brands:** a wildcard DNS record and a wildcard certificate for the domain of the brands cover portals and webmail. Traefik routes `admin`, `reseller`, `my` and `webmail` by name first, then `<name>-mail`, and any other single label to the customer portal. No host below this domain may serve content of others or set cookies with `Domain`.
-- **What the customer portal does:** it asks `GET /api/v1/brand?host=` with the host Traefik received, never one from the client's `X-Forwarded-Host`; caches by that host; redirects to `portal_url` if it differs; and passes `Origin` on unchanged. For logos it passes on `Content-Type`, `X-Content-Type-Options`, `Content-Disposition`, `Content-Security-Policy` and `Cache-Control`.
-- **Rules of Traefik:** `admin`, `reseller`, `my` and the brands go in a file that is part of the deployment; the webmail's file comes from the usage worker, in the same directory. The names `<name>-mail` are listed one by one there, and Traefik prefers the longer rule: give the wildcard rule for brands a low `priority`. Hosts without a rule get `404`.
-- **Certificates:** `*.example.com` covers `acme.example.com` and `acme-mail.example.com`, because `-mail` is no further level. It needs the DNS challenge, so Traefik holds a DNS token for this zone only. Give it as the default certificate of the entry point; the worker's rules only switch TLS on, on the entry point `websecure`.
-- **Traefik as the only way in:** if a load balancer stands before it, Traefik sees that one's address, and bans would hit everybody. Then pass connections on with the PROXY protocol and trust it only from there.
-- Traefik serves HTTP only. Ports 25, 465, 587, 993, 995 and 4190 go straight to the mail node, so that Stalwart sees the real client address. Its spam and blocking logic depends on that.
-- Each mail server has a name of letters and digits, which is part of its settings: `RM__MAIL_NODES__NODE01__BASE_URL`, `..._API_KEY`. The name never changes.
-- `RM__MAIL_NODES__NODE01__HOSTNAME` is the public name of the mail server, for the API as well: without permanent names, customers copy it into their mail programs. It must be the name in the server's certificate.
-- Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
-- Outgoing connections are limited to the hosts named above, and to the mail nodes.
-- Secrets are files, one set for each process, see [above](#secrets-as-files).
-- PostgreSQL: one server for the platform and one for each mail server, each with a backup of its own. If that of the platform fails, mail goes on. See [Upgrade from 0.8](#upgrade-from-08).
-- **Metrics:** every process of ours offers them on `RM__HTTP__METRICS_BIND`, a port of its own without a sign-in. Only the monitoring may reach it. Absent: no metrics.
-- Every service has resource limits, which are measured before they are set.
+`scripts/test-deploy.sh` does all of this on a simulated server: install, mail in and out, port scan, upgrade, way back, renewal, restore. What a simulation cannot show is [below](#what-only-the-real-server-can-show).
+
+### The server
+
+| | At least | Better |
+|---|---|---|
+| Processor | 4 cores, x86_64 | 8 cores |
+| Memory | 16 GB | 32 GB |
+| Disk | 100 GB, plus all mailboxes twice | NVMe |
+| System | Debian 13 or Ubuntu 24.04, nothing else on it | |
+| Addresses | IPv4 with **port 25 open in both directions** and reverse DNS that you can set | IPv6 too |
+
+Room for the mailboxes twice, because a restore needs a second copy. With no customers, all programs together take about 1.5 GB of memory (measured). PostgreSQL and the mail server take more with every mailbox that is in use. Watch the charts for the first weeks.
+
+Many companies block port 25 for new customers. Ask before you rent.
+
+### What you need before
+
+- **Domains** at Cloudflare. One for the portals and brands. If you want [permanent names](#zone-for-the-permanent-names), another one that serves nothing else.
+- **Tokens** of Cloudflare with `Zone: Read` and `DNS: Edit`, each for its own domains only. The proxy, the mail server and the platform get one each. A stolen token then opens one of them.
+- **A provider for the emails of the platform,** such as links for a new password. They must arrive when our mail server does not work.
+- **Backup storage** at another company, see [15](15-monitoring-and-recovery.md).
+- **A token for the registry** that can only read packages (`read:packages`).
+- Docker Engine 28 or newer with Compose 2.30 or newer, from Docker's own packages, and `apt-get install curl openssl python3 nftables`. `git` is not needed.
+
+### Install
+
+Get `resellermail-VERSION.tar.gz` and `SHA256SUMS` from the release on GitHub. Then as root:
+
+```bash
+sha256sum --check SHA256SUMS
+install -d -m 700 /opt/resellermail
+tar -xzf resellermail-0.10.0.tar.gz -C /opt/resellermail --strip-components=1
+cd /opt/resellermail
+scripts/deploy.sh install
+```
+
+It looks at the machine and says what is missing; it installs no packages. Then it asks for names, tokens and passwords. What you type for a token is not shown, and no token is ever an argument of a program. After that:
+
+1. It checks both tokens of Cloudflare, and gets the images.
+2. **It shows the key for the backup of the settings, once.** Put it on paper into a safe. It asks for the last six characters.
+3. It shows the rules of the firewall and puts them in place. Open a second connection with SSH before you say `yes`. Without an answer the rules are gone after a minute.
+4. It starts the databases, sets up the mail server, waits for the certificates and starts everything.
+5. It shows a link for the first administrator, and the DNS records to set.
+
+Then set the DNS records, and look from both sides whether the server is [ready](#is-the-server-ready):
+
+```bash
+docker compose exec backup-platform backup.sh test_restore   # the first one would come on Sunday
+docker compose exec backup-node01 backup.sh test_restore
+scripts/doctor.sh                                            # on the server
+./doctor.sh --outside mail1.example.com post.example.com     # on another machine
+```
+
+If it stops or is cut off, start the same command again. What is done stays done. Answers are in `.env`; to change one, change it there, or remove the line and it asks again.
+
+**A server that cannot reach the registry:** on another machine, `scripts/release.sh save VERSION FOLDER` writes `images-VERSION.tar.gz`. Bring it with the archive and `SHA256SUMS` in one folder, and add `--from FOLDER` to `install` or `upgrade`.
+
+### Every day
+
+| Command | What it does |
+|---|---|
+| `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Ends with an error if something is wrong |
+| `scripts/deploy.sh apply` | After a change in `.env`. Only programs that use what has changed start again |
+| `scripts/deploy.sh records` | The DNS records once more |
+| `scripts/deploy.sh mail` | Gives the mail server all its settings and new keys again. It is away for a minute |
+| `scripts/deploy.sh certificate` | The mail server tries again to get a certificate |
+| `docker compose logs -f api` | What a program says. 500 MB are kept for each |
+
+`docker compose` works in this folder without further options. What `status` says when all is well:
+
+```
+Version      0.10.1, before it 0.10.0
+Services     all work
+Portals      https://admin.example.com  notAfter=... issuer=...
+Mail server  mail1.example.com  notAfter=... issuer=...
+Backup       platform: 3 hours ago
+Backup       node01: 3 hours ago
+Firewall     The firewall is in place. Open: 22, 25, 80, 443, 465, 587, 993, 995, 4190
+Disk         310G free
+```
+
+**Never use `docker compose down -v`:** it deletes all mail.
+
+### Upgrade
+
+Read `CHANGELOG.md` first. Then:
+
+```bash
+scripts/deploy.sh upgrade 0.10.1
+```
+
+1. **Before anything changes:** all services work, there is room on the disk, the last backups are at most 26 hours old, no restore is open. It gets the release and all images and checks them. It makes a full backup of the platform and of the settings.
+2. The migrations run while the old version still works. They only add.
+3. The parts start again one after the other. Portals and webmail are away for some seconds, mail programs only if the mail server itself changes or needs new settings. Then it is away for about a minute.
+4. It looks at everything from outside. **If something does not work, it goes back by itself** and says so.
+
+The last line is one of these:
+
+```
+Version 0.10.1 works. If you find a mistake: scripts/deploy.sh rollback
+Version 0.10.0 works again. The database has what version 0.10.1 added; 0.10.0 does not mind.
+```
+
+After the second one, `releases/failed.log` has what the programs of the new version said.
+
+If it was cut off, start the same command again. Only one can run at a time.
+
+### The way back
+
+```bash
+scripts/deploy.sh rollback
+```
+
+This starts the images and files of the version before. The databases stay, so nothing is lost that people have done since. This is possible because migrations only add; a check on GitHub (`scripts/check-migrations.py`) refuses others.
+
+- **One step only.** For an older version you need a [restore](15-monitoring-and-recovery.md).
+- **The mail server and PostgreSQL keep their new version:** they may have changed their own files, and the old one could not read them.
+- **Not to 0.9.** It has no production form. It also cannot read emails that wait under a key of their own (`EMAILS_ENCRYPTION_KEYS`), so they would never be sent.
+- It refuses while a restore is not finished.
+
+### Ports and firewall
+
+| Open to all | For |
+|---|---|
+| 80, 443 | Proxy. 80 only leads to 443 |
+| 25 | Mail from other servers |
+| 465, 587 | Mail programs that send |
+| 993, 995, 4190 | Mail programs that read, and filters |
+| The port of SSH | You |
+
+Everything else listens on `127.0.0.1` or not at all. To look at the charts from your computer: `ssh -L 3003:127.0.0.1:3003 SERVER`, then `http://127.0.0.1:3003`.
+
+**The usual firewalls do not hold for Docker.** Its ports are forwarded, and never pass the rules of `ufw`. `scripts/firewall.sh` writes rules for both ways, for IPv4 and IPv6, in a table of its own that does not touch those of Docker.
+
+- `scripts/firewall.sh show` prints them, `apply` puts them in place, `status` says whether they are.
+- Leave `ufw` and the service `nftables` switched off. The service removes the rules of Docker when it starts.
+- Further ports: `FIREWALL_MORE=2222,51820/udp` in `.env`, then `apply`.
+- If your provider has a firewall as well, open the same ports there.
+
+### Certificates
+
+| Who | Names | How it gets them |
+|---|---|---|
+| Proxy (Traefik) | `example.com`, `*.example.com`, and portals in another domain | DNS challenge with `WEB_DNS_TOKEN` |
+| Mail server (Stalwart) | Its own name and `*.<zone>` of the permanent names | DNS challenge with `MAIL_DNS_TOKEN` |
+
+Both renew them by themselves when a third of the time is left, without starting again. An alarm (`CertificateEnds`) comes 14 days before the end of that of the mail server. If the mail server could not renew, find out why (`docker compose logs stalwart`), then run `scripts/deploy.sh certificate`: after a refusal it does not try again by itself. This takes the mail server away for some seconds.
+
+`ACME_DIRECTORY` names another authority. For a first try use `https://acme-staging-v02.api.letsencrypt.org/directory`; its certificates are not valid for anybody, but it does not count against the limits of Let's Encrypt. `install` then stops at the certificate of the portals.
+
+### Secrets on the server
+
+**`.env` is the only place where secrets are changed.** Only root can read it, and the folder. Containers never see it: `scripts/render-secrets.py` writes each secret into a file of its own in `.secrets`, and each container gets only its own files. So nothing shows in `docker inspect`, `docker compose config` or `ps`.
+
+Why not files only: `restore.sh`, `after-restore.sh`, `add-node.sh` and the backup of the settings all read and write `.env`, and a new server starts from that one file. Two sources would sooner or later differ, on the day when a restore is needed.
+
+- After a change by hand: `scripts/deploy.sh apply`.
+- One exception, for a minute: while the mail server is set up, it has a random administrator in the variable `STALWART_RECOVERY_ADMIN`. Afterwards the container is made anew without it.
+- Whoever is root, or may use Docker, can read everything. Put nobody else into the group `docker`.
+
+In [Replacing secrets](#replacing-secrets), `scripts/deploy.sh apply` does what `scripts/dev-up.sh` does in development.
+
+### How it is connected
+
+- **Proxy:** `admin`, `reseller`, `my` and `webmail` by name, then `<brand>-mail`, then every other name below the domain for the customer portal. `/api/v1` goes straight to the API. It overwrites `X-Forwarded-For`, and the API believes only its network.
+- **No host below the domain of the brands may serve content of others** or set cookies with `Domain`. Put further names that you use there into `RESERVED_NAMES`, or a reseller can take them for a brand.
+- **No load balancer before it.** All visitors would have one address, and a ban would hit everybody.
+- **Mail server:** its ports are published without the proxy, because its protection needs the real address of each visitor. Our programs reach its management over HTTPS with its public name, but inside of Docker. Its ports 443 and 8080 are never published.
+- **Its own resolver (Unbound):** blocklists do not answer the big public ones. The monitoring worker asks it for the blocklists too (`RM__ABUSE__BLOCKLIST_RESOLVER`).
+- **Customer portal:** it asks for the brand with the host that Traefik received, never with one from the visitor, and redirects to the right address.
+
+### Making a release
+
+1. Raise the version in `Cargo.toml` and `frontend/package.json`, describe it in `CHANGELOG.md`, and merge.
+2. `git tag v0.10.0 && git push origin v0.10.0`
+
+`.github/workflows/release.yml` runs all tests, builds the images, pushes them to `ghcr.io/<owner>/resellermail-...` and makes the release with the archive. `images.lock` in it names every image by its digest, also those of others, which are copied: the server needs one registry and one token. The job fails if the images can be had without a sign-in. Packages are private at first; leave them so.
+
+The mail server is built with lighter link settings than upstream uses, as in all our tests.
+
+### What only the real server can show
+
+The simulation has its own authority, DNS, Cloudflare and registry, and no IPv6 where the kernel has none. So look at these on the first day:
+
+- certificates of Let's Encrypt with the real tokens
+- port 25 in both directions, and the reverse DNS name
+- `scripts/firewall.sh status` after a restart of the server, and a port scan from outside, also over IPv6: `nmap -Pn -p- SERVER` and `nmap -6 -Pn -p- SERVER`
+- an alarm that arrives, and the watchdog: stop the Alertmanager and wait for the call
+
+### Later: the mail server on a machine of its own
+
+Not built, but nothing stands in the way. What would have to change:
+
+1. **A private network** between both machines, such as WireGuard. The management of the mail server and the events to the monitoring worker (`MAIL_EVENTS_URL`) go over it. Fixed networks of Docker in `MAIL_TRUSTED` and `MAIL_MOVE_FROM` become its addresses.
+2. **A Compose file for that machine** with `stalwart`, `mail-postgres`, `resolver`, `backup-node01` and the exporters. In `prod.yml` they are taken out, and `STALWART_URL`, the gateway of the webmail and Prometheus get the new address.
+3. **`deploy.sh`** has to do its work on both, the mail server first.
+4. **The move:** a last backup, `scripts/restore.sh node01` on the new machine, then new addresses in DNS and reverse DNS. Mail waits at the senders meanwhile. The reputation of the old address does not come along, so begin slowly.
+
+Another way needs no break: add the new machine as a second mail server ([above](#a-further-mail-server)) and move the domains one by one.
 
 ## Replacing secrets
 

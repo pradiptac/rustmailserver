@@ -51,7 +51,7 @@ pub(crate) fn not_guessable(setting: &str, secret: &SecretString) -> Result<(), 
 
 /// A name without a dot is one of Docker's network on this machine, and so are private
 /// addresses. Everything else may lead over cables of others.
-fn is_near(host: &str) -> bool {
+pub(crate) fn is_near(host: &str) -> bool {
     match host.trim_matches(['[', ']']).parse::<IpAddr>() {
         Ok(IpAddr::V4(address)) => address.is_private() || address.is_loopback(),
         Ok(IpAddr::V6(address)) => address.is_unique_local() || address.is_loopback(),
