@@ -13,7 +13,7 @@ async fn signs_in_stays_signed_in_and_signs_out() {
     let email = format!("  {} ", user.email.to_uppercase());
     let reply = w.login(&email, PASSWORD).await.expect(200);
     let cookie = reply.headers["set-cookie"].to_str().unwrap().to_owned();
-    for part in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1/auth"] {
+    for part in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/;"] {
         assert!(cookie.contains(part), "{cookie}");
     }
     assert_eq!(reply.headers["cache-control"], "no-store");

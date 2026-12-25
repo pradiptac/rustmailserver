@@ -4,6 +4,12 @@ import path from "node:path";
 const root = path.join(import.meta.dirname, "../..");
 const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 
+/** What a portal never does, so that nothing in a page can ask for it either. */
+const REFUSED = [
+  "accelerometer", "autoplay", "camera", "display-capture", "encrypted-media", "geolocation", "gyroscope",
+  "hid", "idle-detection", "local-fonts", "magnetometer", "microphone", "midi", "payment", "serial", "usb", "xr-spatial-tracking",
+];
+
 /** @type {import("next").NextConfig} */
 const config = {
   output: "standalone",
@@ -20,6 +26,9 @@ const config = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "same-origin" },
+          // A page that opened a portal gets no handle on its window.
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Permissions-Policy", value: REFUSED.map((what) => `${what}=()`).join(", ") },
         ],
       },
     ];

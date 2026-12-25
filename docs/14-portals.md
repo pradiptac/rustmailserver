@@ -54,7 +54,8 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 
 ## Security
 
-- The access token lives in memory only, the refresh token in a cookie that scripts cannot read. Tabs share a sign-in through `BroadcastChannel`.
+- The access token lives in memory only, the refresh token in a cookie that scripts cannot read. Tabs share a sign-in through `BroadcastChannel`. The name `__Host-rm_refresh` makes browsers refuse the cookie from any other host.
+- **Headers of every page:** a content security policy with a nonce, `Cache-Control: private, no-store`, no frames, no window handle for other sites, and `Permissions-Policy` against camera, microphone, location, payment and the like. HSTS for one year comes only if the proxy in front says `X-Forwarded-Proto: https`, so never in development. It does not name subdomains and is not for the preload list: the owner of the domain decides that. `frontend/packages/portal/test/headers.test.ts` checks them.
 - The content security policy allows only scripts and styles with the nonce of the page (`server/security-policy.ts`).
 - The browser talks to its portal only. `server/forward.ts` passes API calls on, with a fixed list of headers. It adds no rights.
 - After the sign-in, only addresses of the same portal are possible (`lib/next-page.ts`).

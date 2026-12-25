@@ -28,5 +28,10 @@ export function securityPolicy(request: NextRequest, more: Record<string, string
   for (const [name, value] of Object.entries(more)) headers.set(name, value);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
+  // Nobody else may see it with "back" or from a cache: the page can name a brand or a link.
+  response.headers.set("Cache-Control", "private, no-store");
+  // Only where the visitor really has HTTPS. The proxy overwrites the header.
+  if (process.env.BEHIND_PROXY === "true" && request.headers.get("x-forwarded-proto") === "https")
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
   return response;
 }

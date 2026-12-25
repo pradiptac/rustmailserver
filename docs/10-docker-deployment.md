@@ -165,7 +165,7 @@ flowchart LR
 - **The gateway refuses our own API keys,** whatever address the visitor claims, and logs only method, first part of the path, status, server and time.
 - **Two-step sign-in** needs an OAuth client at the mail server. Every server has the same one, `resellermail-webmail`. Its only redirect address is a fixed one of Bulwark that no browser ever opens, so new addresses of brands change nothing and no process needs the right to change clients. Bulwark asks to register a client; the gateway answers with this one. Bulwark shows the address of the gateway in `/api/config`; it is a name inside our network that nobody reaches from outside.
 - **Of the mail server only JMAP is reachable,** not its administration, sign-in pages or `/api`.
-- **Traefik overwrites `X-Forwarded-For`,** sets the usual security headers, and HSTS with HTTPS. Bulwark brings its own content security policy.
+- **Traefik overwrites `X-Forwarded-For`,** sets the usual security headers, and HSTS with HTTPS. The portals set their own headers, see [14-portals.md](14-portals.md). Bulwark brings its own content security policy.
 - **Bulwark** runs read-only, without root and capabilities, without its administration, telemetry and update check. `WEBMAIL_SESSION_SECRET` encrypts "stay signed in"; a new one signs those people out.
 - **AGPL:** everybody who uses it must be able to get its source. "About" in the webmail links to the exact version (`SOURCE_CODE_URL`). If we ever change the code, the link must lead to our version. **Needs legal review before launch.**
 

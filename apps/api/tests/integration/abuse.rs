@@ -65,7 +65,7 @@ async fn refresh_only_from_the_portal() {
         .await
         .cookie()
         .unwrap();
-    let header = format!("rm_refresh={cookie}");
+    let header = format!("__Host-rm_refresh={cookie}");
     let call = || {
         w.call("POST", "/api/v1/auth/refresh")
             .header("cookie", &header)

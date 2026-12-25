@@ -157,7 +157,7 @@ def call(method, path, body=None, status=200):
     if token:
         headers["authorization"] = f"Bearer {token}"
     if cookie:
-        headers["cookie"] = f"rm_refresh={cookie}"
+        headers["cookie"] = f"__Host-rm_refresh={cookie}"
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(f"http://127.0.0.1:{port('api', 8000)}/api/v1{path}", data, headers, method=method)
     try:
@@ -167,8 +167,8 @@ def call(method, path, body=None, status=200):
     with reply:
         text = reply.read()
         jar = http.cookies.SimpleCookie(reply.headers.get("set-cookie", ""))
-        if "rm_refresh" in jar:
-            cookie = jar["rm_refresh"].value
+        if "__Host-rm_refresh" in jar:
+            cookie = jar["__Host-rm_refresh"].value
         if status is None:
             return reply.status
         expect(f"{method} {path} {text[:300]}", reply.status, status)

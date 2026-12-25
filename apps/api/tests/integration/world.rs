@@ -195,7 +195,7 @@ impl Reply {
     /// Value of the refresh cookie.
     pub fn cookie(&self) -> Option<String> {
         let cookie = self.headers.get(header::SET_COOKIE)?.to_str().unwrap();
-        let value = cookie.strip_prefix("rm_refresh=")?.split(';').next()?;
+        let value = cookie.strip_prefix("__Host-rm_refresh=")?.split(';').next()?;
         Some(value.to_owned())
     }
     #[track_caller]
@@ -857,7 +857,7 @@ impl World {
 
     pub async fn refresh(&self, cookie: &str) -> Reply {
         self.call("POST", "/api/v1/auth/refresh")
-            .header("cookie", &format!("rm_refresh={cookie}"))
+            .header("cookie", &format!("__Host-rm_refresh={cookie}"))
             .header("origin", PORTAL)
             .send()
             .await

@@ -17,9 +17,10 @@ use crate::{
     limits,
 };
 
-const COOKIE: &str = "rm_refresh";
-/// The browser sends the cookie only to these endpoints.
-const COOKIE_PATH: &str = "/api/v1/auth";
+/// The prefix makes browsers refuse it from any other host. Without it, a page under another
+/// name of the same domain could plant the session of an attacker. It needs the path `/`, so
+/// the browser sends it with every request to the portal; only `refresh` and `logout` read it.
+const COOKIE: &str = "__Host-rm_refresh";
 
 #[derive(Clone, Copy, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -56,7 +57,7 @@ fn set_cookie(value: &str, max_age: i64) -> AppendHeaders<[(header::HeaderName, 
     AppendHeaders([(
         header::SET_COOKIE,
         format!(
-            "{COOKIE}={value}; Path={COOKIE_PATH}; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
+            "{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
         ),
     )])
 }
@@ -275,8 +276,8 @@ mod tests {
             headers.insert(header::COOKIE, text.parse().unwrap());
             cookie(&headers).map(str::to_owned)
         };
-        assert_eq!(read("a=1; rm_refresh=abc; b=2").as_deref(), Some("abc"));
-        assert_eq!(read("rm_refresh_x=abc; xrm_refresh=1"), None);
-        assert_eq!(read("rm_refresh="), None);
+        assert_eq!(read("a=1; __Host-rm_refresh=abc; b=2").as_deref(), Some("abc"));
+        assert_eq!(read("__Host-rm_refresh_x=abc; x__Host-rm_refresh=1; rm_refresh=1"), None);
+        assert_eq!(read("__Host-rm_refresh="), None);
     }
 }

@@ -41,7 +41,7 @@ async fn public(w: &World, host: &str) -> Reply {
 
 async fn refresh_from(w: &World, cookie: &str, origin: &str) -> Reply {
     w.call("POST", "/api/v1/auth/refresh")
-        .header("cookie", &format!("rm_refresh={cookie}"))
+        .header("cookie", &format!("__Host-rm_refresh={cookie}"))
         .header("origin", origin)
         .send()
         .await
