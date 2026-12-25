@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import { dateTime, words } from "../lib/format";
 import { ApiFailure, call, signedIn, type SignIn } from "../lib/session";
 import { useList } from "../lib/use-api";
-import { ConfirmSetup, type Setup } from "./mfa-setup";
+import { ConfirmSetup, EmailCode, type Setup } from "./mfa-setup";
 import { device } from "./sessions";
 
 function Password() {
@@ -44,7 +44,7 @@ function Password() {
 }
 
 /** Password and a code, which every change of the second factor needs. */
-function Confirmation({ code }: { code: boolean }) {
+function Confirmation({ code }: { code?: boolean }) {
   return (
     <>
       <Field label="Current password" name="password" type="password" autoComplete="current-password" required />
@@ -54,6 +54,8 @@ function Confirmation({ code }: { code: boolean }) {
     </>
   );
 }
+
+const postInSession = <T,>(path: string, body: unknown) => call<T>("POST", path, body);
 
 function TwoStep() {
   const me = useMe();
@@ -71,8 +73,7 @@ function TwoStep() {
         <div className="max-w-md space-y-4">
           <ConfirmSetup
             setup={setup}
-            failed={null}
-            post={(path, body) => call("POST", path, body)}
+            post={postInSession}
             done={(result?: SignIn | null) => {
               if (result) signedIn(result);
               setSetup(null);
@@ -106,10 +107,10 @@ function TwoStep() {
       </div>
       {open === "set up" && (
         <FormDialog title="Set up two-step sign-in" submit="Continue" close={close} action={async (data) => {
-          const body = { password: text(data, "password"), ...(me.mfa_enabled ? { code: text(data, "code") } : {}) };
+          const body = { password: text(data, "password"), ...(me.mfa_enabled ? { code: text(data, "code") } : { email_code: text(data, "email_code") }) };
           setSetup(await api("post", "/api/v1/me/mfa/setup", { body }));
         }}>
-          <Confirmation code={me.mfa_enabled} />
+          {me.mfa_enabled ? <Confirmation code /> : <EmailCode post={postInSession} password />}
         </FormDialog>
       )}
       {open === "codes" && (

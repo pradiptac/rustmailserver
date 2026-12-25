@@ -55,7 +55,7 @@ A change locks the tenant itself first (a reseller `FOR UPDATE`, a customer `FOR
 | `user_permissions` | Permissions of one person on top of the role, with who granted them. Foreign keys refuse anything not grantable, and a new role while any are left. |
 | `user_sessions` | Stage (`mfa_pending`, `mfa_setup`, `active`), address, device, `revoked_at` and reason |
 | `refresh_tokens` | SHA-256 of the token, `used_at` |
-| `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes |
+| `mfa_settings`, `mfa_recovery_codes` | TOTP secret encrypted with an application key, last used time step; hashed codes. The hash of the emailed code for the first setup, with its end and tries (`0032`) |
 | `user_tokens` | Invitations, password resets and new email addresses (`new_email`): hashed, single use, expiring |
 | `attempt_delays` | Growing delay per hashed address or user |
 | `login_history` | Insert and read only. When an invitation is cancelled, its entries stay without the user. |

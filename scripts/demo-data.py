@@ -36,7 +36,7 @@ def enter(name):
     answer = call("POST", "/auth/login", {"email": account["email"], "password": PASSWORD})
     live.token = answer["access_token"]
     if answer["stage"] == "mfa_setup":
-        account["secret"] = call("POST", "/me/mfa/setup", {})["secret"]
+        account["secret"] = call("POST", "/me/mfa/setup", {"email_code": live.setup_code(account["email"])})["secret"]
         done = call("POST", "/me/mfa/confirm", {"code": totp(account["secret"])})
         live.token = done["sign_in"]["access_token"]
         save()

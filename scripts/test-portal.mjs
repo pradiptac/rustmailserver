@@ -118,6 +118,11 @@ try {
   await page.keyboard.type(FIRST);
   await page.keyboard.press("Enter");
   await heading("Set up two-step sign-in");
+  await page.getByLabel("Code from the email").waitFor();
+  await shot("mfa-email-code");
+  const emailed = (await latestEmail("Your code to set up two-step sign-in")).match(/^\d{8}$/m)[0];
+  await page.keyboard.type(emailed);
+  await page.keyboard.press("Enter");
   await page.getByLabel("Code from the app").waitFor();
   await shot("mfa-setup");
   const secret = await page.locator("details code").textContent();

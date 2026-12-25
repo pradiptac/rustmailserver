@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.mfa_settings SET email_code_tries = email_code_tries + 1\n               WHERE user_id = $1 AND email_code_expires_at > now() AND email_code_tries < $2\n               RETURNING email_code_hash AS \"hash!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hash!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "email_code_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "096883b2fd0d92cc0473126a092626fcb86734151220a86ba13f43adea3ab125"
+}

@@ -41,6 +41,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | One customer keeps the mail server busy so that others wait | Changes limited per user, repeated suspensions do nothing, blocking has its own loop, all others take turns | Done |
 | Forwarding addresses pass spam on or are used to send in bulk | Five destinations, 20 addresses per domain, no chains inside a customer, also not through `name+anything`. Forwarded mail is not covered by the sending limits, and loops through other servers end only by hop counts | Partly; 9 |
 | Credential stuffing | Delay per account, limit per address, MFA | Done |
+| A stolen password registers the phone of the thief as second factor | The first setup needs a code from an email | Done |
 | Stolen refresh token | Single use; reuse ends the session | Done |
 | Second factor bypassed or replayed | A half-finished session can do nothing else; each code works once, also in parallel | Done |
 | Staff raise their own rights | Rank check on every change, no change to oneself | Done |
@@ -187,7 +188,6 @@ Known and accepted for now:
 
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.
 - A stolen refresh token used within 10 seconds of its owner's refresh is not noticed. The window is needed for several tabs. Both stay in the same session until it is replaced or ended.
-- Someone who has the password of an account that must have MFA, but has not set it up yet, can set it up first. The invitation link is the protection until then.
 - Reads by staff are not audited, only changes, views of the mail queue, and support access to a customer.
 
 ## Open before the first external customer

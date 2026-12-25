@@ -20,6 +20,8 @@ pub enum AdminCommandError {
     Exists,
     #[error("no such super administrator")]
     NoSuchAdmin,
+    #[error("no active user without two-step sign-in has this address")]
+    NoSetup,
     #[error(transparent)]
     User(#[from] UserError),
     #[error(transparent)]
@@ -94,4 +96,31 @@ pub async fn reset_admin_mfa(auth: &Auth, email: &str) -> Result<(), AdminComman
     resellermail_audit::record(tx.conn(), event(Action::UserMfaReset, id)).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The code for the first setup of two-step sign-in, for a system that cannot send emails yet.
+pub async fn mfa_setup_code(auth: &Auth, email: &str) -> Result<SecretString, AdminCommandError> {
+    let email = normalize_email(email).ok_or(AdminCommandError::InvalidEmail)?;
+    let mut tx = auth.db().begin_system().await?;
+    let user = sqlx::query!(
+        "SELECT u.id, u.tenant_kind, u.reseller_id, u.customer_id
+         FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+         WHERE u.email = $1 AND u.status = 'active' AND NOT EXISTS (
+             SELECT 1 FROM identity.mfa_settings m
+             WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL)",
+        email
+    )
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(AdminCommandError::NoSetup)?;
+    let id = UserId::from_uuid(user.id);
+    let code = auth.mfa_setup_code(tx.conn(), id, &email).await?;
+    let tenant = Tenant::from_columns(&user.tenant_kind, user.reseller_id, user.customer_id);
+    let event = Event {
+        tenant: tenant.ok_or(AdminCommandError::NoSetup)?,
+        ..event(Action::MfaSetupCodeSent, id)
+    };
+    resellermail_audit::record(tx.conn(), event).await?;
+    tx.commit().await?;
+    Ok(code)
 }

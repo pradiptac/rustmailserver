@@ -1,7 +1,7 @@
 "use client";
 
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "../components/form";
 import { ApiFailure, errorText, type SignIn } from "../lib/session";
 import type { MfaConfirmed as Confirmed, MfaSetup as Setup } from "../lib/api-types";
@@ -15,42 +15,63 @@ type Props = {
   expired: () => void;
 };
 
-/** Right after the password was entered. */
-export function MfaSetup({ post, done, expired }: Props) {
-  const [setup, setSetup] = useState<Setup | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const started = useRef(false);
+type Start = Pick<Props, "post"> & { started: (setup: Setup) => void; expired: () => void; password?: boolean };
 
-  useEffect(() => {
-    // Once: a second request would replace the secret on the screen.
-    if (started.current) return;
-    started.current = true;
-    post<Setup>("/api/v1/me/mfa/setup", {}).then(setSetup, (error: unknown) =>
-      isExpired(error) ? expired() : setFailed(errorText(error)),
+/** The code that proves that the mailbox of the account is theirs, with the password if it is not fresh. */
+export function EmailCode({ post, password }: Pick<Start, "post" | "password">) {
+  const [state, setState] = useState<"sending" | "sent" | "failed">("sending");
+  const [failure, setFailure] = useState<string | null>(null);
+  const asked = useRef(false);
+
+  const send = useCallback(() => {
+    setState("sending");
+    post("/api/v1/me/mfa/setup/email-code", {}).then(
+      () => setState("sent"),
+      (error: unknown) => {
+        setState("failed");
+        setFailure(errorText(error));
+      },
     );
-  }, [post, expired]);
+  }, [post]);
+  useEffect(() => {
+    // Once: a second code would make the first one useless.
+    if (asked.current) return;
+    asked.current = true;
+    send();
+  }, [send]);
 
   return (
-    <ConfirmSetup
-      setup={setup}
-      failed={failed}
-      reason="Your account requires it."
-      post={post}
-      done={done}
-      expired={expired}
-    />
+    <>
+      <p role="status">
+        {state === "sending" && "Sending an email with a code…"}
+        {state === "sent" && "We sent an email with a code to the address of your account. It works for 15 minutes."}
+      </p>
+      {state === "failed" && <ErrorAlert>{failure}</ErrorAlert>}
+      {password && (
+        <Field label="Current password" name="password" type="password" autoComplete="current-password" required />
+      )}
+      <Field
+        label="Code from the email"
+        name="email_code"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9 ]{8,9}"
+        title="Eight digits"
+        required
+        autoFocus={!password}
+      />
+      <button type="button" className="link text-sm" disabled={state === "sending"} onClick={send}>
+        Send a new code
+      </button>
+    </>
   );
 }
 
-/** In a session that was open before: asks for the password first. */
-export function MfaSetupInSession(props: Props & { started: () => void; leave: () => void }) {
-  const { post, started, expired } = props;
-  const [setup, setSetup] = useState<Setup | null>(null);
+function StartSetup({ post, started, expired, password, children }: Start & { children: ReactNode }) {
   const { onSubmit, pending, message } = useSubmit(async (data) => {
     try {
-      const body = { password: text(data, "password") };
-      setSetup(await post<Setup>("/api/v1/me/mfa/setup", body));
-      started();
+      const body = { email_code: text(data, "email_code"), ...(password ? { password: text(data, "password") } : {}) };
+      started(await post<Setup>("/api/v1/me/mfa/setup", body));
     } catch (error) {
       if (error instanceof ApiFailure && error.code === "INVALID_CREDENTIALS") {
         throw new ApiFailure(error.status, error.code, "The password is wrong.");
@@ -59,23 +80,43 @@ export function MfaSetupInSession(props: Props & { started: () => void; leave: (
       expired();
     }
   });
-  if (setup) return <ConfirmSetup {...props} setup={setup} failed={null} />;
   return (
     <>
       <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
-      <p>Your account now requires it. Enter your password to start. You stay signed in.</p>
+      {children}
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
-        <Field
-          label="Current password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          autoFocus
-        />
+        <EmailCode post={post} password={password} />
         <SubmitButton pending={pending}>Continue</SubmitButton>
       </form>
+    </>
+  );
+}
+
+/** Right after the password was entered. */
+export function MfaSetup(props: Props) {
+  const [setup, setSetup] = useState<Setup | null>(null);
+  if (setup) return <ConfirmSetup {...props} setup={setup} />;
+  return (
+    <StartSetup post={props.post} started={setSetup} expired={props.expired}>
+      <p>Your account requires it. First, show that the address of your account is yours.</p>
+    </StartSetup>
+  );
+}
+
+/** In a session that was open before: asks for the password first. */
+export function MfaSetupInSession(props: Props & { started: () => void; leave: () => void }) {
+  const [setup, setSetup] = useState<Setup | null>(null);
+  if (setup) return <ConfirmSetup {...props} setup={setup} />;
+  const start = (setup: Setup) => {
+    setSetup(setup);
+    props.started();
+  };
+  return (
+    <>
+      <StartSetup post={props.post} started={start} expired={props.expired} password>
+        <p>Your account now requires it. You stay signed in.</p>
+      </StartSetup>
       <button type="button" className="link text-sm" onClick={props.leave}>
         Sign out
       </button>
@@ -85,12 +126,10 @@ export function MfaSetupInSession(props: Props & { started: () => void; leave: (
 
 export function ConfirmSetup({
   setup,
-  failed,
-  reason,
   post,
   done,
   expired,
-}: Props & { setup: Setup | null; failed: string | null; reason?: string }) {
+}: Props & { setup: Setup }) {
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const { onSubmit, pending, message } = useSubmit(async (data) => {
     try {
@@ -111,42 +150,31 @@ export function ConfirmSetup({
     <>
       <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
       <p>
-        {reason} Scan the code with an authenticator app, then enter the six digits it shows.
+        Scan the code with an authenticator app, then enter the six digits it shows.
       </p>
-      <ErrorAlert>{failed ?? message}</ErrorAlert>
-      {setup ? (
-        <>
-          {/* Scanners need dark on light, whatever the theme is. */}
-          <div className="flex justify-center rounded-box border border-base-300 bg-white p-4">
-            <QRCodeSVG value={setup.otpauth_url} size={184} title="QR code for your app" />
-          </div>
-          <details className="text-sm">
-            <summary className="cursor-pointer">Cannot scan it?</summary>
-            <p className="mt-2">Enter this key in the app:</p>
-            <code className="mt-1 block break-all">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
-          </details>
-          <form onSubmit={onSubmit} className="space-y-4">
-            <Field
-              label="Code from the app"
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9 ]{6,7}"
-              title="Six digits"
-              required
-              autoFocus
-            />
-            <SubmitButton pending={pending}>Turn on</SubmitButton>
-          </form>
-        </>
-      ) : (
-        !failed && (
-          <p role="status">
-            <span className="loading loading-spinner" aria-hidden />
-            <span className="sr-only">Loading…</span>
-          </p>
-        )
-      )}
+      <ErrorAlert>{message}</ErrorAlert>
+      {/* Scanners need dark on light, whatever the theme is. */}
+      <div className="flex justify-center rounded-box border border-base-300 bg-white p-4">
+        <QRCodeSVG value={setup.otpauth_url} size={184} title="QR code for your app" />
+      </div>
+      <details className="text-sm">
+        <summary className="cursor-pointer">Cannot scan it?</summary>
+        <p className="mt-2">Enter this key in the app:</p>
+        <code className="mt-1 block break-all">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
+      </details>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <Field
+          label="Code from the app"
+          name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9 ]{6,7}"
+          title="Six digits"
+          required
+          autoFocus
+        />
+        <SubmitButton pending={pending}>Turn on</SubmitButton>
+      </form>
     </>
   );
 }

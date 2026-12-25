@@ -82,7 +82,8 @@ async function signIn() {
   const link = output.match(/#token=(\S+)/)[1];
   await call("POST", "/auth/invitation/accept", { token: link, password: PASSWORD }, 204);
   token = (await call("POST", "/auth/login", { email: admin, password: PASSWORD })).access_token;
-  const { secret } = await call("POST", "/me/mfa/setup", {});
+  const setup = compose("exec", "-T", "api", "resellermail-api", "mfa-setup-code", admin);
+  const { secret } = await call("POST", "/me/mfa/setup", { email_code: setup.trim().split("\n").at(-1) });
   token = (await call("POST", "/me/mfa/confirm", { code: totp(secret) })).sign_in.access_token;
 }
 

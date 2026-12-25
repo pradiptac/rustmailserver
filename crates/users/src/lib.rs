@@ -7,7 +7,7 @@ mod admin;
 
 use std::sync::Arc;
 
-pub use admin::{AdminCommandError, create_admin, reset_admin_mfa};
+pub use admin::{AdminCommandError, create_admin, mfa_setup_code, reset_admin_mfa};
 
 use resellermail_audit::{Action, Event};
 use resellermail_auth::{

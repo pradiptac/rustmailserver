@@ -17,6 +17,8 @@
 | Links | Invitation 3 days, reset 30 minutes, once each, at most three usable resets at a time. A cancelled invitation deletes the user and frees the address. The token is in the URL fragment, which never reaches a server log. Which portal a link leads to follows from the account of the recipient, never from the request: admin portal, reseller portal, or for customers the address of their brand. |
 | API keys | `rm_live_` and 256 random bits, shown once, stored as SHA-256. See [below](#api-keys). |
 
+**The first setup needs a code from an email,** so that a stolen password alone cannot register the phone of a thief. The code has eight digits, works once, for 15 minutes and five tries, and a newer one replaces it. An open session needs the password as well. Whoever has a second factor already uses that instead.
+
 **When MFA becomes mandatory in an open session.** The rule (`Identity::mfa_required`) is checked on every request. A session without a second factor then answers `MFA_REQUIRED` and `/me` reports the stage `mfa_setup`. The user enters the password, sets up MFA and goes on with new tokens. The password is needed because, unlike right after a sign-in, someone else may sit at the open browser. If the permissions are taken away first, the session works again.
 
 ## API keys
@@ -46,7 +48,7 @@ Losing the key of two-step sign-in means that everyone who uses it has to set it
 
 ## Administrators
 
-There is no default account. `resellermail-api create-admin <email>` prints a link to set the password. `resellermail-api reset-admin-mfa <email>` helps the last administrator who lost phone and recovery codes. Both need access to the server and are audited.
+There is no default account. `resellermail-api create-admin <email>` prints a link to set the password. `resellermail-api reset-admin-mfa <email>` helps the last administrator who lost phone and recovery codes. `resellermail-api mfa-setup-code <email>` prints the code for the first setup of two-step sign-in, for a new system that cannot send emails yet. All need access to the server and are audited.
 
 `MAILBOX_USER` is not a platform login: mailbox users authenticate against Stalwart. Portal features for them use Stalwart's own sign-in rather than a second copy of the password.
 

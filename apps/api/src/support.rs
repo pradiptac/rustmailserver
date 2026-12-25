@@ -90,6 +90,7 @@ fn route(method: &Method, path: &str) -> Option<Route> {
                 "/me/email"
                     | "/me/password"
                     | "/me/mfa/setup"
+                    | "/me/mfa/setup/email-code"
                     | "/me/mfa/confirm"
                     | "/me/mfa/disable"
                     | "/me/mfa/recovery-codes"

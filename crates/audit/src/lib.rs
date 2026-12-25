@@ -32,6 +32,7 @@ actions! {
     MfaGuessingStopped = "session.mfa_guessing_stopped", "security";
     PasswordChanged = "password.changed", "security";
     PasswordReset = "password.reset", "security";
+    MfaSetupCodeSent = "mfa.setup_code_sent", "security";
     MfaEnabled = "mfa.enabled", "security";
     MfaDisabled = "mfa.disabled", "security";
     RecoveryCodeUsed = "mfa.recovery_code_used", "security";

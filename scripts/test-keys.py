@@ -257,7 +257,8 @@ def everything():
     invitation = re.search(r"#token=(\S+)", link)[1]
     call("POST", "/auth/invitation/accept", {"token": invitation, "password": PASSWORD, "display_name": "Key Test"}, None)
     token = call("POST", "/auth/login", {"email": EMAIL, "password": PASSWORD})["access_token"]
-    shared = call("POST", "/me/mfa/setup", {})["secret"]
+    by_email = None if OLD else docker("exec", f"{NAME}-api", "resellermail-api", "mfa-setup-code", EMAIL).split()[-1]
+    shared = call("POST", "/me/mfa/setup", {"email_code": by_email} if by_email else {})["secret"]
     token = call("POST", "/me/mfa/confirm", {"code": code(shared)})["sign_in"]["access_token"]
     until("nothing waits", lambda: start("worker", **first) or waiting() == "0")
     stop("worker")

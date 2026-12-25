@@ -79,10 +79,20 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("two-step sign-in removed; all sessions of this user ended");
             Ok(())
         }
+        Some("mfa-setup-code") => {
+            let email = argument.context("usage: mfa-setup-code <email>")?;
+            let code = resellermail_users::mfa_setup_code(&auth(&settings)?, &email).await?;
+            writeln!(
+                std::io::stdout(),
+                "This code sets up two-step sign-in. It works once, for 15 minutes:\n{}",
+                code.expose_secret()
+            )?;
+            Ok(())
+        }
         Some("renew-encryption") => renew_encryption(&auth(&settings)?).await,
         Some(other) => bail!(
             "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
-             `create-admin`, `reset-admin-mfa` or `renew-encryption`"
+             `create-admin`, `reset-admin-mfa`, `mfa-setup-code` or `renew-encryption`"
         ),
     }
 }

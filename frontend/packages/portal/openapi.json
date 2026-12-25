@@ -7211,6 +7211,41 @@
         ]
       }
     },
+    "/api/v1/me/mfa/setup/email-code": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Send the code by email that the first setup of two-step sign-in needs.",
+        "operationId": "post_me_mfa_setup_email_code",
+        "responses": {
+          "202": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/password": {
       "post": {
         "tags": [
@@ -16103,6 +16138,13 @@
               "null"
             ],
             "description": "Needed to replace an existing second factor."
+          },
+          "email_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the email of `/me/mfa/setup/email-code`. Needed for the first setup."
           },
           "password": {
             "type": [

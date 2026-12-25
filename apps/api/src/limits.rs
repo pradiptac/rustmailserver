@@ -34,6 +34,8 @@ pub const INVITE: Limit = limit("invite", 100, 3600);
 pub const CREATE: Limit = limit("create", 200, 3600);
 /// Per user: each password check is expensive.
 pub const CONFIRM: Limit = limit("confirm", 20, 600);
+/// Codes by email for the first setup of two-step sign-in, per user.
+pub const EMAIL_CODE: Limit = limit("email-code", 10, 3600);
 /// Own name and contact, per user.
 pub const OWN_DATA: Limit = limit("own-data", 60, 3600);
 /// New mailboxes and forwarding addresses per user.

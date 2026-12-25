@@ -157,7 +157,8 @@ async function administrator(freshCode) {
   const signIn = await call("POST", "/auth/login", { email, password: PASSWORD });
   token = signIn.access_token;
   if (signIn.stage === "mfa_setup") {
-    const { secret } = await call("POST", "/me/mfa/setup", {});
+    const setup = docker(["exec", `${NAME}-api`, "resellermail-api", "mfa-setup-code", email]);
+    const { secret } = await call("POST", "/me/mfa/setup", { email_code: setup.trim().split("\n").at(-1) });
     remember("admin", { email, password: PASSWORD, secret });
     token = (await call("POST", "/me/mfa/confirm", { code: await freshCode("admin") })).sign_in.access_token;
   } else {

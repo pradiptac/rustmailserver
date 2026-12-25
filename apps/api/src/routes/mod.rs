@@ -54,6 +54,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(account::end_session))
         .routes(routes!(account::login_history))
         .routes(routes!(account::change_password))
+        .routes(routes!(account::send_mfa_setup_code))
         .routes(routes!(account::begin_mfa_setup))
         .routes(routes!(account::confirm_mfa_setup))
         .routes(routes!(account::disable_mfa))

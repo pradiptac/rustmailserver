@@ -379,11 +379,17 @@ async function tenants() {
       headers: { "Content-Type": "application/json", ...(bearer && { Authorization: `Bearer ${bearer}` }) },
       body: JSON.stringify(data),
     });
-    return (await answer.json()).data;
+    return answer.status === 202 ? null : (await answer.json()).data;
   };
   const signIn = () => person("/auth/login", { email: PERSON, password: "orbit-lantern-violet-42" });
   const { access_token: token } = await signIn();
-  const { secret } = await person("/me/mfa/setup", { password: "orbit-lantern-violet-42" }, token);
+  await person("/me/mfa/setup/email-code", {}, token);
+  let code;
+  for (let i = 0; !code && i < 40; i++) {
+    await page.waitForTimeout(500);
+    code = (await latestEmail(PERSON)).match(/^\d{8}$/m)?.[0];
+  }
+  const { secret } = await person("/me/mfa/setup", { password: "orbit-lantern-violet-42", email_code: code }, token);
   const { sign_in: signedIn } = await person("/me/mfa/confirm", { code: totp(secret) }, token);
   const session = signedIn?.access_token ?? token;
   const works = async () => (await fetch(`${API}/api/v1/me`, { headers: { Authorization: `Bearer ${session}` } })).status;

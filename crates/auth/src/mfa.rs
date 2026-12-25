@@ -7,12 +7,15 @@ use resellermail_notifications::{Envelope, PRODUCT};
 use resellermail_rbac::{Identity, Stage, SystemTx};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
+use sqlx::PgConnection;
 use totp_rs::{Algorithm, Builder, Secret, Totp};
 
 use crate::{Auth, AuthError, Notice, Tokens, UserRow, delay, record_own, sessions};
 
 const SETUP_MINUTES: i32 = 15;
 const RECOVERY_CODES: usize = 10;
+const EMAIL_CODE_MINUTES: i32 = 15;
+const EMAIL_CODE_TRIES: i16 = 5;
 const PERMISSIONS_REQUIRE_MFA: &str =
     "You were given extra permissions, which require two-step sign-in.";
 
@@ -56,6 +59,11 @@ fn normalize_code(code: &str) -> String {
         .take(64)
         .collect::<String>()
         .to_ascii_lowercase()
+}
+
+/// Bound to the address, so that it ends when the address changes.
+fn email_code_hash(user: UserId, email: &str, code: &str) -> [u8; 32] {
+    sha256(format!("mfa_setup:{user}:{email}:{code}").as_bytes())
 }
 
 /// 80 random bits as `xxxx-xxxx-xxxx-xxxx`.
@@ -189,6 +197,91 @@ impl Auth {
         Ok(verified)
     }
 
+    /// Before the first setup of two-step sign-in: a stolen password alone must not be enough
+    /// to register somebody else's phone. A newer code replaces the one before.
+    pub async fn send_mfa_setup_code(
+        &self,
+        identity: &Identity,
+        client: &Client,
+    ) -> Result<(), AuthError> {
+        sessions::of(identity)?;
+        if identity.stage == Stage::MfaPending {
+            return Err(AuthError::NotAllowed("Finish signing in first."));
+        }
+        if identity.mfa_enabled {
+            return Err(AuthError::NotAllowed(
+                "Two-step sign-in is on. Use a code from your app.",
+            ));
+        }
+        let user = UserRow::from(identity);
+        let mut tx = self.db.begin_system().await?;
+        let code = self.mfa_setup_code(tx.conn(), user.id, &user.email).await?;
+        let notice = Notice::MfaSetupCode {
+            code: code.expose_secret(),
+            minutes: EMAIL_CODE_MINUTES,
+        };
+        self.notify(tx.conn(), user.id, &user.email, notice).await?;
+        record_own(
+            tx.conn(),
+            Action::MfaSetupCodeSent,
+            &user,
+            Some(client),
+            json!({}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A new code for the first setup, for whoever delivers it.
+    pub async fn mfa_setup_code(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+        email: &str,
+    ) -> Result<SecretString, AuthError> {
+        // The remainder prefers some codes by far less than one in a billion.
+        let code = u64::from_le_bytes(random_bytes::<8>()?) % 100_000_000;
+        let code = format!("{code:08}");
+        sqlx::query!(
+            "INSERT INTO identity.mfa_settings (user_id, email_code_hash, email_code_expires_at)
+             VALUES ($1, $2, now() + make_interval(mins => $3))
+             ON CONFLICT (user_id) DO UPDATE SET email_code_tries = 0,
+                 email_code_hash = EXCLUDED.email_code_hash,
+                 email_code_expires_at = EXCLUDED.email_code_expires_at",
+            user.as_uuid(),
+            &email_code_hash(user, email, &code)[..],
+            EMAIL_CODE_MINUTES
+        )
+        .execute(conn)
+        .await?;
+        Ok(code.into())
+    }
+
+    /// Counts the try before it compares, so that many at once are not free.
+    async fn check_email_code(
+        &self,
+        identity: &Identity,
+        code: Option<&str>,
+    ) -> Result<Vec<u8>, AuthError> {
+        let code = code.ok_or(AuthError::NotAllowed("Enter the code from the email."))?;
+        let mut tx = self.db.begin_system().await?;
+        let wanted = sqlx::query_scalar!(
+            r#"UPDATE identity.mfa_settings SET email_code_tries = email_code_tries + 1
+               WHERE user_id = $1 AND email_code_expires_at > now() AND email_code_tries < $2
+               RETURNING email_code_hash AS "hash!""#,
+            identity.user_id.as_uuid(),
+            EMAIL_CODE_TRIES
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let given = email_code_hash(identity.user_id, &identity.email, &normalize_code(code));
+        wanted
+            .filter(|wanted| *wanted == given)
+            .ok_or(AuthError::InvalidCode)
+    }
+
     /// Creates a secret that counts once [`Auth::confirm_mfa_setup`] has seen a
     /// code from it. An existing second factor keeps working until then.
     pub async fn begin_mfa_setup(
@@ -196,6 +289,7 @@ impl Auth {
         identity: &Identity,
         password: Option<&SecretString>,
         code: Option<&str>,
+        email_code: Option<&str>,
         client: &Client,
     ) -> Result<MfaSetup, AuthError> {
         sessions::of(identity)?;
@@ -210,9 +304,29 @@ impl Auth {
                 self.confirm_user(identity, password, code, client).await?;
             }
         }
+        let email_code = match identity.mfa_enabled {
+            // The code of the present app was checked.
+            true => None,
+            false => Some(self.check_email_code(identity, email_code).await?),
+        };
         let secret = random_bytes::<20>()?;
         let sealed = self.sealer.seal(&context(identity.user_id), &secret)?;
         let mut tx = self.db.begin_system().await?;
+        if let Some(hash) = email_code {
+            // Once: of two requests with the same code only one gets a row.
+            let used = sqlx::query!(
+                "UPDATE identity.mfa_settings SET email_code_hash = NULL,
+                     email_code_expires_at = NULL, email_code_tries = 0
+                 WHERE user_id = $1 AND email_code_hash = $2",
+                identity.user_id.as_uuid(),
+                hash
+            )
+            .execute(tx.conn())
+            .await?;
+            if used.rows_affected() == 0 {
+                return Err(AuthError::InvalidCode);
+            }
+        }
         let envelope = Envelope::of(tx.conn(), self.portals(), identity.user_id).await?;
         let totp = totp(&secret, &identity.email, &envelope.product)?;
         sqlx::query!(

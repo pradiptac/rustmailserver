@@ -917,8 +917,26 @@ impl World {
         format!("{token}#{}", reply.data()["id"].as_str().unwrap())
     }
 
+    /// The code for the first setup of a second factor, without its email.
+    pub async fn setup_code(&self, token: &str) -> String {
+        let me = self.get("/api/v1/me").token(token).send().await.expect(200);
+        let id: Uuid = me.data()["id"].as_str().unwrap().parse().unwrap();
+        let mut tx = self.auth.db().begin_system().await.unwrap();
+        let email = me.data()["email"].as_str().unwrap();
+        let code = self
+            .auth
+            .mfa_setup_code(tx.conn(), resellermail_core::UserId::from_uuid(id), email)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        code.expose_secret().to_owned()
+    }
+
     /// Starts the setup and returns the secret.
-    pub async fn begin_mfa(&self, token: &str, body: Value) -> String {
+    pub async fn begin_mfa(&self, token: &str, mut body: Value) -> String {
+        if body.get("code").is_none() {
+            body["email_code"] = json!(self.setup_code(token).await);
+        }
         let reply = self
             .post("/api/v1/me/mfa/setup", body)
             .token(token)

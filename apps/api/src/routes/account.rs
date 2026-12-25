@@ -293,6 +293,23 @@ pub struct BeginMfaSetup {
     password: Option<SecretString>,
     /// Needed to replace an existing second factor.
     code: Option<String>,
+    /// From the email of `/me/mfa/setup/email-code`. Needed for the first setup.
+    email_code: Option<String>,
+}
+
+/// Send the code by email that the first setup of two-step sign-in needs.
+#[utoipa::path(post, path = "/api/v1/me/mfa/setup/email-code", tag = "account",
+    security(("access_token" = [])),
+    responses((status = 202), (status = 403, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn send_mfa_setup_code(
+    State(state): State<AppState>,
+    AnySession(identity): AnySession,
+    ClientInfo(client): ClientInfo,
+) -> Result<StatusCode> {
+    let who = identity.user_id.to_string();
+    state.limits.check(limits::EMAIL_CODE, &who).await?;
+    state.auth.send_mfa_setup_code(&identity, &client).await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 #[derive(Serialize, ToSchema)]
@@ -320,6 +337,7 @@ pub async fn begin_mfa_setup(
             &identity,
             body.password.as_ref(),
             body.code.as_deref(),
+            body.email_code.as_deref(),
             &client,
         )
         .await?;

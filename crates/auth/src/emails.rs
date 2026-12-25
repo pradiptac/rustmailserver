@@ -6,6 +6,7 @@ pub enum Notice<'a> {
     PasswordReset { token: &'a str, minutes: i32 },
     PasswordChanged,
     ApiKeyCreated { name: &'a str },
+    MfaSetupCode { code: &'a str, minutes: i32 },
     MfaEnabled,
     MfaDisabled,
     MfaReset,
@@ -63,6 +64,16 @@ impl Notice<'_> {
                 format!(
                     "The API key \"{name}\" was created for your account. It works without your \
                      password until it expires or you revoke it.\n\n{NOT_YOU}"
+                ),
+            ),
+            Self::MfaSetupCode { code, minutes } => (
+                "Your code to set up two-step sign-in",
+                format!(
+                    "Enter this code to set up two-step sign-in for your account:\n\n{code}\n\n\
+                     It works once and for {minutes} minutes. Never give it to anybody, also not \
+                     to support.\n\n\
+                     If you did not ask for it, somebody knows your password: reset it now and \
+                     tell your administrator."
                 ),
             ),
             Self::MfaEnabled => (

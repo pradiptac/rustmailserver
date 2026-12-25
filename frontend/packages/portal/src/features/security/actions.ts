@@ -8,6 +8,7 @@ const ACTIONS = {
     "session.mfa_guessing_stopped": "Too many wrong codes",
     "password.changed": "Changed the password",
     "password.reset": "Set a new password by email",
+    "mfa.setup_code_sent": "Asked for a code to set up two-step sign-in",
     "mfa.enabled": "Set up two-step sign-in",
     "mfa.disabled": "Turned two-step sign-in off",
     "mfa.recovery_code_used": "Used a recovery code",

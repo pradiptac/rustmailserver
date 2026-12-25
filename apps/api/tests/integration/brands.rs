@@ -629,8 +629,10 @@ async fn customers_of_a_brand_never_read_the_name_of_the_platform() {
 
     // What the app for the codes shows.
     let issuer = async |token: &str| {
+        let code = w.setup_code(token).await;
+        let body = json!({"password": PASSWORD, "email_code": code});
         let setup = w
-            .post("/api/v1/me/mfa/setup", json!({"password": PASSWORD}))
+            .post("/api/v1/me/mfa/setup", body)
             .token(token)
             .send()
             .await

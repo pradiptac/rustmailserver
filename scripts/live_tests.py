@@ -79,6 +79,11 @@ def totp(secret):
     return f"{number % 1_000_000:06}"
 
 
+def setup_code(email):
+    """For the first setup of two-step sign-in, without waiting for its email."""
+    return compose("exec", "-T", "api", "resellermail-api", "mfa-setup-code", email).split()[-1]
+
+
 def sign_in(email):
     """Gives the secret of the second factor."""
     global token
@@ -86,7 +91,7 @@ def sign_in(email):
     link = re.search(r"#token=(\S+)", output)[1]
     call("POST", "/auth/invitation/accept", {"token": link, "password": PASSWORD}, 204)
     token = call("POST", "/auth/login", {"email": email, "password": PASSWORD})["access_token"]
-    secret = call("POST", "/me/mfa/setup", {})["secret"]
+    secret = call("POST", "/me/mfa/setup", {"email_code": setup_code(email)})["secret"]
     token = call("POST", "/me/mfa/confirm", {"code": totp(secret)})["sign_in"]["access_token"]
     return secret
 

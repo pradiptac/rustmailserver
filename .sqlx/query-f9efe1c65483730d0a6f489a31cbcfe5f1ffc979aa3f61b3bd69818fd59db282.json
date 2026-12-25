@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.mfa_settings SET email_code_hash = NULL,\n                     email_code_expires_at = NULL, email_code_tries = 0\n                 WHERE user_id = $1 AND email_code_hash = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9efe1c65483730d0a6f489a31cbcfe5f1ffc979aa3f61b3bd69818fd59db282"
+}
