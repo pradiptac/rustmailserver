@@ -316,6 +316,7 @@ part_scan() {
   # Things that somebody has left open: a program, and a container with a published port.
   local redis program
   redis="$(server sed -n 's/^IMAGE_REDIS=//p' .env)"
+  server docker rm -f forgotten >/dev/null 2>&1 || true
   server docker run -d --name forgotten -p 35099:6379 "$redis" >/dev/null
   setsid nsenter -t "$(cat "$folder/server.pid")" -m -n python3 -m http.server -d /run 8088 >/dev/null 2>&1 &
   program=$!

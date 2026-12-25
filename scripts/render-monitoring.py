@@ -49,6 +49,9 @@ def settings():
 def write(path, text):
     """In one step, so that no program reads half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    # What is the same stays, so that nothing starts again because of it.
+    if path.exists() and path.read_text() == text:
+        return
     new = path.with_name(path.name + ".new")
     new.write_text(text)
     new.chmod(0o644)
