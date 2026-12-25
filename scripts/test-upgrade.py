@@ -62,21 +62,42 @@ def mail(address, node):
         server.shutdown()
 
 
-def keys(node):
-    """What the mail server signs with."""
+def everything(node, key, kind):
+    """All objects of a kind on a mail server."""
     prefix = "STALWART" if node == "node01" else f"STALWART_{node.upper()}"
     with open(".env") as file:
-        secret = re.search(f"^{prefix}_API_KEY=(.*)$", file.read(), re.M)[1]
+        secret = re.search(f"^{prefix}_{key}=(.*)$", file.read(), re.M)[1]
     body = {"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
-            "methodCalls": [["x:DkimSignature/get", {"ids": None}, "0"]]}
+            "methodCalls": [[f"x:{kind}/get", {"ids": None}, "0"]]}
     request = urllib.request.Request(
         f"http://127.0.0.1:{port(SERVERS[node], 8080)}/jmap/", json.dumps(body).encode(),
         {"authorization": f"Bearer {secret}", "content-type": "application/json"})
     with NO_PROXY.open(request, timeout=30) as reply:
-        found = json.load(reply)["methodResponses"][0][1]["list"]
+        return json.load(reply)["methodResponses"][0][1]["list"]
+
+
+def keys(node):
+    """What the mail server signs with."""
+    found = everything(node, "API_KEY", "DkimSignature")
     if not found:
         sys.exit(f"FAIL  {node} has no key for signing")
     return sorted(json.dumps(key, sort_keys=True) for key in found)
+
+
+def outside(path, body=None):
+    """Mailpit takes all mail to the outside."""
+    request = urllib.request.Request(f"http://127.0.0.1:{port('mailpit', 8025)}/api/v1/{path}",
+                                     body and json.dumps(body).encode(), method="PUT" if body else "GET")
+    with NO_PROXY.open(request) as reply:
+        return json.load(reply)
+
+
+def refuse_for_now(percent):
+    outside("chaos", {"Recipient": {"ErrorCode": 451, "Probability": percent}})
+
+
+def waiting(node):
+    return f"waits-at-{node}@outside.test"
 
 
 def state():
@@ -100,12 +121,19 @@ def exchange(boxes, subject):
 
 
 if sys.argv[1:] == ["before"]:
-    exchange(state()["mail"], "before the upgrade")
+    boxes = state()["mail"]
+    exchange(boxes, "before the upgrade")
+    refuse_for_now(100)
+    for node in {node: address for address, (node, _, may) in boxes.items() if may}:
+        sender = next(address for address, (at, _, may) in boxes.items() if at == node and may)
+        expect("sending", send(sender, waiting(node), waiting(node), node=node), True)
+        until("mail that waits", lambda: waiting(node) in json.dumps(everything(node, "QUEUE_KEY", "QueuedMessage")))
     noted = state()
     with open(FILE, "w") as file:
         json.dump(noted, file)
     closed = [address for address, (_, folders, _) in noted["mail"].items() if folders is None]
-    ok(f"{len(noted['mail'])} mailboxes, {len(closed)} of them closed, and the books are noted in {FILE}")
+    ok(f"{len(noted['mail'])} mailboxes, {len(closed)} of them closed, and the books are noted in {FILE}. "
+       "Mail to the outside waits now. Upgrade.")
 elif sys.argv[1:] == ["after"]:
     with open(FILE) as file:
         before = json.load(file)
@@ -127,6 +155,13 @@ elif sys.argv[1:] == ["after"]:
     closed = [address for address, (_, folders, _) in before["mail"].items() if folders is None]
     ok(f"{len(before['mail']) - len(closed)} people sign in with their old password and find their mail, with the "
        f"same numbers for mail programs; {len(closed)} mailboxes are closed as before")
+    # What had to go back to its sender would be a message more in the inbox, above.
+    refuse_for_now(0)
+    for node in before["keys"]:
+        queued = waiting(node) in json.dumps(everything(node, "QUEUE_KEY", "QueuedMessage"))
+        if not queued and outside(f"search?query=to:{waiting(node)}")["messages_count"] != 1:
+            sys.exit(f"FAIL  the message that waited at {node} is gone")
+    ok("mail that waited to be sent waits on, or has been delivered")
     exchange(before["mail"], f"after the upgrade {RUN}")
     ok("they send and receive")
     for address, (node, folders, may) in before["mail"].items():
