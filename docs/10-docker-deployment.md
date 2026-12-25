@@ -261,12 +261,13 @@ What the script changes on the servers that exist: [08](08-stalwart-integration.
 scripts/own-dns.sh                 # DNS records of our own domain and servers
 sudo scripts/doctor.sh             # on the server
 sudo scripts/doctor.sh mail alarms # only some groups
-./doctor.sh --outside mail.example.com example.com  # on any other machine
+./doctor.sh --outside mail1.example.com post.example.com  # on any other machine
 ```
 
+- **From outside** it needs two names: that of the mail server and the own mail domain of the platform (`STALWART_HOSTNAME` and `STALWART_PLATFORM_DOMAIN`). On the server it prints the whole command.
 - **Run it from both sides.** Only another machine sees which ports are really open, and whether mail gets in. Copy the one file there; it needs `openssl`, and `python3` or `dig`.
 - **On the server:** names, DNS of the own domain, mail servers, certificates, blocklists, disk, memory, clock, rights of secret files, containers, backups with their test restore, alarms and firewall.
-- **Blocklists** do not answer big public resolvers. `DOCTOR_DNS=<address>` names your own.
+- **Blocklists** do not answer big public resolvers such as `8.8.8.8`. In production it asks the resolver of the platform by itself, so there is nothing to set. In development, or from outside, `DOCTOR_DNS=<address>` names a resolver that you run yourself; without one, the blocklists are not checked.
 - **From outside, records are compared only roughly:** the script does not know the signing keys there.
 - `scripts/test-doctor.sh` tests each check, once right and once broken, without starting the system.
 
@@ -318,7 +319,38 @@ cd /opt/resellermail
 scripts/deploy.sh install
 ```
 
-It looks at the machine and says what is missing; it installs no packages. Then it asks for names, tokens and passwords. What you type for a token is not shown, and no token is ever an argument of a program. After that:
+It looks at the machine and says what is missing; it installs no packages. Then it asks. Have these answers ready; for some it offers one in brackets:
+
+| Question | Example, or what it means | In `.env` |
+|---|---|---|
+| Domain of the portals and brands | `example.com` | `BRAND_ZONE` |
+| Names of the admin, reseller and customer portal and of the webmail | `admin.`, `reseller.`, `my.` and `webmail.example.com` | `ADMIN_HOST`, `RESELLER_HOST`, `CUSTOMER_HOST`, `WEBMAIL_HOST` |
+| Name of the mail server | `mail1.example.com`. The reverse DNS name must be the same | `STALWART_HOSTNAME` |
+| Own mail domain of the platform | `post.example.com`. Nothing else may use it | `STALWART_PLATFORM_DOMAIN` |
+| Address for reports of other mail servers | `reports@post.example.com`. A program reads them | `MAIL_REPORTS_TO` |
+| Address of a person | Gets `postmaster@` and `abuse@`. Must be with another mail provider | `MAIL_POSTMASTER_TO` |
+| Public addresses | It finds them itself | `PUBLIC_IPV4`, `PUBLIC_IPV6` |
+| Domain of the [permanent names](#zone-for-the-permanent-names) | `mailnames.example`, or nothing | `MAIL_NAMES_ZONE` |
+| Email address for Let's Encrypt | Yours | `ACME_EMAIL` |
+| Tokens of Cloudflare | For the domain of the portals; for that of the mail server and of the permanent names; for the permanent names again | `WEB_DNS_TOKEN`, `MAIL_DNS_TOKEN`, `MAIL_NAMES_CLOUDFLARE_TOKEN` |
+| Email provider for the emails of the platform | Server, port (465, 587 or 2525), user name, password, sender. The alarms use it too | `SMTP_...`, copied to `ALERT_EMAIL_...` |
+| Who gets alarms | An address that is not on this server | `ALERT_EMAIL_TO` |
+| Address of a watchdog service | `https://...`, or nothing | `ALERT_WATCHDOG_URL` |
+| Backup storage | Address without `https://`, region, bucket, ID and secret of the key | `BACKUP_S3_...` |
+| Registry | User name and the token that reads packages | Kept by Docker |
+| At the end | Email address of the first administrator | |
+
+What you type for a token is not shown, and no token is ever an argument of a program.
+
+**It does not ask for** Telegram, Razorpay and the size of the backup storage. After the installation put them into `.env` yourself, then `scripts/deploy.sh apply`:
+
+| Setting | Meaning |
+|---|---|
+| `ALERT_TELEGRAM_TOKEN`, `ALERT_TELEGRAM_CHAT` | Token of the bot, and the number of the group, such as `-1001234567890` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | See [13](13-billing.md#setting-it-up) |
+| `BACKUP_STORAGE_GB` | How much you bought. Without it no alarm comes before the storage is full |
+
+After the questions:
 
 1. It checks both tokens of Cloudflare, and gets the images.
 2. **It shows the key for the backup of the settings, once.** Put it on paper into a safe. It asks for the last six characters.
@@ -326,11 +358,15 @@ It looks at the machine and says what is missing; it installs no packages. Then 
 4. It starts the databases, sets up the mail server, waits for the certificates and starts everything.
 5. It shows a link for the first administrator, and the DNS records to set. The first sign-in asks for a code that comes by email. If no email arrives yet, `docker compose exec api resellermail-api mfa-setup-code EMAIL` shows one.
 
-Then set the DNS records, and look from both sides whether the server is [ready](#is-the-server-ready):
+Then set the DNS records. The first backups run at once, and after each the first test restore. Wait until both are there:
 
 ```bash
-docker compose exec backup-platform backup.sh test_restore   # the first one would come on Sunday
-docker compose exec backup-node01 backup.sh test_restore
+docker compose logs backup-platform backup-node01 | grep test_restore   # "platform test_restore: ok, 12 s", and node01
+```
+
+If one failed, find out why and start it again: `docker compose exec backup-platform backup.sh test_restore`. Only then look from both sides whether the server is [ready](#is-the-server-ready), because the doctor wants to see both tests:
+
+```bash
 scripts/doctor.sh                                            # on the server
 ./doctor.sh --outside mail1.example.com post.example.com     # on another machine
 ```
@@ -385,7 +421,12 @@ Version 0.10.1 works. If you find a mistake: scripts/deploy.sh rollback
 Version 0.10.0 works again. The database has what version 0.10.1 added; 0.10.0 does not mind.
 ```
 
-After the second one, `releases/failed.log` has what the programs of the new version said.
+After the second one, `releases/failed.log` has the last 500 lines of every program of the new version:
+
+1. On the screen, the line above `Version 0.10.1 does not work` names the part, such as `api`.
+2. Look for the first errors of that part: `grep '^api' releases/failed.log | grep -iE 'error|fatal|panic' | head`
+3. `password authentication failed`: [`.env` and the database differ](#if-it-says-password-authentication-failed). The name of a setting: it is missing or wrong in `.env`. Correct it, `scripts/deploy.sh apply`, and upgrade again.
+4. Anything else is a fault of the release. The version before works, so there is no hurry: send the file to the developer. It can have email addresses in it.
 
 If it was cut off, start the same command again. Only one can run at a time.
 
@@ -480,11 +521,9 @@ The proxy keeps its certificates in the file `acme.json` in the volume `acme`. I
 
 Why not files only: `restore.sh`, `after-restore.sh`, `add-node.sh` and the backup of the settings all read and write `.env`, and a new server starts from that one file. Two sources would sooner or later differ, on the day when a restore is needed.
 
-- After a change by hand: `scripts/deploy.sh apply`.
+- After a change by hand: `scripts/deploy.sh apply`. How to change each secret: [Replacing secrets](#replacing-secrets).
 - One exception, for a minute: while the mail server is set up, it has a random administrator in the variable `STALWART_RECOVERY_ADMIN`. Afterwards the container is made anew without it.
 - Whoever is root, or may use Docker, can read everything. Put nobody else into the group `docker`.
-
-In [Replacing secrets](#replacing-secrets), `scripts/deploy.sh apply` does what `scripts/dev-up.sh` does in development.
 
 ### How it is connected
 
@@ -526,41 +565,102 @@ Another way needs no break: add the new machine as a second mail server ([above]
 
 ## Replacing secrets
 
-**Tried** means that `scripts/test-keys.py` does exactly this on a platform of its own, with somebody signed in and an email that waits. What is **not tried** is known from the code or from the maker only. Names are those in `.env` of the development environment. After a change there, `scripts/dev-up.sh` starts the processes that it concerns again; for some seconds the portals show an error.
+For a production server. All names are those in `.env`. In [development](#replacing-secrets-in-development) one command is different.
 
-| Secret | Who holds it | How to replace it | What users notice | Tried |
+### The same steps for every secret
+
+As root in `/opt/resellermail`, one secret after the other:
+
+1. **Keep the old settings** until all works: `cp -p .env .env.before`
+2. **Make the new one:** `openssl rand -hex 24`. Take only letters and digits: other characters break the addresses that contain the password. `deploy.sh` refuses them before it changes anything. A secret of another company you get there.
+3. **Put it into `.env`** with an editor (`nano .env`). Never write a secret into a command, or it stays in the history of the shell.
+4. **Do what the tables below say.** Mostly it is `scripts/deploy.sh apply`: it writes the files of the secrets again, and starts only the programs that use them.
+5. **Look:** `scripts/deploy.sh status`, and the column "It worked if".
+6. **Switch the old one off** at the other company, and delete the old settings: `rm .env.before`
+
+A new copy of the settings goes to the backup storage at once. If it says that this failed, run `scripts/backup-secrets.sh now`: without it, a restore brings back the old secrets.
+
+"Tried" says how we know it. **Yes:** `scripts/test-keys.py` replaces it on a small platform of its own, with somebody signed in and an email that waits. There the programs get the new settings without `deploy.sh`. **No:** known from the code or from the maker only.
+
+### Only `.env`
+
+| Secret | Who holds it | Command | It worked if | Users notice | Tried |
+|---|---|---|---|---|---|
+| `REDIS_PASSWORD` | Redis, API | `apply` | `status` says "all work" | Portals show an error for some seconds | Only another way: with `redis-cli` while Redis ran |
+| `WEBMAIL_SESSION_SECRET` | Webmail | `apply` | You can sign in to the webmail | Who chose "stay signed in" signs in again | No |
+| `ALERTS_SECRET` | Alertmanager, monitoring worker | `apply` | The next alarm is in the admin portal too | Nothing | No |
+| `SMTP_PASSWORD`, **and the same into `ALERT_EMAIL_PASSWORD`** if the alarms use this account. The installation puts it into both | Notification worker, Alertmanager | `apply` | An email arrives after "Forgot your password?" on the sign-in page | Emails of the platform come later. None is lost within a day | No |
+| `ALERT_TELEGRAM_TOKEN`, `ALERT_WATCHDOG_URL` | Alertmanager | `apply` | [A test alarm](16-production-runbook.md#2-the-day-of-the-installation) arrives | Nothing | No |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Billing worker | `apply` | The next payment is entered, and no alarm `PaymentKeyRefused` comes | Nothing | No |
+| `RAZORPAY_WEBHOOK_SECRET` | API | The old one becomes `RAZORPAY_PREVIOUS_WEBHOOK_SECRET`. `apply`. Then change it at Razorpay. After a day empty the previous one, and `apply` again | The dashboard of Razorpay shows that notifications are accepted | Nothing | In the integration tests |
+| `WEB_DNS_TOKEN` | Proxy | `scripts/deploy.sh install`. It asks Cloudflare whether the tokens are right | It ends without an error | Portals and webmail are away for some seconds | No |
+| `MAIL_DNS_TOKEN` | Mail server | The same. If a certificate could not be renewed: `scripts/deploy.sh certificate` | It ends without an error | Mail programs connect again | No |
+| `MAIL_NAMES_CLOUDFLARE_TOKEN` | Provisioning worker | `apply` | Nothing about Cloudflare in `docker compose logs --since 10m provisioning-worker` | Nothing | No |
+| `BACKUP_S3_KEY_ID`, `BACKUP_S3_KEY_SECRET` | The backup containers | `apply`. **Give the new key to the two people who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine)** | `docker compose exec backup-platform backup.sh log_check` and `scripts/backup-secrets.sh now` end without an error | Nothing | No |
+| `METRICS_DB_PASSWORD`, `MAIL_METRICS_DB_PASSWORD` | The programs that read figures of the databases | `scripts/deploy.sh install`. It also gives them to the databases; `apply` does not | No alarm about a database within ten minutes | Nothing | No |
+| `BACKUP_REPORT_PASSWORD_...` | One backup container each | `scripts/deploy.sh install`, for the same reason | `docker compose exec backup-platform backup.sh report` ends without an error. The same with `backup-node01` | Nothing | No |
+
+`scripts/deploy.sh install` on a system that runs does no harm: it does only what is missing or has changed.
+
+### Passwords of the databases
+
+The database has to learn the password too. `\password` asks for it twice and shows nothing.
+
+| Secret | Database | ROLE | Users notice | Tried |
+|---|---|---|---|---|
+| `PLATFORM_APP_PASSWORD` | `postgres` | `platform_app` | Portals are away for some seconds | Yes |
+| `PLATFORM_OWNER_PASSWORD` | `postgres` | `platform_owner` | The same | Yes |
+| `POSTGRES_PASSWORD` | `postgres` | `postgres` | The same | No |
+| `MAIL_POSTGRES_PASSWORD` | `mail-postgres` | `postgres` | Mail programs connect again | No |
+| `STALWART_DB_PASSWORD` | `mail-postgres` | `stalwart_node01` | Mail programs connect again | No |
+
+1. Put the new one into `.env`, but do not start anything yet.
+2. Tell the database:
+
+   ```bash
+   docker compose exec DATABASE psql -U postgres
+   \password ROLE
+   \q
+   ```
+3. **At once** `scripts/deploy.sh apply`. Until then, programs cannot open new connections.
+4. It worked if this asks for the password, takes the new one and shows `1`:
+
+   ```bash
+   docker compose exec DATABASE psql -h DATABASE -U ROLE -d postgres -tc 'SELECT 1'
+   ```
+
+#### If it says `password authentication failed`
+
+`.env` and the database have different passwords. Nothing is lost. Choose one way, then `scripts/deploy.sh apply`:
+
+- **Forward:** `\password ROLE` once more, with what is in `.env` now. This works always, because inside of the container `psql -U postgres` asks for no password.
+- **Back:** `cp -p .env.before .env`. If the database already has the new one, also `\password ROLE` with the old one.
+
+`docker compose logs --tail 50 postgres` names the role that was refused, in `mail-postgres` that of the mail server.
+
+### Others
+
+| Secret | Who holds it | How to replace it | Users notice | Tried |
 |---|---|---|---|---|
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
-| `AUTH_ENCRYPTION_KEYS` | API | [Below](#encryption-keys) | Nothing | Yes |
-| `EMAILS_ENCRYPTION_KEYS` | API; notification, billing, monitoring and move worker | [Below](#encryption-keys) | Nothing | Yes |
-| `PLATFORM_APP_PASSWORD` | API and all workers | `ALTER ROLE platform_app PASSWORD '...'` as `postgres`, then the new one into the settings and start them again. Connections that are open stay | Nothing | Yes |
-| `PLATFORM_OWNER_PASSWORD` | The one-time process `migrate` | The same with `platform_owner` | Nothing | Yes |
-| `REDIS_PASSWORD` | API, Redis | `redis-cli CONFIG SET requirepass ...`, then the new one into the settings and start both again | Nothing. If Redis starts without its data: limits begin anew | Yes, without starting Redis again |
-| `POSTGRES_PASSWORD`, `MAIL_POSTGRES_PASSWORD`, `..2_PASSWORD` | Only the PostgreSQL itself, for administrators | `ALTER ROLE postgres PASSWORD '...'` | Nothing | No |
-| `STALWART_DB_PASSWORD`, `STALWART_NODE02_DB_PASSWORD` | One mail server | `ALTER ROLE stalwart_node01 PASSWORD '...'` in its PostgreSQL, then start the mail server with the new one | Mail programs connect again | No |
-| `STALWART_..._API_KEY`, `_QUEUE_KEY`, `_MONITOR_KEY`, `_REPORTS_KEY` and the keys in `.env.move` | One process each: provisioning worker, API, monitoring worker (two), move worker | All together: `scripts/add-node.sh <name>` issues new ones, the old ones stop at once. In development, remove the line `STALWART_SETUP` and run `scripts/dev-up.sh` | Portals and mail servers are away for a minute or two. Work that waits goes on | Not in Phase 10 |
-| `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line, then as above | As above | No |
-| `RAZORPAY_KEY_ID`, `_SECRET` | Billing worker | New key in the dashboard of Razorpay, into the settings, then switch the old one off there | Nothing | No |
-| `RAZORPAY_WEBHOOK_SECRET` | API | The old one becomes `RAZORPAY_PREVIOUS_WEBHOOK_SECRET`. Change it at Razorpay, remove the old one after a day | Nothing | In the integration tests |
-| `MAIL_NAMES_CLOUDFLARE_TOKEN` | Provisioning worker | New token at Cloudflare for this zone only, into the settings, then delete the old one there | Nothing | No |
-| `RM__SMTP__PASSWORD` | Notification worker | New one at the provider, into the settings. Emails wait meanwhile | Emails of the platform come later | No |
-| `WEBMAIL_SESSION_SECRET` | Webmail | Another random one | Everybody with "stay signed in" signs in again | No |
-| `ALERTS_SECRET`; `METRICS_DB_PASSWORD` and those of the mail servers; `GRAFANA_PASSWORD` | Alertmanager and monitoring worker; the exporters; Grafana | A new one into `.env`, then `scripts/dev-up.sh`. Grafana keeps its first one: change it there | Nothing | No |
-| `BACKUP_REPORT_PASSWORD_...` | One backup container each | A new one into `.env`, then `scripts/backup-reporters.sh` and `scripts/dev-up.sh` | Nothing | No |
-| `BACKUP_S3_KEY_SECRET` | The backup containers | New key at the storage, into the settings, then delete the old one there | Nothing | No |
-| `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new path in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old path when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |
-| Private half of `BACKUP_AGE_RECIPIENT` | Two people, on no server | `age-keygen` on another computer, the new public half into the settings. Keep the old one for 16 days | Nothing | No |
+| `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring and move worker | [Below](#encryption-keys) | Nothing | Yes |
+| `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
+| `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |
+| `GRAFANA_PASSWORD` | Grafana. It keeps the first one, so `.env` alone changes nothing | `docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`. It shows what you type. Put the same into `.env` | Nothing | The command alone, on an empty Grafana |
+| Token for the registry | Docker on the server | `docker login ghcr.io` with a new token that can only read packages | Nothing | No |
+| `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new folder in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old folder when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |
+| Private half of `BACKUP_AGE_RECIPIENT` | Two people, on no server | [15](15-monitoring-and-recovery.md#a-new-offline-key) | Nothing | No |
 
 `backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users. `backup-files-reports` has one, with a role that can call two functions: one to say what `backup-files` did, and one that gives it the IDs of closed and erased customers. It keeps them in the volume `backup-gone`, which `backup-files` can only read.
 
 ### Encryption keys
 
-For `AUTH_ENCRYPTION_KEYS` and `EMAILS_ENCRYPTION_KEYS`, one after the other:
+For `AUTH_ENCRYPTION_KEYS` and `EMAILS_ENCRYPTION_KEYS`, one after the other. Each key has the form `ID:KEY`:
 
-1. Make a key: `openssl rand -base64 32`. Give it a name that was never used, such as `emails2`.
-2. Put it **in front**: `EMAILS_ENCRYPTION_KEYS=emails2:<new>,emails1:<old>`. Run `scripts/dev-up.sh`.
-3. `docker compose exec api resellermail-api renew-encryption`. If it says that nothing uses an older key, go on. If it ends with an error, **remove no key:** one is missing.
-4. Remove the old key from the setting, and run `scripts/dev-up.sh` again.
+1. Make a key: `openssl rand -base64 32`. This one may have other characters than letters and digits. Give it an ID that was never used **in either of the two settings**, such as `k202712` for the first and `e202712` for the second. `deploy.sh` refuses the same ID twice.
+2. Put it **in front**, with a comma: `EMAILS_ENCRYPTION_KEYS=e202712:<new>,e202612:<old>`. Run `scripts/deploy.sh apply`.
+3. `docker compose exec api resellermail-api renew-encryption`. The last line must say that nothing uses an older key. The number before it can be 0: then nothing was there that still had the old key. If it ends with an error, **remove no key:** one is missing.
+4. Remove the old key from the setting, and run `scripts/deploy.sh apply` again.
 5. Keep an old key of **two-step sign-in** for 35 days with the key of the backup, on no server. If the platform goes back to a moment before the change, put it behind the new one again; the API does the rest. `scripts/after-restore.sh` checks this first, changes nothing if the key is missing, and says its name. Without the key, everybody has to set up two-step sign-in again. An old key of **emails** is not needed: emails that waited at that moment are not sent after a restore anyway.
 
 An email that a process cannot read, because it does not have the key yet, waits and loses no attempt. If several APIs run side by side, put the new key of two-step sign-in **behind** the old one first, start all of them, and begin with step 2 then. Otherwise some sign-ins fail while the first one has the new key and the second one does not.
@@ -570,10 +670,14 @@ An email that a process cannot read, because it does not have the key yet, waits
 ### The key that signs sessions
 
 1. The public half of the present key: `sed -n 's/^AUTH_SIGNING_KEY=//p' .env | openssl base64 -d -A | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | openssl base64 -A`. Put it into `AUTH_PREVIOUS_PUBLIC_KEYS`.
-2. The new key: `openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A`. Put it into `AUTH_SIGNING_KEY` and run `scripts/dev-up.sh`.
-3. After ten minutes, empty `AUTH_PREVIOUS_PUBLIC_KEYS`.
+2. The new key: `openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A`. Put it into `AUTH_SIGNING_KEY` and run `scripts/deploy.sh apply`.
+3. After ten minutes, empty `AUTH_PREVIOUS_PUBLIC_KEYS` and run it again. It worked if you are still signed in.
 
 **After a leak leave out step 1.** All access tokens end at once, also those that somebody made with the key. The portals get new ones by themselves, so nobody has to sign in again.
+
+### Replacing secrets in development
+
+The same, but `scripts/dev-up.sh` in place of `scripts/deploy.sh apply`, `install` and `mail`. For new keys of the mail server remove the line `STALWART_SETUP` first. A second mail server has settings of its own: `MAIL_POSTGRES2_PASSWORD`, `STALWART_NODE02_DB_PASSWORD` and `STALWART_NODE02_..._KEY`.
 
 ## Upgrade from 0.8
 
@@ -601,7 +705,7 @@ In production, do this before you switch on the backup of the platform.
 
 What they do, and how to bring something back, is in [15](15-monitoring-and-recovery.md).
 
-- `scripts/dev-up.sh --monitoring` and `--backup` switch them on in development. Both are remembered in `.env`.
+- **In production** the installation switches both on. In development `scripts/dev-up.sh --monitoring` and `--backup` do, and `.env` remembers it.
 - **Monitoring** belongs on another machine than what it watches. It must reach the metrics ports of all processes, and nobody else may.
 - **`MAIL_EVENTS_URL`** is where the mail servers send their events: the monitoring worker, on the private network. Without it nobody notices a stolen mailbox.
 - **`MONITOR_HOSTS`** names machines whose processor, memory and disk are watched (`mail1=10.0.0.5:9100`).
