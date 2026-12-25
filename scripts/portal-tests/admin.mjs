@@ -293,6 +293,13 @@ async function abuse() {
     // --- what was used ---
     await go("/usage?of=customers");
     const used = page.getByRole("row", { name: /Northwind Traders/ });
+    // Other tests leave closed customers, so it may be on a later page.
+    const more = button("Show more");
+    await page.getByRole("row", { name: /Show history/ }).first().waitFor();
+    while (!(await used.count()) && (await more.count())) {
+      await more.click();
+      await page.waitForTimeout(500);
+    }
     assert.match(await used.innerText(), /1 day was not counted/);
     await used.getByRole("button", { name: "Show history of Northwind Traders" }).click();
     await page.getByRole("heading", { name: "Northwind Traders", level: 2 }).waitFor();
@@ -307,8 +314,9 @@ async function abuse() {
     assert.match(lines[0], /Messages sent/);
     assert(lines.some((line) => line.includes("Northwind Traders")), "the file has the customer");
     await page.getByLabel("Show", { exact: true }).selectOption("resellers");
-    await settled(page);
-    await page.getByRole("row", { name: /BlueWave Hosting/ }).waitFor();
+    // The rows of the customers go first. They name their reseller too.
+    await page.getByRole("row", { name: /Northwind Traders/ }).waitFor({ state: "detached" });
+    await page.getByRole("row", { name: /^BlueWave Hosting/ }).waitFor();
     await go(`/customers/${world.customer}?tab=usage`);
     await page.getByRole("heading", { name: "Storage", level: 3 }).waitFor();
     await fits(page);
