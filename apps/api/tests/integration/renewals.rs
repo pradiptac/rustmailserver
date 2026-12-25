@@ -769,6 +769,186 @@ async fn after_a_downtime_the_block_waits_for_a_warning() {
     assert_eq!(state(&w, id).await.owed, 7);
 }
 
+// A wrong clock ------------------------------------------------------------------
+
+/// What the billing worker does because of the time, except for the money of [`renew`].
+async fn other_work(w: &World) {
+    let worker = w.billing_worker();
+    while worker.forget_once().await.unwrap() {}
+    while worker.invoice_once().await.unwrap() {}
+}
+
+/// Everything off for two days, or a clock that is wrong by as much. Then the three days of
+/// waiting, and then each thing happens once, and for the right days.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn nobody_pays_or_is_blocked_while_the_clock_may_be_wrong() {
+    let s = shop().await;
+    let Shop { w, t, plan, .. } = &s;
+    fill(w, t.reseller, 100_000).await;
+    fill(w, t.master, 100_000).await;
+    let another = async || w.customer(Some(t.reseller)).await;
+    let mut all = Vec::new();
+    for days in [0, 0, 5, -7] {
+        all.push(subscribe(w, another().await, *plan, days).await);
+    }
+    let [renewed, cancelled, warned, unpaid] = all[..] else {
+        panic!("four of them");
+    };
+    // The last day was told yesterday, and there is no price that it could be paid with.
+    let other_plan = self::plan(w, 5).await;
+    sqlx::query(
+        "UPDATE billing.subscriptions SET status = 'grace', plan_id = $2,
+             notices = ARRAY['failed', 'last_day:' || billing.today() - 1] WHERE id = $1",
+    )
+    .bind(unpaid)
+    .bind(other_plan)
+    .execute(&w.root)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE billing.subscriptions SET cancel_at_period_end = true WHERE id = $1")
+        .bind(cancelled)
+        .execute(&w.root)
+        .await
+        .unwrap();
+    let (order, _) = first_order(&s, 15, "expired").await;
+    let first = state(w, renewed).await.period_end;
+    let status = async |id| -> String {
+        sqlx::query_scalar("SELECT status FROM billing.subscriptions WHERE id = $1")
+            .bind(id)
+            .fetch_one(&w.root)
+            .await
+            .unwrap()
+    };
+
+    w.clock_moves("2 days").await;
+    for when in ["before the first look", "while it waits"] {
+        run(w).await;
+        other_work(w).await;
+        for (id, before) in [
+            (renewed, "active"),
+            (cancelled, "active"),
+            (warned, "active"),
+            (unpaid, "grace"),
+            (order, "pending"),
+        ] {
+            assert_eq!(status(id).await, before, "{when}");
+        }
+        assert_eq!(state(w, renewed).await.period_end, first, "{when}");
+        assert_eq!(balance(w, t.reseller).await, 100_000, "{when}");
+        assert!(w.deliver().await.is_empty(), "{when}");
+        w.look_at_clock().await;
+    }
+
+    // Three days later.
+    w.sql(
+        "UPDATE billing.subscriptions SET period_start = period_start - 3,
+             period_end = period_end - 3, next_run_at = next_run_at - interval '3 days'",
+    )
+    .await;
+    let first = state(w, renewed).await.period_end;
+    w.waiting_is_over().await;
+    for _ in 0..2 {
+        futures_join((0..3).map(|_| run(w))).await;
+        other_work(w).await;
+        w.sql("UPDATE billing.subscriptions SET next_run_at = now()")
+            .await;
+    }
+    let now = state(w, renewed).await;
+    assert_eq!((now.status.as_str(), now.period_start), ("active", first));
+    // For the reseller and for the master, once each.
+    assert_eq!(charges(w, renewed).await.len(), 2);
+    assert_eq!(balance(w, t.reseller).await, 100_000 - RESELLER_PAYS);
+    assert_eq!(balance(w, t.master).await, 100_000 - MASTER_PAYS);
+    assert_eq!(status(cancelled).await, "ended");
+    assert_eq!(state(w, unpaid).await.status, "blocked");
+    assert_eq!(status(order).await, "ended");
+    books_are_right(w).await;
+}
+
+/// The clock can jump between two transactions of a worker. Each of them has to ask.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_renewal_that_has_begun_stops_when_the_clock_jumps() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    let id = subscribe(&w, t.customer, plan, 0).await;
+    // The worker has taken it and waits for the customer.
+    let mut other = w.root.begin().await.unwrap();
+    sqlx::query("SELECT id FROM customer.customers WHERE id = $1 FOR UPDATE")
+        .bind(t.customer)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let worker = w.billing_worker();
+    let visit = tokio::spawn(async move { worker.renew_once().await.unwrap() });
+    let taken =
+        "SELECT count(*) FROM billing.subscriptions WHERE id = $1 AND leased_until IS NOT NULL";
+    while w.count(taken, id).await == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    w.clock_jumps().await;
+    other.commit().await.unwrap();
+    assert!(visit.await.unwrap());
+    assert_eq!(balance(&w, t.reseller).await, 100_000);
+    // It is free again, and still due.
+    assert_eq!(w.count(taken, id).await, 0);
+    w.look_at_clock().await;
+    w.waiting_is_over().await;
+    renew(&w).await;
+    assert_eq!(balance(&w, t.reseller).await, 100_000 - RESELLER_PAYS);
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn invoices_wait_for_the_clock() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.reseller, 100_000).await;
+    fill(&w, t.master, 100_000).await;
+    subscribe(&w, t.customer, plan, 0).await;
+    renew(&w).await;
+    w.sql("UPDATE billing.charges SET created_at = created_at - interval '40 days'")
+        .await;
+    let invoices = "SELECT count(*) FROM billing.documents WHERE buyer_reseller_id = $1";
+    w.clock_jumps().await;
+    other_work(&w).await;
+    w.look_at_clock().await;
+    other_work(&w).await;
+    assert_eq!(w.count(invoices, t.master).await, 0);
+    w.waiting_is_over().await;
+    other_work(&w).await;
+    assert_eq!(w.count(invoices, t.master).await, 1);
+}
+
+/// Money that somebody pays in counts at once, for what was unpaid before.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_a_person_pays_counts_while_the_clock_may_be_wrong() {
+    let Shop { w, t, plan, .. } = shop().await;
+    fill(&w, t.master, 1_000_000).await;
+    let grace = subscribe(&w, t.customer, plan, -2).await;
+    let other = w.customer(Some(t.reseller)).await;
+    let blocked = subscribe(&w, other, plan, -20).await;
+    run(&w).await;
+    ends_in(&w, blocked, -21).await;
+    run(&w).await;
+    assert_eq!(state(&w, grace).await.status, "grace");
+    assert_eq!(state(&w, blocked).await.status, "blocked");
+    let first = state(&w, grace).await.period_end;
+
+    w.clock_moves("2 days").await;
+    w.look_at_clock().await;
+    fill(&w, t.reseller, 200_000).await;
+    renew(&w).await;
+    let now = state(&w, grace).await;
+    assert_eq!((now.status.as_str(), now.period_start), ("active", first));
+    let now = state(&w, blocked).await;
+    assert_eq!((now.status.as_str(), now.blocked), ("active", false));
+    assert_eq!(now.period_start, today(&w).await);
+    books_are_right(&w).await;
+}
+
 // Customers right below the platform ---------------------------------------------
 
 async fn direct() -> (Shop, Uuid, User, Uuid) {
@@ -1705,6 +1885,34 @@ async fn an_outdated_warning_is_not_sent() {
         subjects(&sent),
         [(admin, "3 mail subscriptions were renewed")]
     );
+}
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_was_told_is_not_forgotten_while_the_clock_may_be_wrong() {
+    let s = shop().await;
+    let w = &s.w;
+    // What happened before the clock jumped is told after it.
+    let told = async |jumps: bool, time: &str| {
+        many(&s, 1, 7).await;
+        renew(w).await;
+        if jumps {
+            w.clock_jumps().await;
+        }
+        later(w, "11 minutes").await;
+        summarize(w).await;
+        later(w, time).await;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM billing.summary_entries")
+            .fetch_one(&w.root)
+            .await
+            .unwrap();
+        count
+    };
+    assert_eq!(told(false, "31 days").await, 1);
+    assert_eq!(told(true, "1 day").await, 2);
+    w.look_at_clock().await;
+    w.waiting_is_over().await;
+    assert_eq!(told(false, "1 day").await, 2, "the first one is gone");
 }
 
 /// Wherever a worker stops, each customer is named in exactly one email.

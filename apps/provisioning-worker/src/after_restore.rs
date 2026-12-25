@@ -2,11 +2,16 @@
 //! calls them.
 #![expect(clippy::print_stdout, reason = "commands that a person runs")]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use anyhow::{Context, bail};
+use resellermail_mail_engine::MailEngine;
+use resellermail_rbac::Db;
 use resellermail_recovery::{
-    AfterRestore, Contents, Identity, Note, Options, Outcome, Place, Upgrades,
+    AfterRestore, Contents, Identity, Note, Options, Outcome, Place, Upgrades, confirm_clock,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -19,7 +24,8 @@ pub const USAGE: &str =
 settle-domain NAME --on SERVER | --go-on
 adopt-domain NAME --on SERVER --customer ID
 database-upgrade announce|count|accept|cancel|lost SERVER --system NUMBER --timeline NUMBER
-              [--restore-id ID] [--reason TEXT]";
+              [--restore-id ID] [--reason TEXT]
+confirm-clock --reason TEXT";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -27,6 +33,7 @@ pub enum Command {
     Settle,
     Adopt,
     Upgrade,
+    Clock,
 }
 
 impl Command {
@@ -36,21 +43,24 @@ impl Command {
             "settle-domain" => Self::Settle,
             "adopt-domain" => Self::Adopt,
             "database-upgrade" => Self::Upgrade,
+            "confirm-clock" => Self::Clock,
             other => bail!("unknown command `{other}`; expected nothing or:\n{USAGE}"),
         })
     }
 
     pub async fn run(
         self,
-        all: &AfterRestore,
-        upgrades: &Upgrades,
+        db: Db,
+        engines: BTreeMap<String, Arc<dyn MailEngine>>,
         arguments: impl Iterator<Item = String>,
     ) -> anyhow::Result<()> {
+        let all = &AfterRestore::new(db.clone(), engines);
         match self {
             Self::AfterRestore => after_restore(all, &options(arguments)?).await,
             Self::Settle => settle(all, arguments).await,
             Self::Adopt => adopt(all, arguments).await,
-            Self::Upgrade => upgrade(upgrades, arguments).await,
+            Self::Upgrade => upgrade(&Upgrades::new(db), arguments).await,
+            Self::Clock => clock(&db, arguments).await,
         }
     }
 }
@@ -181,6 +191,25 @@ async fn upgrade(
         }
         other => bail!("unknown command `{other}`; expected:\n{USAGE}"),
     }
+    Ok(())
+}
+
+/// Shows the time that it confirms, so that a wrong one is still noticed.
+async fn clock(db: &Db, arguments: impl Iterator<Item = String>) -> anyhow::Result<()> {
+    let arguments: Vec<String> = arguments.collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let ["--reason", reason] = arguments.as_slice() else {
+        bail!("expected: confirm-clock --reason TEXT");
+    };
+    let done = confirm_clock(db, reason).await?;
+    println!("The clock says {}.", done.now.format(&Rfc3339)?);
+    println!(
+        "{}",
+        match done.waited_until {
+            Some(_) => "It counts as right now. Bills that are due and what is old enough go on.",
+            None => "Nothing waits for it.",
+        }
+    );
     Ok(())
 }
 

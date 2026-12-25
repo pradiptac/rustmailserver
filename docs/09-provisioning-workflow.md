@@ -127,7 +127,7 @@ The strictest rule that applies wins. `mail.mailbox_access` decides, and nothing
 
 ## Deletion
 
-Deleting is always a person's request. The mailbox gets `refused` at once and `purge_at` 30 days later; until then it can be restored with all mail, and its addresses stay taken. Then the worker sets `purging`, from where there is no way back, destroys the account and frees the addresses. `?permanent=true` skips the 30 days. A subscription that ends, a suspension or a closed customer never deletes mail.
+Deleting is always a person's request. The mailbox gets `refused` at once and `purge_at` 30 days later; until then it can be restored with all mail, and its addresses stay taken. Then the worker sets `purging`, from where there is no way back, destroys the account and frees the addresses. `?permanent=true` skips the 30 days. Nothing is destroyed for three days after the clock of the platform jumped, except what was deleted with `permanent`, see [15](15-monitoring-and-recovery.md#a-wrong-clock). A subscription that ends, a suspension or a closed customer never deletes mail.
 
 Not done: mail that waits in the queue for a deleted mailbox is not cancelled, see [08](08-stalwart-integration.md#queue).
 

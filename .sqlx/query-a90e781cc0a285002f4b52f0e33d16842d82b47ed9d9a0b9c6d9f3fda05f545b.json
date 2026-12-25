@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'\n             AND (SELECT infrastructure.time_is_sure())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a90e781cc0a285002f4b52f0e33d16842d82b47ed9d9a0b9c6d9f3fda05f545b"
+}

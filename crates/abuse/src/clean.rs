@@ -15,7 +15,8 @@ macro_rules! delete_old {
                     + $table
                     + " WHERE "
                     + $old
-                    + " LIMIT $1))",
+                    // Never while the clock may be wrong.
+                    + " AND (SELECT infrastructure.time_is_sure()) LIMIT $1))",
                 AT_ONCE
             )
             .execute(tx.conn())

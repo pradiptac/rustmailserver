@@ -53,9 +53,12 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
     )
     .execute(tx.conn())
     .await?;
-    sqlx::query!("DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'")
-        .execute(tx.conn())
-        .await?;
+    sqlx::query!(
+        "DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'
+             AND (SELECT infrastructure.time_is_sure())"
+    )
+    .execute(tx.conn())
+    .await?;
     // Once for each finished day, an hour after its end, because events come late. Counts
     // are kept 30 days. They are per hour of UTC, so half an hour can belong to the day before.
     let days = sqlx::query_as!(

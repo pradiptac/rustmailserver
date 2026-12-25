@@ -110,6 +110,16 @@ groups:
           summary: "The write-ahead log of the database {{ $labels.database }} grows and can fill the disk."
           action: See whether the archiving of the log fails (pg_stat_archiver), or a replication slot is no longer used.
 
+  - name: clock
+    rules:
+      # What happens only because time has passed waits for three days, see docs/15.
+      - alert: ClockJumped
+        expr: resellermail_clock_waits_until_timestamp_seconds > 0
+        labels: { severity: urgent }
+        annotations:
+          summary: "The clock of the platform jumped, or nothing ran for more than a day. Until {{ $value | humanizeTimestamp }} nothing old is deleted, and nobody pays or is blocked because of the time."
+          action: "Compare timedatectl with the real time first, and set it right: with a wrong clock, mail would be deleted and money taken too early after that. If the clock is right, do nothing."
+
   - name: work
     rules:
       # The part after `unless`: after an outage of a database the counts stay high for a

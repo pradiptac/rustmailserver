@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM abuse.blocklist_states WHERE ctid = ANY (ARRAY(SELECT ctid FROM abuse.blocklist_states WHERE ended_at < now() - interval '1 year' AND (SELECT infrastructure.time_is_sure()) LIMIT $1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "811e2a5b56a6c0d64060b1e3be5eb7e5b4c0f2458bfb5f26e8211157cb10079c"
+}

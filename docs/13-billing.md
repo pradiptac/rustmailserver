@@ -58,6 +58,8 @@ stateDiagram-v2
 
 **Messages** go out 7 days and 1 day before the end, after a failed renewal, on the last day before the block, at the block and after a late payment. A direct customer gets each of them at once. **A reseller gets one email per kind and day** with all customers in it. What cannot wait (ends tomorrow, last day, blocked) is only collected for 2 to 10 minutes and can come again on the same day. A warning about something that was paid meanwhile is left out. Notes and emails are written in transactions, so nothing is lost or sent twice when a worker dies. Nobody is blocked without a message on an earlier day, not even if the worker was down for weeks. If a payment link is still open when the block is due, Razorpay is asked first, for one day at most.
 
+**A wrong clock:** for three days after the clock jumped by more than a day, nothing of this happens because of the time. What somebody pays counts at once. See [15](15-monitoring-and-recovery.md#a-wrong-clock).
+
 ## Wallet
 
 - Only the database function `reseller.post_wallet_entry` changes a balance: it locks the wallet, checks the credit limit, writes the ledger and updates the balance. The application has no right to write either table.

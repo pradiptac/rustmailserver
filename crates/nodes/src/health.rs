@@ -459,7 +459,8 @@ async fn report(
 pub async fn clean_up(db: &Db) -> Result<u64, NodeError> {
     let mut tx = db.begin_system().await?;
     let deleted = sqlx::query!(
-        "DELETE FROM monitoring.mail_node_checks WHERE checked_at < now() - make_interval(days => $1)",
+        "DELETE FROM monitoring.mail_node_checks WHERE checked_at < now() - make_interval(days => $1)
+             AND (SELECT infrastructure.time_is_sure())",
         KEEP_DAYS
     )
     .execute(tx.conn())

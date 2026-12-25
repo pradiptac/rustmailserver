@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM abuse.sending_counts WHERE ctid = ANY (ARRAY(SELECT ctid FROM abuse.sending_counts WHERE hour < now() - interval '30 days' AND (SELECT infrastructure.time_is_sure()) LIMIT $1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f271c9089678f7ecd35ad44d6280c0f59f36cf35ac63c6d0c725380de8ea14fc"
+}
