@@ -1,0 +1,53 @@
+# What cargo-deny checks on GitHub: known holes, licences and where crates come from.
+# The licences of npm packages: scripts/licences.mjs.
+[graph]
+# The only system that our images are for.
+targets = ["x86_64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+yanked = "deny"
+# Crates that nobody looks after any more count only if we chose them ourselves.
+unmaintained = "workspace"
+# Both are in quick-xml 0.38 and need XML from an attacker. Typst brings it along to read
+# bibliography styles, through citationberg, whose latest version has no fix yet. Our
+# template has no bibliography, and nothing that people enter is read as XML. The same two
+# are in .cargo/audit.toml. Remove them in both as soon as `cargo update` brings quick-xml 0.41.
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]
+
+[licenses]
+# They let us use the code in a program that is not public, and ask for no more than to be
+# named. A crate with a choice needs one of them.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+# Not a program: the list of authorities that browsers trust.
+exceptions = [
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+confidence-threshold = 0.9
+
+# Our own crates have no licence, because nobody else gets them.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+# `version = "*"` would take whatever comes next.
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

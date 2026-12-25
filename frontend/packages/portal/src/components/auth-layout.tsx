@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "./brand";
 import { Footer } from "./footer";
@@ -13,6 +14,7 @@ export function AuthLayout({ badge, children }: { badge?: string; children: Reac
         <div className="space-y-5 rounded-box border border-base-300 bg-base-100 p-6 sm:p-8">
           {children}
         </div>
+        <Link href="/licences" className="link link-hover self-center text-sm text-base-content/75">Licences</Link>
       </main>
       <Footer />
     </div>

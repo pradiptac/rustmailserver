@@ -246,9 +246,11 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 
 ## Licence
 
+Stalwart and Bulwark have the AGPL: whoever uses them over a network has a right to exactly the source that we run. The page `/licences` of every portal links to it, also for people who are not signed in, and "About" in the webmail links to the source of Bulwark. The page takes the versions from the Dockerfiles: after an update run `node scripts/licences.mjs --write`, or the check on GitHub fails. If we ever change the code, our source must be public and the link must lead there.
+
 The official image compiles in code under the proprietary Stalwart Enterprise License, inactive without a key. We build with `--no-default-features` and without `enterprise`, and the build fails if any dependency turns it on. The resolved feature list is in the image at `/usr/share/doc/stalwart/build-features.txt`.
 
-Upstream does not publish or test this variant as its main image, so every upgrade must pass our live test. The AGPL still applies: users who interact with the server over a network must be able to obtain its source. **Needs legal review before launch.**
+Upstream does not publish or test this variant as its main image, so every upgrade must pass our live test. **The use of the AGPL needs legal review before launch.**
 
 ## Upgrades
 

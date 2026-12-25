@@ -58,7 +58,7 @@ Status: **done** is in the code and tested, **planned** has a phase.
 | Data of PostgreSQL and Redis on the way | Private network of Docker on one machine; elsewhere only with a checked certificate. A private address of another machine is not noticed | Accepted for one server |
 | XSS in portals | React escaping, no raw HTML, strict CSP | Done: CSP with a nonce per page, access token in memory only |
 | Malicious branding by a reseller | Colours from a validated list, no custom CSS, uploads re-encoded | Planned, 7 |
-| Supply chain | Lock files, pinned Stalwart commit, `cargo audit` and `pnpm audit` in CI | Done |
+| Supply chain | Lock files, pinned Stalwart commit; on GitHub `cargo audit`, `pnpm audit`, and `cargo deny` for licences and the origin of every crate | Done |
 
 ## Review of Phase 1
 

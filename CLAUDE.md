@@ -31,6 +31,7 @@ scripts/test-recovery.sh     # destroys and brings back databases, in a system o
 scripts/test-split.sh        # upgrade from 0.8: moving the mail databases, killed and started again
 scripts/test-restore-mailbox.sh # brings lost mail back into one mailbox
 cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo deny --locked check # licences, holes and origin of crates; node scripts/licences.mjs for npm
 cd frontend && pnpm lint && pnpm typecheck && pnpm build
 ```
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, CircleUser, LogOut, Menu as MenuIcon, MonitorSmartphone, ShieldCheck, UserPen } from "lucide-react";
+import { ChevronDown, CircleUser, LogOut, Menu as MenuIcon, MonitorSmartphone, Scale, ShieldCheck, UserPen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -40,6 +40,7 @@ const ACCOUNT = [
   { href: "/account", label: "Profile", icon: UserPen },
   { href: "/account/security", label: "Security", icon: ShieldCheck },
   { href: "/account/sessions", label: "Sessions", icon: MonitorSmartphone },
+  { href: "/licences", label: "Licences", icon: Scale },
 ];
 
 function AccountMenu({ me, leave }: { me: Me; leave: () => void }) {

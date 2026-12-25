@@ -348,7 +348,7 @@ async function guest() {
     const browser = await open(portal);
     const page = browser.watch(await browser.browser.newPage());
     await still(page);
-    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/no/such/page"]) {
+    for (const address of ["/sign-in", "/forgot-password", "/reset-password#token=x", "/accept-invitation#token=x", "/confirm-email#token=x", "/licences", "/no/such/page"]) {
       // Only the fragment differs for some, and that alone loads nothing.
       await page.goto("about:blank");
       await go(page, portal + address);
