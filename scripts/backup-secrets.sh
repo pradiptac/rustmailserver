@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The encrypted copies of .env, the certificates, the settings of the mail servers and
-# the data of the webmail. The container backup-files makes one every day.
+# The encrypted copies of .env, the certificates, the settings of the mail servers, the data
+# of the webmail and the list of erased customers. The container backup-files makes one every day.
 #   scripts/backup-secrets.sh now                  one more, at once
 #   scripts/backup-secrets.sh list                 what there is
 #   scripts/backup-secrets.sh open KEY-FILE FOLDER [NAME]
@@ -38,6 +38,7 @@ if [[ "${1:-}" == place ]]; then
     volume "$(mail_service "$node")" "$(mail_service "$node")" /etc/stalwart
   done
   volume webmail webmail /app/data
+  volume gone backup-files-reports /gone
   echo "Everything is in its place. Now scripts/restore.sh for each server."
   exit
 fi

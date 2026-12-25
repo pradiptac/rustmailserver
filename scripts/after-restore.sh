@@ -9,6 +9,8 @@
 #                                       gets its settings and new keys, as every time
 #   --series-jump NUMBER                numbers left out in each series of documents (1000)
 #   --since SERVER=2026-05-01T12:00:00Z if a server does not say how far it went back
+#   --without-list                      go on although the list of erased customers cannot be
+#                                       read. Then you have to know who was erased
 #
 # For what it leaves to you, before or after its end:
 #   scripts/after-restore.sh settle DOMAIN --on SERVER | --go-on
@@ -27,13 +29,14 @@ case "${1:-}" in
   settle) shift; worker settle-domain "$@"; exit ;;
   adopt) shift; worker adopt-domain "$@"; exit ;;
 esac
-yes='' show='' options=()
+yes='' show='' without='' options=()
 while (($#)); do
   case "$1" in
     --yes) yes=yes ;;
     --show) show=yes ;;
+    --without-list) without=yes ;;
     --series-jump | --since) options+=("$1" "${2:?}"); shift ;;
-    *) sed -n '6,14p' "$0" >&2; exit 2 ;;
+    *) sed -n '6,18p' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -107,6 +110,22 @@ if ((${#restored[@]} == 0)); then
 fi
 echo "==> Restored: ${restored[*]}"
 
+# Customers who were erased after the moment are back in the platform, and it does not know
+# that. The list of them is outside of its database.
+gone=''
+if [[ -z "$without" && " ${restored[*]} " == *' platform '* ]] &&
+  grep -qx backup-files-reports <<<"$(compose config --services)"; then
+  status=0
+  gone="$(once --entrypoint sh backup-files-reports -c '
+    for old in /gone/customers.broken-*; do [ ! -e "$old" ] || echo "This older list could not be read: $old" >&2; done
+    [ -e /gone/customers ] || exit 3
+    cat /gone/customers' </dev/null)" || status=$?
+  # Without one, the report asks who it was.
+  ((status == 0 || status == 3)) || fail "The list of erased customers cannot be read. Nothing was changed."
+  ((status == 3)) || options+=(--gone-customers)
+fi
+after_restore() { worker after-restore "$@" "${options[@]}" <<<"$gone"; }
+
 nodes=()
 for server in "${restored[@]}"; do [[ "$server" == platform ]] || nodes+=("$server"); done
 if ((${#nodes[@]})); then
@@ -144,8 +163,10 @@ if [[ -s .env.move ]]; then
 fi
 
 echo "==> What does not fit"
-worker after-restore "${options[@]}" || fail "
-Nothing was changed."
+after_restore || fail "
+Nothing was changed. If it is the list of erased customers: an older one is in the copies of the
+settings (scripts/backup-secrets.sh open), in the folder gone, and belongs into the volume
+backup-gone. If there is none: --without-list"
 platform=''
 if [[ " ${restored[*]} " == *' platform '* ]]; then
   platform=yes
@@ -176,13 +197,13 @@ done
 echo "==> Setting it right"
 if [[ -n "$platform" ]]; then
   # It ends without success, because it waits for the payments.
-  said="$(worker after-restore --apply "${options[@]}" 2>&1)" || true
+  said="$(after_restore --apply 2>&1)" || true
   once billing-worker resellermail-billing-worker compare-payments --apply || {
     tail -5 <<<"$said" >&2
     fail "The payments could not be compared. Everything stays locked. Start this again when the cause is gone."
   }
 fi
-worker after-restore --apply "${options[@]}" || fail "
+after_restore --apply || fail "
 Everything stays locked. Start this again when the cause is gone; what is done stays done."
 
 trap - EXIT

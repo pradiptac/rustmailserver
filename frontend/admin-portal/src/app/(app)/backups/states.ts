@@ -28,6 +28,8 @@ const ERRORS: Record<string, string> = {
   damaged: "The restored copy is damaged. The backup may be useless.",
   no_files: "There was nothing to copy. Check which folders the container sees.",
   encryption: "The files could not be packed and encrypted.",
+  old_list:
+    "The files were copied, but the list of erased customers is older than a day. After a restore, nobody would know who was erased since. The log of the container backup-files-reports says why.",
 };
 export const errorSentence = (error: string | null | undefined) =>
   error ? (ERRORS[error] ?? `${words(error)}. The log of its backup container says more.`) : "The log of its backup container says why.";

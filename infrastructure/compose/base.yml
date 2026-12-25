@@ -808,7 +808,7 @@ services:
       KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-16}
       PLATFORM_FILES: >-
         platform/.env platform/.env.move platform/.mail-nodes platform/.certificates
-        webmail stalwart stalwart2
+        webmail stalwart stalwart2 gone
     configs: [{ source: storage-files, target: /etc/storage-key.curl, mode: 0400 }]
     volumes:
       # The folder, not the files: a script that replaces one would leave the old here.
@@ -816,20 +816,23 @@ services:
       - webmail-data:/files/webmail:ro
       - stalwart-etc:/files/stalwart:ro
       - stalwart2-etc:/files/stalwart2:ro
+      # Which customers must not come back with a restore. Kept by the container below.
+      - backup-gone:/files/gone:ro
       - backup-unsent:/unsent
       - backup-files-state:/var/lib/backup-files
       - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
     networks: [backup-storage]
 
-  # Tells the platform what backup-files did. That one can read every password of this
-  # platform, so it gets no way to the database.
+  # Tells the platform what backup-files did, and asks it for the list of customers who were
+  # closed or erased. That one can read every password of this platform, so it gets no way to
+  # the database.
   backup-files-reports:
     <<: *backup
     entrypoint: ["reports.sh"]
     environment: { REPORTS_OF: files }
     healthcheck: { disable: true }
     configs: [{ source: reporter-files, target: /etc/pgbackrest/report.pgpass, uid: "999", gid: "999", mode: 0400 }]
-    volumes: ["backup-unsent:/unsent"]
+    volumes: ["backup-unsent:/unsent", "backup-gone:/gone"]
     networks: [backup-reports]
 
 
@@ -917,3 +920,5 @@ volumes:
   # Reports of `backup-files`, which reaches no database.
   backup-unsent:
   backup-files-state:
+  # IDs and times of customers who were closed or erased, see infrastructure/backup/scripts/gone.sh.
+  backup-gone:

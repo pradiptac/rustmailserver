@@ -35,6 +35,10 @@ now() {
   ((status[0] <= 1 && ${status[1]:-0} == 0)) || { problem=encryption; return 1; }
   s3 PUT "$prefix/$(date -u +%FT%H%M%SZ).tar.age" -T "$file" -H "x-amz-content-sha256: $(sha256sum "$file" | cut -d' ' -f1)" >&2 ||
     { problem=storage; return 1; }
+  # The copy is good, but who was erased since would come back with a restore. Not the first
+  # time: then the list is about to be made.
+  [[ ! -d /files/gone || ! -e "$state/done" || -n "$(find /files/gone/customers -mmin -1440 2>/dev/null)" ]] ||
+    problem=old_list
   stored="$(stat -c %s "$file")"
   rm -f "$file"
   date +%s > "$state/done"
@@ -48,7 +52,7 @@ run() {
   local started stored=0; started="$(date +%s)" problem=""
   now || true
   job_report files files "$started" "$problem" "\"stored_bytes\":$stored"
-  [[ -z "$problem" ]]
+  [[ -z "$problem" || "$problem" == old_list ]]
 }
 case "${1:-}" in
   now) run ;;

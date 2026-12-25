@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
 command="${1:-}" version="${2:-}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,17p' "$0" >&2; exit 2; }
-postgres='resellermail/postgres:18-pgbackrest-2.60.2-2'
+postgres='resellermail/postgres:18-pgbackrest-2.60.2-3'
 grep -qF "$postgres" scripts/build-images.sh || fail "release.sh names another image of PostgreSQL than build-images.sh"
 
 # The images that Compose uses: variable and name, from the files themselves.
