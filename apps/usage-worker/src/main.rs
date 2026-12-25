@@ -16,7 +16,7 @@ const USAGE_EVERY: Duration = Duration::from_secs(3600);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    resellermail_runtime::run_worker("usage-worker", |settings, pool| {
+    resellermail_runtime::run_worker("usage-worker", &[], |settings, pool| {
         let portals = settings.portals()?;
         let settings = settings
             .webmail

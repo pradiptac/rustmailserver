@@ -24,6 +24,7 @@ scripts/doctor.sh            # is this server ready; --outside HOST from another
 scripts/test-doctor.sh       # each check of it, right and broken
 scripts/test-move-engine.sh  # copying of a domain, on two throwaway mail servers
 scripts/test-moves.sh        # whole moves on two throwaway mail servers, worker killed
+python3 scripts/test-keys.py # replaces every key and password, on a small platform of its own
 scripts/test-environment.sh  # isolation, readiness, key scope, logs
 scripts/dev-up.sh --monitoring --backup # with alarms, charts and backups
 scripts/test-alerts.sh       # every alarm rule, without starting anything

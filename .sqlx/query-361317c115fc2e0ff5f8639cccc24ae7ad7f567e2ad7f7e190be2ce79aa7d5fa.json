@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE identity.mfa_settings SET\n                             secret = CASE WHEN secret = $2 THEN $3 ELSE secret END,\n                             pending_secret = CASE WHEN pending_secret = $2 THEN $3\n                                                   ELSE pending_secret END\n                         WHERE user_id = $1 AND (secret = $2 OR pending_secret = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "361317c115fc2e0ff5f8639cccc24ae7ad7f567e2ad7f7e190be2ce79aa7d5fa"
+}

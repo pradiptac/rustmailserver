@@ -40,13 +40,16 @@ add() { # name command...
   grep -q "^$1=" .env || { echo "==> New secret $1"; echo "$1=$("${@:2}")" >> .env; }
 }
 signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
-encryption_key() { echo "dev1:$(openssl rand -base64 32)"; }
+encryption_key() { echo "$1:$(openssl rand -base64 32)"; }
 for name in POSTGRES_PASSWORD PLATFORM_OWNER_PASSWORD PLATFORM_APP_PASSWORD \
   STALWART_DB_PASSWORD MAIL_POSTGRES_PASSWORD REDIS_PASSWORD; do
   add "$name" secret
 done
 add AUTH_SIGNING_KEY signing_key
-add AUTH_ENCRYPTION_KEYS encryption_key
+# Two different ones: the workers have that of emails, and only the API that of two-step
+# sign-in. Emails that wait from before version 0.10 get the new one from the API.
+add AUTH_ENCRYPTION_KEYS encryption_key dev1
+add EMAILS_ENCRYPTION_KEYS encryption_key emails1
 add WEBMAIL_SESSION_SECRET secret
 add MAIL_REPORTS_TO echo reports@platform.test
 # Somebody outside: here Mailpit.

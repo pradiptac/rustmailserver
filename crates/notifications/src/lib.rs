@@ -85,7 +85,8 @@ pub async fn enqueue(
 }
 
 /// Takes the next due job and hides it for two minutes. If the worker dies,
-/// the job becomes due again.
+/// the job becomes due again. A job that is sealed with a key we do not have waits, until we
+/// get that key or [`reseal`] has replaced it.
 pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueError> {
     let mut tx = db.begin_system().await?;
     let row = sqlx::query!(
@@ -95,9 +96,12 @@ pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueErr
             next_attempt_at = now() + interval '2 minutes'
         WHERE id = (SELECT id FROM identity.outgoing_emails
                     WHERE status = 'queued' AND next_attempt_at <= now()
+                      AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark
+                                  WHERE substring(payload FROM 1 FOR length(mark)) = mark)
                     ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING id, attempts, payload AS "payload!"
-        "#
+        "#,
+        &sealer.marks()
     )
     .fetch_optional(tx.conn())
     .await?;
@@ -110,6 +114,59 @@ pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueErr
             .map_err(QueueError::from)
             .and_then(|payload| Ok(serde_json::from_slice(&payload)?)),
     }))
+}
+
+/// What became of sealed values that did not have the newest key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resealed {
+    /// Have the newest key now.
+    pub renewed: u64,
+    /// Can be opened by none of the keys.
+    pub unreadable: u64,
+}
+
+/// Seals waiting jobs with the newest key. `former` are keys that sealed emails before
+/// `sealer` had its own. Can run at any time and side by side with [`claim`].
+pub async fn reseal(db: &Db, sealer: &Sealer, former: &Sealer) -> Result<Resealed, QueueError> {
+    let newest = sealer.marks().into_iter().next().unwrap_or_default();
+    let mut result = Resealed::default();
+    let mut after = Uuid::nil();
+    loop {
+        let mut tx = db.begin_system().await?;
+        let rows = sqlx::query!(
+            r#"SELECT id, payload AS "payload!" FROM identity.outgoing_emails
+               WHERE status = 'queued' AND id > $1
+                 AND substring(payload FROM 1 FOR length($2::bytea)) <> $2
+               ORDER BY id LIMIT 100"#,
+            after,
+            newest
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let Some(last) = rows.last() else {
+            return Ok(result);
+        };
+        after = last.id;
+        for row in rows {
+            let context = context(row.id);
+            let opened = sealer.open(&context, &row.payload);
+            let Ok(payload) = opened.or_else(|_| former.open(&context, &row.payload)) else {
+                result.unreadable += 1;
+                continue;
+            };
+            // Unless it was sent meanwhile.
+            let updated = sqlx::query!(
+                "UPDATE identity.outgoing_emails SET payload = $3 WHERE id = $1 AND payload = $2",
+                row.id,
+                row.payload,
+                sealer.seal(&context, &payload)?
+            )
+            .execute(tx.conn())
+            .await?;
+            result.renewed += updated.rows_affected();
+        }
+        tx.commit().await?;
+    }
 }
 
 /// Marks a job as done and erases its content.

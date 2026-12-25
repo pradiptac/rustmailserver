@@ -14,6 +14,7 @@ mod database;
 mod documents;
 mod domains;
 mod internet;
+mod keys;
 mod lost_mail;
 mod mail_names;
 mod mail_nodes;

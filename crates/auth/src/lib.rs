@@ -3,6 +3,7 @@
 //! Knows nothing about HTTP. Every operation that changes something writes its
 //! audit entry in the same transaction.
 
+mod account_emails;
 mod address;
 mod delay;
 mod emails;
@@ -12,22 +13,25 @@ mod links;
 mod login;
 mod mfa;
 mod password;
+mod renewal;
 mod sessions;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_audit::{Action, Event};
-use resellermail_config::{AuthSettings, Portals};
+use resellermail_config::{AuthSettings, EmailSettings, Portals};
 use resellermail_core::{Client, UserId};
 use resellermail_crypto::{CryptoError, Sealer};
-use resellermail_notifications::{Envelope, Job, QueueError};
+use resellermail_notifications::QueueError;
 use resellermail_rbac::{Db, RbacError, Role, Tenant};
 use secrecy::ExposeSecret;
 use sqlx::PgConnection;
 
+pub use account_emails::AccountEmails;
 pub use emails::Notice;
 pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
+pub use renewal::Renewed;
 pub use sessions::{LoginRecord, NEEDS_SESSION, SessionInfo, end_all as end_all_sessions};
 
 /// Lifetime of an access token.
@@ -80,10 +84,11 @@ pub enum AuthError {
 
 pub struct Auth {
     db: Db,
+    /// Only for the secrets of two-step sign-in.
     sealer: Sealer,
     jwt: jwt::Jwt,
     hasher: password::Hasher,
-    portals: Portals,
+    emails: AccountEmails,
 }
 
 /// What the operations need to know about a user.
@@ -95,16 +100,21 @@ struct UserRow {
 }
 
 impl Auth {
-    pub fn new(db: Db, settings: &AuthSettings, portals: Portals) -> Result<Self, AuthError> {
+    pub fn new(
+        db: Db,
+        settings: &AuthSettings,
+        emails: &EmailSettings,
+        portals: Portals,
+    ) -> Result<Self, AuthError> {
         let signing_key = STANDARD
             .decode(settings.signing_key.expose_secret().trim())
             .map_err(|_| AuthError::Settings("auth.signing_key is not base64"))?;
         Ok(Self {
+            emails: AccountEmails::new(db.clone(), emails, portals)?,
             db,
             sealer: Sealer::new(&settings.encryption_keys)?,
             jwt: jwt::Jwt::new(&signing_key, &settings.previous_public_keys)?,
             hasher: password::Hasher::new()?,
-            portals,
         })
     }
 
@@ -112,12 +122,17 @@ impl Auth {
         &self.db
     }
 
-    pub fn sealer(&self) -> &Sealer {
-        &self.sealer
+    pub const fn emails(&self) -> &AccountEmails {
+        &self.emails
+    }
+
+    /// For emails to users that are queued.
+    pub const fn email_sealer(&self) -> &Sealer {
+        self.emails.sealer()
     }
 
     pub const fn portals(&self) -> &Portals {
-        &self.portals
+        self.emails.portals()
     }
 
     /// Checks a new password by the rules for users. `context` holds words that
@@ -146,11 +161,7 @@ impl Auth {
         email: &str,
         notice: Notice<'_>,
     ) -> Result<(), AuthError> {
-        let envelope = Envelope::of(conn, &self.portals, user).await?;
-        let message = notice.message(email, &envelope);
-        resellermail_notifications::enqueue(conn, &self.sealer, Some(user), &Job::Message(message))
-            .await?;
-        Ok(())
+        self.emails.notify(conn, user, email, notice).await
     }
 }
 

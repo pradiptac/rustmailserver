@@ -15,6 +15,7 @@ use resellermail_rbac::Db;
 use resellermail_recovery::AfterRestore;
 use resellermail_runtime::Parts;
 
+const SECRETS: [&str; 2] = ["mail_nodes.api_key", "mail_names.cloudflare_token"];
 const IDLE: Duration = Duration::from_secs(2);
 
 #[tokio::main]
@@ -22,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     let mut arguments = std::env::args().skip(1);
     if let Some(name) = arguments.next() {
         let command = Command::parse(&name)?;
-        return resellermail_runtime::run_command(async move |settings, pool| {
+        return resellermail_runtime::run_command(&SECRETS, async move |settings, pool| {
             let mut engines: BTreeMap<String, Arc<dyn MailEngine>> = BTreeMap::new();
             for (name, mail) in settings.mail_nodes()? {
                 let ca = resellermail_runtime::mail_ca(mail)?;
@@ -35,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
         })
         .await;
     }
-    resellermail_runtime::run_worker("provisioning-worker", |settings, pool| {
+    resellermail_runtime::run_worker("provisioning-worker", &SECRETS, |settings, pool| {
         let db = Db::new(pool);
         let resolver = Resolver::new(&DnsSettings {
             endpoints: settings.dns.resolver_urls()?,

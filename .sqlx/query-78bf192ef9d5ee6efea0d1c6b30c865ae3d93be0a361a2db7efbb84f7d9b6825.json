@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT user_id, secret, pending_secret FROM identity.mfa_settings\n                 WHERE user_id > $1\n                   AND (coalesce(substring(secret FROM 1 FOR length($2::bytea)), $2) <> $2\n                     OR coalesce(substring(pending_secret FROM 1 FOR length($2)), $2) <> $2)\n                 ORDER BY user_id LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "secret",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "secret"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_secret",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "identity.mfa_settings",
+            "name": "pending_secret"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "78bf192ef9d5ee6efea0d1c6b30c865ae3d93be0a361a2db7efbb84f7d9b6825"
+}

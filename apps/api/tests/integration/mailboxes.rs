@@ -2019,7 +2019,7 @@ async fn strangers_reach_somebody_in_every_domain() {
         let post = if how == "one" {
             id_of(create(&w, &token, postmaster).await.expect(202).data())
         } else {
-            let made = call(&w, &token, "POST", "/mailboxes/imports", csv.clone()).await;
+            let made = call(&w, &token, "POST", "/mailboxes/import", csv.clone()).await;
             id_of(&made.expect(202).data()["mailboxes"][0])
         };
         assert_eq!(contacts(&w).await, [None, to("it@example.org")]);

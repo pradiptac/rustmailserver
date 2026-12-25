@@ -72,6 +72,7 @@ scripts/test-live.sh           # against the running mail server
 python3 scripts/test-mailboxes.py  # mailboxes through the API, with real mail; kills the worker
 python3 scripts/test-billing.py    # unpaid, blocked and paid again, with real mail; kills the worker
 scripts/test-environment.sh    # restarts services briefly
+python3 scripts/test-keys.py   # replaces keys and passwords, on a platform of its own
 python3 scripts/test-upgrade.py before|after  # that an upgrade keeps people, mail and books
 scripts/test-moves.sh          # moves between two throwaway mail servers; kills the move worker
 python3 scripts/test-nodes.py  # two mail servers write to each other; after scripts/dev-up.sh --nodes 2

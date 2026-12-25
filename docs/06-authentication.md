@@ -31,12 +31,18 @@
 
 ## Keys
 
-| Setting | Content | Rotation |
+| Setting | Content | Who has it |
 |---|---|---|
-| `RM__AUTH__SIGNING_KEY` | Ed25519 private key, PKCS#8 in base64 | Set the new key and put the old *public* key into `RM__AUTH__PREVIOUS_PUBLIC_KEYS` for 10 minutes |
-| `RM__AUTH__ENCRYPTION_KEYS` | `id:base64`, comma-separated. The first encrypts, all decrypt. | Add the new key *behind* the old one everywhere, restart, then move it to the front. Keep the old one while data uses it |
+| `RM__AUTH__SIGNING_KEY` | Signs access tokens. Ed25519 private key, PKCS#8 in base64 | API |
+| `RM__AUTH__PREVIOUS_PUBLIC_KEYS` | Public halves of former signing keys whose tokens still count. No secret | API |
+| `RM__AUTH__ENCRYPTION_KEYS` | For the secrets of two-step sign-in. `id:base64`, comma-separated. The first encrypts, all decrypt | API |
+| `RM__EMAILS__ENCRYPTION_KEYS` | For emails to users that wait to be sent; they hold links that sign a person in. The same form | API, and the notification, billing, monitoring and move workers |
 
-Losing the encryption key means that everyone with MFA has to set it up again. Back it up apart from the database. The billing worker has it as well, because it seals the emails it queues; so it could also read MFA secrets. A key of its own for emails is planned for Phase 10.
+- **Until version 0.9 there was one key for both,** and every worker that sends emails could read the secrets of two-step sign-in. Now the two settings must have no key and no name of a key in common, and a worker refuses to start with the settings of `auth`.
+- **Upgrade from 0.9:** set `RM__EMAILS__ENCRYPTION_KEYS` to a new key (`scripts/dev-up.sh` does it). Leave `RM__AUTH__ENCRYPTION_KEYS` as it is. An email that waits with the old key is left alone by the notification worker. The API has both keys, gives it the new one within a minute, and it is sent.
+- **The newest key for everything:** once a minute the API encrypts again what still has an older key. `resellermail-api renew-encryption` does it at once and says whether an older key is still needed. How to replace each key: [10](10-docker-deployment.md#replacing-secrets).
+
+Losing the key of two-step sign-in means that everyone who uses it has to set it up again. Back it up apart from the database.
 
 ## Administrators
 
