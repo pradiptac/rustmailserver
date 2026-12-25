@@ -335,6 +335,11 @@ async fn series(
 ) -> Result<Vec<TenantUsage>, sqlx::Error> {
     let scope = tx.scope().filter();
     let ids: Vec<Uuid> = tenants.iter().filter_map(|tenant| tenant.id).collect();
+    // Without this PostgreSQL keeps one plan after five runs, and reads the days of everybody
+    // for the usage of one customer. For most other queries planning anew costs more.
+    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+        .execute(tx.conn())
+        .await?;
     let rows = sqlx::query_as!(
         PointRow,
         r#"WITH customers AS MATERIALIZED (

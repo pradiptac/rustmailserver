@@ -501,27 +501,58 @@ async fn a_file_has_the_same_rights_and_no_formulas() {
 /// A version of this query was cut off by the 5 s limit of the database with 5,000 customers.
 #[tokio::test]
 #[ignore = "needs services"]
-async fn a_file_with_thousands_of_customers_is_ready_within_the_limit() {
+async fn usage_stays_fast_with_thousands_of_customers() {
     let w = World::new().await;
     let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
     let admin = w.sign_in(&admin).await;
     let reseller = w.reseller(None).await;
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO customer.customers (id, reseller_id, name)
              SELECT gen_random_uuid(), '{reseller}', 'Many ' || n FROM generate_series(1, 5000) n;
          INSERT INTO tenant.usage_daily
              SELECT id, billing.today() - n, 1, 2, 3, 4, 5
              FROM customer.customers, generate_series(1, 14) n WHERE reseller_id = '{reseller}';
          ANALYZE customer.customers, tenant.usage_daily"
-    ))
+    )))
     .execute(&w.root)
     .await
     .unwrap();
     let (from, to) = (today(&w).await - Duration::days(14), today(&w).await);
     let path = format!("usage/export?by=day&of=customers&from={from}&to={to}");
+    let begin = std::time::Instant::now();
     let reply = read(&w, &admin, &path).await.expect(200);
+    let taken = begin.elapsed();
+    assert!(taken < std::time::Duration::from_secs(5), "{taken:?}");
     let lines = reply.bytes.iter().filter(|b| **b == b'\n').count();
     assert!(lines > 70_000, "{lines}");
+
+    // After five runs PostgreSQL keeps one plan for all values if it looks cheap enough. The
+    // one for everybody read the days of all customers for the usage of one.
+    let customer: Uuid = sqlx::query_scalar("SELECT max(id::text)::uuid FROM customer.customers")
+        .fetch_one(&w.root)
+        .await
+        .unwrap();
+    for _ in 0..12 {
+        let path = format!("customers/{customer}/usage");
+        read(&w, &admin, &path).await.expect(200);
+    }
+    let mut connections = Vec::new();
+    for _ in 0..w.app.options().get_max_connections() {
+        connections.push(w.app.acquire().await.unwrap());
+    }
+    let (mut own, mut shared) = (0, 0);
+    for connection in &mut connections {
+        let found: (i64, i64) = sqlx::query_as(
+            "SELECT coalesce(sum(custom_plans), 0)::bigint, coalesce(sum(generic_plans), 0)::bigint
+             FROM pg_prepared_statements
+             WHERE statement LIKE '%FROM days%' AND statement NOT LIKE '%pg_prepared%'",
+        )
+        .fetch_one(&mut **connection)
+        .await
+        .unwrap();
+        (own, shared) = (own + found.0, shared + found.1);
+    }
+    assert_eq!((own, shared), (13, 0));
 }
 
 #[tokio::test]
