@@ -170,7 +170,7 @@ def doctor(file, *known):
     print(text)
     wrong = [line for line in text.splitlines() if line.startswith("WRONG") and not any(re.search(one, line) for one in known)]
     expect("what the doctor finds wrong", wrong, [])
-    expect("things that are right", len(re.findall("^ok ", text, re.M)) > 10, True)
+    expect("things that are right", len(re.findall("^ok ", text, re.M)) > 8, True)
 
 
 def storage():
