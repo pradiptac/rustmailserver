@@ -22,6 +22,8 @@ store() { # file [names...]
   names="$(printf '%s\n' "${lines%$'\n'}" "$@" | cut -d= -f1 | sed '/^$/d' | paste -sd'|')"
   [[ -n "$names" ]] || return 1
   [[ ! -e "$file" ]] || stay="$(grep -vcE "^($names)=" "$file")" || [[ "$stay" == 0 ]] || not_written "$file"
+  rm -f "$file.new"
+  (umask 077; : > "$file.new") 2>/dev/null || not_written "$file"
   (
     ((stay == 0)) || grep -vE "^($names)=" "$file" || exit 1
     [[ -z "$lines" ]] || printf '%s\n' "$lines"

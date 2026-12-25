@@ -749,7 +749,9 @@ finish_upgrade() {
     # Going back removes the containers, and what they said.
     compose logs --no-color --tail 500 > releases/failed.log 2>&1 || true
     step "Version $version does not work. Back to $from"
-    scripts/deploy.sh go-back "$from" || fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
+    # After a cut a program can be slow to become well once, and that is no reason to frighten.
+    scripts/deploy.sh go-back "$from" || { step "Once more"; scripts/deploy.sh go-back "$from"; } ||
+      fail "ALSO $from DOES NOT WORK NOW. See: docker compose ps -a. Then start again: scripts/deploy.sh rollback"
     rm -f .upgrade
     fail "Version $from works again. The database has what version $version added; $from does not mind.
 What the programs said is in releases/failed.log. Then try again."

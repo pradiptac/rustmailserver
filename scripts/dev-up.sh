@@ -36,8 +36,9 @@ chmod 600 .env
 [[ -z "$(tail -c 1 .env)" ]] || echo >> .env
 # Their names until 0.9.
 sed -i 's/^DEV_SUBNET=/DOCKER_SUBNET=/; s/^DEV_IMAGE_TAG=/IMAGE_TAG=/' .env
+change() { echo "$1=$2" | store .env; } # name value
 add() { # name command...
-  grep -q "^$1=" .env || { echo "==> New secret $1"; echo "$1=$("${@:2}")" >> .env; }
+  grep -q "^$1=" .env || { echo "==> New secret $1"; change "$1" "$("${@:2}")"; }
 }
 signing_key() { openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A; }
 encryption_key() { echo "$1:$(openssl rand -base64 32)"; }
@@ -64,10 +65,6 @@ add_profile() {
   local known; known="$(sed -n 's/^COMPOSE_PROFILES=//p' .env)"
   [[ ",$known," != *",$1,"* ]] || return 0
   change COMPOSE_PROFILES "${known:+$known,}$1"
-}
-change() { # name value
-  sed -i "/^$1=/d" .env
-  echo "$1=$2" >> .env
 }
 
 nodes=(node01)
@@ -257,8 +254,7 @@ if ((${#incomplete[@]})); then
   for node in "${incomplete[@]}"; do
     name=STALWART_SETUP
     [[ "$node" == node01 ]] || name="STALWART_${node^^}_SETUP"
-    sed -i "/^$name=/d" .env
-    echo "$name=$mail_setup" >> .env
+    change "$name" "$mail_setup"
   done
   trap - EXIT
   end_recovery

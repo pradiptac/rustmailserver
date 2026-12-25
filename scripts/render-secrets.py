@@ -98,12 +98,16 @@ def write(folder, name, content, owner):
         return False
     new = folder / f".{name}.new"
     new.unlink(missing_ok=True)
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-        file.write(content)
-    if owner is not None:
-        os.chown(new, owner, owner)
-    new.chmod(mode)
-    new.replace(path)
+    try:
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            file.write(content)
+        if owner is not None:
+            os.chown(new, owner, owner)
+        new.chmod(mode)
+        new.replace(path)
+    except OSError as error:
+        new.unlink(missing_ok=True)
+        sys.exit(f"{path} cannot be written, so it stays as it was: {error.strerror}. Is the disk full? df -h")
     return True
 
 

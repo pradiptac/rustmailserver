@@ -87,3 +87,13 @@ rm "$W/disk/filler"
 (cd "$W/disk" && bash -c '. scripts/lib.sh; printf "SECRET_1=new\nMORE=1\n" | store .env')
 [[ "$(sed -n 's/^SECRET_1=//p' "$W/disk/.env") $(sed -n 's/^MORE=//p' "$W/disk/.env") $(grep -c '' "$W/disk/.env")" == "new 1 64" ]] || fail "store does not store"
 echo "ok    new keys on a full disk: the old ones stay"
+[[ "$(stat -c %a "$W/disk/.env")" == 600 ]] || fail "store opens .env for others"
+
+# Leftovers have secrets in them too.
+begin
+mkdir "$W/disk/.secrets"
+fill 0
+(cd "$W/disk" && scripts/render-secrets.py) > "$W/said" 2>&1 && fail "secrets are written without room" || true
+[[ -z "$(find "$W/disk/.secrets" -name '.*.new')" ]] || fail "half a secret is left behind"
+grep "disk full" "$W/said" >/dev/null || { cat "$W/said"; fail "render-secrets.py does not say why"; }
+echo "ok    secrets on a full disk: nothing half is left"
