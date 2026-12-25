@@ -110,8 +110,9 @@ What users notice when a single part fails, measured, and what to do: [15](15-mo
 **The server itself:**
 1. Close it at the firewall of the provider, but do not switch it off: the memory shows what happened.
 2. Take a new machine. **Never clean the old one.** Restore to a moment before the attack.
-3. Replace **all** secrets, also those at Cloudflare, Razorpay, the storage and the registry.
-4. Call the lawyer the same day. Data protection laws have short terms for telling authorities and customers.
+3. Read what `after-restore` says about erased customers. Whoever asked to be erased must not come back, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased).
+4. Replace **all** secrets, also those at Cloudflare, Razorpay, the storage and the registry.
+5. Call the lawyer the same day. Data protection laws have short terms for telling authorities and customers.
 
 ### Money
 

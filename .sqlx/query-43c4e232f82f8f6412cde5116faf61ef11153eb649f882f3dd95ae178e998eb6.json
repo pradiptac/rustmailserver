@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE customer.customers SET status = 'closed',\n             status_rank = greatest(coalesce(status_rank, $3), $3),\n             erase_requested_at = coalesce(erase_requested_at, $2), updated_at = now()\n         WHERE id = $1 AND erased_at IS NULL AND created_at <= $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43c4e232f82f8f6412cde5116faf61ef11153eb649f882f3dd95ae178e998eb6"
+}

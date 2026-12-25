@@ -297,6 +297,13 @@ Many companies block port 25 for new customers. Ask before you rent.
 - **Backup storage** at another company, see [15](15-monitoring-and-recovery.md).
 - **A token for the registry** that can only read packages (`read:packages`).
 - Docker Engine 28 or newer with Compose 2.30 or newer, from Docker's own packages, and `apt-get install curl openssl python3 nftables`. `git` is not needed.
+- **`live-restore` for Docker.** Without it, a crash of Docker leaves every container off until a person starts them. Put this into `/etc/docker/daemon.json`, then `systemctl reload docker`:
+
+  ```json
+  { "live-restore": true }
+  ```
+
+  Then the containers also go on while Docker itself is updated. After an update of Docker to another major version, start the server again at a quiet hour.
 
 ### Install
 
@@ -503,7 +510,7 @@ Another way needs no break: add the new machine as a second mail server ([above]
 | `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new path in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old path when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |
 | Private half of `BACKUP_AGE_RECIPIENT` | Two people, on no server | `age-keygen` on another computer, the new public half into the settings. Keep the old one for 16 days | Nothing | No |
 
-`backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users.
+`backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users. `backup-files-reports` has one, with a role that can call two functions: one to say what `backup-files` did, and one that gives it the IDs of closed and erased customers. It keeps them in the volume `backup-gone`, which `backup-files` can only read.
 
 ### Encryption keys
 

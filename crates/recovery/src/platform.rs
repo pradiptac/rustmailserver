@@ -152,6 +152,11 @@ async fn people(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryEr
         "After {since}: passwords of the portals, two-step sign-in and rights that were changed are \
          as before, and users who were blocked can sign in again. Who was that?"
     ));
+    step.check(format!(
+        "After {since}: resellers who were closed or suspended, brands, and names, contact and \
+         billing data that were changed are as before. Which ones? A name or address that somebody \
+         had removed is there again."
+    ));
     let invitations = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM identity.user_tokens
            WHERE used_at IS NULL AND purpose = 'invitation' AND expires_at > now()"#

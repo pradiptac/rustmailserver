@@ -33,6 +33,7 @@ Ready for a real server.
 - The first setup of two-step sign-in needs a code from an email.
 - A customer gets an email when the reseller changes a password.
 - Sign-ins and sent emails are deleted after one year, the audit log after three. A closed customer can be erased; invoices stay.
+- After a restore, customers who were erased since the backup are erased again, and those who were closed are named.
 - An export of all data about a customer, by command.
 - A page with all licences and the source of the mail server and the webmail.
 - Repaired: a webmail session that was open could go on reading for up to an hour after its domain was switched off.
@@ -43,6 +44,7 @@ Ready for a real server.
 - Repaired: with that many customers, the messages of each day were missing in the usage history.
 - Without Redis the portals work on, with half of each limit.
 - Emails of the platform are tried for a day if the provider is away. A link that has ended is not sent any more.
+- A full disk during `deploy.sh` leaves the settings as they were. If Docker itself crashes, everything runs on.
 - A new alarm if the email provider refuses everything, and one that also sees a database that hangs.
 - A command for upgrades of PostgreSQL that proves that nothing got lost: `scripts/accept-database.sh`.
 - What people notice when each part fails, and what to do, is in [15](docs/15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).

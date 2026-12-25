@@ -193,6 +193,8 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `0036_large_platforms.sql`: two indexes, and `mail_node_usage` and `customer.erase_step()` read each table once instead of once for each server or domain. The results are the same. With 100,000 mailboxes the migration takes less than a second.
 
+`0038_gone_customers.sql`: `infrastructure.gone_customers()` gives the IDs and times of closed and erased customers to the container `backup-files-reports`, which keeps them outside of the database, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased). `customer.erase_step()` also erases what a restore noted about mailboxes and forwarding addresses.
+
 **Tables with policies and times:** a condition such as `hour >= (d.day::timestamp AT TIME ZONE 'Asia/Kolkata')` never uses an index there, because PostgreSQL checks the policy first. Work out the times in a query before, and hand them over as parameters.
 
 ## Row-level security

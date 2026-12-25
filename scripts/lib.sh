@@ -55,7 +55,7 @@ production() { [[ "$(setting COMPOSE_FILE)" == *prod.yml* ]]; }
 # After a change of .env: containers read their secrets from files there.
 render_secrets() { ! production || scripts/render-secrets.py >/dev/null; }
 # A container keeps the files with which it was started. Starts those again that use one
-# that has changed: a secret, or a file of a new version.
+# that has changed: a secret, or a file of a new version. Then it sets `restarted`.
 restart_outdated() {
   local id service started sources outdated=() mail=() others=()
   for id in $(compose ps -q); do
@@ -66,6 +66,8 @@ restart_outdated() {
     [[ -z "$(find "${sources[@]}" -type f -newermt "$started" -print -quit)" ]] || outdated+=("$service")
   done
   ((${#outdated[@]})) || return 0
+  # shellcheck disable=SC2034 # for the caller
+  restarted=yes
   # The mail servers first, while the monitoring worker runs: what a mail server has not told
   # it yet, about sent mail and sign-ins, is gone when it stops.
   for service in "${outdated[@]}"; do

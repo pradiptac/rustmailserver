@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE identity.outgoing_emails e SET\n                attempts = attempts + 1,\n                next_attempt_at = now() + interval '2 minutes'\n            WHERE id = (SELECT id FROM identity.outgoing_emails\n                        WHERE status = 'queued' AND next_attempt_at <= now()\n                          AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark\n                                      WHERE substring(payload FROM 1 FOR length(mark)) = mark)\n                        ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n            RETURNING id, attempts, payload AS \"payload!\",\n                coalesce(valid_until <= now(), false) AS \"outdated!\",\n                (link_hash IS NOT NULL AND NOT EXISTS (\n                    SELECT 1 FROM identity.user_tokens t\n                    WHERE t.token_hash = e.link_hash AND t.used_at IS NULL)) AS \"replaced!\"\n            ",
+  "query": "\n            UPDATE identity.outgoing_emails e SET\n                attempts = attempts + 1,\n                next_attempt_at = now() + interval '2 minutes'\n            WHERE id = (SELECT id FROM identity.outgoing_emails\n                        WHERE status = 'queued' AND next_attempt_at <= now()\n                          AND (valid_until IS NULL OR valid_until > now()\n                               OR (SELECT infrastructure.time_is_sure()))\n                          AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark\n                                      WHERE substring(payload FROM 1 FOR length(mark)) = mark)\n                        ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)\n            RETURNING id, attempts, payload AS \"payload!\",\n                coalesce(valid_until <= now(), false) AS \"outdated!\",\n                (link_hash IS NOT NULL AND NOT EXISTS (\n                    SELECT 1 FROM identity.user_tokens t\n                    WHERE t.token_hash = e.link_hash AND t.used_at IS NULL)) AS \"replaced!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       null
     ]
   },
-  "hash": "683d11975ed0ac3a890dd030272e99f42eb65038381d4075c3b5b2a259f7a10c"
+  "hash": "72311b158e5efae0d3b1a8dd68e08919edb2ea3c6239ae6812e3bc02f1129f79"
 }

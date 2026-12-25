@@ -171,7 +171,7 @@ JSON
 }
 # HOME is a folder of its own, because sign-ins to registries are kept there.
 start_docker() {
-  setsid nsenter -t "$(cat "$folder/server.pid")" -m -n "${clean[@]}" HOME=/root dockerd --cgroup-parent "$name" >"$folder/log/docker" 2>&1 &
+  setsid nsenter -t "$(cat "$folder/server.pid")" -m -n "${clean[@]}" HOME=/root dockerd --live-restore --cgroup-parent "$name" >"$folder/log/docker" 2>&1 &
   echo $! > "$folder/docker.pid"
   for _ in $(seq 60); do
     # The one of this machine would answer if its socket were still in sight.
@@ -197,7 +197,7 @@ images_and_releases() {
     all+=("$name/${variable,,}:test")
   done < <(grep -hoE '\$\{IMAGE_[A-Z_]+:-[^$]*\}' infrastructure/compose/{base,prod}.yml | grep -v IMAGE_TAG | sort -u | sed -E 's/^\$\{([A-Z_]+):-(.*)\}$/\1 \2/')
   for image in platform backup-files admin-portal reseller-portal customer-portal; do all+=("resellermail/$image:$tag"); done
-  all+=(resellermail/postgres:18-pgbackrest-2.60.2-2)
+  all+=(resellermail/postgres:18-pgbackrest-2.60.2-3)
   say "copying the images"
   docker save --platform linux/amd64 "${all[@]}" | server docker load -q >/dev/null
   docker image rm "${all[@]:0:${#others[@]}}" >/dev/null
@@ -328,7 +328,7 @@ all_well() {
 }
 part_scan() {
   # Things that somebody has left open: a program, and a container with a published port.
-  local redis program
+  local redis program before
   redis="$(server sed -n 's/^IMAGE_REDIS=//p' .env)"
   server docker rm -f forgotten >/dev/null 2>&1 || true
   server docker run -d --name forgotten -p 35099:6379 "$redis" >/dev/null
@@ -349,9 +349,17 @@ part_scan() {
   server docker start forgotten >/dev/null
   all_well
   check scan
+  # It breaks down: nobody notices, and nothing has to be started.
+  before="$(started)"
+  kill -9 "$(cat "$folder/docker.pid")"
+  while kill -0 "$(cat "$folder/docker.pid")" 2>/dev/null; do sleep 0.5; done
+  start_docker
+  all_well
+  [[ "$(started)" == "$before" ]] || fail "After a crash of Docker the containers are not the same: $(diff <(echo "$before") <(started))"
+  check scan
   kill "$program"
   server docker rm -f forgotten >/dev/null
-  ok "firewall: from outside SSH, web and mail are open and nothing else, also after Docker starts again"
+  ok "firewall: from outside SSH, web and mail are open and nothing else, also after Docker starts again or breaks down"
 }
 part_secrets() {
   python3 scripts/test-deploy.py secrets "$(cat "$folder/server.pid")"
@@ -369,7 +377,14 @@ part_settings() {
     { diff <(echo "$before") <(echo "$after"); fail "apply started again more or less than the one program"; }
   server sed -i 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=provider-secret/' .env
   deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply"; }
-  ok "apply: a changed secret reaches the program that uses it, and only that one starts again"
+  # A typing error, and then it is put right.
+  server cp -p .env .env.right
+  server sed -i 's/^PLATFORM_APP_PASSWORD=.*/PLATFORM_APP_PASSWORD=typing-error/' .env
+  ! deploy apply >"$folder/log/apply" 2>&1 || fail "apply does not notice a wrong password"
+  server mv .env.right .env
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply does not repair a wrong password"; }
+  all_well
+  ok "apply: a changed secret reaches the program that uses it, only that one starts again, and a wrong one can be put right"
 }
 is_version() { # version when
   local now runs

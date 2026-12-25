@@ -15,12 +15,13 @@ use uuid::Uuid;
 use crate::{
     RecoveryError,
     after::{NoteKind, Run, Server, Step, unhurried},
+    gone::erase_again,
 };
 
 /// What was to be destroyed stays for so long at least, so that a person can look.
-const KEEP_DAYS: i32 = 7;
+pub(crate) const KEEP_DAYS: i32 = 7;
 /// Nobody below an administrator of the platform lifts what is taken over from a server.
-const RANK: i16 = 100;
+pub(crate) const RANK: i16 = 100;
 
 pub(crate) struct Domain {
     pub id: Uuid,
@@ -33,6 +34,8 @@ pub(crate) struct Domain {
     suspended: bool,
     /// Another row has this name for good.
     name_in_use: bool,
+    /// The data of its customer is erased or has to be, so the names here can be gone.
+    erasing: bool,
     /// When it last moved to its server.
     arrived_at: Option<OffsetDateTime>,
 }
@@ -193,8 +196,19 @@ impl Run<'_> {
                 redirected: self.options.redirected.as_ref(),
                 servers: &servers,
             };
+            let gone = self.options.gone.as_ref();
+            let gone = gone.and_then(|gone| gone.erased.get(&domain.customer).copied());
             match self
-                .step(&name, async |step| run.domain(step, &domain).await)
+                .step(&name, async |step| {
+                    // Without `apply`, nothing is left of the step that did it.
+                    if let Some(at) = gone.filter(|_| domain.status != "pending")
+                        && erase_again(step, domain.customer, at).await?
+                        && let Some(domain) = one_domain(step.conn(), domain.id).await?
+                    {
+                        return run.domain(step, &domain).await;
+                    }
+                    run.domain(step, &domain).await
+                })
                 .await
             {
                 Err(RecoveryError::Mail { node, error }) => {
@@ -277,6 +291,17 @@ fn marks(servers: &Servers) -> Vec<Uuid> {
     all.filter_map(|domain| domain.owner_ref).collect()
 }
 
+/// Whether a domain has this name for good.
+async fn name_in_use(step: &mut Step, name: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM mail.domains WHERE name = $1
+               AND status IN ('verified', 'active', 'deleting')) AS "used!""#,
+        name
+    )
+    .fetch_one(step.conn())
+    .await
+}
+
 /// Everything that is not deleted, and `also`.
 async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Domain>, sqlx::Error> {
     sqlx::query_as!(
@@ -287,6 +312,8 @@ async fn domains(conn: &mut sqlx::PgConnection, also: &[Uuid]) -> Result<Vec<Dom
                        AND (o.status IN ('verified', 'active', 'deleting')
                             OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))
                    AS "name_in_use!",
+               EXISTS (SELECT 1 FROM customer.customers c WHERE c.id = d.customer_id
+                       AND c.erase_requested_at IS NOT NULL) AS "erasing!",
                (SELECT max(m.opened_at) FROM infrastructure.mail_moves m
                 WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at
            FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
@@ -427,28 +454,33 @@ impl Work<'_> {
     ) -> Result<(), RecoveryError> {
         for one in found {
             let node = one.node;
+            // Of an erased customer only the server still knows it.
+            let name = &one.domain.name;
             let Some(Server::Older(_)) = self.situation.compare(node) else {
                 step.check(format!(
-                    "{} on {node}: deleted on the platform, but still there.",
-                    domain.name
+                    "{name} on {node}: deleted on the platform, but still there."
                 ));
                 continue;
             };
             self.switch_off(step, domain.id, one).await?;
-            if domain.name_in_use || found.len() > 1 {
+            let name_in_use = if *name == domain.name {
+                domain.name_in_use
+            } else {
+                name_in_use(step, name).await?
+            };
+            if name_in_use || found.len() > 1 {
                 step.note(
                     NoteKind::Decide,
                     format!(
-                        "{} on {node}: this deleted domain came back and is switched off. The name \
-                         is in use again, so the new domain cannot be created there. Look whose \
-                         mail it has, and delete the old one in the administration of the server.",
-                        domain.name
+                        "{name} on {node}: this deleted domain came back and is switched off. The \
+                         name is in use again, so the new domain cannot be created there. Look whose \
+                         mail it has, and delete the old one in the administration of the server."
                     ),
                 );
                 continue;
             }
             sqlx::query!(
-                "UPDATE mail.domains SET status = 'deleting', deleted_at = NULL,
+                "UPDATE mail.domains SET status = 'deleting', deleted_at = NULL, name = $6,
                      verified_at = coalesce(verified_at, created_at),
                      mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),
                      engine_id = $3, engine_enabled = false, moving_since = NULL,
@@ -461,21 +493,31 @@ impl Work<'_> {
                 node,
                 one.domain.id.0,
                 RANK,
-                KEEP_DAYS
+                KEEP_DAYS,
+                name
             )
             .execute(step.conn())
             .await?;
             step.changed(
                 "domain_deleted_again",
                 ("domain", domain.id),
-                &domain.name,
+                name,
                 format!(
-                    "{} on {node}: this deleted domain came back. It is switched off and deleted \
-                     again in {KEEP_DAYS} days.",
-                    domain.name
+                    "{name} on {node}: this deleted domain came back. It is switched off and \
+                     deleted again in {KEEP_DAYS} days."
                 ),
             )
             .await?;
+            if domain.erasing {
+                // The workers need the names to delete it, so they are erased once more after that.
+                sqlx::query!(
+                    "UPDATE customer.customers SET erased_at = NULL, erased_until = NULL
+                     WHERE id = $1",
+                    domain.customer
+                )
+                .execute(step.conn())
+                .await?;
+            }
             for account in self.accounts(domain.id, one).await? {
                 revive(step, domain, node, &account).await?;
             }
@@ -645,6 +687,17 @@ impl Work<'_> {
                 ));
                 let _ = accounts(step, domain, node, Server::Newer, &[]).await?;
                 forwarders(step, domain, node, Some(Server::Newer), &[]).await
+            }
+            // Nothing is left to delete there.
+            (Some(server), None) if domain.status == "deleting" => {
+                sqlx::query!(
+                    "UPDATE mail.domains SET next_run_at = now(), leased_until = NULL WHERE id = $1",
+                    domain.id
+                )
+                .execute(step.conn())
+                .await?;
+                let _ = accounts(step, domain, node, server, &[]).await?;
+                forwarders(step, domain, node, Some(server), &[]).await
             }
             _ => Ok(()),
         }
@@ -1715,14 +1768,17 @@ async fn revive(
 ) -> Result<(), RecoveryError> {
     let address = &account.account.address;
     let name = local_part(address);
+    // An erased one has its ID as its name.
     let row = sqlx::query_scalar!(
         "SELECT m.id FROM mail.mailboxes m
-         WHERE m.domain_id = $1 AND m.local_part = $2 AND m.status = 'deleted'
+         WHERE m.domain_id = $1 AND m.status = 'deleted'
+           AND (m.local_part = $2 OR m.local_part = m.id::text AND m.engine_id = $3)
            AND NOT EXISTS (SELECT 1 FROM mail.addresses a
                            WHERE a.domain_id = $1 AND a.local_part = $2)
-         ORDER BY m.deleted_at DESC LIMIT 1 FOR UPDATE",
+         ORDER BY m.local_part = $2 DESC, m.deleted_at DESC LIMIT 1 FOR UPDATE",
         domain.id,
-        name
+        name,
+        account.account.id
     )
     .fetch_optional(step.conn())
     .await?;
@@ -1735,7 +1791,7 @@ async fn revive(
     };
     sqlx::query!(
         "UPDATE mail.mailboxes SET status = 'active', deleted_at = NULL, engine_id = $2,
-             purge_at = now() + make_interval(days => $3), destroy_at_once = false,
+             local_part = $4, purge_at = now() + make_interval(days => $3), destroy_at_once = false,
              missing_since = NULL,
              revoke_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
              cancel_mail_requested_at = CASE WHEN sending_blocked_at IS NOT NULL THEN now() END,
@@ -1744,7 +1800,8 @@ async fn revive(
          WHERE id = $1",
         id,
         account.account.id,
-        KEEP_DAYS
+        KEEP_DAYS,
+        name
     )
     .execute(step.conn())
     .await?;

@@ -102,6 +102,11 @@ running="$(compose ps --services --status running --status restarting)"
 active=()
 for name in "${users[@]}"; do ! grep -qx "$name" <<<"$running" || active+=("$name"); done
 ((${#active[@]} == 0)) || compose stop "${active[@]}" >/dev/null 2>&1
+if [[ "$server" == platform ]] && grep -qx "$database" <<<"$running"; then
+  # Who was erased in the last minutes. The database can be what is broken, so not for long.
+  timeout -k 15 60 docker compose run --rm --no-deps -T --entrypoint gone.sh backup-files-reports >/dev/null 2>&1 ||
+    echo "    It no longer says which customers were erased in the last minutes."
+fi
 # First the database: it hands over the last piece of its log, if it still can.
 compose rm -sf "$database" >/dev/null 2>&1
 compose rm -sf "$backup" >/dev/null 2>&1
