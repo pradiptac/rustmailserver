@@ -81,7 +81,7 @@ problems() { # name
   pem="$(cat)"
   openssl x509 -noout <<<"$pem" 2>/dev/null || { echo "$1 shows no certificate"; return; }
   for wanted in "${host[$1]}" ${zone:+"any-code.$zone"}; do
-    openssl x509 -noout -checkhost "$wanted" <<<"$pem" | grep -q ' does match ' ||
+    openssl x509 -noout -checkhost "$wanted" <<<"$pem" | grep ' does match ' >/dev/null ||
       echo "The certificate of $1 does not cover ${wanted/#any-code./*.}"
   done
   openssl x509 -noout -checkend 0 <<<"$pem" >/dev/null || echo "The certificate of $1 has expired"

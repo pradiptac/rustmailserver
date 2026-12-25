@@ -19,7 +19,7 @@ admin() {
     -e SSL_CERT_FILE=/tls/ca.crt -e "ADMIN_ENDPOINT_URL=https://$endpoint" backup-storage versitygw admin "$@"
 }
 for _ in $(seq 50); do [[ "$(s3 GET '' || true)" =~ ^(200|404)$ ]] && break; sleep 0.2; done
-admin list-users | grep -q "^$key " || admin create-user -a "$key" -s "$(setting BACKUP_S3_KEY_SECRET)" -r user
+admin list-users | grep "^$key " >/dev/null || admin create-user -a "$key" -s "$(setting BACKUP_S3_KEY_SECRET)" -r user
 [[ "$(s3 GET '')" == 200 ]] || s3 PUT '' >/dev/null
 answers="$(s3 PUT '?versioning=' -d '<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>') \
 $(s3 PUT '?policy=' --data-binary @<(sed "s/BACKUP_KEY/$key/; s/BACKUP_BUCKET/$bucket/" infrastructure/backup/storage-policy.json))"

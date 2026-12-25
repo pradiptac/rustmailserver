@@ -577,7 +577,7 @@ install() {
   step "Databases"
   if ! up postgres mail-postgres redis resolver; then
     # The settings came from the backup of another machine, and its data is not here yet.
-    ! compose logs --tail 20 postgres mail-postgres 2>/dev/null | grep -q 'there are backups of it' || fail "The settings are from a backup. Now bring back the data, then start this again:
+    ! compose logs --tail 20 postgres mail-postgres 2>/dev/null | grep 'there are backups of it' >/dev/null || fail "The settings are from a backup. Now bring back the data, then start this again:
   scripts/restore.sh platform --newest
   scripts/restore.sh node01 --newest
   scripts/after-restore.sh"

@@ -19,6 +19,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # `grep -q` ends at the first match. Under `pipefail` the program before it then fails,
+      # and "found" becomes "not found". `| grep ... >/dev/null` reads everything.
+      - run: "! grep -rnE '[^|][|] *grep -[a-zA-Z]*q' scripts infrastructure --include=*.sh"
       # The version before must be able to go on: scripts/deploy.sh rollback counts on it.
       - run: |
           scripts/check-migrations.py --test

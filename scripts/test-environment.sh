@@ -50,8 +50,8 @@ jmap() { # key method arguments
     -H 'Content-Type: application/json' "$mail/jmap/" \
     -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:ietf:params:jmap:mail\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"$2\",$3,\"0\"]]}"
 }
-allowed() { jmap "$1" "$2" "$3" | grep -q "\[\[\"$2\"" || fail "$1 key cannot call $2"; }
-refused() { jmap "$1" "$2" "$3" | grep -q '"forbidden"' || fail "$1 key can call $2"; }
+allowed() { jmap "$1" "$2" "$3" | grep "\[\[\"$2\"" >/dev/null || fail "$1 key cannot call $2"; }
+refused() { jmap "$1" "$2" "$3" | grep '"forbidden"' >/dev/null || fail "$1 key can call $2"; }
 first_id() { sed 's/.*"ids":\["\([^"]*\)".*/\1/'; }
 
 allowed API x:Domain/query '{}'
@@ -100,7 +100,7 @@ jmap API x:Account/set "{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"$name\
 account="$(jmap API x:Account/query "{\"filter\":{\"name\":\"$name\",\"domainId\":\"$domain\"}}" | first_id)"
 mailbox="$(jmap API Mailbox/get "{\"accountId\":\"$account\",\"ids\":null}")"
 rules="$(jmap API x:MailRule/get "{\"accountId\":\"$account\",\"ids\":null}")"
-jmap API x:Account/set "{\"destroy\":[\"$account\"]}" | grep -q '"destroyed"' || fail "probe account not removed"
+jmap API x:Account/set "{\"destroy\":[\"$account\"]}" | grep '"destroyed"' >/dev/null || fail "probe account not removed"
 for answer in "$mailbox" "$rules"; do
   grep -qE '"(forbidden|accountNotFound)"' <<<"$answer" || fail "provisioning key opens a mailbox: $answer"
 done
@@ -257,13 +257,13 @@ if [[ -n "$backup" ]]; then
   }
   version="$(storage PUT /probe content | sed -n 's/^x-amz-version-id: //Ip')"
   [[ -n "$version" ]] || fail "the storage keeps no older versions"
-  storage DELETE /probe | grep -q '^HTTP/[0-9.]* 204' || fail "the key cannot delete what is old"
+  storage DELETE /probe | grep '^HTTP/[0-9.]* 204' >/dev/null || fail "the key cannot delete what is old"
   for path in "/probe?versionId=$version" ''; do
-    storage DELETE "$path" | grep -q '^HTTP/[0-9.]* 403' || fail "the key of the backups can destroy ${path:-the bucket}"
+    storage DELETE "$path" | grep '^HTTP/[0-9.]* 403' >/dev/null || fail "the key of the backups can destroy ${path:-the bucket}"
   done
   storage PUT '?versioning=' '<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>' |
     grep -q '^HTTP/[0-9.]* 403' || fail "the key of the backups can switch the older versions off"
-  storage GET "/probe?versionId=$version" | grep -q '^HTTP/[0-9.]* 200' || fail "a deleted backup cannot be read any more"
+  storage GET "/probe?versionId=$version" | grep '^HTTP/[0-9.]* 200' >/dev/null || fail "a deleted backup cannot be read any more"
   pass "the key of the backups cannot destroy older versions"
 fi
 
@@ -422,7 +422,7 @@ compose exec -T webmail node -e '
   ]).catch(() => process.exit(1))' || fail "the webmail cannot reach the gateway"
 [[ "$(compose logs --no-log-prefix webmail-gateway | grep -c '^\(GET /jmap\|POST /a[a-z]*\) ')" -ge 4 ]] \
   || fail "the gateway does not log requests"
-compose logs --no-color webmail-gateway | grep -qE 'gateway-probe|@|sw1|c29tZW9uZ' && fail "the gateway logs who signs in"
+compose logs --no-color webmail-gateway | grep -E 'gateway-probe|@|sw1|c29tZW9uZ' >/dev/null && fail "the gateway logs who signs in"
 pass "the gateway logs requests without people, passwords and tokens"
 
 logs="$(compose logs --no-color 2>&1)"

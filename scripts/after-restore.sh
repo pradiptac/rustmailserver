@@ -65,7 +65,7 @@ restored_once() {
 closed_now() {
   local id
   id="$(compose ps -q "$(mail_service "$1")")"
-  [[ -z "$id" ]] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^STALWART_RECOVERY_ADMIN=.'
+  [[ -z "$id" ]] || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep '^STALWART_RECOVERY_ADMIN=.' >/dev/null
 }
 # When both sides are the same again.
 open_all() {

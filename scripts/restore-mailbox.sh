@@ -85,7 +85,7 @@ what=("$address" --by "$by" --reason "$reason" ${iso:+--to "$iso"})
 echo "==> Looking at the mailbox and at the backups"
 wait_for copy run --rm -T worker check "${what[@]}" || { quiet "$folder/said"; fail "Nothing was changed."; }
 COPY_NODE="$(tail -1 "$folder/out")"
-mail_nodes 9<&- | grep -qx "$COPY_NODE" || fail "This environment does not run the mail server $COPY_NODE."
+mail_nodes 9<&- | grep -x "$COPY_NODE" >/dev/null || fail "This environment does not run the mail server $COPY_NODE."
 COPY_SETTINGS="$(mail_service "$COPY_NODE")-etc"
 COPY_CIPHER="$(setting "BACKUP_CIPHER_${COPY_NODE^^}")"
 [[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh or scripts/deploy.sh makes them."
