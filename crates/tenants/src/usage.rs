@@ -346,23 +346,20 @@ async fn series(
                  AND CASE WHEN $5 THEN c.reseller_id = ANY($4)
                                        OR ($6 AND $1 AND c.reseller_id IS NULL)
                           ELSE c.id = ANY($4) END
-           -- First the last day of each period, then the figures of these days only.
-           ), periods AS MATERIALIZED (
-               SELECT c.tenant, date_trunc($7, u.day::timestamp)::date AS period,
-                      max(u.day) AS day, sum(u.messages_sent) AS sent
+           ), days AS (
+               SELECT c.tenant, u.day, date_trunc($7, u.day::timestamp)::date AS period,
+                      sum(u.domains) AS domains, sum(u.mailboxes) AS mailboxes,
+                      sum(u.storage_used_bytes) AS used, sum(u.storage_booked_bytes) AS booked,
+                      sum(u.messages_sent) AS sent
                FROM customers c JOIN tenant.usage_daily u ON u.customer_id = c.id
                WHERE u.day BETWEEN $8 AND $9
                GROUP BY 1, 2
            )
-           SELECT p.tenant, p.period AS "period!", p.day AS "day!",
-                  sum(u.domains)::bigint AS "domains!", sum(u.mailboxes)::bigint AS "mailboxes!",
-                  sum(u.storage_used_bytes)::bigint AS "storage_used_bytes!",
-                  sum(u.storage_booked_bytes)::bigint AS "storage_booked_bytes!",
-                  p.sent::bigint AS messages_sent
-           FROM periods p JOIN customers c ON c.tenant IS NOT DISTINCT FROM p.tenant
-           JOIN tenant.usage_daily u ON u.customer_id = c.id AND u.day = p.day
-           GROUP BY p.tenant, p.period, p.day, p.sent
-           ORDER BY p.tenant, p.period"#,
+           SELECT DISTINCT ON (tenant, period) tenant, period AS "period!", day AS "day!",
+                  domains::bigint AS "domains!", mailboxes::bigint AS "mailboxes!",
+                  used::bigint AS "storage_used_bytes!", booked::bigint AS "storage_booked_bytes!",
+                  (sum(sent) OVER (PARTITION BY tenant, period))::bigint AS messages_sent
+           FROM days ORDER BY tenant, period, day DESC"#,
         scope.all,
         scope.reseller,
         scope.customer,

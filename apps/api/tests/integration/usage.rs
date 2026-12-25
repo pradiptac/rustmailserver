@@ -498,6 +498,32 @@ async fn a_file_has_the_same_rights_and_no_formulas() {
         .expect(200);
 }
 
+/// A version of this query was cut off by the 5 s limit of the database with 5,000 customers.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_file_with_thousands_of_customers_is_ready_within_the_limit() {
+    let w = World::new().await;
+    let admin = w.user(Home::Platform, "SUPER_ADMIN").await;
+    let admin = w.sign_in(&admin).await;
+    let reseller = w.reseller(None).await;
+    sqlx::raw_sql(&format!(
+        "INSERT INTO customer.customers (id, reseller_id, name)
+             SELECT gen_random_uuid(), '{reseller}', 'Many ' || n FROM generate_series(1, 5000) n;
+         INSERT INTO tenant.usage_daily
+             SELECT id, billing.today() - n, 1, 2, 3, 4, 5
+             FROM customer.customers, generate_series(1, 14) n WHERE reseller_id = '{reseller}';
+         ANALYZE customer.customers, tenant.usage_daily"
+    ))
+    .execute(&w.root)
+    .await
+    .unwrap();
+    let (from, to) = (today(&w).await - Duration::days(14), today(&w).await);
+    let path = format!("usage/export?by=day&of=customers&from={from}&to={to}");
+    let reply = read(&w, &admin, &path).await.expect(200);
+    let lines = reply.bytes.iter().filter(|b| **b == b'\n').count();
+    assert!(lines > 70_000, "{lines}");
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn sent_messages_are_filled_in_once_when_a_day_is_over() {

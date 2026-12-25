@@ -190,7 +190,9 @@ class Busy:
 
     def read(self):
         for line in self.program.stdout:
-            name, share = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).split()
+            name, _, share = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).strip().partition(" ")
+            if not share:
+                continue
             self.found.setdefault(name, []).append(float(share.strip("%")) if share != "--" else 0)
 
     def __exit__(self, *_):

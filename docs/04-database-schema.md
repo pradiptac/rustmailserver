@@ -189,6 +189,10 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `0035_erasure.sql`: `customer.erase_step()` erases a closed customer for which `erase_requested_at` is set, one piece in each call, and sets `erased_at` at the end. It is the only way to change an audit entry. A new table with names or addresses of customers needs a line in it; the test `a_closed_customer_is_erased_everywhere` searches every table.
 
+`0036_large_platforms.sql`: two indexes, and `mail_node_usage` and `customer.erase_step()` read each table once instead of once for each server or domain. The results are the same. With 100,000 mailboxes the migration takes less than a second.
+
+**Tables with policies and times:** a condition such as `hour >= (d.day::timestamp AT TIME ZONE 'Asia/Kolkata')` never uses an index there, because PostgreSQL checks the policy first. Work out the times in a query before, and hand them over as parameters.
+
 ## Row-level security
 
 A second line of defence behind the checks in [07](07-authorization.md). Every transaction of the application sets `app.scope`, and policies compare ownership columns with it:

@@ -118,7 +118,7 @@ Without these lines in `.env`, everything is set for 4 cores and 16 GB. How much
 - **Change the first three together.** With a limit below 2 GB and the usual buffers, PostgreSQL is ended when many work at the same time.
 - `scripts/deploy.sh apply` puts them into effect. The databases start again, which takes some seconds.
 - The other settings are in `infrastructure/compose/base.yml` with their reasons: 16 MB for each step that sorts, solid state disks, cleaning up large tables earlier, 150 connections. The platform uses 82 at most: 10 for the API, 12 for each of six workers.
-- **Slow queries** are in the log of the program that asked, from one second on: `slow statement`, with the text of the query and without the values in it. PostgreSQL's own log has no values either.
+- **Slow queries** are in the log of the program that asked, from one second on: `slow statement`, with the text of the query and without the values in it. PostgreSQL's own log says which rule a refused row broke, but not the values of the row.
 
 ### Rules of production
 
