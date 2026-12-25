@@ -2,6 +2,8 @@
 //! carries: how long a run takes, how much memory it needs, and that it finds what it
 //! should. Needs the database of `scripts/test-load.sh`, which runs this.
 
+#![allow(clippy::unwrap_used, clippy::print_stdout)] // it prints its table
+
 use std::{
     cell::Cell,
     fs,
