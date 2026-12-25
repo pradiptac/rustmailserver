@@ -446,7 +446,7 @@ part_restore() {
   # Has to be there afterwards as well: it is in the log only.
   sleep 90
   # The database of the platform is lost.
-  server docker compose rm -sf postgres >/dev/null 2>&1
+  server docker compose rm -sf postgres backup-platform >/dev/null 2>&1
   server docker volume rm resellermail_postgres >/dev/null
   server scripts/restore.sh platform --newest --yes >"$folder/log/restore" 2>&1 || { tail -20 "$folder/log/restore"; fail "restore.sh"; }
   server scripts/after-restore.sh --yes >"$folder/log/after-restore" 2>&1 || { tail -30 "$folder/log/after-restore"; fail "after-restore.sh"; }

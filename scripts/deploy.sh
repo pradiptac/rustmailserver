@@ -380,6 +380,11 @@ is in [ ]."
   ask STALWART_PLATFORM_DOMAIN "Domain for mail of the platform itself, used by nothing else" "$name" "post.$web"
   ask MAIL_REPORTS_TO "Address in that domain for reports of others about mail. A program reads them" "$email" "reports@$(setting STALWART_PLATFORM_DOMAIN)"
   ask MAIL_POSTMASTER_TO "Address of a person elsewhere, for mail to postmaster@ and abuse@" "$email"
+  # What arrives there may be about this mail server not working.
+  [[ "$(setting MAIL_POSTMASTER_TO | tr '[:upper:]' '[:lower:]')" != *[@.]"$(setting STALWART_PLATFORM_DOMAIN)" ]] || {
+    put MAIL_POSTMASTER_TO
+    fail "The address for postmaster@ and abuse@ must be outside of $(setting STALWART_PLATFORM_DOMAIN). Start this again and give another one."
+  }
   ask PUBLIC_IPV4 "Public IPv4 address of this server" '^([0-9]{1,3}\.){3}[0-9]{1,3}$' "$(own_address -4)"
   if ! grep -q '^IPV6=' .env; then
     if has_ipv6; then put IPV6 true; else put IPV6 false; fi
