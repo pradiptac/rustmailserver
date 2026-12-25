@@ -1692,6 +1692,51 @@ async fn queries_alone_separate_the_mail_of_tenants() {
     assert_eq!(show(&w, &owner, &anna).await["status"], "provisioning");
 }
 
+/// Whoever sets a password can read the mail, so the customer hears of it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_password_from_outside_is_told_to_the_customer() {
+    const NEW: &str = "another good passphrase 77";
+    let w = World::new().await;
+    let t = w.tree().await;
+    w.check_node().await;
+    let owner = w.sign_in(&t.customer_admin).await;
+    active(&w, &owner, "example.com").await;
+    let anna = create(&w, &owner, ANNA).await;
+    let path = format!("/mailboxes/{}/password", id_of(anna.expect(202).data()));
+    w.deliver().await;
+    let body = json!({"password": NEW, "remove_two_step": true});
+    call(&w, &owner, "POST", &path, body.clone())
+        .await
+        .expect(202);
+    assert_eq!(w.deliver().await.len(), 0, "they did it themselves");
+
+    let staff = w.user(Home::Customer(t.customer), "CUSTOMER_ADMIN").await;
+    let operator = w.user(Home::Platform, "SUPER_ADMIN").await;
+    for (user, who) in [
+        (&t.reseller_admin, "your provider"),
+        (&operator, "the operator of the platform"),
+    ] {
+        let token = w.sign_in(user).await;
+        w.deliver().await;
+        call(&w, &token, "POST", &path, body.clone())
+            .await
+            .expect(202);
+        let emails = w.deliver().await;
+        let mut to: Vec<_> = emails.iter().map(|email| email.to.clone()).collect();
+        to.sort();
+        let mut admins = [t.customer_admin.email.clone(), staff.email.clone()];
+        admins.sort();
+        assert_eq!(to, admins);
+        for email in &emails {
+            let text = &email.text;
+            assert!(text.contains(ANNA), "{text}");
+            assert!(text.contains(who) && text.contains("Two-step"), "{text}");
+            assert!(!text.contains(NEW));
+        }
+    }
+}
+
 // What it may be used for, and app passwords ------------------------------------
 
 #[tokio::test]

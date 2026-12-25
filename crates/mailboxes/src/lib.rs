@@ -14,6 +14,7 @@ mod import;
 mod limits;
 mod lost_passwords;
 mod manage;
+mod password_told;
 mod work;
 
 pub use aliases::{Alias, AliasFilter};

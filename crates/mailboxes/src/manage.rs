@@ -15,6 +15,7 @@ use crate::{
     address::{Address, Owner, Place, lock_customer, parse_aliases, place, reserve},
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
+    password_told,
 };
 
 pub struct NewMailbox {
@@ -750,6 +751,8 @@ impl Mailboxes {
         .execute(tx.conn())
         .await?;
         let detail = json!({"address": before.address, "remove_two_step": remove_two_step});
+        let auth = &self.auth;
+        password_told::tell_customer(tx.conn(), auth, actor, &before, remove_two_step).await?;
         let action = Action::MailboxPasswordReset;
         self.finish(tx, actor, &before, client, action, detail)
             .await
