@@ -58,7 +58,7 @@ one() { # part number
       echo "COMPOSE_PROJECT_NAME=$project"
       echo "IMAGE_TAG=$TAG"
       echo "DOCKER_SUBNET=$subnet"
-      for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAIL2_ADMIN SMTPS2 IMAPS2 MAILPIT STORAGE; do
+      for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAIL2_ADMIN SMTPS2 IMAPS2 MAILPIT STORAGE SUBMISSION SUBMISSION2; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$ports" "$i"
         i=$((i + 1))
       done

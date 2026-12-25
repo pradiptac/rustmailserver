@@ -38,7 +38,7 @@ if [[ -z "${REUSE:-}" ]]; then
       echo "IMAGE_TAG=$TAG"
       echo "DOCKER_SUBNET=$SUBNET"
       i=1
-      for port in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT STORAGE; do
+      for port in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT STORAGE SUBMISSION; do
         printf 'DEV_%s_PORT=%s%02d\n' "$port" "$PORTS" "$i"
         i=$((i + 1))
       done
