@@ -504,9 +504,20 @@ part_restore() {
   sleep 90
   server scripts/restore.sh node01 --newest --yes >"$folder/log/restore" 2>&1 || { tail -20 "$folder/log/restore"; fail "restore.sh"; }
   server scripts/after-restore.sh --yes >"$folder/log/after-restore" 2>&1 || { tail -30 "$folder/log/after-restore"; fail "after-restore.sh"; }
+  ! grep -qi 'error' "$folder/log/after-restore" || { cat "$folder/log/after-restore"; fail "after-restore.sh speaks of an error"; }
   all_well
   check same
   check mail
+  # Mail that somebody deleted, out of the backup of the mail server.
+  local log; log="$(server docker compose exec -T mail-postgres psql -XAtq -U postgres -c 'SELECT pg_walfile_name(pg_switch_wal())')"
+  for _ in $(seq 60); do
+    [[ "$(server docker compose exec -T mail-postgres psql -XAtq -U postgres -c "SELECT last_archived_wal >= '$log' FROM pg_stat_archiver")" != t ]] || break
+    sleep 1
+  done
+  check lose
+  server scripts/restore-mailbox.sh anna@shop.example.org --newest --reason "Deleted by mistake" --by admin@partner.example.org --yes \
+    >"$folder/log/restore-mailbox" 2>&1 || { tail -20 "$folder/log/restore-mailbox"; fail "restore-mailbox.sh"; }
+  check found
   ok "restore: both databases are back, new keys reach all programs, mail works"
 }
 # The server has burnt. The way of docs/15 on an empty one, with the archive, the key from the

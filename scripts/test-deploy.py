@@ -651,6 +651,42 @@ def same():
     sign_in()
 
 
+def lose():
+    """Deletes one message for good."""
+    subject = next(iter(sorted(inbox())))
+    server = Imap("mail1.example.com")
+    try:
+        server.login(ANNA, PASSWORD)
+        for folder in ("INBOX", '"Junk Mail"'):
+            server.select(folder)
+            for number in server.search(None, "SUBJECT", f'"{subject}"')[1][0].split():
+                server.store(number, "+FLAGS", "\\Deleted")
+            server.expunge()
+    finally:
+        server.shutdown()
+    expect("the deleted mail", subject in inbox(), False)
+    with open(f"{WORLD}/lost", "w") as file:
+        file.write(subject)
+
+
+def found():
+    with open(f"{WORLD}/lost") as file:
+        subject = file.read()
+    server = Imap("mail1.example.com")
+    try:
+        server.login(ANNA, PASSWORD)
+        # "Restored", with the old folders below it.
+        folders = [re.search(r'"?([^"]+)"?$', line.decode())[1] for line in server.list()[1]]
+        there = 0
+        for folder in (f for f in folders if f.startswith("Restored")):
+            server.select(f'"{folder}"', readonly=True)
+            there += len(server.search(None, "SUBJECT", f'"{subject}"')[1][0].split())
+    finally:
+        server.shutdown()
+    expect("the lost mail in the folder Restored", there, 1)
+    ok("one mailbox: a deleted mail is back, out of the backup")
+
+
 def shown(port, name):
     return ssl.DER_cert_to_PEM_cert(connect(port, name).getpeercert(True))
 
@@ -669,4 +705,4 @@ def renew():
 
 
 {"cloudflare": cloudflare, "storage": storage, "override": override, "person": person, "old": old, "web": web, "mail": mail,
- "scan": scan, "secrets": secrets, "note": note, "same": same, "renew": renew, "enter": enter, "doctor": doctor}[sys.argv[1]](*sys.argv[2:])
+ "scan": scan, "secrets": secrets, "note": note, "same": same, "lose": lose, "found": found, "renew": renew, "enter": enter, "doctor": doctor}[sys.argv[1]](*sys.argv[2:])

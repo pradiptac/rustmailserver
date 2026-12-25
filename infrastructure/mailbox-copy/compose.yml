@@ -81,7 +81,10 @@ services:
     <<: *once
     image: ${IMAGE_PLATFORM:-resellermail/platform:${IMAGE_TAG:-dev}}
     entrypoint: [/with-secrets.sh, resellermail-move-worker, restore-mailbox]
-    volumes: ["../compose/with-secrets.sh:/with-secrets.sh:ro"]
+    volumes:
+      - ../compose/with-secrets.sh:/with-secrets.sh:ro
+      # Of the real mail server, if it is not a public one.
+      - ${MAIL_AUTHORITY:-/dev/null}:/etc/mail-authority.crt:ro
     # It ends the parcel that is on its way, and writes down how much was added.
     stop_grace_period: 30s
     environment:

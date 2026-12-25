@@ -88,6 +88,13 @@ COPY_NODE="$(tail -1 "$folder/out")"
 mail_nodes 9<&- | grep -x "$COPY_NODE" >/dev/null || fail "This environment does not run the mail server $COPY_NODE."
 COPY_SETTINGS="$(mail_service "$COPY_NODE")-etc"
 COPY_CIPHER="$(setting "BACKUP_CIPHER_${COPY_NODE^^}")"
+MAIL_AUTHORITY="$(setting MAIL_AUTHORITY)"
+if [[ -n "$MAIL_AUTHORITY" ]]; then
+  # Compose would look beside its own file.
+  MAIL_AUTHORITY="$(realpath "$MAIL_AUTHORITY")"; export MAIL_AUTHORITY
+  chmod 644 "$COPY_SECRETS/move_env"
+  echo "RM__MOVE_NODES__${COPY_NODE^^}__CA_CERTIFICATE_PATH=/etc/mail-authority.crt" >> "$COPY_SECRETS/move_env"
+fi
 [[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh or scripts/deploy.sh makes them."
 wait_for copy run --rm -T restore restore-database.sh check ${moment:+"$moment"} ||
   { quiet "$folder/said"; fail "Nothing was changed."; }
@@ -122,7 +129,7 @@ wait_for copy up -d --wait mail || { copy logs --tail 5 mail database >&2; fail 
 id="$(copy ps -q mail)"
 subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$COPY_OF-mailbox-copy_copy")"
 STALWART_NODE="$COPY_NODE" STALWART_CONTAINER="$id" STALWART_URL=http://127.0.0.1:8080 \
-  STALWART_RECOVERY_PASSWORD="$copy_admin" \
+  STALWART_RECOVERY_PASSWORD="$copy_admin" STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN platform.test)" \
   python3 scripts/stalwart_bootstrap.py create-move-keys "$subnet" > "$folder/in" 9<&- ||
   fail "The copy gives no keys. Nothing was changed."
 echo "==> Comparing and adding"

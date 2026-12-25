@@ -25,13 +25,15 @@ fail() { echo "$*" >&2; exit 1; }
 # One command of a worker, in a container of its own.
 once() { compose run --rm --no-deps -T "$@" 2> >(without_progress >&2); }
 worker() { once provisioning-worker resellermail-provisioning-worker "$@"; }
+# Whether domains can move here: that needs two mail servers, and the move worker their keys.
+moves() { [[ -s .env.move ]] && (($(grep -c '__PROVISIONING_KEY=.' .env.move || true) > 1)); }
 sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d resellermail_platform -c "$1"; }
 
 case "${1:-}" in
   settle)
     shift
     # Only the move worker can also change which server passes the mail on. It works between two.
-    if [[ -s .env.move ]] && (($(grep -c '__PROVISIONING_KEY=.' .env.move || true) > 1)); then
+    if moves; then
       once move-worker resellermail-move-worker settle "$@"
     else
       worker settle-domain "$@"
@@ -183,7 +185,7 @@ if ((${#nodes[@]})); then
 fi
 
 # Domains that the mail servers pass on to each other.
-if [[ -s .env.move ]]; then
+if moves; then
   if passed="$(once move-worker resellermail-move-worker redirections)"; then
     while IFS= read -r line; do [[ -z "$line" ]] || options+=(--redirected "$line"); done <<<"$passed"
   else
@@ -234,7 +236,7 @@ if ! said="$(after_restore --apply 2>&1)"; then
   fi
   # A restored mail server no longer knows which domains have moved away since. It stays
   # closed until it passes their mail on again.
-  if [[ -s .env.move && -n "${nodes[*]}" ]]; then
+  if [[ -n "${nodes[*]}" ]] && moves; then
     once move-worker resellermail-move-worker pass-on ||
       echo "The move worker cannot let the restored mail servers pass on what has moved away." >&2
   fi
