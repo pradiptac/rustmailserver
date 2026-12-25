@@ -311,7 +311,7 @@ refresh_monitoring() {
   metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
 }
 metrics_role() { # service password
-  METRICS_PASSWORD="$(setting "$2")" compose exec -T -e METRICS_PASSWORD "$1" \
+  METRICS_PASSWORD="$(setting "$2")" compose exec -T -e METRICS_PASSWORD -e PGOPTIONS=-cclient_min_messages=warning "$1" \
     psql -U postgres -q < infrastructure/postgres/monitoring.sql
 }
 # Whether the whole system does its work, seen from outside.
@@ -427,6 +427,7 @@ versions, and its key must not be able to delete them: docs/15-monitoring-and-re
   ask BACKUP_S3_BUCKET "Name of the bucket" '^[a-z0-9.-]+$'
   ask BACKUP_S3_KEY_ID "ID of the key" '^[^[:space:]]+$'
   ask_secret BACKUP_S3_KEY_SECRET "Its secret part"
+  about=''
   zone="$(dns_zone "$web" WEB_DNS_TOKEN)" || { put WEB_DNS_TOKEN; fail "Cloudflare does not let the first token read the domain of $web. Start this again and give another one."; }
   zone="$(dns_zone "$(setting STALWART_HOSTNAME)" MAIL_DNS_TOKEN)" || { put MAIL_DNS_TOKEN; fail "Cloudflare does not let the second token read the domain of $(setting STALWART_HOSTNAME). Start this again and give another one."; }
   put MAIL_DNS_ZONE "$zone"

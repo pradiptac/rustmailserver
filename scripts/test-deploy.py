@@ -2,7 +2,7 @@
 """The outside world and the person at the keyboard for scripts/test-deploy.sh, which starts it."""
 
 import asyncio, base64, email.utils, hashlib, hmac, http.client, http.server, imaplib, json, os, pty, re, select
-import signal, smtplib, socket, ssl, struct, subprocess, sys, threading, time, urllib.parse, uuid
+import signal, smtplib, socket, ssl, struct, subprocess, sys, threading, time, urllib.parse, uuid, warnings
 
 FOLDER = os.environ["TEST_FOLDER"]
 WORLD = f"{FOLDER}/world"
@@ -336,7 +336,8 @@ def web():
     status, _, text = get("other.example.org", name="admin.example.com")
     expect("another name", status, 404)
     old = ssl.create_default_context(cafile=f"{WORLD}/bundle.crt")
-    old.maximum_version = ssl.TLSVersion.TLSv1_1
+    with warnings.catch_warnings(action="ignore"):
+        old.maximum_version = ssl.TLSVersion.TLSv1_1
     try:
         old.set_ciphers("ALL:@SECLEVEL=0")
         old.wrap_socket(connect(443), server_hostname="admin.example.com")
@@ -346,7 +347,7 @@ def web():
     ok("web: portals, webmail and brands have a valid certificate; old TLS and other names are refused")
     sign_in()
     expect("who signed in", call("GET", "/me")["email"], "admin@partner.example.org")
-    ip = sql("SELECT host(ip) FROM identity.sessions ORDER BY created_at DESC LIMIT 1")
+    ip = sql("SELECT host(ip) FROM identity.user_sessions ORDER BY created_at DESC LIMIT 1")
     expect("address of the session", ip, VISITOR)
     ok("web: the first administrator signs in with a second factor, and the platform knows the real address")
     # The email for a forgotten password goes out over the provider, with TLS and password.
@@ -396,16 +397,32 @@ def message(sender, to, subject):
 
 
 def customer():
-    if sql(f"SELECT count(*) FROM mail.domains WHERE name = '{DOMAIN}'") != "0":
+    if sql("SELECT count(*) FROM mail.mailboxes") != "0":
         return
-    reseller = call("POST", "/resellers", {"name": "Test Hosting", "kind": "master", "contact_email": "office@partner.example.org"}, 201)["id"]
+    reseller = call("POST", "/resellers", {"name": f"Test Hosting {uuid.uuid4().hex[:4]}", "kind": "master", "contact_email": "office@partner.example.org"}, 201)["id"]
     owner = call("POST", "/customers", {"name": "Test Shop", "reseller": reseller, "contact_email": "shop@partner.example.org"}, 201)["id"]
-    domain = call("POST", "/domains", {"customer": owner, "name": DOMAIN}, 201)["id"]
+    domain = sql(f"SELECT id FROM mail.domains WHERE name = '{DOMAIN}'") or \
+        call("POST", "/domains", {"customer": owner, "name": DOMAIN}, 201)["id"]
     # The proof of ownership asks public resolvers, which the test does not have.
-    sql(f"""UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(), leased_until = NULL
-            WHERE id = '{domain}'""")
+    sql(f"""UPDATE mail.domains SET status = 'verified', verified_at = now(), next_run_at = now(), leased_until = NULL,
+            mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node01') WHERE id = '{domain}'""")
+    owner = sql(f"SELECT customer_id FROM mail.domains WHERE id = '{domain}'")
     until("the domain", lambda: call("GET", f"/domains/{domain}")["status"] == "active")
     sql(f"UPDATE mail.domains SET sending_since = now() WHERE id = '{domain}'")
+    if not call("GET", "/tax-settings"):
+        call("POST", "/tax-settings", {
+            "valid_from": sql("SELECT billing.today()"), "legal_name": "Test Mail Private Limited",
+            "address": "4 Park Street, Kolkata 700016", "state_code": "19", "sac": "998315",
+            "gstin": "19AAACD1234E1Z6", "rate_bp": 0, "receipt_vouchers": False}, 201)
+    plan = call("POST", "/plans", {"name": f"Test {uuid.uuid4().hex[:4]}", "mailboxes": 5, "storage_bytes": 5 << 30, "domains": 1,
+                                   "forwarders": 5, "aliases": 5, "api_access": False}, 201)["id"]
+    call("POST", "/prices", {"plan": plan, "interval": "month", "base_minor": 0}, 201)
+    for who in (owner, sql(f"SELECT reseller_id FROM customer.customers WHERE id = '{owner}'")):
+        call("PUT", f"/billing-profiles/{who}", {"legal_name": "Test LLP", "address": "8 Residency Road, Bengaluru 560025",
+                                                 "state_code": "29"})
+    order = {"customer": owner, "plan": plan, "interval": "month"}
+    order["amount_minor"] = call("POST", "/subscriptions/preview", order)["amount_minor"]
+    call("POST", "/subscriptions", order, 201, key=f"test-{owner}")
     mailbox = call("POST", "/mailboxes", {"address": ANNA, "password": PASSWORD, "display_name": "Anna Berg"}, 202)["id"]
     until("the mailbox", lambda: call("GET", f"/mailboxes/{mailbox}")["pending"] is False)
 
