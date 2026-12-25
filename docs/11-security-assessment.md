@@ -212,6 +212,8 @@ Read in the code or covered by other tests, but not attacked by hand: `BDAT`, ho
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
 
+With a wrong clock everything would look old. So nothing goes because of its age for three days after the clock jumped by more than a day, see [15](15-monitoring-and-recovery.md#a-wrong-clock). Every statement asks `infrastructure.time_is_sure()`, and a test fails for a new one that does not. Two are left out: failed attempts to sign in, and used tokens of a session that goes on.
+
 | Records | Personal data | Kept |
 |---|---|---|
 | Audit log | Who did what, from which address | 3 years |
