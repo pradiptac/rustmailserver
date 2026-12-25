@@ -88,6 +88,22 @@ Every setting can come from a file: `RM__DATABASE__URL__FILE=/run/secrets/databa
 
 A process that gets a secret of another one does not start, and says which. So a mistake in a Compose file is noticed at once. Redis is for the API alone; the workers do not need it.
 
+### Rights and limits of the containers
+
+Every container starts with nothing: no rights of root (`cap_drop: [ALL]`), no way to get some (`no-new-privileges`), a file system that it cannot write to, and limits for memory, processors and processes. `scripts/check-containers.py` checks every service in the Compose files and every container that runs. What is left:
+
+| Service | What it has | Why |
+|---|---|---|
+| Stalwart, CoreDNS | `NET_BIND_SERVICE` | Their files carry this right and do not start without it |
+| `backup-files` | `DAC_READ_SEARCH` | Reads settings that only their owner can read |
+| `restore-*` | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID` | Writes the folder of a database. Runs only during a restore |
+| `backup-*`, `restore-*` | Can write to their own file system | Compose puts the secrets there, which it cannot do otherwise. Not needed where the secrets are files |
+| Databases, mail server | A bigger share instead of a limit of processors | They may use what nobody else needs |
+
+PostgreSQL and Redis need no right at all: they start as their own user. Volumes from before 0.10 work without a change.
+
+The databases and the mail server get 4 GB of memory each, `docker compose config` shows the others. With many mailboxes, set `LIMIT_POSTGRES_MEMORY`, which counts for each database, and `LIMIT_STALWART_MEMORY` in `.env`, for example `8g`. Together they may be more than the machine has. **A program that reaches its limit is ended and starts again,** so watch the memory in the charts and raise a limit in time.
+
 ### Rules of production
 
 With `RM__ENVIRONMENT=production`, a process refuses to start with:

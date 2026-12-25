@@ -7,6 +7,15 @@ x-logging: &logging
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
 
+# As in base.yml.
+x-confined: &confined
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  cpus: 1
+  pids_limit: 100
+
 x-development: &development
   RM__ENVIRONMENT: development
 
@@ -44,11 +53,11 @@ services:
   # With two mail servers: the DNS in which they find each other. Everything it
   # does not know goes to Mailpit.
   mail-dns:
-    <<: *logging
+    <<: [*logging, *confined]
+    cap_add: [NET_BIND_SERVICE]
     image: docker.io/coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97
     profiles: [node02]
     restart: unless-stopped
-    read_only: true
     command: ["-conf", "/etc/coredns/Corefile"]
     volumes:
       - ../dns/Corefile:/etc/coredns/Corefile:ro
@@ -58,7 +67,7 @@ services:
     depends_on:
       mail-dns-records: { condition: service_healthy }
   mail-dns-records:
-    <<: *logging
+    <<: [*logging, *confined]
     image: docker.io/library/postgres:18
     profiles: [node02]
     restart: unless-stopped
@@ -114,7 +123,11 @@ services:
   # Catches every email of the platform and all outside mail of the mail node;
   # nothing leaves this machine.
   mailpit:
-    <<: *logging
+    <<: [*logging, *confined]
+    user: "65534:65534"
+    # It keeps the messages there.
+    tmpfs: ["/tmp"]
+    mem_limit: 1g
     image: docker.io/axllent/mailpit:v1.35.1
     restart: unless-stopped
     environment:
@@ -152,7 +165,10 @@ services:
 
   # The storage of the backups.
   backup-storage:
-    <<: *logging
+    <<: [*logging, *confined]
+    # Its key belongs to whoever started the environment.
+    cap_add: [DAC_READ_SEARCH]
+    mem_limit: 512m
     image: docker.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     profiles: [backup-storage]
     restart: unless-stopped
@@ -167,6 +183,7 @@ services:
     ports: ["127.0.0.1:${DEV_STORAGE_PORT:-7070}:7070"]
     depends_on: { backup-storage-folders: { condition: service_completed_successfully } }
   backup-storage-folders:
+    <<: *confined
     image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
     profiles: [backup-storage]
     entrypoint: ["mkdir", "-p", "/data/versions", "/data/buckets", "/data/iam"]

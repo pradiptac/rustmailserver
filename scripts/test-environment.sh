@@ -371,15 +371,11 @@ for name in STALWART_API_KEY $([[ -s .env.move ]] && grep -o '^[A-Z0-9_]*_KEY' .
   [[ "$code" == 401 ]] || fail "$name before a second header through the webmail: $code"
 done
 pass "no key of ours works through the webmail"
-guarded=(webmail webmail-gateway proxy)
-[[ -z "$monitoring" ]] || guarded+=(prometheus alertmanager node-exporter postgres-exporter mail-postgres-exporter ${two:+mail-postgres2-exporter})
-for service in "${guarded[@]}"; do
-  state="$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.Config.User}} {{range .Mounts}}{{.Destination}}={{.RW}} {{end}}' \
-    "$(compose ps -q "$service")")"
-  [[ "$state" == "true [ALL] "* && "$state" != *docker.sock* ]] || fail "$service: $state"
+scripts/check-containers.py || fail "containers with too many rights, or without limits"
+for service in $(compose ps --services | grep -vxE 'backup-files|backup-files-reports|backup-storage|mail-dns|mail-dns-records|mailpit'); do
   [[ "$(compose exec -T "$service" id -u)" != 0 ]] || fail "$service runs as root"
 done
-pass "webmail, gateway, proxy and the monitoring run read-only, without root, capabilities or a way to Docker"
+pass "every container runs without rights that it does not need, and has limits"
 for server in "${mail_servers[@]}"; do
   [[ -z "$(compose exec -T "$server" printenv STALWART_RECOVERY_ADMIN || true)" ]] || fail "recovery admin still active on $server"
 done
@@ -434,7 +430,7 @@ while IFS='=' read -r name secret; do
   case "$name" in # no secrets
     BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD_* | BACKUP_STORAGE_OWNER_SECRET) ;;
     BACKUP_* | BACKED_UP_SERVERS | RAZORPAY_KEY_ID) continue ;;
-    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | STALWART_URL | STALWART_HOSTNAME | IMAGE_TAG | DOCKER_SUBNET | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_EVENTS_URL | MAIL_CERTIFICATES | MAIL_AUTHORITY | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL) continue ;;
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | STALWART_URL | STALWART_HOSTNAME | IMAGE_TAG | DOCKER_SUBNET | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_EVENTS_URL | MAIL_CERTIFICATES | MAIL_AUTHORITY | LIMIT_* | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL) continue ;;
     PROMETHEUS_* | ALERT_EMAIL_TO | ALERT_EMAIL_FROM | ALERT_EMAIL_HOST | ALERT_EMAIL_TLS | ALERT_TELEGRAM_CHAT | ALERT_TELEGRAM_API | ALERT_GROUP_* | ALERT_REPEAT | MONITOR_HOSTS) continue ;;
   esac
   [[ -n "$secret" ]] || continue

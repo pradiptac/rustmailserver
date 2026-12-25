@@ -8,8 +8,26 @@ x-logging: &logging
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
 
+# Whoever takes over a program finds a file system that he cannot write to, no rights of
+# root, and no way to get some. Nothing here needs more, but where it says `cap_add` or not
+# to be read-only. scripts/test-environment.sh looks at every container.
+#
+# The limits keep one program that went wrong from taking the whole machine. They are far
+# above what was measured. Those of the databases and the mail server grow with the mailboxes:
+# set LIMIT_* in .env. Docker refuses more processors than the machine has, so these three
+# get a bigger share instead of a limit.
+x-confined: &confined
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=64m"]
+
 x-rust: &rust
-  <<: *logging
+  <<: [*logging, *confined]
+  # An invoice with 3,000 lines needs nearly 500 MB.
+  mem_limit: 1g
+  cpus: 1
+  pids_limit: 200
   image: resellermail/platform:${IMAGE_TAG:-dev}
   restart: unless-stopped
   networks: [data, monitoring]
@@ -17,6 +35,12 @@ x-rust: &rust
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
     migrate: { condition: service_completed_successfully }
+
+x-portal: &portal
+  <<: *confined
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 100
 
 x-rust-env: &rust-env
   RM__DATABASE__URL: postgres://platform_app:${PLATFORM_APP_PASSWORD:?missing in .env}@postgres/resellermail_platform
@@ -30,7 +54,12 @@ x-emails-env: &emails-env
   RM__EMAILS__ENCRYPTION_KEYS: ${EMAILS_ENCRYPTION_KEYS:?missing in .env}
 
 x-stalwart: &stalwart
-  <<: *logging
+  <<: [*logging, *confined]
+  # Its file has this right for the ports below 1024, and would not start without it.
+  cap_add: [NET_BIND_SERVICE]
+  mem_limit: ${LIMIT_STALWART_MEMORY:-4g}
+  cpu_shares: 2048
+  pids_limit: 1000
   image: resellermail/stalwart:1.3.2-agpl
   restart: unless-stopped
   init: true
@@ -38,7 +67,12 @@ x-stalwart: &stalwart
 # Each has a server of its own: going back in time works for a whole server only, and
 # repairing the platform must not throw back anybody's mail.
 x-postgres: &postgres
-  <<: *logging
+  <<: [*logging, *confined]
+  # As root it would need five rights, only to give itself this user.
+  user: postgres
+  mem_limit: ${LIMIT_POSTGRES_MEMORY:-4g}
+  cpu_shares: 2048
+  pids_limit: 500
   # With backups our own image, which hands the log to the backup
   # container. Without it, everything about backups here has no effect.
   image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
@@ -74,15 +108,19 @@ x-postgres-env: &postgres-env
 # full backup pushes it out (2) and one is made (1), and as long as the storage keeps
 # deleted objects (4, a setting of the bucket).
 x-backup: &backup
-  <<: *logging
+  <<: [*logging, *confined]
+  read_only: false # Compose could not put the secrets there
+  # A test starts the database that was brought back.
+  mem_limit: 2g
+  cpus: 2
+  pids_limit: 200
+  tmpfs: ["/tmp:size=64m", "/run/pgbackrest:uid=999,gid=999,mode=0750,size=1m"]
   image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
   profiles: [backup]
   restart: unless-stopped
   init: true
   user: postgres
   entrypoint: ["server.sh"]
-  security_opt: ["no-new-privileges:true"]
-  cap_drop: [ALL]
   healthcheck:
     test: ["CMD", "pgbackrest", "server-ping", "--log-level-console=off"]
     interval: 5s
@@ -101,6 +139,13 @@ x-mail-backup-env: &mail-backup-env
   STORAGE_GB: ${BACKUP_STORAGE_GB:-}
 # Writes one data volume, for scripts/restore.sh only.
 x-restore: &restore
+  <<: [*logging, *confined]
+  read_only: false # Compose could not put the secrets there
+  # Runs as root: the folder above the data is not PostgreSQL's own.
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+  mem_limit: 2g
+  cpus: 2
+  pids_limit: 200
   image: ${BACKUP_POSTGRES_IMAGE:-docker.io/library/postgres:18}
   profiles: [restore]
   init: true
@@ -117,15 +162,13 @@ x-nodes-env: &nodes-env
 # Prometheus and what belongs to it, with the profile `monitoring`. It must notice when
 # everything else is down, so it depends on nothing. Settings: scripts/render-monitoring.py.
 x-monitoring: &monitoring
-  <<: *logging
+  <<: [*logging, *confined]
   image: resellermail/monitoring:3.17.0
   profiles: [monitoring]
   restart: unless-stopped
   user: "65534:65534"
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
   mem_limit: 128m
+  cpus: 1
   pids_limit: 100
 
 services:
@@ -180,7 +223,11 @@ services:
     networks: { mail-data2: { aliases: [postgres] } }
 
   redis:
-    <<: *logging
+    <<: [*logging, *confined]
+    user: redis
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 50
     image: docker.io/library/redis:8
     restart: unless-stopped
     environment:
@@ -232,7 +279,10 @@ services:
 
 
   migrate:
-    <<: *logging
+    <<: [*logging, *confined]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
     image: resellermail/platform:${IMAGE_TAG:-dev}
     command: ["resellermail-api", "migrate"]
     networks: [data]
@@ -245,6 +295,8 @@ services:
 
   api:
     <<: *rust
+    # It checks passwords, which is meant to be slow.
+    cpus: 2
     command: ["resellermail-api"]
     environment:
       <<: [*rust-env, *emails-env, *nodes-env]
@@ -347,7 +399,8 @@ services:
 
 
   admin-portal:
-    <<: *logging
+    <<: [*logging, *portal]
+    tmpfs: ["/app/admin-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
     image: resellermail/admin-portal:${IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
@@ -357,7 +410,8 @@ services:
     networks: [edge]
 
   reseller-portal:
-    <<: *logging
+    <<: [*logging, *portal]
+    tmpfs: ["/app/reseller-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
     image: resellermail/reseller-portal:${IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
@@ -367,7 +421,8 @@ services:
     networks: [edge]
 
   customer-portal:
-    <<: *logging
+    <<: [*logging, *portal]
+    tmpfs: ["/app/customer-portal/.next/cache:uid=1000,gid=1000,mode=0700,size=64m"]
     image: resellermail/customer-portal:${IMAGE_TAG:-dev}
     restart: unless-stopped
     environment:
@@ -378,13 +433,13 @@ services:
 
   # Bulwark, unmodified. It has no way out, and nobody reaches it directly.
   webmail:
-    <<: *logging
+    <<: [*logging, *confined]
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 200
     image: resellermail/webmail:1.25.1
     restart: unless-stopped
     init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp:mode=1777", "/app/.next/cache:uid=1001,gid=1001,mode=0700"]
     environment:
       # What the webmail uses itself. The browser uses JMAP_SERVER_URL.
@@ -419,12 +474,12 @@ services:
   # From the webmail to the mail server that holds the domain of the person. Never
   # on a network of its own processes: browsers' requests end here.
   webmail-gateway:
-    <<: *logging
+    <<: [*logging, *confined]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
     image: docker.io/library/haproxy:3.2@sha256:c7c13243c8cc6793365e823506234e8d03857faa12eef4bedc1ae0cfc0da81a8
     restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     environment:
       NODE01: stalwart
       NODE02: ${STALWART_NODE02_URL:+stalwart2}
@@ -444,13 +499,13 @@ services:
   # The way into the webmail. Not connected to Docker: the usage worker writes
   # its rules.
   proxy:
-    <<: *logging
+    <<: [*logging, *confined]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 200
     image: docker.io/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
     restart: unless-stopped
     user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     command:
       - --providers.file.directory=/etc/traefik/dynamic
       - --entryPoints.web.address=:8080
@@ -563,15 +618,13 @@ services:
     networks: [mail-data2, monitoring]
   # Charts. The profile is on where the image could be had.
   grafana:
-    <<: *logging
+    <<: [*logging, *confined]
     image: docker.io/grafana/grafana:13.4.1
     profiles: [grafana]
     restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
-    tmpfs: ["/tmp"]
+    cpus: 1
+    pids_limit: 300
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /etc/grafana-password/password
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -691,14 +744,16 @@ services:
   # Settings, certificates and the data of the webmail. Reads files that only their owner
   # can read, and writes none of them.
   backup-files:
-    <<: *logging
+    <<: [*logging, *confined]
+    read_only: false
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
     image: resellermail/backup-files:${IMAGE_TAG:-dev}
     profiles: [backup]
     restart: unless-stopped
     init: true
-    cap_drop: [ALL]
     cap_add: [DAC_READ_SEARCH]
-    security_opt: ["no-new-privileges:true"]
     environment:
       S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
       S3_REGION: ${BACKUP_S3_REGION:-}
@@ -721,7 +776,6 @@ services:
       - backup-unsent:/unsent
       - backup-files-state:/var/lib/backup-files
       - ${BACKUP_S3_CA_FILE:-/dev/null}:/etc/storage-ca.crt:ro
-    tmpfs: [/tmp]
     networks: [backup-storage]
 
   # Tells the platform what backup-files did. That one can read every password of this
