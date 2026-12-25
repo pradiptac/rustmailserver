@@ -353,7 +353,10 @@ part_scan() {
   server docker rm -f forgotten >/dev/null
   ok "firewall: from outside SSH, web and mail are open and nothing else, also after Docker starts again"
 }
-part_secrets() { python3 scripts/test-deploy.py secrets "$(cat "$folder/server.pid")"; }
+part_secrets() {
+  python3 scripts/test-deploy.py secrets "$(cat "$folder/server.pid")"
+  server python3 - < scripts/check-containers.py || fail "a container has too many rights, or none of its limits"
+}
 started() { on_server --wdns=/opt/resellermail bash -c "docker compose ps -q | xargs docker inspect -f '{{.Name}} {{.State.StartedAt}}' | sort"; }
 part_settings() {
   local before after

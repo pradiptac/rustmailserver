@@ -220,6 +220,8 @@ The usage worker deletes old records every hour, a few thousand at a time. The a
 - In development, images are pinned by tag. Production uses digests only, also for images of others.
 - Whoever is root on the server, or may use Docker, can read all secrets and all mail. There is no protection against that on a single server.
 - For about a minute while the mail server is set up, its temporary administrator is in a variable of its container.
+- Whoever takes over a portal or the proxy can tell the API wrong addresses of visitors, and so get around the limits for one address. The limits for one account hold, and the second factor too. Workers cannot do it.
+- Every program in the network `monitoring` can read the figures of the others. They contain no names and no secrets.
 - The tests of a release use actions of GitHub by tag, with a token that can only read. The job that pushes images uses none.
 
 - Inviting an address that is already registered answers "in use", which reveals that it exists. Only signed-in staff who may invite can see it, and invitations are limited to 100 an hour.

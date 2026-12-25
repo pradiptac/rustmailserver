@@ -214,7 +214,7 @@ services:
       RM__SMTP__USERNAME: ${SMTP_USERNAME:-}
       RM__SMTP__PASSWORD__FILE: ${SMTP_PASSWORD:+/run/secrets/smtp_password}
       RM__SMTP__FROM: ${SMTP_FROM:?missing in .env}
-    networks: [data, monitoring, edge]
+    networks: [data, monitoring, way-out]
     secrets: [database_url, emails_encryption_keys, smtp_password]
 
   admin-portal: { <<: *logging }
@@ -354,8 +354,9 @@ networks:
   # IPv6 on the machine, deploy.sh switches it off.
   mail-edge: { enable_ipv6: "${IPV6:-true}" }
   web: { enable_ipv6: "${IPV6:-true}" }
-  # Fixed, because the API believes proxies in this network.
+  # Fixed, because the API believes proxies in this network. The portals have no way out.
   edge:
+    internal: true
     ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.7.0/24" }] }
   # The way out of the resolver.
   resolver:

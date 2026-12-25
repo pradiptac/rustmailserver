@@ -13,7 +13,8 @@
 | `webmail` | Webmail, proxy, gateway | no |
 | `mail-web` | Gateway, Stalwart | no |
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
-| `edge` | API, provisioning and billing workers, portal, Mailpit | yes; ports bind to `127.0.0.1` |
+| `edge` | Portals, API, in production the proxy. The API believes them about the address of a visitor, so nobody else is here | only in development, for the ports on `127.0.0.1` |
+| `way-out` | API, provisioning, billing and monitoring workers, in production the notification worker | yes, no ports |
 
 `dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
 

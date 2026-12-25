@@ -315,7 +315,7 @@ services:
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
       RM__MONITORING__PROMETHEUS_URL: ${PROMETHEUS_URL:-}
-    networks: [data, mail-admin, edge, monitoring]
+    networks: [data, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
       stalwart: { condition: service_healthy }
@@ -323,8 +323,8 @@ services:
   provisioning-worker:
     <<: *rust
     command: ["resellermail-provisioning-worker"]
-    # `edge` for DNS lookups over HTTPS.
-    networks: [data, mail-admin, edge, monitoring]
+    # `way-out` for DNS lookups over HTTPS.
+    networks: [data, mail-admin, way-out, monitoring]
     environment:
       <<: [*rust-env, *nodes-env]
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_API_KEY:-}
@@ -335,8 +335,8 @@ services:
   billing-worker:
     <<: *rust
     command: ["resellermail-billing-worker"]
-    # `edge` for the API of Razorpay.
-    networks: [data, edge, monitoring]
+    # `way-out` for the API of Razorpay.
+    networks: [data, way-out, monitoring]
     environment:
       <<: [*rust-env, *emails-env]
       # Moves money, so no other process gets it.
@@ -359,8 +359,8 @@ services:
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
-    # `edge` for DNS lookups over HTTPS: is an address of ours on a blocklist?
-    networks: [data, mail-admin, edge, monitoring]
+    # `way-out` for DNS lookups over HTTPS: is an address of ours on a blocklist?
+    networks: [data, mail-admin, way-out, monitoring]
     environment:
       <<: [*rust-env, *emails-env, *nodes-env]
       RM__MAIL_NODES__NODE01__API_KEY: ${STALWART_MONITOR_KEY:-}
@@ -803,8 +803,12 @@ configs:
   storage-files: { content: "user = \"${BACKUP_S3_KEY_ID:-}:${BACKUP_S3_KEY_SECRET:-}\"\n" }
 
 networks:
-  # Published ports need a network that is not internal.
+  # The proxy, the portals and the API, which believes everybody here about the address of a
+  # visitor. So no other program may be here. In development their ports are published, which
+  # needs a network that is not internal.
   edge:
+  # For programs that ask others: DNS over HTTPS, Cloudflare, Razorpay, the email provider.
+  way-out:
   data: { internal: true }
   # A mail server and its own PostgreSQL.
   mail-data: { internal: true }

@@ -30,6 +30,8 @@ WRITABLE = {"backup-platform", "backup-node01", "backup-node02", "backup-files",
             "restore-platform", "restore-node01", "restore-node02"}
 # They may use the whole machine if nobody else needs it.
 SHARES = {"postgres", "mail-postgres", "mail-postgres2", "stalwart", "stalwart2"}
+# On the network of the portals: the API believes everybody there about the address of a visitor.
+BELIEVED = {"api", "proxy", "admin-portal", "reseller-portal", "customer-portal"}
 
 
 def run(*command):
@@ -55,6 +57,8 @@ def wrong(name, seen):
         yield "has no limit for processors"
     if any("docker.sock" in path for path in seen["mounts"]):
         yield "reaches Docker"
+    if "edge" in seen["networks"] and name not in BELIEVED:
+        yield "can tell the API a wrong address of a visitor"
     if name not in ROOT and seen["user"] in ("0", "root", "0:0"):
         yield "runs as root"
 
@@ -81,6 +85,7 @@ def configured():
             "processes": service.get("pids_limit"),
             "processors": service.get("cpus"),
             "shares": service.get("cpu_shares"),
+            "networks": set(service.get("networks") or {}),
             "mounts": [volume.get("source") or "" for volume in service.get("volumes") or []],
             "user": service.get("user") or user_of(service["image"]),
         }
@@ -100,6 +105,7 @@ def running():
             "processes": host["PidsLimit"],
             "processors": host["NanoCpus"],
             "shares": host["CpuShares"],
+            "networks": {name.split("_", 1)[-1] for name in container["NetworkSettings"]["Networks"]},
             "mounts": [mount["Source"] for mount in container["Mounts"]],
             "user": container["Config"]["User"] or "root",
         }
