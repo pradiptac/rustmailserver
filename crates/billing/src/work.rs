@@ -131,8 +131,9 @@ impl Worker {
     }
 
     /// While the clock may be wrong, nobody pays or is blocked. The monitoring worker looks as
-    /// well, but the bills must not depend on that.
-    pub async fn look_at_clock(&self) -> Result<(), sqlx::Error> {
+    /// well, but the bills must not depend on that. `true` if there is more to put right, see
+    /// [`Db::put_times_right`].
+    pub async fn look_at_clock(&self) -> Result<bool, sqlx::Error> {
         let mut tx = self.db.begin_system().await?;
         let until = sqlx::query_scalar!("SELECT infrastructure.clock_seen()")
             .fetch_one(tx.conn())
@@ -142,7 +143,8 @@ impl Worker {
             tracing::warn!(%until, "the clock jumped: until then no bill is due and nothing \
                 old is destroyed");
         }
-        Ok(())
+        // On its own: if it fails, somebody has looked all the same.
+        self.db.put_times_right().await
     }
 
     /// Writes one missing invoice of an earlier month. `false` if there is none.

@@ -113,7 +113,9 @@ The same happens when everything was off for more than a day, or a backup older 
 
    It shows the time that it confirms. It refuses if no worker has looked at the clock within the last five minutes.
 
-**Set it right within three days.** After that the platform takes the new time for the real one.
+**Set it right within three days.** After that the platform takes the new time for the real one. Did it take longer? Then set it right and run `confirm-clock`. Without it, records with a time that has not come yet stay for three more days, because perhaps the clock is behind now.
+
+**What was written with a time that is ahead** is put right within some minutes: work that was put off goes on, a check of a mail server from the future is deleted, a backup counts as made now. What waits on purpose goes on waiting: deleted mailboxes, planned moves, paid periods, what is held after a restore. Prometheus takes new figures as well, but the charts of the last 30 days can get lost.
 
 What the waiting does not cover:
 

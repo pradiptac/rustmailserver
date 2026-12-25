@@ -150,24 +150,204 @@ async fn a_long_pause_looks_like_a_jump_and_a_person_can_end_the_wait() {
     assert!(!w.look_at_clock().await);
 }
 
-/// What a worker held or put off with a wrong clock would wait as long as that was ahead.
+/// What was written with a time two years ahead: rows, and what has to be true of them once
+/// the clock is right.
+const AHEAD: &[(&str, &str)] = &[
+    (
+        "UPDATE mail.mailboxes SET next_run_at = {t}, leased_until = {t}, checked_at = {t},
+             sending_blocked_at = {t}, sending_block_rank = 1, purge_at = {t}",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL AND checked_at <= now()
+             AND sending_blocked_at <= now() AND purge_at > now() + interval '1 year') FROM mail.mailboxes",
+    ),
+    (
+        "UPDATE mail.domains SET next_run_at = {t}, leased_until = {t}, mailboxes_compared_at = {t}",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL AND mailboxes_compared_at <= now()) FROM mail.domains",
+    ),
+    (
+        "UPDATE mail.domain_dns_records SET checked_at = {t}, failing_since = {t}",
+        "bool_and(checked_at <= now() AND failing_since <= now()) FROM mail.domain_dns_records",
+    ),
+    (
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, automatic, next_run_at, leased_until)
+         SELECT uuidv7(), customer_id, id, 'x', '{anna@example.com}', false, {t}, {t} FROM mail.domains",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL) FROM mail.mail_forwarders",
+    ),
+    (
+        "UPDATE infrastructure.mail_zone SET next_run_at = {t}, leased_until = {t}, compared_at = {t}",
+        "next_run_at <= now() AND leased_until IS NULL AND compared_at <= now() FROM infrastructure.mail_zone",
+    ),
+    (
+        "INSERT INTO infrastructure.mail_names (name, type, value, publish_at, next_check_at, changed_at, failing_since)
+         VALUES ('x', 'TXT', 'x', {t}, {t}, {t}, {t})",
+        "bool_and(publish_at <= now() AND next_check_at <= now() AND changed_at <= now()
+             AND failing_since <= now()) FROM infrastructure.mail_names",
+    ),
+    (
+        // The item belongs to the round that has begun: it has to be copied again.
+        "INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id,
+             status, close_at, closed_at, round_started_at, next_run_at, leased_until)
+         SELECT uuidv7(), id, customer_id, mail_node_id, uuidv7(), 'closing', now(), {t}, {t}, {t}, {t} FROM mail.domains;
+         INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id, prepared_at, copied_at)
+         SELECT id, 'mailbox', uuidv7(), 'x', {t}, {t} FROM infrastructure.mail_moves",
+        "bool_and(m.closed_at <= now() AND m.round_started_at <= now() AND m.next_run_at <= now()
+             AND m.leased_until IS NULL AND i.prepared_at IS NULL AND i.copied_at IS NULL)
+         FROM infrastructure.mail_moves m JOIN infrastructure.mail_move_items i ON i.move_id = m.id",
+    ),
+    (
+        "INSERT INTO infrastructure.move_worker (instance, seen_at, nodes) VALUES (uuidv7(), {t}, '{}')",
+        "bool_and(seen_at <= now()) FROM infrastructure.move_worker",
+    ),
+    (
+        "INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status,
+             period_start, period_end, anchor_day, next_run_at, leased_until)
+         SELECT uuidv7(), CASE v.status WHEN 'active' THEN c.id ELSE uuidv7() END, uuidv7(), 'month', v.status, current_date, current_date + 20, 1, {t}, {t}
+         FROM customer.customers c, (VALUES ('active'), ('grace')) v (status)",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL) FROM billing.subscriptions",
+    ),
+    (
+        "INSERT INTO billing.document_file_work (document_id, next_run_at) VALUES (uuidv7(), {t})",
+        "bool_and(next_run_at <= now()) FROM billing.document_file_work",
+    ),
+    (
+        "INSERT INTO billing.payment_requests (id, buyer_reseller_id, purpose, description, amount_minor, status, expires_at, next_run_at, leased_until)
+         VALUES (uuidv7(), uuidv7(), 'top_up', 'x', 100, 'creating', {t}, {t}, {t})",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL) FROM billing.payment_requests",
+    ),
+    (
+        "INSERT INTO billing.refunds (id, payment_id, amount_minor, reason, status, provider_refund_id, next_run_at, leased_until)
+         VALUES (uuidv7(), uuidv7(), 1, 'request', 'pending', 'x', {t}, {t})",
+        "bool_and(next_run_at <= now() AND leased_until IS NULL) FROM billing.refunds",
+    ),
+    (
+        "INSERT INTO billing.payment_webhooks (id, provider, event_id, event, body, next_run_at)
+         VALUES (uuidv7(), 'razorpay', 'late', 'x', '{}', {t}), (uuidv7(), 'razorpay', 'given up', 'x', '{}', 'infinity')",
+        "bool_and(CASE event_id WHEN 'late' THEN next_run_at <= now() ELSE next_run_at = 'infinity' END)
+         FROM billing.payment_webhooks",
+    ),
+    (
+        "INSERT INTO billing.summary_entries (id, reseller_id, kind, subscription_id, customer_name, notice, created_at, sent_at)
+         VALUES (uuidv7(), uuidv7(), 'renewed', uuidv7(), 'x', '{}', {t}, {t})",
+        "bool_and(created_at <= now() AND sent_at <= now()) FROM billing.summary_entries",
+    ),
+    (
+        "DELETE FROM identity.outgoing_emails;
+         INSERT INTO identity.outgoing_emails (id, kind, status, payload, next_attempt_at, created_at, refused_since, finished_at)
+         VALUES (uuidv7(), 'message', 'queued', 'x', {t}, {t}, {t}, NULL),
+             (uuidv7(), 'message', 'done', NULL, now(), now(), NULL, {t}),
+             (uuidv7(), 'message', 'failed', NULL, now(), now(), NULL, {t})",
+        "bool_and(next_attempt_at <= now() AND created_at <= now() AND (refused_since <= now()) IS NOT FALSE
+             AND (finished_at <= now()) IS NOT FALSE) FROM identity.outgoing_emails",
+    ),
+    (
+        "INSERT INTO infrastructure.backup_jobs (server, kind, result, started_at, finished_at)
+         VALUES ('platform', 'full', 'ok', {t} - interval '1 minute', {t})",
+        "bool_and(started_at <= now() AND finished_at <= now()) FROM infrastructure.backup_jobs",
+    ),
+    (
+        "INSERT INTO infrastructure.backup_servers (server, reported_at, log_archived_until, newest_restorable)
+         VALUES ('platform', {t}, {t}, {t})",
+        "bool_and(reported_at <= now() AND log_archived_until <= now() AND newest_restorable <= now())
+         FROM infrastructure.backup_servers",
+    ),
+    (
+        "INSERT INTO monitoring.findings (name, found, since, checked_at) VALUES ('wallets_differ', 1, {t}, {t})",
+        "bool_and(since <= now() AND checked_at <= now()) FROM monitoring.findings",
+    ),
+    (
+        // One that is on, one that is over, and one that was on already.
+        "INSERT INTO monitoring.service_alerts (id, fingerprint, name, severity, summary, action, labels, started_at, seen_at, resolved_at)
+         VALUES (uuidv7(), 'on', 'x', 'urgent', 'x', 'x', '{}', {t}, {t}, NULL),
+             (uuidv7(), 'on', 'x', 'urgent', 'x', 'x', '{}', {t} - interval '1 day', {t}, {t}),
+             (uuidv7(), 'before', 'x', 'urgent', 'x', 'x', '{}', now() - interval '1 day', {t}, NULL)",
+        "count(*) = 2 AND bool_and(started_at <= now() AND seen_at <= now() AND resolved_at IS NULL)
+         FROM monitoring.service_alerts",
+    ),
+    (
+        "INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length)
+         SELECT id, {t}, true, 1, 0 FROM infrastructure.mail_nodes",
+        "NOT EXISTS (SELECT FROM monitoring.mail_node_checks WHERE checked_at > now())",
+    ),
+    (
+        "INSERT INTO abuse.sending_counts (mailbox_id, customer_id, hour)
+         SELECT id, customer_id, date_trunc('hour', {t}, 'UTC') FROM mail.mailboxes;
+         INSERT INTO abuse.sign_in_networks (mailbox_id, customer_id, day, network, last_at)
+         SELECT id, customer_id, ({t})::date, '192.0.2.0/24', {t} FROM mail.mailboxes",
+        "NOT EXISTS (SELECT FROM abuse.sending_counts) AND NOT EXISTS (SELECT FROM abuse.sign_in_networks)",
+    ),
+    (
+        "INSERT INTO abuse.event_sources (mail_node_id, last_at) SELECT id, {t} FROM infrastructure.mail_nodes",
+        "bool_and(last_at <= now()) FROM abuse.event_sources",
+    ),
+    (
+        "INSERT INTO abuse.blocklist_states (id, mail_node_id, address, list, state, since, checked_at)
+         SELECT uuidv7(), id, '192.0.2.1', 'x', 'listed', {t}, {t} FROM infrastructure.mail_nodes",
+        "bool_and(since <= now() AND checked_at <= now()) FROM abuse.blocklist_states",
+    ),
+    (
+        // What happened before the end of a case must stay before it.
+        "INSERT INTO abuse.cases (id, customer_id, kind, severity, state, opened_at, updated_at, closed_at)
+         VALUES (uuidv7(), uuidv7(), 'sending', 'high', 'closed', {t}, {t}, {t});
+         INSERT INTO abuse.case_events (id, case_id, customer_id, kind, at)
+         SELECT uuidv7(), id, customer_id, 'blocked', {t} - interval '1 hour' FROM abuse.cases",
+        "bool_and(k.opened_at <= now() AND k.updated_at <= now() AND k.closed_at <= now() AND e.at < k.closed_at)
+         FROM abuse.cases k JOIN abuse.case_events e ON e.case_id = k.id",
+    ),
+];
+
+/// As a program with a wrong clock would have written them.
+async fn write_ahead(w: &World) {
+    // The rows name others that do not matter here.
+    run(
+        w,
+        "DO $$ DECLARE f record; BEGIN
+             FOR f IN SELECT conrelid::regclass AS place, conname FROM pg_constraint WHERE contype = 'f' AND conparentid = 0 LOOP
+                 EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', f.place, f.conname);
+             END LOOP; END $$"
+            .into(),
+    )
+    .await;
+    for (make, _) in AHEAD {
+        let make = make.replace("{t}", "now() + interval '2 years'");
+        // As with that clock, so without the trigger that knows what a report cannot say.
+        run(
+            w,
+            format!("BEGIN; SET LOCAL session_replication_role = replica; {make}; COMMIT"),
+        )
+        .await;
+    }
+}
+
+async fn still_ahead(w: &World) -> Vec<&'static str> {
+    let mut wrong = Vec::new();
+    for (_, right) in AHEAD {
+        if !is(w, right).await {
+            wrong.push(*right);
+        }
+    }
+    wrong
+}
+
+/// What a worker held or put off with a wrong clock would wait as long as that was ahead. Also
+/// what nobody took meanwhile, so long before the last look.
 #[tokio::test]
 #[ignore = "needs services"]
 async fn work_that_was_put_off_goes_on_once_the_clock_is_back() {
     let (w, ..) = with_mailbox().await;
-    let put_off = async |id: &'static str, sql: &'static str| {
-        let sql = format!("UPDATE mail.{id} SET {sql}");
-        run(&w, sql).await;
-    };
+    w.clock_moves("30 days").await;
+    assert!(!w.look_at_clock().await);
     // Twenty minutes later, seen from the wrong time. And something that waits on purpose.
-    put_off(
-        "mailboxes",
-        "next_run_at = now() + interval '30 days 20 minutes', leased_until = now() + interval '30 days'",
+    run(
+        &w,
+        "UPDATE mail.mailboxes SET next_run_at = now() + interval '30 days 20 minutes',
+             leased_until = now() + interval '30 days';
+         INSERT INTO identity.outgoing_emails (id, kind, payload, next_attempt_at)
+         VALUES (uuidv7(), 'message', 'x', now() + interval '28 days');
+         UPDATE mail.domains SET next_run_at = now() + interval '100 years'"
+            .into(),
     )
     .await;
-    put_off("domains", "next_run_at = now() + interval '100 years'").await;
     w.clock_moves("-30 days").await;
-    w.look_at_clock().await;
+    assert!(w.look_at_clock().await);
     assert!(
         is(
             &w,
@@ -175,6 +355,9 @@ async fn work_that_was_put_off_goes_on_once_the_clock_is_back() {
         )
         .await
     );
+    let emails =
+        "bool_and(next_attempt_at <= now()) FROM identity.outgoing_emails WHERE status = 'queued'";
+    assert!(is(&w, emails).await);
     assert!(
         is(
             &w,
@@ -182,6 +365,331 @@ async fn work_that_was_put_off_goes_on_once_the_clock_is_back() {
         )
         .await
     );
+}
+
+/// The wrong time was there for seconds, between two looks. So nobody saw a jump.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_was_written_with_a_future_time_does_not_stay_in_the_way() {
+    let (w, ..) = with_mailbox().await;
+    write_ahead(&w).await;
+    let before = still_ahead(&w).await;
+    assert_eq!(before.len(), AHEAD.len(), "{before:#?}");
+    assert!(w.look_at_clock().await);
+    let left = still_ahead(&w).await;
+    assert!(left.is_empty(), "{left:#?}");
+}
+
+/// The clock went back further than it should. Then what the right clock wrote lies ahead.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_clock_that_is_behind_destroys_no_records() {
+    let (w, ..) = with_mailbox().await;
+    write_ahead(&w).await;
+    w.clock_moves("-2 years").await;
+    // Whoever comes before the look does not know it.
+    assert!(!Db::new(w.app.clone()).put_times_right().await.unwrap());
+    let kept = "EXISTS (SELECT FROM abuse.sending_counts) AND EXISTS (SELECT FROM abuse.sign_in_networks) AND EXISTS (SELECT FROM infrastructure.backup_jobs
+            WHERE finished_at > now() + interval '1 year')";
+    assert!(is(&w, kept).await);
+    assert!(
+        is(
+            &w,
+            "count(*) = 1 FROM monitoring.mail_node_checks WHERE checked_at > now()"
+        )
+        .await
+    );
+    for _ in 0..2 {
+        assert!(w.look_at_clock().await);
+        assert!(is(&w, kept).await);
+        // Work goes on, and the alarm for the mail server sees.
+        assert!(is(&w, "bool_and(next_run_at <= now()) FROM mail.mailboxes").await);
+        assert!(
+            is(
+                &w,
+                "count(*) = 0 FROM monitoring.mail_node_checks WHERE checked_at > now()"
+            )
+            .await
+        );
+        w.clock_moves("12 hours").await;
+    }
+    // After three days it counts as the right one, or at once if a person says so.
+    let done = confirm_clock(&Db::new(w.app.clone()), "Anna: phone").await;
+    assert!(done.is_err(), "nobody has looked");
+    w.look_at_clock().await;
+    let done = confirm_clock(&Db::new(w.app.clone()), "Anna: phone").await;
+    assert!(done.unwrap().waited_until.is_some());
+    assert!(w.look_at_clock().await);
+    let left = still_ahead(&w).await;
+    assert!(left.is_empty(), "{left:#?}");
+
+    write_ahead_again(&w).await;
+    w.clock_moves("-2 years").await;
+    w.look_at_clock().await;
+    assert!(is(&w, kept_backup()).await);
+    time_passes(&w, 72).await;
+    assert!(!is(&w, kept_backup()).await);
+}
+
+const fn kept_backup() -> &'static str {
+    "EXISTS (SELECT FROM infrastructure.backup_jobs WHERE finished_at > now() + interval '1 year')"
+}
+
+async fn write_ahead_again(w: &World) {
+    run(
+        w,
+        "BEGIN; SET LOCAL session_replication_role = replica;
+         UPDATE infrastructure.backup_jobs SET finished_at = now() + interval '2 years'; COMMIT"
+            .into(),
+    )
+    .await;
+}
+
+/// What a person or a rule has put off waits on, however long.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_waits_on_purpose_goes_on_waiting() {
+    let (w, ..) = with_mailbox().await;
+    // As after a restore: one is held for a decision, one is deleted in seven days.
+    run(
+        &w,
+        "BEGIN; SET LOCAL session_replication_role = replica;
+         INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, next_run_at)
+         SELECT uuidv7(), customer_id, v.name, v.status, now(), mail_node_id, now() + v.pause
+         FROM mail.domains, (VALUES ('held.test', 'verified', interval '100 years'),
+             ('gone.test', 'deleting', interval '7 days 1 hour'),
+             ('wrong.test', 'deleting', interval '2 years')) v (name, status, pause);
+         INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id,
+             status, close_at, opened_at, clean_at, next_run_at)
+         SELECT uuidv7(), id, customer_id, mail_node_id, uuidv7(), v.status, v.close, v.opened, v.clean, v.next
+         FROM mail.domains JOIN (VALUES
+             ('held.test', 'planned', now() + interval '90 days', NULL, NULL, now() + interval '88 days'),
+             ('gone.test', 'opened', now(), now(), now() + interval '7 days', now() + interval '7 days'))
+             v (name, status, close, opened, clean, next) USING (name);
+         INSERT INTO billing.subscriptions (id, customer_id, plan_id, interval, status,
+             period_start, period_end, anchor_day, next_run_at)
+         SELECT uuidv7(), customer_id, uuidv7(), 'year', 'active', current_date, current_date + 365, 1,
+             now() + interval '358 days' FROM mail.domains WHERE name = 'held.test';
+         UPDATE mail.mailboxes SET purge_at = now() + interval '30 days', next_run_at = now() + interval '1 day';
+         COMMIT"
+            .into(),
+    )
+    .await;
+    let times = "SELECT array_agg(t ORDER BY t) FROM (
+        SELECT next_run_at FROM mail.domains WHERE name IN ('held.test', 'gone.test')
+        UNION ALL SELECT next_run_at FROM infrastructure.mail_moves
+        UNION ALL SELECT clean_at FROM infrastructure.mail_moves WHERE clean_at IS NOT NULL
+        UNION ALL SELECT next_run_at FROM billing.subscriptions
+        UNION ALL SELECT purge_at FROM mail.mailboxes
+        UNION ALL SELECT next_run_at FROM mail.mailboxes) x (t)";
+    let read = async || -> Vec<time::OffsetDateTime> {
+        sqlx::query_scalar(times).fetch_one(&w.root).await.unwrap()
+    };
+    let before = read().await;
+    assert_eq!(before.len(), 8);
+    // Also the slow part, which a step back brings about.
+    w.clock_moves("-1 minute").await;
+    w.look_at_clock().await;
+    assert_eq!(read().await, before);
+    // Nobody knows whether it was held after a restore, so it is not destroyed at once.
+    assert!(
+        is(
+            &w,
+            "next_run_at BETWEEN now() + interval '6 days' AND now() + interval '7 days'
+             FROM mail.domains WHERE name = 'wrong.test'"
+        )
+        .await
+    );
+}
+
+/// After months with a wrong clock there is more than one transaction should do.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn many_rows_are_put_right_in_parts_and_locked_ones_later() {
+    let (w, ..) = with_mailbox().await;
+    run(
+        &w,
+        "INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, error)
+         SELECT id, now() + n * interval '1 day', false, 'busy'
+         FROM infrastructure.mail_nodes, generate_series(1, 1001) n;
+         UPDATE mail.mailboxes SET next_run_at = now() + interval '1 year';
+         UPDATE mail.domains SET next_run_at = now() + interval '1 year'"
+            .into(),
+    )
+    .await;
+    let db = Db::new(w.app.clone());
+    let mut other = w.root.begin().await.unwrap();
+    sqlx::query("SELECT id FROM mail.mailboxes FOR UPDATE")
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    assert!(db.put_times_right().await.unwrap(), "there is more");
+    assert!(
+        is(
+            &w,
+            "count(*) = 1 FROM monitoring.mail_node_checks WHERE checked_at > now()"
+        )
+        .await
+    );
+    assert!(is(&w, "bool_and(next_run_at <= now()) FROM mail.domains").await);
+    assert!(!db.put_times_right().await.unwrap());
+    assert!(
+        is(
+            &w,
+            "count(*) = 0 FROM monitoring.mail_node_checks WHERE checked_at > now()"
+        )
+        .await
+    );
+    assert!(is(&w, "bool_and(next_run_at > now()) FROM mail.mailboxes").await);
+    other.rollback().await.unwrap();
+    assert!(!db.put_times_right().await.unwrap());
+    assert!(is(&w, "bool_and(next_run_at <= now()) FROM mail.mailboxes").await);
+}
+
+/// Times that nobody puts right, and why that is well.
+const LEFT_ALONE: &[(&str, &str)] = &[
+    // On purpose: a person or a rule says when something ends or begins.
+    ("mail.mailboxes", "purge_at"),
+    ("infrastructure.mail_moves", "close_at clean_at"),
+    (
+        "infrastructure.backup_servers",
+        "next_backup_at restored_to",
+    ),
+    (
+        "infrastructure.clock",
+        "last_seen expected waits_until rows_wait_until",
+    ),
+    ("billing.payment_requests", "expires_at"),
+    ("billing.subscriptions", "period_start period_end"),
+    ("billing.charges", "period_start period_end"),
+    ("billing.tax_settings", "valid_from"),
+    ("identity.api_keys", "expires_at"),
+    (
+        "identity.mfa_settings",
+        "pending_expires_at email_code_expires_at",
+    ),
+    ("identity.outgoing_emails", "valid_until"),
+    ("identity.refresh_tokens", "expires_at"),
+    ("identity.support_grants", "expires_at"),
+    ("identity.user_sessions", "expires_at"),
+    ("identity.user_tokens", "expires_at"),
+    // Until when something is remembered. Longer does no harm.
+    ("abuse.connections", "forget_at"),
+    ("abuse.queued", "forget_at"),
+    ("abuse.seen", "forget_at"),
+    // The program that reads it knows about the clock.
+    ("identity.attempt_delays", "blocked_until updated_at"),
+    // Records of what happened. They are never changed, and only shown or kept too long.
+    ("abuse.dmarc_days", "day"),
+    ("audit.audit_logs", "created_at"),
+    ("billing.charges", "created_at"),
+    ("billing.disputes", "created_at updated_at"),
+    ("billing.document_files", "created_at"),
+    ("billing.documents", "issued_on month created_at"),
+    ("billing.payment_reversals", "settled_at"),
+    ("billing.payments", "created_at"),
+    ("billing.prices", "created_at ended_at"),
+    ("billing.profile_versions", "created_at"),
+    ("billing.tax_settings", "created_at"),
+    ("identity.login_history", "created_at"),
+    ("infrastructure.planned_upgrades", "announced_at ended_at"),
+    ("infrastructure.recoveries", "started_at finished_at"),
+    ("infrastructure.recovery_state", "known_since"),
+    ("infrastructure.recovery_steps", "done_at"),
+    ("reseller.wallet_ledger", "created_at"),
+    // The row goes because of its other time.
+    ("abuse.sign_in_networks", "day"),
+    // Written again when that day comes.
+    ("mail.mailbox_usage_snapshots", "day"),
+    ("tenant.usage_daily", "day"),
+    // Only shown, or only asked whether there is one.
+    ("billing.document_file_work", "done_at"),
+    ("billing.payment_requests", "created_at paid_at"),
+    ("billing.payment_webhooks", "received_at"),
+    ("billing.plans", "created_at updated_at"),
+    ("billing.profiles", "updated_at"),
+    ("billing.refunds", "created_at finished_at"),
+    ("billing.subscriptions", "created_at ended_at"),
+    (
+        "customer.customers",
+        "created_at updated_at billing_blocked_at sending_blocked_at erase_requested_at erased_at",
+    ),
+    ("identity.api_keys", "created_at last_used_at revoked_at"),
+    ("identity.mfa_recovery_codes", "used_at"),
+    ("identity.mfa_settings", "confirmed_at"),
+    ("identity.refresh_tokens", "created_at used_at"),
+    ("identity.support_grants", "created_at ended_at"),
+    ("identity.user_permissions", "granted_at"),
+    ("identity.user_roles", "granted_at"),
+    (
+        "identity.user_sessions",
+        "created_at last_seen_at revoked_at",
+    ),
+    ("identity.user_tokens", "created_at used_at"),
+    (
+        "identity.users",
+        "password_changed_at created_at updated_at",
+    ),
+    ("infrastructure.mail_move_items", "compared_at finished_at"),
+    (
+        "infrastructure.mail_moves",
+        "cancel_requested_at created_at ended_at",
+    ),
+    (
+        "infrastructure.mail_nodes",
+        "created_at updated_at removed_at",
+    ),
+    (
+        "mail.domains",
+        "created_at verified_at deleted_at sending_since moving_since",
+    ),
+    ("mail.mail_forwarders", "created_at deleted_at"),
+    ("mail.mailbox_imports", "created_at"),
+    (
+        "mail.mailboxes",
+        "created_at deleted_at missing_since revoke_requested_at cancel_mail_requested_at password_lost_at password_lost_told_at",
+    ),
+    ("mail.program_dns_records", "checked_at"),
+    ("reseller.brand_blocks", "blocked_at"),
+    ("reseller.brands", "updated_at"),
+    ("reseller.reseller_wallets", "updated_at"),
+    ("reseller.resellers", "created_at updated_at"),
+    ("reseller.subdomains", "created_at"),
+    ("reseller.support_contacts", "updated_at"),
+    ("public._sqlx_migrations", "installed_on"),
+];
+
+/// A new column with a time belongs into the list of 0037 or into the one above.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn somebody_has_thought_about_every_time_in_the_database() {
+    let w = World::new().await;
+    let mut known: Vec<(String, String)> =
+        sqlx::query_as("SELECT DISTINCT place, unnest(columns) FROM infrastructure.times_ahead()")
+            .fetch_all(&w.root)
+            .await
+            .unwrap();
+    for (table, columns) in LEFT_ALONE {
+        let columns = columns.split(' ');
+        known.extend(columns.map(|column| ((*table).to_owned(), column.to_owned())));
+    }
+    known.sort();
+    let all: Vec<(String, String)> = sqlx::query_as(
+        "SELECT format('%I.%I', n.nspname, c.relname), a.attname::text
+         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+           AND a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype)
+           AND n.nspname !~ '^(pg_|information_schema)'",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    let new: Vec<_> = all.iter().filter(|one| !known.contains(one)).collect();
+    assert!(new.is_empty(), "in neither list: {new:#?}");
+    let gone: Vec<_> = known.iter().filter(|one| !all.contains(one)).collect();
+    assert!(gone.is_empty(), "no such column: {gone:#?}");
+    let twice: Vec<_> = known.windows(2).filter(|two| two[0] == two[1]).collect();
+    assert!(twice.is_empty(), "in both lists: {twice:#?}");
 }
 
 /// Everything that is destroyed because of its age, without a mail server: what makes one old

@@ -12,7 +12,7 @@ Ready for a real server.
 - HTTPS for all portals, brands and the webmail, with certificates that renew themselves. The mail server renews its own, without a restart.
 - Secrets are files. Each part gets only its own, and `docker inspect` does not show them.
 - A firewall that also covers the ports of Docker, and `scripts/doctor.sh`: says whether a server is ready, from inside and from outside.
-- When the clock jumps, for three days nothing old is destroyed and nobody pays or is blocked because of the time. An alarm says so.
+- When the clock jumps, for three days nothing old is destroyed and nobody pays or is blocked because of the time. An alarm says so. What was written with a time that lies ahead is put right, so that work goes on and alarms see again.
 - Every container has limits, no rights of root, and a file system that it cannot write to.
 - Every key and password can be replaced, see [10](docs/10-docker-deployment.md#replacing-secrets).
 - A runbook for whoever runs the platform, see [16](docs/16-production-runbook.md).

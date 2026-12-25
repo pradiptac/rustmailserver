@@ -111,6 +111,32 @@ async fn three_failures_in_a_row_mean_down_and_one_success_means_up() {
     assert_eq!(node["last_check"]["error"], "unauthorized");
 }
 
+/// A clock that was ahead for a while: what was checked with it stayed the last check for years.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn checks_from_the_future_do_not_hide_that_a_server_is_down() {
+    let w = World::new().await;
+    let token = admin(&w).await;
+    let id = w.check_node().await;
+    w.sql("UPDATE monitoring.mail_node_checks SET checked_at = now() + interval '2 years'")
+        .await;
+    w.sql("INSERT INTO monitoring.mail_node_checks (mail_node_id, checked_at, reachable, response_ms, queue_length)
+           SELECT mail_node_id, checked_at - n * interval '30 seconds', true, 1, 0
+           FROM monitoring.mail_node_checks, generate_series(1, 5) n")
+        .await;
+    *w.queue.fails.lock().unwrap() = Some(unavailable());
+    for _ in 0..3 {
+        age(&w, 20).await;
+        w.check_node().await;
+    }
+    assert!(w.look_at_clock().await);
+    let node = shown(&w, &token, id).await;
+    assert_eq!(node["state"], "down");
+    assert_eq!(node["last_check"]["reachable"], false);
+    let failing = "SELECT count(*) FROM infrastructure.mail_node_usage WHERE id = $1 AND failing";
+    assert_eq!(w.count(failing, id).await, 1, "what the alarm reads");
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_node_that_nobody_checks_is_unknown() {

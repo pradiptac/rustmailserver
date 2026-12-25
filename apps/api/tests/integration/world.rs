@@ -1007,7 +1007,8 @@ impl World {
         sqlx::query(
             "UPDATE infrastructure.clock SET last_seen = last_seen - $1::text::interval,
                  expected = expected - $1::text::interval,
-                 waits_until = waits_until - $1::text::interval",
+                 waits_until = waits_until - $1::text::interval,
+                 rows_wait_until = rows_wait_until - $1::text::interval",
         )
         .bind(by)
         .execute(&self.root)

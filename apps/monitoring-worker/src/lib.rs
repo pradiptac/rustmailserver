@@ -16,12 +16,14 @@ use resellermail_mail_engine::MailQueue;
 use resellermail_metrics::Job;
 use resellermail_nodes::{CHECK_INTERVAL, Node, check, clean_up};
 use resellermail_rbac::Db;
+use resellermail_runtime::repeat;
 use tokio::{
     task::JoinSet,
     time::{Interval, MissedTickBehavior},
 };
 
 const CLEAN_UP_EVERY: Duration = Duration::from_secs(3600);
+const PUT_RIGHT_EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
@@ -67,6 +69,12 @@ pub async fn work(
         });
     }
     loops.spawn(conditions::keep_collecting(db.clone()));
+    // The billing worker does it as well, but the alarms must not depend on that.
+    let ahead = db.clone();
+    loops.spawn(repeat("times_ahead", PUT_RIGHT_EVERY, move || {
+        let db = ahead.clone();
+        async move { db.put_times_right().await }
+    }));
     loops.spawn(async move {
         let mut ticks = ticks(pace.interval);
         let job = Job::new("old_checks", CLEAN_UP_EVERY);

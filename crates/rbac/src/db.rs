@@ -124,6 +124,18 @@ impl Db {
         resellermail_database::recovery_needed(&self.0).await
     }
 
+    /// Puts right what was written while the clock was ahead, or it would stay in the way until
+    /// that time comes: work would wait, and the last check of a server would stay the last one.
+    /// To be called each minute, after a look at the clock. `true` if there is more to do.
+    pub async fn put_times_right(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin_system().await?;
+        let more = sqlx::query_scalar!(r#"SELECT infrastructure.put_times_right() AS "more!""#)
+            .fetch_one(tx.conn())
+            .await?;
+        tx.commit().await?;
+        Ok(more)
+    }
+
     /// The audit trail reads `app.api_key`, so no action with a key can forget
     /// to mention it.
     async fn open(

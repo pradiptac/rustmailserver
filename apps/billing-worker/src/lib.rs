@@ -191,7 +191,7 @@ pub async fn work(worker: Worker, idle: Duration) -> anyhow::Result<()> {
     let clock = worker.clone();
     loops.spawn(repeat("clock", MINUTE, move || {
         let worker = clock.clone();
-        async move { worker.look_at_clock().await.map(|()| false) }
+        async move { worker.look_at_clock().await }
     }));
     let files = Files::new(worker.clone());
     loops.spawn(repeat("pdf_files", idle, move || {

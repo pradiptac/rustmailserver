@@ -5,6 +5,10 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 15s
 
+# After the clock was ahead for a while, all new figures would count as too old and be thrown
+# away until that time comes, and nearly all alarms would be silent.
+storage: { tsdb: { out_of_order_time_window: 10y } }
+
 rule_files: [rules/*.yml]
 
 alerting:

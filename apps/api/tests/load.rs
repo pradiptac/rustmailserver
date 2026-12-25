@@ -224,6 +224,10 @@ async fn jobs_end_in_time() {
         resellermail_nodes::clean_up(&db).await.map(|_| false)
     })
     .await;
+    r.job("clock", 1, async || {
+        billing.look_at_clock().await.map(|_| false)
+    })
+    .await;
     r.job("old_alarms", 1, async || {
         resellermail_monitoring::clean_up(&db).await.map(|()| false)
     })
