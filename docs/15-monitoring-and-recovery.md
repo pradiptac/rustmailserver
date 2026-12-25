@@ -173,7 +173,7 @@ Measured in tests with databases of 30 to 40 MB: a restore takes 18 to 50 second
 
 ### Checks
 
-Once a week every backup is restored in a separate place and read completely. A gap in the log is found every day; the container then makes a new whole backup by itself. Alarms are in the table at the top.
+Once a week every backup is restored in a separate place and read completely, with the log since then. A gap in the log is found every day; the container then makes a new whole backup by itself. It does the same if the test finds a [damaged file](#a-damaged-file-in-the-storage). **The test reads only the newest backup and the log after it.** Damage in older files is noticed only when somebody restores them. Alarms are in the table at the top.
 
 By hand (`platform`, `node01` or `node02`):
 
@@ -259,6 +259,23 @@ scripts/after-restore.sh
 A suspension or deletion made after that moment is then forgotten on both sides. Nobody can know of it any more.
 
 **Noticed only later that the other side has to go back too?** Restore it and run `after-restore` again. The order does no harm. What people did in between on the side that you now restore is lost.
+
+### A damaged file in the storage
+
+Disks and storages can damage a file without saying so. A file of the log has a sum of its content in its name, and a restore compares the two. If they differ, **the database is not opened**, because everything after that file would be missing. `restore.sh` names the file and ends. Then you have two ways:
+
+1. **Put the file back. Nothing is lost.** With versions switched on, the storage keeps the older version of a file that was written over, for 4 days with the rule above. So do it soon: in the console of the storage, copy the version from before the damage over the newer one. Then start the same command again. If the file has only one version, ask the provider: the damage happened there.
+2. **Without that file.** `restore.sh` prints the command with the last moment that works. Everything after it is lost, also what whole files after the damaged one hold.
+
+**Was a restore made to too early a moment,** for example by this second way or by version 0.9, which did not notice such files? Then `--newest` follows the new history from that moment on, and does not bring back what was left behind. With the file put back, take `--to` with a time shortly before that restore. What was changed since the restore is lost then.
+
+**If a backup itself is damaged,** the copy does not finish, each time at the same place. `restore.sh` then lists the others that can be used. An older one and the log hold the same, it only takes longer:
+
+```bash
+scripts/restore.sh platform --newest --backup 20261224-203011F
+```
+
+It refuses a backup that does not lead to that moment, before anything stops.
 
 ### A new machine
 
@@ -418,7 +435,8 @@ Every step is in the audit log with your reason. The backups from before belong 
 |---|---|
 | `wrong passphrase` | The `.env` is not the one that belongs to these backups. Nothing was changed |
 | `cannot be restored`, `missing` | That moment is too old, or a piece of the log is gone. Choose another one |
-| The copy did not finish | The storage or the network. Start the same command again |
+| The copy did not finish | The storage or the network. Start the same command again. Always at the same place: the backup is [damaged](#a-damaged-file-in-the-storage) |
+| `A FILE OF THE LOG IS DAMAGED` | Nothing was opened, nothing is lost yet. See [there](#a-damaged-file-in-the-storage) |
 | The backup container does not report | `docker compose ... logs backup-node01`. Without it nobody knows whether its server was restored |
 | `after-restore` ends without success | It says why. Everything stays locked. Start it again: what is done stays done |
 | The alarm comes although nobody restored anything | Somebody or something replaced a database, or an upgrade was announced and not ended (`scripts/after-restore.sh` says so). **Find out what before you run anything** |
@@ -430,7 +448,7 @@ scripts/test-recovery.sh                 # everything, one after another
 scripts/test-recovery.sh platform node   # only these parts
 ```
 
-starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine) and `again` (one restore after another). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
 Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The storage was a simulated one on the same machine.
 
