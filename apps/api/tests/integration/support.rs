@@ -90,8 +90,8 @@ async fn without_a_reason_there_are_only_names() {
     let w = World::new().await;
     let (a, _) = furnished(&w).await;
     for sql in [
-        "UPDATE reseller.resellers SET contact_email = 'canary@example.com', contact_phone = '555'",
-        "UPDATE customer.customers SET contact_email = 'canary@example.com', contact_phone = '555'",
+        "UPDATE reseller.resellers SET contact_email = 'canary@example.com', contact_phone = '+915550001234'",
+        "UPDATE customer.customers SET contact_email = 'canary@example.com', contact_phone = '+915550001234'",
     ] {
         w.sql(sql).await;
     }
@@ -111,7 +111,7 @@ async fn without_a_reason_there_are_only_names() {
             }
             open += 1;
             let text = reply.body.to_string().replace(&me.email, "");
-            for secret in ["canary", "555", ZONE, "@", "minor", "anna"] {
+            for secret in ["canary", "915550001234", ZONE, "@", "minor", "anna"] {
                 assert!(!text.contains(secret), "{path} shows {secret}: {text}");
             }
         }
