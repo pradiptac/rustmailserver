@@ -10,9 +10,12 @@ COPY migrations migrations
 # Checked query metadata: the build needs no database.
 COPY .sqlx .sqlx
 ENV SQLX_OFFLINE=true
+# One cache for each checkout. Cargo goes by the time of a file, so in a shared one it could
+# take what another branch built for the newer build of this one.
+ARG CHECKOUT=default
 RUN --mount=type=secret,id=ca \
     --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,id=resellermail-target-${CHECKOUT},target=/src/target \
     set -eu; \
     if [ -s /run/secrets/ca ]; then export CARGO_HTTP_CAINFO=/run/secrets/ca; fi; \
     cargo build --locked --release --bins; \

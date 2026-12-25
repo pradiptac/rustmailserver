@@ -155,6 +155,25 @@ Known and accepted for now:
 - **After a customer has moved,** the new reseller reads the notes in its old cases.
 - **Forged complaints** open cases, but block nothing.
 
+### Recovery
+
+Another one tried to lose or destroy data after a restore, on purpose and in the wrong order. Found and repaired:
+
+- **A machine for practice destroyed the real backups,** because it wrote into the same storage. `restore.sh` now looks for two minutes whether another machine writes, and refuses. The instructions practise with a copy of the storage.
+- **After the second restore of the platform to the same moment, invoice numbers were given twice.** More numbers are left out with every restore.
+- **A mail server that had been set right counted as the older one** when the platform went back later, so newer mailboxes were not taken over and a deletion that had been taken back was planned again.
+- **A customer's own mailbox was taken for that of a stranger** and closed, after the platform and then its mail server went back.
+- **A mail server that had been removed kept the platform locked** for good.
+- `after-restore`, killed just before the opening, left the mail server closed and said that there was nothing to do.
+- A domain that had moved in between was reported as lost, although the backup of its former server has the mail.
+- Two restores at once, and a wrong `--since`, could each do damage. Both are refused.
+
+Known and accepted for now:
+
+- **After a restore of a mail server, passwords changed since then are the old ones again,** also stolen ones, until somebody sets new ones. The report names the mailboxes, but the platform does not keep them closed.
+- **A backup container that somebody has taken over can end the lock of its own server** by reporting an old state.
+- **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both would lock the platform. Think of it before the first one.
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.

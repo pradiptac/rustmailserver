@@ -27,6 +27,7 @@ for image in "$@"; do
         -t resellermail/stalwart:1.3.2-agpl infrastructure/stalwart ;;
     platform)
       docker build "${args[@]}" -f infrastructure/docker/rust.Dockerfile \
+        --build-arg "CHECKOUT=$(pwd -P | sha256sum | cut -c1-12)" \
         -t "resellermail/platform:$tag" . ;;
     portal)
       for app in admin-portal reseller-portal customer-portal; do
