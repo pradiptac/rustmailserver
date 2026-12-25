@@ -175,7 +175,7 @@ Another one tried to lose or destroy data after a restore, on purpose and in the
 
 Known and accepted for now:
 
-- **After a restore of a mail server, passwords changed since then are the old ones again,** also stolen ones, until somebody sets new ones. The report names the mailboxes, but the platform does not keep them closed.
+- **After a restore of a mail server, passwords that people had changed themselves in the webmail are the old ones again,** also stolen ones. The platform does not see such a change. Those that were set in a portal no longer work: the mailbox stays closed for signing in until it has a new password (Phase 10).
 - **A backup container that somebody has taken over can end the lock of its own server** by reporting an old state.
 - **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both would lock the platform. Think of it before the first one.
 

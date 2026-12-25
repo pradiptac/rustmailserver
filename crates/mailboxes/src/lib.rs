@@ -12,6 +12,7 @@ mod app_passwords;
 mod forwarders;
 mod import;
 mod limits;
+mod lost_passwords;
 mod manage;
 mod work;
 
@@ -19,6 +20,7 @@ pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
+pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
@@ -72,6 +74,8 @@ pub enum MailboxError {
     Data(&'static str),
     #[error(transparent)]
     Crypto(#[from] resellermail_crypto::CryptoError),
+    #[error(transparent)]
+    Queue(#[from] resellermail_notifications::QueueError),
 }
 
 impl From<TenantError> for MailboxError {
@@ -283,6 +287,10 @@ pub struct Mailbox {
     /// Sending is stopped because the mailbox looks stolen. Whatever `allowed.sending`
     /// says, neither mail programs nor the webmail can send.
     pub sending_block: Option<SendingBlock>,
+    /// Its mail server was restored to a time before the last new password. As the old one may
+    /// be stolen, nobody can sign in until a new one is set. Mail still arrives.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub password_lost_at: Option<OffsetDateTime>,
     /// Signing in also needs a code from an app, as the owner has set up. Known
     /// from the last check, absent before the first.
     pub two_step: Option<bool>,

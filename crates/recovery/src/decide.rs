@@ -4,6 +4,7 @@ use resellermail_audit::{Action, Event};
 use resellermail_mail_engine::{DomainRef, EngineAccount, EngineDomain};
 use resellermail_rbac::{SystemTx, Tenant};
 use serde_json::json;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{AfterRestore, Note, RecoveryError, after::Step, mail};
@@ -116,6 +117,7 @@ impl AfterRestore {
                 "{name} on {node} belongs to somebody else"
             )));
         }
+        let since = Self::copy_is_from(&mut tx, row.id, node).await?;
         let accounts = self.point_to(&mut tx, row.id, node, &found).await?;
         for held in held {
             // Neither end deletes a copy: that is for a person.
@@ -164,9 +166,84 @@ impl AfterRestore {
         }
         let mut step = Step::of(tx);
         mail::keep_blocks_of_sending(&mut step, row.id, node, &accounts).await?;
+        self.old_passwords(&mut step, row.id, node, since, &accounts)
+            .await?;
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(notes)
+    }
+
+    /// The copy here is from `since`. Passwords that were replaced after that are not in it.
+    async fn old_passwords(
+        &self,
+        step: &mut Step,
+        domain: Uuid,
+        node: &str,
+        since: Option<OffsetDateTime>,
+        accounts: &[EngineAccount],
+    ) -> Result<(), RecoveryError> {
+        let Some(since) = since else {
+            return Ok(());
+        };
+        let replaced = sqlx::query!(
+            r#"SELECT m.id, m.local_part || '@' || d.name AS "address!",
+                   m.password_hash IS NOT NULL AS "waits!"
+               FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+               WHERE m.domain_id = $1 AND m.status <> 'deleted'
+                 AND greatest(m.password_changed_at, m.password_lost_at)
+                     > $2::timestamptz - interval '10 minutes'
+               ORDER BY m.id"#,
+            domain,
+            since
+        )
+        .fetch_all(step.conn())
+        .await?;
+        for mailbox in replaced {
+            let address = mailbox.address;
+            let Some(account) = accounts.iter().find(|a| a.account.address == address) else {
+                continue;
+            };
+            mail::shut_out(self.engine(node)?, node, &account.account).await?;
+            if mailbox.waits {
+                continue;
+            }
+            mail::password_lost(step, mailbox.id).await?;
+            let text = format!(
+                "{address}: its password was changed after the time of the copy on {node}, and the \
+                 old one may be stolen. Nobody can sign in until it has a new one. Its customer \
+                 gets an email."
+            );
+            step.changed("password_lost", ("mailbox", mailbox.id), &address, text)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Since when this server no longer gets the changes of a domain: it was restored, or
+    /// the domain has moved away.
+    async fn copy_is_from(
+        tx: &mut SystemTx,
+        domain: Uuid,
+        node: &str,
+    ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+        sqlx::query_scalar!(
+            r#"SELECT least(
+                   -- In the recovery that holds the domain, not in one long ago.
+                   (SELECT min(s.until) FROM infrastructure.recoveries r,
+                        jsonb_to_recordset(r.servers) s(server text, until timestamptz)
+                    WHERE s.server = $2 AND (r.finished_at IS NULL OR r.finished_at >= coalesce(
+                        (SELECT max(h.held_since) FROM infrastructure.mail_moves h
+                         WHERE h.domain_id = $1),
+                        (SELECT d.moving_since FROM mail.domains d WHERE d.id = $1),
+                        now() - interval '30 days'))),
+                   (SELECT max(m.opened_at) FROM infrastructure.mail_moves m
+                    JOIN infrastructure.mail_nodes n ON n.id = m.source_node_id
+                    WHERE m.domain_id = $1 AND n.name = $2)) AS since"#,
+            domain,
+            node
+        )
+        .fetch_one(tx.conn())
+        .await
     }
 
     /// The domain is here from now on, with everything that the server has of it. The rest

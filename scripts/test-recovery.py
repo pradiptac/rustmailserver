@@ -9,6 +9,7 @@ from live_tests import *
 PART = sys.argv[1]
 A, B, GAP = f"a{RUN}.example", f"b{RUN}.example", f"g{RUN}.example"
 ADMIN = f"recovery-{RUN}@platform.test"
+CHIEF = f"chief-{RUN}@customer.test"
 # Compose services by server: database, and what uses it.
 DATABASE = {"platform": "postgres", "node01": "mail-postgres", "node02": "mail-postgres2"}
 OLD_ENVIRONMENT = os.getcwd()
@@ -199,6 +200,12 @@ def outside_got(subject):
     return mailpit("GET", f"/search?query=subject:%22{subject.replace(' ', '%20')}%22&limit=1")["messages_count"]
 
 
+def told(address, subject):
+    """Whether an email to the administrator of the customer names this address."""
+    query = f"to:{CHIEF} subject:%22{subject}%22 %22{address}%22".replace(" ", "%20")
+    return mailpit("GET", f"/search?query={query}&limit=1")["messages_count"]
+
+
 def cannot_send(address, program=None):
     """Closed for sending, and for nothing else."""
     expect(f"sending as {address}", send(address, f"anna@{A}", "stolen"), False)
@@ -327,6 +334,12 @@ def before():
     global secret
     secret = sign_in(ADMIN)
     customer = call("POST", "/customers", {"name": f"Recovery {RUN}"}, 201)["id"]
+    # Somebody who is told what happens to its mailboxes.
+    chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
+             "tenant": {"kind": "customer", "id": customer}}
+    chief = call("POST", "/users", chief, 201)["id"]
+    sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
+        SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE id = '{chief}'""")
     # Its mail is not about subscriptions.
     sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
     world.update(customer=customer, a=make_domain(customer, A), b=make_domain(customer, B, "node02"))
@@ -604,12 +617,20 @@ def node_part():
     expect("mail of anna", outside_got(f"anna waits {RUN}") > 0, True)
     ok("a mailbox that was stopped from sending stays so, and its mail in the old queue never leaves")
     settings_are_new(old)
-    says(report, [f"pass@{A}", "password"], [f"new@{A}"], [GAP, "created again"])
-    access_is(f"pass@{A}", True)
-    for name, address in (("new", f"new@{A}"), ("gina", f"gina@{GAP}")):
+    says(report, [f"pass@{A}", "until it has a new one"], [f"new@{A}"], [GAP, "created again"])
+    # The old one may be stolen, and the platform does not know the newer one.
+    for password in (PASSWORD, OTHER):
+        expect("signing in with a password from before", inbox(f"pass@{A}", password), None)
+    lost = call("GET", f"/mailboxes/{world['pass']}")["password_lost_at"]
+    expect("the portal says so", bool(lost), True)
+    expect("mail to pass", send(f"anna@{A}", f"pass@{A}", "while closed"), True)
+    until("the customer is told", lambda: told(f"pass@{A}", "set new passwords"), 120)
+    for name, address in (("pass", f"pass@{A}"), ("new", f"new@{A}"), ("gina", f"gina@{GAP}")):
         call("POST", f"/mailboxes/{world[name]}/password", {"password": OTHER}, 202)
         settled(world[name])
-        until(f"mail of {address}", lambda: inbox(address, OTHER) == [], 60)
+        wanted = ["while closed"] if name == "pass" else []
+        until(f"mail of {address}", lambda: inbox(address, OTHER)[-1:] == wanted, 60)
+    ok("a password that was replaced opens nothing, and its customer was told")
     ok("what the mail server had forgotten exists again, empty, and was reported")
     expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B)], [world["keys"][A], world["keys"][B]])
     expect("a new key for the domain of the gap", bool(signing_keys("node01", GAP)), True)

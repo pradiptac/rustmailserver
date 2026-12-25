@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use resellermail_mail_engine::{
-    AccountAccess, DomainRef, EngineAccount, EngineDomain, EngineForwarder,
+    AccountAccess, AccountRef, DomainRef, EngineAccount, EngineDomain, EngineForwarder,
+    ForwarderRequest, MailEngine, TwoStep,
 };
 use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use time::OffsetDateTime;
@@ -66,6 +67,8 @@ struct Mailbox {
     /// The server may not have the last change, or not confirmed it.
     pending: bool,
     new_password: bool,
+    /// Somebody still has to set one after an earlier restore.
+    password_lost_at: Option<OffsetDateTime>,
     imap: bool,
     pop3: bool,
     manage_sieve: bool,
@@ -103,6 +106,18 @@ fn nobodys_password() -> String {
     let (salt, hash) = (random(1), random(2));
     let (salt, hash) = (STANDARD_NO_PAD.encode(salt), STANDARD_NO_PAD.encode(hash));
     format!("$argon2id$v=19$m=19456,t=2,p=1${salt}${hash}")
+}
+
+/// Makes sure that nobody signs in with what an older server has: neither with the
+/// password nor with an app password.
+pub(crate) async fn shut_out(
+    engine: &dyn MailEngine,
+    node: &str,
+    account: &AccountRef,
+) -> Result<(), RecoveryError> {
+    let password = nobodys_password().into();
+    let set = engine.set_password(account, &password, TwoStep::Keep).await;
+    set.map_err(|error| Run::unreachable(node, error))
 }
 
 /// Everything that is on the mail servers besides the accounts.
@@ -202,8 +217,8 @@ impl Run<'_> {
                 // They do that on the mail server itself, so the platform cannot say who.
                 if let Some(until) = back_to {
                     step.check(format!(
-                        "Whoever changed the own password on {node} after {until} has the old one \
-                         again, app passwords that people deleted there work again, and two-step \
+                        "Whoever changed the own password in the webmail of {node} after {until} \
+                         has the old one again, app passwords that people deleted there work again, and two-step \
                          sign-in that they switched on is off. Tell the customers of this server."
                     ));
                 }
@@ -628,7 +643,7 @@ impl Work<'_> {
                      more.",
                     domain.name
                 ));
-                accounts(step, domain, node, Server::Newer, &[]).await?;
+                let _ = accounts(step, domain, node, Server::Newer, &[]).await?;
                 forwarders(step, domain, node, Some(Server::Newer), &[]).await
             }
             _ => Ok(()),
@@ -838,10 +853,69 @@ impl Work<'_> {
         server: Server,
     ) -> Result<(), RecoveryError> {
         let on_server = self.accounts(domain.id, home).await?;
-        accounts(step, domain, home.node, server, &on_server).await?;
+        let replaced = accounts(step, domain, home.node, server, &on_server).await?;
         self.close(step, domain, home, &on_server).await?;
+        if step.apply {
+            let engine = self.all.engine(home.node)?;
+            let old = on_server
+                .iter()
+                .filter(|one| replaced.contains(local_part(&one.account.address)));
+            for account in old {
+                shut_out(engine, home.node, &account.account).await?;
+            }
+        }
         let on_server = self.servers.forwarders(home);
-        forwarders(step, domain, home.node, Some(server), on_server).await
+        forwarders(step, domain, home.node, Some(server), on_server).await?;
+        if step.apply && matches!(server, Server::Older(_)) {
+            self.redirect(step, domain, home, on_server).await?;
+        }
+        Ok(())
+    }
+
+    /// Addresses of an older server that pass mail on to somebody who was taken away since.
+    /// The other changes can wait for the worker.
+    async fn redirect(
+        &self,
+        step: &mut Step,
+        domain: &Domain,
+        home: &Found<'_>,
+        on_server: &[EngineForwarder],
+    ) -> Result<(), RecoveryError> {
+        let engine = self.all.engine(home.node)?;
+        let failed = |error| Run::unreachable(home.node, error);
+        for found in on_server {
+            let Some(owner_ref) = found.owner_ref else {
+                continue;
+            };
+            let wanted = sqlx::query!(
+                r#"SELECT f.local_part, f.destinations, f.status = 'active'
+                       AND mail.mailbox_access(NULL, false, c.status, c.suspension_reason, false,
+                                               true) <> 'refused' AS "wanted!"
+                   FROM mail.mail_forwarders f JOIN customer.customers c ON c.id = f.customer_id
+                   WHERE f.id = $1 AND f.domain_id = $2"#,
+                owner_ref,
+                domain.id
+            )
+            .fetch_optional(step.conn())
+            .await?;
+            let Some(wanted) = wanted else {
+                continue;
+            };
+            let now: BTreeSet<&String> = wanted.destinations.iter().collect();
+            if !wanted.wanted {
+                let gone = engine.delete_forwarder(&found.id, owner_ref).await;
+                gone.map_err(failed)?;
+            } else if now != found.destinations.iter().collect() {
+                let request = ForwarderRequest {
+                    domain: home.own(domain.id),
+                    local_part: wanted.local_part,
+                    owner_ref,
+                    destinations: wanted.destinations,
+                };
+                engine.provide_forwarder(request).await.map_err(failed)?;
+            }
+        }
+        Ok(())
     }
 
     async fn create_again(
@@ -881,7 +955,7 @@ impl Work<'_> {
             .situation
             .compare(node)
             .ok_or(RecoveryError::Data("mail server of a domain"))?;
-        accounts(step, domain, node, server, &[]).await?;
+        let _ = accounts(step, domain, node, server, &[]).await?;
         forwarders(step, domain, node, Some(server), &[]).await
     }
 }
@@ -929,7 +1003,9 @@ async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::
                      WHERE a.mailbox_id = m.id AND a.alias ORDER BY 1) AS "aliases!",
                m.engine_id, m.status, m.purge_at, m.created_at, m.missing_since,
                (m.applied_revision IS DISTINCT FROM m.revision OR m.unconfirmed) AS "pending!",
-               m.password_hash IS NOT NULL AS "new_password!", m.allow_imap AS imap,
+               m.password_hash IS NOT NULL AS "new_password!",
+               CASE WHEN m.password_changed_at > m.password_lost_at THEN NULL
+                    ELSE m.password_lost_at END AS password_lost_at, m.allow_imap AS imap,
                m.allow_pop3 AS pop3, m.allow_manage_sieve AS manage_sieve,
                m.allow_sending AS sending, m.sending_blocked_at IS NOT NULL AS "sending_blocked!"
            FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
@@ -940,14 +1016,16 @@ async fn mailboxes(step: &mut Step, domain: Uuid) -> Result<Vec<Mailbox>, sqlx::
     .await
 }
 
-/// Lets the one that went back further follow the other. Closing comes after this.
+/// Lets the one that went back further follow the other. Closing comes after this. Returns
+/// those whose password on the server is one that was replaced.
 pub(crate) async fn accounts(
     step: &mut Step,
     domain: &Domain,
     node: &str,
     server: Server,
     on_server: &[EngineAccount],
-) -> Result<(), RecoveryError> {
+) -> Result<BTreeSet<String>, RecoveryError> {
+    let mut replaced = BTreeSet::new();
     let mut left = mailboxes(step, domain.id).await?;
     for account in on_server {
         let name = local_part(&account.account.address);
@@ -971,7 +1049,9 @@ pub(crate) async fn accounts(
                 adopt(step, domain, node, account).await?;
             }
             (Some(mailbox), _) => {
-                matched(step, &mailbox, node, server, account).await?;
+                if matched(step, &mailbox, node, server, account).await? {
+                    replaced.insert(mailbox.local_part);
+                }
             }
             (None, Server::Newer) => adopt(step, domain, node, account).await?,
             (None, Server::Older(_)) => revive(step, domain, node, account).await?,
@@ -992,7 +1072,7 @@ pub(crate) async fn accounts(
     )
     .execute(step.conn())
     .await?;
-    Ok(())
+    Ok(replaced)
 }
 
 /// Mailboxes that are open on the server but closed for sending, which the platform would
@@ -1055,14 +1135,14 @@ pub(crate) async fn keep_blocks_of_sending(
     Ok(())
 }
 
-/// Both have it.
+/// Both have it. `true`: with a password that was replaced since.
 async fn matched(
     step: &mut Step,
     mailbox: &Mailbox,
     node: &str,
     server: Server,
     account: &EngineAccount,
-) -> Result<(), RecoveryError> {
+) -> Result<bool, RecoveryError> {
     let address = &account.account.address;
     let subject = ("mailbox", mailbox.id);
     let closed = account.settings.access != AccountAccess::Full;
@@ -1143,9 +1223,9 @@ async fn matched(
                     .await?;
             }
         }
-        Server::Older(until) => older_secrets(step, mailbox, account, until).await?,
+        Server::Older(until) => return older_secrets(step, mailbox, account, until).await,
     }
-    Ok(())
+    Ok(false)
 }
 
 async fn suspend(step: &mut Step, mailbox: Uuid) -> Result<(), sqlx::Error> {
@@ -1180,13 +1260,14 @@ async fn postpone(step: &mut Step, mailbox: &Mailbox, address: &str) -> Result<(
     Ok(())
 }
 
-/// The server is older, so a password or an app password that was replaced works again.
+/// The server is older, so a password or an app password that was replaced would work again.
+/// Whoever replaced it perhaps did so because it was stolen. `true`: the password.
 async fn older_secrets(
     step: &mut Step,
     mailbox: &Mailbox,
     account: &EngineAccount,
     until: OffsetDateTime,
-) -> Result<(), RecoveryError> {
+) -> Result<bool, RecoveryError> {
     let address = &account.account.address;
     // The worker of the server needs a moment for each of them.
     let from = until - time::Duration::minutes(10);
@@ -1202,15 +1283,25 @@ async fn older_secrets(
     )
     .fetch_one(step.conn())
     .await?;
+    let replaced = changes.password || mailbox.password_lost_at.is_some_and(|at| at > from);
     // One that still waits is sent by the worker.
-    if changes.password && !mailbox.new_password {
+    if replaced && mailbox.new_password {
         step.note(
-            NoteKind::Decide,
+            NoteKind::Changed,
             format!(
-                "{address}: its password was changed after {from}, and the old one works again. \
-                 Set a new one."
+                "{address}: has an older password there. It gets the one that was set last, and \
+                 nobody can sign in until then."
             ),
         );
+    } else if replaced {
+        password_lost(step, mailbox.id).await?;
+        let text = format!(
+            "{address}: its password was changed after {from}, and the old one may be stolen. \
+             Nobody can sign in until it has a new one. Mail still arrives. Its customer gets an \
+             email."
+        );
+        step.changed("password_lost", ("mailbox", mailbox.id), address, text)
+            .await?;
     }
     let stolen = changes.stolen || (mailbox.sending_blocked && account.settings.allowed.sending);
     if stolen || changes.any {
@@ -1236,6 +1327,19 @@ async fn older_secrets(
         )
         .await?;
     }
+    Ok(replaced)
+}
+
+/// Nobody can sign in until somebody sets a new one. The portal and an email say so.
+pub(crate) async fn password_lost(step: &mut Step, mailbox: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE mail.mailboxes SET password_lost_at = clock_timestamp(),
+             password_lost_told_at = NULL
+         WHERE id = $1",
+        mailbox
+    )
+    .execute(step.conn())
+    .await?;
     Ok(())
 }
 
@@ -1359,6 +1463,9 @@ async fn in_the_way(
     )
     .execute(step.conn())
     .await?;
+    if !mailbox.new_password {
+        password_lost(step, mailbox.id).await?;
+    }
     step.note(
         NoteKind::Decide,
         format!(
@@ -1406,6 +1513,9 @@ async fn not_there(
             )
             .execute(step.conn())
             .await?;
+            if !mailbox.new_password {
+                password_lost(step, mailbox.id).await?;
+            }
             step.changed(
                 "mailbox_created_again",
                 subject,

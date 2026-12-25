@@ -199,6 +199,8 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Stopped from sending, on one side | Stopped on both: mail still arrives. An old mail server is closed for sending before it can be reached, the mail that waited is cancelled, app passwords end. If the platform had forgotten it, there is a new case, which only the platform can close |
 | Mailbox made after the moment, platform went back | Taken over, with its mail |
 | Mailbox made after the moment, mail server went back | Made again, empty |
+| Password or app password that was replaced after the moment, mail server went back | Works no longer, because it may be stolen. A mailbox with a new password since then is closed for signing in until somebody sets another one. Mail still arrives, the portal says why, and the customer gets an email |
+| Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Domain on two servers, or in a move | Held until you decide |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
@@ -215,7 +217,7 @@ Keep the report. After a restore of the **platform**:
 - **Bank transfers** entered after the moment: compare with the statement of the bank and enter them again.
 - **Invoice numbers** that are left out: tell the accountant. Customers may hold documents that we no longer have; ask them for a copy.
 - **Refunds and disputes** at Razorpay: compare with their dashboard.
-- **Users who were blocked** and passwords changed in the portals after the moment are as before. Block them again.
+- **Users who were blocked** and passwords for the portals that were changed after the moment are as before. Block them again.
 - **Domains that only the mail server knows:** say whose they are.
 
 ```bash
@@ -224,7 +226,8 @@ scripts/after-restore.sh adopt example.com --on node01 --customer CUSTOMER-ID
 
 After a restore of a **mail server**:
 
-- **Passwords changed after the moment:** the old one works again. The report names the mailboxes whose password was set in a portal. Set new ones, and first those that were stolen. Who changed the own password, two-step sign-in or an app password on the mail server itself is not known: tell all customers of this server.
+- **Passwords changed after the moment:** if they were set in a portal, nobody can sign in to these mailboxes until they have a new one. Their customers got an email. The report names the mailboxes: ask those who do not react.
+- **Passwords that people changed themselves in the webmail:** the platform does not know of them, so the old one works again, also a stolen one. The same goes for two-step sign-in and app passwords. Tell all customers of this server.
 - **Mailboxes made again, empty:** set a password. Tell their owners that mail is lost. If their domain came from another mail server after the moment, the report has a command that brings most of it back from the backup of that server.
 - **Domains made again:** they have new keys for signing. The customer has to change the DKIM records.
 

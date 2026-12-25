@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part || '@' || d.name AS \"address!\",\n                   m.password_hash IS NOT NULL AS \"waits!\"\n               FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n               WHERE m.domain_id = $1 AND m.status <> 'deleted'\n                 AND greatest(m.password_changed_at, m.password_lost_at)\n                     > $2::timestamptz - interval '10 minutes'\n               ORDER BY m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "waits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "105be261a45864b4245bf560f2a216977166a78dbee4afd2b6211a9de5dc8f10"
+}

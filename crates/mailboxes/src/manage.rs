@@ -76,6 +76,7 @@ struct Row {
     two_step: Option<bool>,
     sending_blocked_at: Option<OffsetDateTime>,
     block_password_changed: bool,
+    password_lost_at: Option<OffsetDateTime>,
 }
 
 impl Row {
@@ -99,6 +100,7 @@ impl Row {
             sending_block: self
                 .sending_blocked_at
                 .map(|since| SendingBlock::new(since, self.block_password_changed)),
+            password_lost_at: self.password_lost_at,
             two_step: self.two_step,
             domain_suspended: self.domain_suspended,
             moving: self.moving,
@@ -131,7 +133,7 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at,
+               two_step, sending_blocked_at, password_lost_at,
                block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
@@ -171,7 +173,7 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at,
+               two_step, sending_blocked_at, password_lost_at,
                block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
@@ -213,7 +215,7 @@ async fn select(
                domain_suspended AS "domain_suspended!", access AS "access!", aliases AS "aliases!",
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
-               two_step, sending_blocked_at,
+               two_step, sending_blocked_at, password_lost_at,
                block_password_changed AS "block_password_changed!",
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",

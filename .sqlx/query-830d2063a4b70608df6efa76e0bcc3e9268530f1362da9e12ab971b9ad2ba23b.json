@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET password_lost_at = clock_timestamp(),\n             password_lost_told_at = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "830d2063a4b70608df6efa76e0bcc3e9268530f1362da9e12ab971b9ad2ba23b"
+}

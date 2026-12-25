@@ -13863,6 +13863,14 @@
                 "type": "boolean",
                 "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
               },
+              "password_lost_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Its mail server was restored to a time before the last new password. As the old one may\nbe stolen, nobody can sign in until a new one is set. Mail still arrives."
+              },
               "pending": {
                 "type": "boolean",
                 "description": "The mail server does not have the latest change yet."
@@ -19992,6 +20000,14 @@
                   "type": "boolean",
                   "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
                 },
+                "password_lost_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Its mail server was restored to a time before the last new password. As the old one may\nbe stolen, nobody can sign in until a new one is set. Mail still arrives."
+                },
                 "pending": {
                   "type": "boolean",
                   "description": "The mail server does not have the latest change yet."
@@ -22370,6 +22386,14 @@
           "moving": {
             "type": "boolean",
             "description": "The domain is closed for up to an hour while it is moved to another server.\nNobody can sign in, and all changes except suspending answer 409."
+          },
+          "password_lost_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Its mail server was restored to a time before the last new password. As the old one may\nbe stolen, nobody can sign in until a new one is set. Mail still arrives."
           },
           "pending": {
             "type": "boolean",

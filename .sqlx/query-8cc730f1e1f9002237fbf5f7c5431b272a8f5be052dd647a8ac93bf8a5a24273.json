@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes m SET password_lost_told_at = now()\n           FROM mail.domains d\n           WHERE d.id = m.domain_id AND m.customer_id = $1 AND m.password_lost_at IS NOT NULL\n             AND m.password_lost_told_at IS NULL\n           RETURNING m.local_part || '@' || d.name AS \"address!\",\n               m.status <> 'deleted'\n                   AND (m.password_changed_at > m.password_lost_at) IS NOT TRUE AS \"lost!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "lost!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8cc730f1e1f9002237fbf5f7c5431b272a8f5be052dd647a8ac93bf8a5a24273"
+}

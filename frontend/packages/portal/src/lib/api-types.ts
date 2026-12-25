@@ -3158,6 +3158,12 @@ export interface components {
                  *     Nobody can sign in, and all changes except suspending answer 409.
                  */
                 moving: boolean;
+                /**
+                 * Format: date-time
+                 * @description Its mail server was restored to a time before the last new password. As the old one may
+                 *     be stolen, nobody can sign in until a new one is set. Mail still arrives.
+                 */
+                password_lost_at?: string | null;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 /**
@@ -5398,6 +5404,12 @@ export interface components {
                  *     Nobody can sign in, and all changes except suspending answer 409.
                  */
                 moving: boolean;
+                /**
+                 * Format: date-time
+                 * @description Its mail server was restored to a time before the last new password. As the old one may
+                 *     be stolen, nobody can sign in until a new one is set. Mail still arrives.
+                 */
+                password_lost_at?: string | null;
                 /** @description The mail server does not have the latest change yet. */
                 pending: boolean;
                 /**
@@ -6045,6 +6057,12 @@ export interface components {
              *     Nobody can sign in, and all changes except suspending answer 409.
              */
             moving: boolean;
+            /**
+             * Format: date-time
+             * @description Its mail server was restored to a time before the last new password. As the old one may
+             *     be stolen, nobody can sign in until a new one is set. Mail still arrives.
+             */
+            password_lost_at?: string | null;
             /** @description The mail server does not have the latest change yet. */
             pending: boolean;
             /**

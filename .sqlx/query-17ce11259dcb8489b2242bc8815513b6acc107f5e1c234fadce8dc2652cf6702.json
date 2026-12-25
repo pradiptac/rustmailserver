@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH admins AS (\n                   SELECT u.id, u.email, u.customer_id IS NOT NULL AS own\n                   FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id\n                   WHERE u.status = 'active'\n                     AND ((u.customer_id = $1 AND r.role = 'CUSTOMER_ADMIN')\n                       OR (r.role IN ('RESELLER_ADMIN', 'MASTER_RESELLER') AND u.reseller_id = (\n                           SELECT c.reseller_id FROM customer.customers c WHERE c.id = $1))))\n               SELECT id AS \"id!\", email AS \"email!\" FROM admins\n               WHERE own OR NOT EXISTS (SELECT 1 FROM admins a WHERE a.own) ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "identity.users",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "17ce11259dcb8489b2242bc8815513b6acc107f5e1c234fadce8dc2652cf6702"
+}

@@ -16,6 +16,7 @@ resellermail-audit.workspace = true
 resellermail-core.workspace = true
 resellermail-mail-engine.workspace = true
 resellermail-nodes.workspace = true
+resellermail-notifications.workspace = true
 resellermail-crypto.workspace = true
 resellermail-domains.workspace = true
 resellermail-rbac.workspace = true

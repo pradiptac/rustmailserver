@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n              AND ($11::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $11))\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at,\n               block_password_changed AS \"block_password_changed!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
+  "query": "\n        WITH customers AS MATERIALIZED (\n            SELECT c.id FROM customer.customers c\n            WHERE ($1 OR c.id = $3\n                   OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy\n                                        WHERE ancestor_id = $2))\n              AND ($4::uuid IS NULL OR c.id = $4)\n              AND ($11::uuid IS NULL OR c.reseller_id IN (\n                       SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $11))\n        )\n        SELECT id AS \"id!\", customer_id AS \"customer_id!\", domain_id AS \"domain_id!\",\n               address AS \"address!\", display_name, state AS \"state!\", suspension_reason, purge_at,\n               quota_bytes AS \"quota_bytes!\", used_bytes, checked_at, missing_since, import_id,\n               created_at AS \"created_at!\", server_work AS \"server_work!\", last_error,\n               domain_suspended AS \"domain_suspended!\", access AS \"access!\", aliases AS \"aliases!\",\n               allow_imap AS \"allow_imap!\", allow_pop3 AS \"allow_pop3!\",\n               allow_manage_sieve AS \"allow_manage_sieve!\", allow_sending AS \"allow_sending!\",\n               two_step, sending_blocked_at, password_lost_at,\n               block_password_changed AS \"block_password_changed!\",\n               (SELECT d.moving_since IS NOT NULL FROM mail.domains d\n                WHERE d.id = domain_id) AS \"moving!\",\n               (SELECT c.name FROM customer.customers c\n                WHERE c.id = customer_id) AS \"customer_name!\"\n        FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (\n                  SELECT * FROM mail.mailbox_details\n                  WHERE customer_id = t.id\n                    AND ($5::text IS NULL OR state = $5)\n                    AND ($6::uuid IS NULL OR domain_id = $6)\n                    AND ($7::uuid IS NULL OR import_id = $7)\n                    AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)\n                    AND ($9::uuid IS NULL OR id < $9)\n                  ORDER BY id DESC LIMIT $10) m) found\n        ORDER BY id DESC LIMIT $10\n        ",
   "describe": {
     "columns": [
       {
@@ -280,6 +280,17 @@
       },
       {
         "ordinal": 25,
+        "name": "password_lost_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail.mailbox_details",
+            "name": "password_lost_at"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
         "name": "block_password_changed!",
         "type_info": "Bool",
         "origin": {
@@ -290,13 +301,13 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "moving!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "customer_name!",
         "type_info": "Text",
         "origin": "Expression"
@@ -344,9 +355,10 @@
       true,
       true,
       true,
+      true,
       null,
       null
     ]
   },
-  "hash": "38dda8c4a70c610849ce44f8ccd994a7a1300a8298c1e24b49aabf4895fafd61"
+  "hash": "17e91d85e40f1b760a5c8b3e4c783fb1a3a55542635fc4952acb012f1fae36cc"
 }

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT least(\n                   -- In the recovery that holds the domain, not in one long ago.\n                   (SELECT min(s.until) FROM infrastructure.recoveries r,\n                        jsonb_to_recordset(r.servers) s(server text, until timestamptz)\n                    WHERE s.server = $2 AND (r.finished_at IS NULL OR r.finished_at >= coalesce(\n                        (SELECT max(h.held_since) FROM infrastructure.mail_moves h\n                         WHERE h.domain_id = $1),\n                        (SELECT d.moving_since FROM mail.domains d WHERE d.id = $1),\n                        now() - interval '30 days'))),\n                   (SELECT max(m.opened_at) FROM infrastructure.mail_moves m\n                    JOIN infrastructure.mail_nodes n ON n.id = m.source_node_id\n                    WHERE m.domain_id = $1 AND n.name = $2)) AS since",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c6c98c7d4bebc8d250efe47c554795e40f0200c419f5e7906b8c75b83c2f113"
+}

@@ -75,6 +75,16 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {box.moving && <MovingNote mailbox suspend={manage} />}
       {!deleted && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
       <Situation box={box} />
+      {!deleted && box.password_lost_at && (
+        <div className="alert alert-soft alert-error block space-y-2">
+          <p className="font-medium">Nobody can sign in until this mailbox has a new password.</p>
+          <p>
+            Its mail server was restored from a backup on {dateTime(box.password_lost_at)}. The backup had an older password, which
+            somebody else may know, so it does not work again. Mail still arrives and is kept. App passwords have to be created again.
+          </p>
+          {!manage && <p>Ask an administrator to set a new password.</p>}
+        </div>
+      )}
       {box.pending && !box.moving && (
         <p role="status" className="flex items-center gap-2 text-sm text-base-content/75">
           <span className="loading loading-spinner loading-xs" aria-hidden />

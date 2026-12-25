@@ -657,8 +657,12 @@ async fn a_mail_server_went_back() {
     // Suspended after the backup: closed at once.
     assert_ne!(lab.access("ben"), Some(AccountAccess::Full));
     told.about("ben@", "suspended, so closed");
-    assert_eq!(lab.secret("anna"), old_password);
-    assert_eq!(told.about("anna@", "the old one works"), NoteKind::Decide);
+    // Neither the old password nor the one that was set since: that one is not known here.
+    assert_ne!(lab.secret("anna"), old_password);
+    assert_eq!(
+        told.about("anna@", "until it has a new one"),
+        NoteKind::Changed
+    );
     // Destroyed mailboxes that came back are closed, and go again in a week.
     assert_eq!(lab.access("dora"), Some(AccountAccess::Refused));
     assert_eq!(lab.row("dora").await, "active 7");
@@ -915,10 +919,134 @@ async fn a_block_of_sending_comes_before_an_old_server_is_reachable() {
     let left: Vec<String> = w.engine.waiting.lock().unwrap().values().cloned().collect();
     assert_eq!(left, ["anna@example.com", "joben@example.com"]);
     told.about("ben@", "stopped from sending again");
-    assert_eq!(told.about("carl@", "the old one works"), NoteKind::Decide);
+    assert_eq!(
+        told.about("carl@", "until it has a new one"),
+        NoteKind::Changed
+    );
     lab.work().await;
     assert_eq!(stolen(&lab, "ben"), "NoSending false");
     assert_eq!(stolen(&lab, "anna"), "Full true");
+}
+
+/// What was replaced since the backup was perhaps stolen, so nothing of it works again, not
+/// even for the moment until a worker has its turn.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn what_was_replaced_since_the_backup_opens_nothing() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl", "dora"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let gone = lab.forward("gone", "thief@example.org").await;
+    let sales = lab.forward("sales", "thief@example.org").await;
+    lab.forward("help", "h@example.org").await;
+    w.provision().await;
+    for account in w.engine.accounts.lock().unwrap().values_mut() {
+        account.credentials.push(app_password());
+    }
+    let admin = w.user(Home::Customer(lab.customer), "CUSTOMER_ADMIN").await;
+    let backup = ServerThen::of(&w.engine);
+    let before = |name: &str| {
+        backup.accounts[&format!("{name}@example.com")]
+            .password
+            .clone()
+    };
+    let old: BTreeMap<&str, String> = ["anna", "ben", "carl", "dora"]
+        .map(|name| (name, before(name)))
+        .into();
+    let since = now(w).await;
+
+    lab.password(&ids["anna"], "another password of anna 2")
+        .await;
+    let path = format!("/mailboxes/{}/app-passwords", ids["carl"]);
+    lab.send("DELETE", &path, Value::Null).await;
+    lab.send("DELETE", &format!("/forwarders/{gone}"), Value::Null)
+        .await;
+    lab.send(
+        "PATCH",
+        &format!("/forwarders/{sales}"),
+        json!({"destinations": ["right@example.org"]}),
+    )
+    .await;
+    lab.work().await;
+    // This one waits for its worker.
+    lab.password(&ids["ben"], "another password of ben 3 waits")
+        .await;
+    let waits: String = lab
+        .one("SELECT password_hash FROM mail.mailboxes WHERE local_part = 'ben'")
+        .await;
+    w.deliver().await;
+
+    backup.comes_back(&w.engine);
+    node_reports(w, NODE, Some(since)).await;
+    let went = Went::back(w, since);
+    let (platform_before, server) = (lab.on_platform().await, lab.on_server());
+    assert_eq!(went.run(w, false).await.0, Outcome::Looked);
+    assert_eq!(
+        (lab.on_platform().await, lab.on_server()),
+        (platform_before, server)
+    );
+    let told = went.finish(w).await;
+
+    // No worker has run.
+    assert_ne!(lab.secret("anna"), old["anna"]);
+    assert_ne!(lab.secret("ben"), old["ben"]);
+    assert_eq!(lab.secret("carl"), old["carl"]);
+    assert_eq!(lab.secret("dora"), old["dora"]);
+    for name in ["anna", "ben", "carl"] {
+        assert_eq!(stolen(&lab, name), "Full false", "{name}: receives mail");
+    }
+    assert_eq!(stolen(&lab, "dora"), "Full true");
+    let forwarders = w.engine.forwarders.lock().unwrap().clone();
+    assert!(!forwarders.contains_key("gone@example.com"));
+    assert_eq!(forwarders["sales@example.com"].1, ["right@example.org"]);
+    assert_eq!(forwarders["help@example.com"].1, ["h@example.org"]);
+    let anna = told.about("anna@", "until it has a new one");
+    assert_eq!(anna, NoteKind::Changed);
+    told.about("ben@", "gets the one that was set last");
+
+    lab.work().await;
+    assert_ne!(lab.secret("anna"), old["anna"]);
+    assert_eq!(lab.secret("ben"), waits);
+
+    // The customer sees why, and is told once.
+    let shown = async |name: &str| -> Value {
+        let path = format!("/mailboxes/{}", ids[name]);
+        lab.send("GET", &path, Value::Null).await.data()["password_lost_at"].clone()
+    };
+    assert!(shown("anna").await.is_string());
+    for name in ["ben", "carl", "dora"] {
+        assert_eq!(shown(name).await, Value::Null, "{name}");
+    }
+    let tell = async || {
+        let emails = w.auth.emails();
+        while resellermail_mailboxes::tell_lost_passwords(emails)
+            .await
+            .unwrap()
+        {}
+        w.deliver().await
+    };
+    let sent = tell().await;
+    let to: Vec<&String> = sent.iter().map(|message| &message.to).collect();
+    assert!(to.contains(&&admin.email) && to.len() == 2, "{to:?}");
+    assert!(
+        sent[0].text.contains("anna@example.com"),
+        "{}",
+        sent[0].text
+    );
+    assert!(!sent[0].text.contains("ben@") && !sent[0].text.contains(NODE));
+    assert!(tell().await.is_empty());
+
+    lab.password(&ids["anna"], "the third password of anna 4")
+        .await;
+    assert_eq!(shown("anna").await, Value::Null);
+    let set: String = lab
+        .one("SELECT password_hash FROM mail.mailboxes WHERE local_part = 'anna'")
+        .await;
+    w.provision().await;
+    assert_eq!(lab.secret("anna"), set);
 }
 
 /// Both forget, the server more than the platform, and the other way round.
@@ -1372,6 +1500,45 @@ async fn a_domain_on_two_servers_waits_for_a_person() {
         .expect(202);
     w.provision_on(TARGET, &target).await;
     assert!(target.account("new@example.com").is_some());
+}
+
+/// The copy from before a move has the passwords from before it.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn an_old_copy_does_not_bring_old_passwords_back() {
+    let (lab, _target, went) = on_two().await;
+    let w = &lab.w;
+    w.sql("UPDATE mail.domains SET mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = 'node02')").await;
+    moving(&lab, "opened").await;
+    w.sql(
+        "UPDATE infrastructure.mail_moves SET opened_at = now() - interval '1 day';
+         UPDATE mail.mailboxes SET password_changed_at = now() - interval '1 hour'
+         WHERE local_part = 'anna'",
+    )
+    .await;
+    let (names, before): (Vec<String>, Vec<String>) = {
+        let accounts = w.engine.accounts.lock().unwrap();
+        let all = accounts
+            .iter()
+            .map(|(n, a)| (n.clone(), a.password.clone()));
+        all.unzip()
+    };
+    platform_was_restored(w).await;
+    went.finish(w).await;
+    let notes = went.all(w).settle("example.com", Place::On(NODE)).await;
+    let told = Told(notes.unwrap());
+    told.about("anna@", "until it has a new one");
+    for (name, before) in names.iter().zip(before) {
+        let now = w.engine.account(name).unwrap().password;
+        assert_eq!(now != before, name.starts_with("anna@"), "{name}");
+    }
+    let lost: Vec<String> = sqlx::query_scalar(
+        "SELECT address FROM mail.mailbox_details WHERE password_lost_at IS NOT NULL",
+    )
+    .fetch_all(&w.root)
+    .await
+    .unwrap();
+    assert_eq!(lost, ["anna@example.com"]);
 }
 
 /// Whatever state a move was in, nothing deletes a copy.

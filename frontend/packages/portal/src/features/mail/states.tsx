@@ -27,6 +27,7 @@ function mailboxState(box: Mailbox): Look {
   if (box.status === "suspended") return ["error", "Suspended"];
   if (box.domain_suspended) return ["error", "Domain suspended"];
   if (box.access === "blocked" || box.access === "refused") return ["error", "Blocked"];
+  if (box.password_lost_at) return ["error", "Needs a new password"];
   if (box.sending_block) return ["error", "Sending blocked"];
   if (box.moving) return ["info", "Being moved"];
   if (box.status === "provisioning") return ["info", "Being created"];
