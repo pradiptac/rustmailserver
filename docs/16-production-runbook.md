@@ -102,6 +102,8 @@ What users notice when a single part fails, measured: [15](15-monitoring-and-rec
 
 **One mailbox:** it is blocked by itself. The customer sets a new password. Ask how it was stolen.
 
+**Several mailboxes of one customer** (alarm `CustomerBlocked`): the whole customer cannot send. Somebody has probably got into its computers or its portal. Look at the customer's users and sessions first, then new passwords for all, and end the block at the case last.
+
 **A user of a portal:** end their sessions, set two-step sign-in back, and read the audit log for what they did.
 
 **The server itself:**
