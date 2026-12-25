@@ -13,7 +13,7 @@ pub use envelope::{Envelope, PRODUCT};
 pub use mailer::{Mailer, Unsent, WrongSettings};
 
 use resellermail_core::UserId;
-use resellermail_crypto::{CryptoError, Sealer};
+use resellermail_crypto::{CryptoError, Sealer, key_id};
 use resellermail_rbac::{Db, SystemTx};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -216,6 +216,37 @@ pub async fn reseal(db: &Db, sealer: &Sealer, former: &Sealer) -> Result<Reseale
             result.renewed += updated.rows_affected();
         }
         tx.commit().await?;
+    }
+}
+
+/// The keys of waiting jobs that none of ours opens, one for each job.
+pub async fn unopened_emails(
+    db: &Db,
+    sealer: &Sealer,
+    former: &Sealer,
+) -> Result<Vec<Option<String>>, QueueError> {
+    let mut unopened = Vec::new();
+    let mut after = Uuid::nil();
+    loop {
+        let mut tx = db.begin_system().await?;
+        let rows = sqlx::query!(
+            r#"SELECT id, payload AS "payload!" FROM identity.outgoing_emails
+               WHERE status = 'queued' AND id > $1 ORDER BY id LIMIT 100"#,
+            after
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let Some(last) = rows.last() else {
+            return Ok(unopened);
+        };
+        after = last.id;
+        for row in &rows {
+            let context = context(row.id);
+            let opens = |keys: &Sealer| keys.open(&context, &row.payload).is_ok();
+            if !opens(sealer) && !opens(former) {
+                unopened.push(key_id(&row.payload).map(str::to_owned));
+            }
+        }
     }
 }
 

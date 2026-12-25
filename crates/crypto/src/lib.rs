@@ -67,6 +67,10 @@ impl Sealer {
         marks.collect()
     }
 
+    pub fn has_key(&self, id: &str) -> bool {
+        self.keys.iter().any(|(known, _)| known == id)
+    }
+
     pub fn seal(&self, context: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let (id, key) = self.keys.first().ok_or(CryptoError::Seal)?;
         let mut data = plaintext.to_vec();
@@ -98,6 +102,12 @@ impl Sealer {
             .map_err(|_| CryptoError::Open)?;
         Ok(plaintext.to_vec())
     }
+}
+
+/// The ID of the key with which something was sealed.
+pub fn key_id(sealed: &[u8]) -> Option<&str> {
+    let (&length, rest) = sealed.split_first()?;
+    std::str::from_utf8(rest.get(..usize::from(length))?).ok()
 }
 
 pub fn random_bytes<const N: usize>() -> Result<[u8; N], CryptoError> {
@@ -216,6 +226,9 @@ mod tests {
         let marks = both.marks();
         assert_eq!(marks.len(), 2);
         assert!(both.seal("x", b"secret").unwrap().starts_with(&marks[0]));
+        assert_eq!(key_id(&old.seal("x", b"secret").unwrap()), Some("a"));
+        assert_eq!(key_id(&[]), None);
+        assert_eq!(key_id(&[9, b'a']), None);
         let sealed = old.seal("x", b"secret").unwrap();
         assert!(sealed.starts_with(&marks[1]) && !sealed.starts_with(&marks[0]));
     }

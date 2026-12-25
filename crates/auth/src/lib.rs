@@ -31,7 +31,7 @@ pub use emails::Notice;
 pub use keys::{API_KEY_PREFIX, ApiKey, NewApiKey, revoke_all as revoke_all_api_keys};
 pub use login::{LoginResult, Tokens};
 pub use mfa::{MfaSetup, code_for_tests, remove as remove_mfa};
-pub use renewal::Renewed;
+pub use renewal::{MissingKey, MissingKeys, Renewed};
 pub use sessions::{LoginRecord, NEEDS_SESSION, SessionInfo, end_all as end_all_sessions};
 
 /// Lifetime of an access token.
