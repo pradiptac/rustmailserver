@@ -6,7 +6,7 @@
 #                                             stays, so that further parts can follow
 #   scripts/test-deploy.sh down               removes it
 #   scripts/test-deploy.sh server COMMAND...  runs something on the "server"
-# Parts: lab install web mail secrets scan settings upgrade offline renew restore down
+# Parts: lab install web mail secrets scan settings upgrade offline renew restore machine down
 #
 # The server is a network of its own with a Docker of its own, so it has the real ports and a
 # firewall. The other side of its cable is the "internet" with, as simulations: DNS and the
@@ -462,8 +462,47 @@ part_restore() {
   check mail
   ok "restore: both databases are back, new keys reach all programs, mail works"
 }
+# The server has burnt. The way of docs/15 on an empty one, with the archive, the key from the
+# safe and the storage.
+part_machine() {
+  local opt="$folder/server/opt" name version secrets=()
+  version="$(server sed -n 's/^VERSION=//p' .env)"
+  check note
+  server docker compose exec -T backup-platform backup.sh full >/dev/null 2>&1
+  server docker compose exec -T backup-node01 backup.sh full >/dev/null 2>&1
+  server scripts/backup-secrets.sh now >/dev/null 2>&1
+  sleep 90
+  for name in ENDPOINT REGION BUCKET KEY_ID KEY_SECRET CA_FILE; do
+    secrets+=("BACKUP_S3_$name=$(sed -n "s/^BACKUP_S3_$name=//p" "$opt/.env")")
+  done
+  # shellcheck disable=SC2016
+  server bash -c 'docker ps -aq | xargs docker rm -fv; docker volume ls -q | xargs docker volume rm; docker network prune -f; nft delete table inet resellermail' >"$folder/log/burnt" 2>&1 || true
+  [[ -z "$(server docker volume ls -q)" ]] || fail "The old server is still there"
+  find "${opt:?}" -mindepth 1 -delete
+  tar -xzf "$folder/world/releases/$version/resellermail-$version.tar.gz" -C "$opt" --strip-components=1
+  cp "$folder/world/backup.key" "$folder/server/etc/backup.key"
+  server docker login registry.example.org -u test --password-stdin <<<read-only-token >/dev/null 2>&1
+  # shellcheck disable=SC2016
+  server env "${secrets[@]}" bash -ec '
+    export IMAGE_BACKUP_FILES="$(sed -n "s/^IMAGE_BACKUP_FILES \([^ ]*\) .*/\1/p" images.lock)"
+    scripts/backup-secrets.sh open /etc/resellermail/backup.key opened
+    scripts/backup-secrets.sh place opened
+    rm -r opened' >"$folder/log/machine" 2>&1 || { tail "$folder/log/machine"; fail "backup-secrets.sh"; }
+  rm "$folder/server/etc/backup.key"
+  ! person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || fail "install made empty databases where there are backups"
+  grep -q 'scripts/restore.sh platform --newest' "$folder/log/machine" || { tail "$folder/log/machine"; fail "install does not say how to go on"; }
+  for name in platform node01; do
+    server scripts/restore.sh "$name" --newest --yes >"$folder/log/restore" 2>&1 || { tail -20 "$folder/log/restore"; fail "restore.sh $name"; }
+  done
+  server scripts/after-restore.sh --yes >"$folder/log/after-restore" 2>&1 || { tail -30 "$folder/log/after-restore"; fail "after-restore.sh"; }
+  person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || { tail -20 "$folder/log/machine"; fail "install after the restore"; }
+  all_well
+  check same
+  check mail
+  ok "machine: an empty server has everything again, from the archive, the storage and the key"
+}
 
-(($#)) || set -- down lab install web mail secrets scan settings upgrade offline renew restore down
+(($#)) || set -- down lab install web mail secrets scan settings upgrade offline renew restore machine down
 if [[ "$1" == server ]]; then shift; server "$@"; exit; fi
 for part in "$@"; do
   case "$part" in

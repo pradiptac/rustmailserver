@@ -225,6 +225,10 @@ def person(pid, *command):
         elif time.time() - quiet > 1500:
             os.killpg(child, signal.SIGKILL)
             fail(f"It waits for something: {open_line!r}")
+        if keys := re.findall(r"AGE-SECRET-KEY-1[A-Z0-9]{58}", seen):
+            # The safe.
+            with open(f"{WORLD}/backup.key", "w") as file:
+                file.write(keys[-1] + "\n")
     if link := re.search(r"https://\S+#token=\S+", seen):
         with open(f"{WORLD}/link", "w") as file:
             file.write(link[0])
