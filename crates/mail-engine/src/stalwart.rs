@@ -584,7 +584,13 @@ impl MailEngine for StalwartEngine {
         self.own_domain(domain).await?;
         self.client
             .update("Domain", &domain.id.0, json!({"enable": enabled}))
-            .await
+            .await?;
+        if !enabled {
+            // The server remembers people who read with JMAP, and what they may do, for up to
+            // an hour. Only a change of their account ends that.
+            self.refresh().await?;
+        }
+        Ok(())
     }
 
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {

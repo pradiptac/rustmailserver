@@ -257,6 +257,48 @@ async fn a_closed_customer_is_erased_everywhere() {
     assert_eq!(count().await, before + 2, "only once");
 }
 
+/// The restore of a mail server brings mailboxes back that were deleted since.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_customer_whose_mail_came_back_does_not_stop_the_others() {
+    let s = Scene::new().await;
+    s.close_and_empty().await;
+    let asked = s.erase(&s.platform, "Quillon Traders").await;
+    asked.expect(202);
+    let mailboxes = async |change: &'static str| {
+        let sql = format!("UPDATE mail.mailboxes SET {change} WHERE customer_id = $1");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(s.customer)
+            .execute(&s.w.root)
+            .await
+            .unwrap();
+    };
+    mailboxes("status = 'active', deleted_at = NULL").await;
+    let next = s.w.tree().await.customer;
+    sqlx::query(
+        "UPDATE customer.customers SET status = 'closed', erase_requested_at = now() WHERE id = $1",
+    )
+    .bind(next)
+    .execute(&s.w.root)
+    .await
+    .unwrap();
+    let erased = async |id: Uuid| -> bool {
+        sqlx::query_scalar("SELECT erased_at IS NOT NULL FROM customer.customers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&s.w.root)
+            .await
+            .unwrap()
+    };
+
+    s.work().await;
+    assert!(erased(next).await);
+    assert!(!erased(s.customer).await, "it has mail");
+
+    mailboxes("status = 'deleted', deleted_at = now()").await;
+    s.work().await;
+    assert!(erased(s.customer).await);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn other_customers_and_invoices_are_not_touched() {

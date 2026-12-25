@@ -48,14 +48,15 @@ DECLARE
     last uuid;
     people uuid[];
 BEGIN
-    SELECT id, erased_until, erase_requested_at INTO of FROM customer.customers
+    -- The restore of a mail server can bring mail back. Then this customer waits until it is
+    -- gone again, and the others do not.
+    SELECT id, erased_until, erase_requested_at INTO of FROM customer.customers c
     WHERE erase_requested_at IS NOT NULL AND erased_at IS NULL AND status = 'closed'
-    ORDER BY erase_requested_at LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED;
+        AND NOT EXISTS (SELECT 1 FROM mail.mailboxes m WHERE m.customer_id = c.id AND m.status <> 'deleted')
+        AND NOT EXISTS (SELECT 1 FROM mail.mail_forwarders f WHERE f.customer_id = c.id AND f.status <> 'deleted')
+        AND NOT EXISTS (SELECT 1 FROM mail.domains d WHERE d.customer_id = c.id AND d.status <> 'deleted')
+    ORDER BY erase_requested_at LIMIT 1 FOR NO KEY UPDATE OF c SKIP LOCKED;
     IF NOT FOUND THEN RETURN false; END IF;
-    IF EXISTS (SELECT 1 FROM mail.mailboxes WHERE customer_id = of.id AND status <> 'deleted')
-        OR EXISTS (SELECT 1 FROM mail.mail_forwarders WHERE customer_id = of.id AND status <> 'deleted')
-        OR EXISTS (SELECT 1 FROM mail.domains WHERE customer_id = of.id AND status <> 'deleted')
-    THEN RAISE EXCEPTION 'customer % still has mail', of.id; END IF;
 
     -- What happened, when and by which ID stays; the names and the network addresses of the
     -- customer's own people go. This entry says why, so it stays as it is.

@@ -347,6 +347,13 @@ async fn a_name_leads_to_the_server_of_its_domain() {
     );
 }
 
+/// Waits for the change. Its answer still takes `slow_change`.
+async fn published_at_cloudflare(w: &World) {
+    while w.internet.own_entries().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn a_move_during_the_request_to_cloudflare_is_not_lost() {
@@ -355,9 +362,9 @@ async fn a_move_during_the_request_to_cloudflare_is_not_lost() {
     let node = second_node(&w).await;
     let own = w.names(Some(OWN_ZONE), true);
     // Cloudflare confirms the old server after the domain has moved.
-    w.internet.zones.lock().unwrap().slow_change = Duration::from_millis(400);
+    w.internet.zones.lock().unwrap().slow_change = Duration::from_secs(2);
     let moved = async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        published_at_cloudflare(&w).await;
         sqlx::query("UPDATE mail.domains SET mail_node_id = $1")
             .bind(node)
             .execute(&w.root)
@@ -387,11 +394,12 @@ async fn a_worker_that_dies_is_replaced() {
     let (w, _, token) = with_addresses().await;
     active(&w, &token, "example.com").await;
     let own = w.names(Some(OWN_ZONE), true);
-    w.internet.zones.lock().unwrap().slow_change = Duration::from_millis(300);
+    w.internet.zones.lock().unwrap().slow_change = Duration::from_secs(30);
     // Cloudflare has the entries, but nobody has heard it.
-    let killed = tokio::time::timeout(Duration::from_millis(200), own.publish_once()).await;
-    assert!(killed.is_err());
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::select! {
+        () = published_at_cloudflare(&w) => {}
+        done = own.publish_once() => panic!("nobody was killed: {done:?}"),
+    }
     w.internet.zones.lock().unwrap().slow_change = Duration::ZERO;
     assert_eq!(w.internet.own_entries().len(), 3);
     own.publish_once().await.unwrap();

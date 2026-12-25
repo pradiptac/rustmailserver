@@ -416,6 +416,10 @@ async fn a_domain_is_switched_and_names_its_owner() {
     let server = server(vec![
         ("x:Domain/get", found(owner)),
         ("x:Domain/set", done()),
+        (
+            "x:Action/set",
+            reply("x:Action/set", json!({"created": {"new": {"id": "a"}}})),
+        ),
         ("x:Domain/get", found(owner)),
         ("x:Domain/set", done()),
         ("x:Domain/get", found(owner)),
@@ -437,7 +441,7 @@ async fn a_domain_is_switched_and_names_its_owner() {
     let found = engine.find_domain("example.test").await.unwrap().unwrap();
     assert_eq!(found.owner_ref, Some(owner));
 
-    let sent: Vec<Value> = server.received_requests().await.unwrap()[..4]
+    let sent: Vec<Value> = server.received_requests().await.unwrap()[..5]
         .iter()
         .map(|request| {
             let body: Value = request.body_json().unwrap();

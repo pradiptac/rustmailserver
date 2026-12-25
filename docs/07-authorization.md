@@ -126,7 +126,7 @@ For somebody who asks to have their data deleted.
 2. Delete the domains, mailboxes and forwarding addresses, and close the customer. Deleted mailboxes can be brought back for some days, see [09](09-provisioning-workflow.md). Until they are gone, nothing is erased.
 3. On the page of the customer: "Erase data". It asks for the name and a reason. Only an administrator of the platform can do it. A second person is not needed.
 
-The usage worker does the work within minutes, in small pieces, and goes on after a break.
+The usage worker does the work within minutes, in small pieces, and goes on after a break. If the restore of a mail server brings mail of the customer back meanwhile, the work waits until that mail is deleted for good again. Others do not have to wait.
 
 | Goes | Stays |
 |---|---|

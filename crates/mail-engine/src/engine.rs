@@ -214,6 +214,7 @@ pub trait MailEngine: Send + Sync {
     /// A disabled domain keeps its mailboxes and their mail, but nobody can sign
     /// in or send. Mail from outside is refused for good. Mail from other
     /// domains of this server goes to the public MX of the domain instead.
+    /// It counts as soon as this returns, also for whoever is signed in.
     async fn set_domain_enabled(&self, domain: &DomainRef, enabled: bool) -> Result<(), MailError>;
     /// Fails with [`MailError::InUse`] while the domain still has accounts or
     /// forwarding addresses, and then changes nothing.

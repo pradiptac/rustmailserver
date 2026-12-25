@@ -577,7 +577,13 @@ async fn domain_and_mailbox_lifecycle() {
 
     // A disabled domain: no sign-in, no sending, nothing arrives; stored mail
     // is back afterwards.
+    // A webmail that was just used is remembered by the server for up to an hour.
+    assert!(reads_mail(&bob).await);
     engine.set_domain_enabled(&own, false).await.unwrap();
+    assert!(
+        !reads_mail(&bob).await,
+        "the webmail still opens the mailbox"
+    );
     engine.set_domain_enabled(&own, false).await.unwrap();
     let state = engine.find_domain(&domain_name).await.unwrap().unwrap();
     assert!(!state.enabled);
@@ -1188,6 +1194,29 @@ async fn jmap(user: &str, method: &str, arguments: Value) -> Value {
     let request = request.json(&json!({"using": using, "methodCalls": [[method, arguments, "0"]]}));
     let mut reply: Value = request.send().await.unwrap().json().await.unwrap();
     reply["methodResponses"][0][1].take()
+}
+
+/// Whether the webmail shows the folders of a mailbox.
+async fn reads_mail(user: &str) -> bool {
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("{}/jmap/", env("LIVE_MAIL_URL"));
+    let session = http.get(format!("{url}session"));
+    let session = session.basic_auth(user, Some(PASSWORD)).send();
+    let session: Value = session.await.unwrap().json().await.unwrap_or_default();
+    let account = &session["primaryAccounts"]["urn:ietf:params:jmap:mail"];
+    let body = json!({
+        "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+        "methodCalls": [["Mailbox/get", {"accountId": account, "ids": null}, "0"]],
+    });
+    let request = http.post(url).basic_auth(user, Some(PASSWORD)).json(&body);
+    let reply: Value = request
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap_or_default();
+    reply["methodResponses"][0][0] == "Mailbox/get"
 }
 
 /// Invites somebody to an event and to a poll. Both send mail with a text that the
