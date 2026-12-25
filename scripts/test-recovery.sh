@@ -96,7 +96,13 @@ one() { # part number
     docker run -d --name "$project-razorpay" --network "${project}_data" --network-alias razorpay --user 0 \
       -v "$PWD:/test:ro" --entrypoint node "resellermail/customer-portal:$TAG" \
       /test/scripts/portal-tests/billing/razorpay.mjs 0.0.0.0 3103 http://api:8000 /test/razorpay >/dev/null
-    python3 scripts/test-recovery.py "$part"
+    python3 scripts/test-recovery.py "$part" || {
+      for name in $(docker compose config --services | grep '^backup-' | grep -vE 'storage|files'); do
+        docker compose logs --timestamps --tail 25 "$name" | cut -c1-300
+        docker compose exec -T "$name" ls -l --time-style=+%T /var/lib/pgbackrest || true
+      done
+      exit 1
+    }
   ) || result=$?
   if [[ -n "${KEEP:-}" ]]; then echo "The environment stays: $folder"; else remove "$part"; fi
   return "$result"

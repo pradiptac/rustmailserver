@@ -49,6 +49,7 @@ Ready for a real server.
 - A new alarm if the email provider refuses everything, and one that also sees a database that hangs.
 - Repaired: a damaged file in the backup storage looked like the end of the changes. A restore then said "is back", and everything after that file was missing without a word. Now nothing is opened, and `restore.sh` says what to do. The weekly test finds such a file too, if it is newer than the last backup.
 - `restore.sh --backup` takes an older backup if the newest one is damaged.
+- Repaired: after one failed backup, the next one that was needed at once, for example after a gap in the log, could wait for half an hour, although others had worked since.
 - A command for upgrades of PostgreSQL that proves that nothing got lost: `scripts/accept-database.sh`.
 - What people notice when each part fails, and what to do, is in [15](docs/15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
 

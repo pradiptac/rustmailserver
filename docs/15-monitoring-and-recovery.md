@@ -210,7 +210,7 @@ Measured in tests with databases of 30 to 40 MB: a restore takes 18 to 50 second
 
 ### Checks
 
-Once a week every backup is restored in a separate place and read completely, with the log since then. A gap in the log is found every day; the container then makes a new whole backup by itself. It does the same if the test finds a [damaged file](#a-damaged-file-in-the-storage). **The test reads only the newest backup and the log after it.** Damage in older files is noticed only when somebody restores them. Alarms are in the table at the top.
+Once a week every backup is restored in a separate place and read completely, with the log since then. A gap in the log is found every day; the container then makes a new whole backup by itself, or half an hour later if the last one failed. It does the same if the test finds a [damaged file](#a-damaged-file-in-the-storage). **The test reads only the newest backup and the log after it.** Damage in older files is noticed only when somebody restores them. Alarms are in the table at the top.
 
 By hand (`platform`, `node01` or `node02`):
 

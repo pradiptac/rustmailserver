@@ -144,6 +144,8 @@ run() { # kind
   [[ ! -s "$state/range" ]] || read -r oldest stored < "$state/range"
   more="\"oldest_restorable\":$( ((oldest)) && echo "\"$(stamp "$oldest")\"" || echo null),\"stored_bytes\":$stored"
   job_report "$server" "$1" "$started" "$problem" "$more"
+  # Also one that a person or restore.sh started: then nothing speaks against the next one.
+  if [[ -z "$problem" ]]; then rm -f "$state/failed-$1"; fi
   flock -u 9
   [[ -z "$problem" ]]
 }
@@ -158,7 +160,7 @@ last_backup() { cat "$state/full" "$state/differential" 2>/dev/null | sort -n | 
 # A job that failed is tried again after half an hour.
 try() { # kind
   [[ -e "$state/failed-$1" ]] && (($(date +%s) - $(changed "failed-$1") < 1800)) && return 0
-  if run "$1"; then rm -f "$state/failed-$1"; else touch "$state/failed-$1"; fi
+  run "$1" || touch "$state/failed-$1"
 }
 jobs_loop() {
   # What it remembers is lost when its volume is new. Then a full backup comes first.

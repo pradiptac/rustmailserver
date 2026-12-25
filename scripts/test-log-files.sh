@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # What a restore takes from the backup storage: a damaged file of the log is never taken for
 # its end (infrastructure/backup/scripts/get-log.sh), and which backups lead to a moment
-# (storage-state.pl). In a container of the database image, with a "pgbackrest" whose
+# (storage-state.pl), and that a backup which failed does not hold up the next one that is
+# needed (backup.sh). In a container of the database image, with a "pgbackrest" whose
 # storage is a folder. Takes some seconds. The real one: scripts/test-recovery.sh faults.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "${INSIDE:-}" != yes ]]; then
-  exec docker run --rm -i --network none --user postgres --tmpfs /tmp:mode=1777,exec \
+  exec docker run --rm -i --network none --user postgres --tmpfs /tmp:mode=1777,exec --tmpfs /var/lib/pgbackrest:mode=1777 \
     -v "$PWD/scripts:/repository/scripts:ro" -v "$PWD/infrastructure:/repository/infrastructure:ro" \
     -e INSIDE=yes --entrypoint /repository/scripts/test-log-files.sh "${IMAGE:-docker.io/library/postgres:18}"
 fi
@@ -26,6 +27,7 @@ echo "${what[*]}" >> /tmp/asked
 cd /tmp/storage
 case "${what[0]}" in
   info) cat /tmp/info ;;
+  backup) echo done >> /tmp/made ;;
   repo-get) cat "${what[1]}" || exit 55 ;;
   repo-ls)
     if [[ -z "$json$all" ]]; then ls "${what[1]}" 2>/dev/null; exit 0; fi
@@ -170,3 +172,35 @@ says "N 1310 current 9 1" usable 1315
 says "" backups
 says "1041 * gap" summary
 pass "across a gap nothing is restored"
+
+# The loop with the jobs, with short nights and a database that always answers.
+cat > /tmp/bin/psql <<'FAKE'
+#!/bin/bash
+[[ "$*" != *resellermail_platform* ]] || exit 2
+echo f
+FAKE
+printf '#!/bin/bash\nexec /usr/bin/sleep 0.2\n' > /tmp/bin/sleep
+chmod +x /tmp/bin/psql /tmp/bin/sleep
+export BACKUP_AT=00:00 KEEP_DAYS=35 FULL_EVERY_DAYS=7 TEST_EVERY_DAYS=7
+state=/var/lib/pgbackrest
+date +%s > "$state/test_restore"
+: > /tmp/made
+made() { wc -l < /tmp/made; }
+within() { # what command...
+  local what="$1"; shift
+  for _ in $(seq 50); do ! "$@" || return 0; /usr/bin/sleep 0.2; done
+  ls -l "$state" >&2; cat /tmp/jobs.log >&2; fail "not in 10 s: $what"
+}
+: > /tmp/away/backup
+backup.sh jobs > /tmp/jobs.log 2>&1 &
+within "a backup that fails" test -e "$state/failed-full"
+/usr/bin/sleep 1
+[[ "$(grep -c '^backup' /tmp/asked)" == 1 ]] || fail "it is tried again at once"
+mv /tmp/away/backup /tmp/came-back
+backup.sh full > /tmp/said 2>&1 || { cat /tmp/said >&2; fail "a backup by hand"; }
+[[ "$(made)" == 1 ]] || fail "the loop did not wait"
+! backup.sh log_check > /tmp/said 2>&1 || fail "the gap is not found"
+more() { (($(made) > 1)); }
+within "a new full backup after the gap" more
+kill %1
+pass "a failed backup is tried again later, but after one that worked, a gap gets its new backup at once"
