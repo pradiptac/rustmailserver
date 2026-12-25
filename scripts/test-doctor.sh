@@ -178,10 +178,12 @@ case "$*" in
   "compose config --services") cat "$W/site/services"; echo migrate ;;
   "compose config") cat "$W/site/compose" ;;
   "compose ps --services --status running") cat "$W/site/running" ;;
-  "compose ps -q") echo abc ;;
+  "compose ps -q") cat "$W/site/ids" ;;
+  "compose ps -aq --status exited") cat "$W/site/ended" ;;
   *BACKUP*|*backup_servers*) cat "$W/site/backups" ;;
   *backup_jobs*files*) cat "$W/site/files" ;;
   *promtool*) cat "$W/site/firing" ;;
+  "inspect "*RestartPolicy*) cat "$W/site/ended" ;;
   "inspect "*) cat "$W/site/containers" ;;
   *) exit 1 ;;
 esac
@@ -239,6 +241,10 @@ ALERT_WATCHDOG_URL=https://watch.elsewhere.test/secret-of-the-test
 EOF
   echo "node01-rsa-1._domainkey.good.test=$key" >keys
   printf 'postgres\napi\nprometheus\nalertmanager\n' | tee services >running
+  # A job at the start that has done its work.
+  echo job >>services
+  echo 'job no 0' >ended
+  printf 'a\nb\n' >ids
   echo '      RM__PORTALS__ADMIN_URL: https://app.good.test' >compose
   printf '/x-api-1|registry.test/platform:1.0.0@sha256:aa|healthy|0|1000|127.0.0.1:8000 \n/x-stalwart-1|resellermail/stalwart:1.3.2-agpl||0|1000|0.0.0.0:25 [::]:465 \n' >containers
   printf 'platform 3 20 1\nnode01 0 190 0\n' >backups
@@ -379,6 +385,9 @@ broken "key for all" secrets "/open/mail.key" sh -c 'mkdir -m 755 secrets/open; 
 broken "no settings" secrets "There is no .env" sh -c 'rm .env; rmdir secrets'
 
 broken "service missing" containers "Not running: api" replace running api ''
+broken "service ended by hand" containers "Not running: api" sh -c 'sed -i s/api// running; echo "api unless-stopped 0" >ended'
+broken "job that failed" containers "Not running: job" replace ended 'no 0' 'no 1'
+broken "container not seen" containers "said nothing about 1 of them" sh -c 'echo more >>ids'
 broken "ill container" containers "Ill or restarted often: x-api-1" replace containers healthy unhealthy
 broken "restarts" containers "Ill or restarted often: x-api-1" replace containers 'healthy|0' 'healthy|40'
 broken "no limit" containers "Without a limit of memory: x-stalwart-1" replace containers 'agpl||0|1000' 'agpl||0|0'

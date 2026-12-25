@@ -235,7 +235,14 @@ async function abuse() {
     for (const address of ["/abuse", `/abuse/${world.case}`, `/mailboxes/${world.mailbox.id}`, "/abuse?tab=blocklists", `/domains/${world.domain.id}`, "/usage?of=customers&by=month"]) {
       await visit(address);
     }
-    await page.getByRole("button", { name: "Show history of Northwind Traders" }).click();
+    // Behind the customers that other tests have left.
+    const history = page.getByRole("button", { name: "Show history of Northwind Traders" });
+    const more = page.getByRole("button", { name: "Show more" });
+    while (!(await history.count()) && (await more.count())) {
+      await more.click();
+      await settled(page);
+    }
+    await history.click();
     await check(page, "admin /usage with charts");
   } finally {
     await world.end();
@@ -320,7 +327,7 @@ async function person(name, portal) {
 /** The customer that support opens. Loading a page would close it, so everything is a click. */
 async function oneCustomer(page) {
   forgetGrants();
-  await go(page, `${ADMIN}/support`);
+  await go(page, `${ADMIN}/support?search=Northwind`);
   await settled(page);
   await page.getByRole("button", { name: "Open customer Northwind Traders" }).click();
   const box = page.locator("dialog.modal[open]");
