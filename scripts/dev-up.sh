@@ -295,6 +295,15 @@ if [[ ",$profiles," == *,backup-storage,* ]]; then
 fi
 
 echo "==> Starting services"
+# A container that runs keeps the files with which it was started, also after an update.
+for service in mail-dns-records mail-dns webmail-gateway; do
+  id="$(compose ps -q "$service" 2>/dev/null || true)"
+  [[ -n "$id" ]] || continue
+  mapfile -t mounted < <(docker inspect -f '{{.State.StartedAt}}{{range .Mounts}}{{if eq .Type "bind"}}
+{{.Source}}{{end}}{{end}}' "$id")
+  newer="$(find "${mounted[@]:1}" -type f -newermt "${mounted[0]}")"
+  [[ -z "$newer" ]] || compose restart "$service"
+done
 # `migrate` runs as a dependency of the others. Naming it here would make
 # --wait fail, because that treats every exited container as an error.
 mapfile -t services < <(compose config --services | grep -vx migrate)
