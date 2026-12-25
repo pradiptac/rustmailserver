@@ -1279,16 +1279,17 @@ async fn support_and_usage_after_the_platform_went_back() {
     )
     .await;
     let open = grant(&agent).await;
-    // Yesterday is over, but nobody has filled in yet how much was sent.
+    // Two days ago is over, but nobody has filled in yet how much was sent. Yesterday would
+    // still be waiting during the first hour of a day.
     run(
         &mut db,
         format!(
             "INSERT INTO tenant.usage_daily SELECT '{0}', billing.today() - n, n, 1, 1, 1,
-                 CASE WHEN n = 2 THEN 5 END FROM generate_series(1, 2) n;
+                 CASE WHEN n = 3 THEN 5 END FROM generate_series(2, 3) n;
              INSERT INTO abuse.sending_counts (mailbox_id, customer_id, hour, messages)
              SELECT '{anna}', '{0}',
                  date_trunc('hour', (billing.today() - n + time '12:00') AT TIME ZONE 'Asia/Kolkata', 'UTC'),
-                 7 FROM generate_series(1, 2) n",
+                 7 FROM generate_series(2, 3) n",
             lab.customer
         ),
     )
@@ -1302,13 +1303,14 @@ async fn support_and_usage_after_the_platform_went_back() {
 
     record_usage(w.auth.db()).await.unwrap();
     let before: String = lab.one(usage).await;
-    assert_eq!(before, "2 2 5, 1 1 7, 0 1");
+    assert_eq!(before, "3 3 5, 2 2 7, 0 1");
     let lost = grant(&agent).await;
 
     backup.comes_back(w).await;
     platform_was_restored(w).await;
     let told = Went::back(w, since).finish(w).await;
     told.about("Support staff", "is not known");
+    told.about("resellers who were closed", "are as before");
     told.about("Messages that were sent", "too low");
     w.get("/api/v1/support-grants")
         .token(&agent)
@@ -1336,11 +1338,11 @@ async fn support_and_usage_after_the_platform_went_back() {
     let mut db = without_triggers(w).await;
     run(
         &mut db,
-        "DELETE FROM tenant.usage_daily WHERE day >= billing.today() - 1".into(),
+        "DELETE FROM tenant.usage_daily WHERE day >= billing.today() - 2".into(),
     )
     .await;
     record_usage(w.auth.db()).await.unwrap();
-    assert_eq!(lab.one::<String>(usage).await, "2 2 5, 0 1");
+    assert_eq!(lab.one::<String>(usage).await, "3 3 5, 0 1");
 }
 
 #[tokio::test]

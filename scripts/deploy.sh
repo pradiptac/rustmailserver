@@ -86,7 +86,9 @@ sql() { compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d re
 not_restored() {
   local restored
   restored="$(sql "SELECT array_to_string(infrastructure.recovery_needed(), ', ')")" ||
-    fail "The database of the platform does not answer: docker compose logs postgres"
+    fail "The database of the platform does not answer. Does it run? docker compose ps -a postgres
+If everything is off, for example after a crash of Docker: docker compose up -d
+If only the database is: docker compose logs postgres"
   [[ -z "$restored" ]] || fail "Restored and not compared yet: $restored. First run scripts/after-restore.sh"
 }
 
@@ -105,6 +107,11 @@ check_machine() {
   version="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || fail "Docker is missing or does not run.
 Install Docker Engine from Docker's own packages: https://docs.docker.com/engine/install/"
   ((${version%%.*} >= 28)) || fail "Docker is too old: $version. At least 28 is needed, from https://docs.docker.com/engine/install/"
+  # Without it, a crash of Docker leaves every container off until a person comes.
+  [[ "$(docker info -f '{{.LiveRestoreEnabled}}')" == true ]] || fail "The containers of this server would stay off after a crash of Docker.
+Write this into /etc/docker/daemon.json, beside what is there:
+  { \"live-restore\": true }
+Then: systemctl reload docker"
   version="$(docker compose version --short 2>/dev/null || echo 0)"
   version="${version#v}"
   [[ "$(printf '%s\n' 2.30 "$version" | sort -V | head -1)" == 2.30 ]] ||

@@ -494,6 +494,10 @@ check_machine() {
     no) WRONG "Nothing keeps the clock right. Run: timedatectl set-ntp true" ;;
     *) LOOK "Is the clock right? It says $(date -u '+%F %T') UTC." ;;
   esac
+  case "$(docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" in
+    true) ok "The containers go on if Docker breaks down" ;;
+    false) WRONG "If Docker breaks down, everything stays off until a person starts it. Set live-restore as in docs/10-docker-deployment.md." ;;
+  esac
 }
 
 check_secrets() {

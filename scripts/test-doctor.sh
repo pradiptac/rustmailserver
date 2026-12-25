@@ -178,6 +178,7 @@ case "$*" in
   "compose config --services") cat "$W/site/services"; echo migrate ;;
   "compose config") cat "$W/site/compose" ;;
   "compose ps --services --status running") cat "$W/site/running" ;;
+  "info --format {{.LiveRestoreEnabled}}") cat "$W/site/live" ;;
   "compose ps -q") cat "$W/site/ids" ;;
   "compose ps -aq --status exited") cat "$W/site/ended" ;;
   *BACKUP*|*backup_servers*) cat "$W/site/backups" ;;
@@ -252,6 +253,7 @@ EOF
   : >firing
   echo 'type filter hook input priority filter; policy drop;' >nft
   echo yes >clock
+  echo true >live
   echo 40 >disk
   mkdir proc
   printf 'MemTotal: 16000000 kB\nMemFree: 1 kB\nMemAvailable: 8000000 kB\n' >proc/meminfo
@@ -381,6 +383,7 @@ broken "disk full" machine "is 91% full" replace disk 40 91
 broken "disk fills up" machine "LOOK is 75% full" replace disk 40 75
 broken "no memory" machine "Only 976 of 15625 MB" replace proc/meminfo 8000000 1000000
 broken "clock" machine "Nothing keeps the clock right" replace clock yes no
+broken "Docker takes everything with it" machine "If Docker breaks down, everything stays off" replace live true false
 broken "unknown clock" machine "LOOK Is the clock right" replace clock yes ''
 
 broken "secrets for all" secrets "Run: chmod go= .env" chmod 644 .env
