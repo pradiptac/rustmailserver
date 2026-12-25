@@ -44,6 +44,11 @@ x-stalwart: &stalwart
   image: resellermail/stalwart:1.3.2-agpl
   restart: unless-stopped
   init: true
+# Where its mail goes, and the DNS that says so. If one of them comes only while the
+# mail server is asking for it, a message can be returned to its sender.
+x-stalwart-needs: &stalwart-needs
+  mailpit: { condition: service_started }
+  mail-dns: { condition: service_started, required: false }
 
 # Each has a server of its own: going back in time works for a whole server only, and
 # repairing the platform must not throw back anybody's mail.
@@ -206,6 +211,7 @@ services:
   stalwart:
     <<: *stalwart
     depends_on:
+      <<: *stalwart-needs
       mail-postgres: { condition: service_healthy }
     environment:
       STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:?}
@@ -230,6 +236,7 @@ services:
     <<: *stalwart
     profiles: [node02]
     depends_on:
+      <<: *stalwart-needs
       mail-postgres2: { condition: service_healthy }
     environment:
       STALWART_DB_PASSWORD: ${STALWART_NODE02_DB_PASSWORD:-}
