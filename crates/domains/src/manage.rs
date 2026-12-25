@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     CLAIM_DAYS, Domain, DomainDetail, DomainError, DomainStatus, Domains, Entry, NO_SERVER, Record,
-    name::normalize, parse_purpose,
+    name::normalize, parse_purpose, programs,
 };
 
 /// Claims without proof that a customer may have at the same time.
@@ -155,8 +155,13 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
             failing_since: row.failing_since,
         })
     })
-    .collect::<Result<_, DomainError>>()?;
-    Ok(DomainDetail { domain, records })
+    .collect::<Result<Vec<_>, DomainError>>()?;
+    let recommended = programs::recommended(tx, id, &domain.name, &records).await?;
+    Ok(DomainDetail {
+        domain,
+        records,
+        recommended,
+    })
 }
 
 /// Newest first. Reads each visible customer through its index, because one
@@ -649,7 +654,18 @@ impl Domains {
             .await?;
             Action::DomainDeleted
         } else {
-            // New addresses need a lock on the domain, so none can slip in.
+            // New addresses need a lock on the domain, so none can slip in. Those that the
+            // platform keeps go with the domain, because nobody can delete them.
+            sqlx::query!(
+                "WITH gone AS (
+                     UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()
+                     WHERE domain_id = $1 AND automatic AND status = 'active'
+                     RETURNING id)
+                 DELETE FROM mail.addresses WHERE forwarder_id IN (SELECT id FROM gone)",
+                id.as_uuid()
+            )
+            .execute(tx.conn())
+            .await?;
             let used = sqlx::query_scalar!(
                 r#"SELECT EXISTS (SELECT 1 FROM mail.addresses WHERE domain_id = $1) AS "used!""#,
                 id.as_uuid()

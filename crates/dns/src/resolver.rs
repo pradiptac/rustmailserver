@@ -8,8 +8,8 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::{
-    DnsError, ExpectedRecord, Finding, OwnEntry, RecordState, http,
-    judge::{Judgement, Verdict, judge},
+    DnsError, ExpectedRecord, Finding, OwnEntry, RecordState, RecordType, http,
+    judge::{Judgement, Verdict, judge, judge_service},
     own::judge_own,
     text,
 };
@@ -103,6 +103,19 @@ impl Resolver {
             self.ask(endpoint, &expected.name, (kind.as_str(), kind.code()))
                 .await
                 .map(|answers| judge(expected, &answers))
+        };
+        let (first, second) = tokio::join!(ask(first), ask(second));
+        combine(first, second)
+    }
+
+    /// The same for an SRV record with this value, such as `0 1 993 mail.example.net`.
+    pub async fn check_service(&self, name: &str, value: &str) -> Finding {
+        let [first, second] = &self.endpoints;
+        let kind = RecordType::Srv;
+        let ask = async |endpoint| {
+            self.ask(endpoint, name, (kind.as_str(), kind.code()))
+                .await
+                .map(|answers| judge_service(value, &answers))
         };
         let (first, second) = tokio::join!(ask(first), ask(second));
         combine(first, second)

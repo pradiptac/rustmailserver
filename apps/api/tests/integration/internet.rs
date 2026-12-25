@@ -87,6 +87,7 @@ impl Internet {
             "MX" => "MX",
             "A" => "A",
             "AAAA" => "AAAA",
+            "SRV" => "SRV",
             _ => "TXT",
         };
         for resolver in resolvers {
@@ -138,6 +139,7 @@ async fn resolve(
         "TXT" | "16" => ("TXT", 16),
         "A" => ("A", 1),
         "AAAA" => ("AAAA", 28),
+        "SRV" => ("SRV", 33),
         other => panic!("unexpected type {other}"),
     };
     let answer: Vec<Value> = zones.seen[resolver]

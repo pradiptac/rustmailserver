@@ -285,20 +285,30 @@ pub enum MailProtocol {
     Smtp,
 }
 
-/// One entry in the settings of a mail program. Always with TLS from the first
-/// byte ("SSL/TLS", not "STARTTLS").
+/// One entry in the settings of a mail program.
 #[derive(Serialize, ToSchema)]
 pub struct MailServer {
     protocol: MailProtocol,
     host: String,
     port: u16,
+    encryption: MailEncryption,
+}
+
+#[derive(Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MailEncryption {
+    /// From the first byte. Programs call it SSL/TLS.
+    Tls,
+    /// The connection is encrypted before the sign-in.
+    Starttls,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct Connection {
     /// The user name for all of them.
     username: String,
-    /// Whether each of them is allowed says `allowed` of the mailbox. The host is
+    /// Whether each of them is allowed says `allowed` of the mailbox. Of several with
+    /// the same protocol the first is the better one. The host is
     /// the permanent name of the domain if there is one, else its mail server.
     servers: Vec<MailServer>,
     /// With the brand that the customer sees.
@@ -324,19 +334,21 @@ pub async fn connection(
         .await?;
     let customer = CustomerId::from_uuid(mailbox.customer);
     let all = [
-        (MailProtocol::Imap, 993),
-        (MailProtocol::Pop3, 995),
-        (MailProtocol::Smtp, 465),
+        (MailProtocol::Imap, 993, MailEncryption::Tls),
+        (MailProtocol::Pop3, 995, MailEncryption::Tls),
+        (MailProtocol::Smtp, 465, MailEncryption::Tls),
+        (MailProtocol::Smtp, 587, MailEncryption::Starttls),
     ];
     let host = state
         .domains
         .mail_host(DomainId::from_uuid(mailbox.domain))
         .await?;
     let servers = host.iter().flat_map(|host| {
-        all.map(|(protocol, port)| MailServer {
+        all.map(|(protocol, port, encryption)| MailServer {
             protocol,
             host: host.to_string(),
             port,
+            encryption,
         })
     });
     Ok(ApiResponse {

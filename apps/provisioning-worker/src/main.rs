@@ -8,7 +8,9 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Names, Pace, Worker};
 use resellermail_mail_engine::{MailEngine, StalwartEngine};
-use resellermail_provisioning_worker::{Workers, after_restore::Command, work, work_on_names};
+use resellermail_provisioning_worker::{
+    Workers, after_restore::Command, work, work_on_contacts, work_on_names,
+};
 use resellermail_rbac::Db;
 use resellermail_recovery::AfterRestore;
 use resellermail_runtime::Parts;
@@ -60,11 +62,12 @@ async fn main() -> anyhow::Result<()> {
             Some(token) => Some((Cloudflare::new(&settings.dns.cloudflare_url)?, token)),
             None => None,
         };
-        let names = Names::new(db, resolver, own.zone.clone(), cloudflare);
+        let names = Names::new(db.clone(), resolver, own.zone.clone(), cloudflare);
         Ok(Parts::jobs(async move {
             tokio::select! {
                 ended = work(nodes, IDLE) => ended,
                 () = work_on_names(&names, IDLE) => Ok(()),
+                () = work_on_contacts(&db) => Ok(()),
             }
         }))
     })

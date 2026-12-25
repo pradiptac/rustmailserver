@@ -544,6 +544,7 @@ pub(crate) async fn misfit(
                    WHERE customer_id = $1 AND status <> 'deleted') <= p.domains AS "domains!",
                   NOT EXISTS (SELECT 1 FROM mail.mail_forwarders
                               WHERE customer_id = $1 AND status <> 'deleted'
+                                AND local_part NOT IN ('postmaster', 'abuse')
                               GROUP BY domain_id HAVING count(*) > p.forwarders) AS "forwarders!",
                   NOT EXISTS (SELECT 1 FROM mail.addresses
                               WHERE customer_id = $1 AND alias

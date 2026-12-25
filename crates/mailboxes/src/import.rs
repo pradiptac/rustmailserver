@@ -200,7 +200,9 @@ async fn taken(
 ) -> Result<(), MailboxError> {
     for (domain, place) in places {
         let used: BTreeSet<String> = sqlx::query_scalar!(
-            "SELECT local_part FROM mail.addresses WHERE domain_id = $1",
+            r#"SELECT a.local_part AS "local_part!" FROM mail.addresses a
+               LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+               WHERE a.domain_id = $1 AND f.automatic IS NOT TRUE"#,
             place.domain
         )
         .fetch_all(tx.conn())

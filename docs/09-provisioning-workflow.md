@@ -135,6 +135,15 @@ Not done: mail that waits in the queue for a deleted mailbox is not cancelled, s
 
 They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail. The mail server may refuse a destination, for example with an unknown top-level domain; then `last_error` is `invalid_input`, also for the customer, and the address can be corrected or deleted.
 
+### postmaster and abuse
+
+Strangers write to `postmaster@` and `abuse@` when something is wrong with the mail of a domain. Every active domain with a mailbox has both.
+
+- **Made by the platform,** as forwarding addresses to the oldest mailbox of the domain. The provisioning worker looks every 30 seconds for domains where something is missing or wrong (`crates/mailboxes/src/contacts.rs`), so domains from before 0.10 get them too. If that mailbox is deleted or blocked for abuse, the next one takes over. Without a mailbox there is nobody to write to, and they go.
+- **The customer decides.** A mailbox, alias or forwarding address of that name replaces the automatic one at once. Another destination makes it the customer's own, and the platform never touches it again.
+- **An automatic one cannot be deleted,** and deleting the customer's own one brings it back. They go only with the last mailbox or the domain, and do not count towards the limits of the plan, whoever made them.
+- **While a domain moves** nothing is changed; they are copied like all forwarding addresses.
+
 ## Comparison
 
 The worker visits every mailbox and forwarding address at least once a day, and compares the mailboxes of every active domain once a day.

@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     CLAIM_DAYS, DomainError, NO_SERVER,
     names::{Permanent, SPF, mx_of, permanent, spf_of},
-    parse_purpose,
+    parse_purpose, programs,
 };
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -434,6 +434,12 @@ impl Worker {
             )
             .execute(tx.conn())
             .await?;
+            sqlx::query!(
+                "DELETE FROM mail.program_dns_records WHERE domain_id = $1",
+                domain.id
+            )
+            .execute(tx.conn())
+            .await?;
             Self::record(&mut tx, domain, action).await?;
         }
         tx.commit().await?;
@@ -600,7 +606,45 @@ impl Worker {
             return Ok(Duration::ZERO);
         }
         let states = self.check_records(domain).await?;
+        self.check_programs(domain).await?;
+        // The optional records change nothing about the next time.
         Ok(next_check(&states, domain.seconds))
+    }
+
+    async fn check_programs(&self, domain: &Claimed) -> Result<(), StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let mx = sqlx::query_scalar!(
+            "SELECT value FROM mail.domain_dns_records WHERE domain_id = $1 AND purpose = 'mx'",
+            domain.id
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        let mut checks = JoinSet::new();
+        for (name, value) in programs::wanted(&domain.name, mx.as_deref().unwrap_or_default()) {
+            let resolver = self.resolver.clone();
+            checks.spawn(async move {
+                let finding = resolver.check_service(&name, &value).await;
+                (name, value, finding)
+            });
+        }
+        let mut findings = checks.join_all().await;
+        findings.sort_by(|(a, ..), (b, ..)| a.cmp(b));
+        let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
+        for (name, value, finding) in findings {
+            // Nothing is known, so the last result stays.
+            if finding.state == RecordState::ProviderFailure {
+                continue;
+            }
+            let result = (finding.state, finding.found.as_slice());
+            let owner = (domain.id, domain.customer_id);
+            programs::store(&mut tx, owner, (&name, &value), result).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn must_wait(&self, domain: &Claimed) -> Result<bool, StepError> {
@@ -658,6 +702,19 @@ impl Worker {
     }
 
     async fn remove(&self, domain: &Claimed) -> Result<Duration, StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let addresses = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM mail.mail_forwarders
+                              WHERE domain_id = $1 AND status = 'deleting') AS "left!""#,
+            domain.id
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tx.commit().await?;
+        if addresses {
+            // `postmaster@` and `abuse@` leave the mail server first.
+            return Ok(Duration::from_secs(2));
+        }
         // By name and owner, not by the stored ID: that may be missing after a
         // crash, or belong to something else after a repeated deletion.
         match self.engine.find_domain(&domain.name).await? {

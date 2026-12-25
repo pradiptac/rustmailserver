@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders\n             SET destinations = $2, automatic = false, revision = revision + 1, next_run_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "34955b9ba818c8ec6bed1dc18e5c0cd17c646bddd675cdd69b139a18b69aee64"
+}

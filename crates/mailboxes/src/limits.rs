@@ -1,7 +1,11 @@
 use resellermail_rbac::ScopedTx;
 use uuid::Uuid;
 
-use crate::{MailboxError, invalid};
+use crate::{
+    MailboxError,
+    contacts::{CONTACTS, is_contact},
+    invalid,
+};
 
 /// What the subscription of a customer allows. Valid as long as the customer is
 /// locked: every change of a subscription needs the same lock.
@@ -88,12 +92,22 @@ impl Limits {
         )
     }
 
-    pub async fn forwarder(&self, tx: &mut ScopedTx, domain: Uuid) -> Result<(), MailboxError> {
+    /// `postmaster` and `abuse` never count: every domain has them.
+    pub async fn forwarder(
+        &self,
+        tx: &mut ScopedTx,
+        domain: Uuid,
+        name: &str,
+    ) -> Result<(), MailboxError> {
         self.may_add()?;
+        if is_contact(name) {
+            return Ok(());
+        }
         let count = sqlx::query_scalar!(
             r#"SELECT count(*) AS "count!" FROM mail.mail_forwarders
-               WHERE domain_id = $1 AND status <> 'deleted'"#,
-            domain
+               WHERE domain_id = $1 AND status <> 'deleted' AND local_part <> ALL($2)"#,
+            domain,
+            &CONTACTS.map(String::from)
         )
         .fetch_one(tx.conn())
         .await?;

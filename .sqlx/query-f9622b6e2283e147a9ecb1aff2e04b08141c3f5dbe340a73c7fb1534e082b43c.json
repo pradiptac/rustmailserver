@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n                     UPDATE mail.mail_forwarders SET status = 'deleting', next_run_at = now()\n                     WHERE domain_id = $1 AND automatic AND status = 'active'\n                     RETURNING id)\n                 DELETE FROM mail.addresses WHERE forwarder_id IN (SELECT id FROM gone)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9622b6e2283e147a9ecb1aff2e04b08141c3f5dbe340a73c7fb1534e082b43c"
+}

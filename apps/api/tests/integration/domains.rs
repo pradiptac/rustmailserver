@@ -1238,3 +1238,62 @@ async fn the_webmail_learns_the_server_of_each_domain() {
     delete(&w, &token, &id).await.expect(204);
     assert_eq!(known().await, []);
 }
+
+/// Records for mail programs are only recommended: with or without them the domain is as
+/// good as before.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn mail_programs_find_their_servers_by_dns() {
+    let (w, _, token) = world().await;
+    let id = active(&w, &token, "example.com").await;
+    let recommended = async || -> Vec<(String, String, Value)> {
+        let domain = read(&w, &token, &id).await;
+        let records = domain["recommended"].as_array().unwrap().iter();
+        records
+            .map(|r| {
+                assert_eq!(r["type"], "SRV");
+                let text = |field: &str| r[field].as_str().unwrap().to_owned();
+                (text("name"), text("value"), r["state"].clone())
+            })
+            .collect()
+    };
+    let first = recommended().await;
+    let expected = [
+        ("_imaps._tcp.example.com", "0 1 993 mx.platform.test"),
+        ("_pop3s._tcp.example.com", "0 1 995 mx.platform.test"),
+        ("_submissions._tcp.example.com", "0 1 465 mx.platform.test"),
+        ("_submission._tcp.example.com", "0 1 587 mx.platform.test"),
+    ];
+    let shown: Vec<_> = first.iter().map(|(n, v, _)| (&**n, &**v)).collect();
+    assert_eq!(shown, expected);
+
+    let domain = read(&w, &token, &id).await;
+    for record in domain["records"].as_array().unwrap() {
+        w.internet.publish(record);
+    }
+    w.internet.publish(&domain["recommended"][0]);
+    w.internet.publish(
+        &json!({"name": "_submission._tcp.example.com", "type": "SRV",
+        "value": "0 1 587 elsewhere.test."}),
+    );
+    w.provision_later().await;
+    let states: Vec<Value> = recommended().await.into_iter().map(|(.., s)| s).collect();
+    assert_eq!(states, ["verified", "missing", "missing", "incorrect"]);
+    let domain = read(&w, &token, &id).await;
+    assert_eq!(domain["dns_ok"], true);
+    assert_ne!(domain["sending_since"], Value::Null);
+    let path = "/api/v1/domains?problems=true";
+    let problems = w.get(path).token(&token).send().await.expect(200);
+    assert_eq!(problems.data(), &json!([]));
+
+    // After a move the new server is recommended at once, not after the next check.
+    w.sql("UPDATE mail.domain_dns_records SET value = '10 new.test' WHERE purpose = 'mx'")
+        .await;
+    let (_, value, state) = recommended().await.remove(0);
+    assert_eq!((&*value, state), ("0 1 993 new.test", Value::Null));
+
+    delete(&w, &token, &id).await.expect(204);
+    w.provision_later().await;
+    let left = "SELECT count(*) FROM mail.program_dns_records WHERE domain_id = $1";
+    assert_eq!(w.count(left, id.parse::<Uuid>().unwrap()).await, 0);
+}
