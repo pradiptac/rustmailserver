@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use resellermail_abuse::Detector;
 use resellermail_crypto::Sealer;
-use resellermail_dns::{DnsSettings, Resolver};
+use resellermail_dns::{DnsSettings, NearResolver, Resolver};
 use resellermail_mail_engine::{MailQueue, MailReports, StalwartQueue, StalwartReports};
 use resellermail_monitoring_worker::{
     Pace, abuse,
@@ -76,7 +76,10 @@ async fn main() -> anyhow::Result<()> {
                 settings.abuse.clone(),
             ),
             reports,
-            lookup: Arc::new(resolver),
+            lookup: match settings.abuse.blocklist_resolver {
+                Some(address) => Arc::new(NearResolver::new(address)),
+                None => Arc::new(resolver),
+            },
             lists: settings.abuse.blocklists(),
         };
         let inbox = hooks::alerts::Inbox::new(db.clone());

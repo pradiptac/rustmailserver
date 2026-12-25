@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write, net::IpAddr};
 
 use ipnetwork::IpNetwork;
-use resellermail_dns::Resolver;
+use resellermail_dns::{NearResolver, Resolver};
 use resellermail_rbac::Db;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -20,6 +20,14 @@ pub trait Lookup: Send + Sync {
 impl Lookup for Resolver {
     async fn addresses(&self, name: &str) -> [Option<Vec<String>>; 2] {
         Self::addresses(self, name).await
+    }
+}
+
+/// There is one only. The second one knows nothing, which changes no result.
+#[async_trait::async_trait]
+impl Lookup for NearResolver {
+    async fn addresses(&self, name: &str) -> [Option<Vec<String>>; 2] {
+        [Self::addresses(self, name).await, None]
     }
 }
 

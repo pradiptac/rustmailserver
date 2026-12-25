@@ -1015,12 +1015,16 @@ mod tests {
                 .blocklists()
                 .is_empty()
         );
+        let own = abuse("RM__ABUSE__BLOCKLIST_RESOLVER", "10.0.0.2:53").unwrap();
+        assert!(own.blocklist_resolver.is_some());
         for (name, value) in [
             ("RM__ABUSE__HOURS_AT_LIMIT", "1"),
             ("RM__ABUSE__NETWORKS", "2"),
             ("RM__ABUSE__HOURLY_RECIPIENTS", "0"),
             ("RM__ABUSE__REFUSED_PERCENT", "100"),
             ("RM__ABUSE__BLOCKLISTS", "http://bl.example"),
+            ("RM__ABUSE__BLOCKLIST_RESOLVER", "9.9.9.9:53"),
+            ("RM__ABUSE__BLOCKLIST_RESOLVER", "10.0.0.2"),
         ] {
             assert!(abuse(name, value).is_err(), "{name}");
         }
