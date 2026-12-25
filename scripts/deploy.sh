@@ -21,7 +21,7 @@ umask 077
 . scripts/lib.sh
 fail() { echo; echo "$*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
-usage() { sed -n '2,18p' "$0" >&2; exit 2; }
+usage() { sed -n '2,17p' "$0" >&2; exit 2; }
 
 # --- Settings
 
