@@ -182,6 +182,10 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `tenant.usage_daily` (`0026_support_and_usage.sql`): domains, mailboxes and storage of each customer per day, kept for three years. A finished day never changes; a trigger refuses it. The one exception is `messages_sent`, filled in once an hour after the day has ended. It is empty when nobody's mail was counted on that day.
 
+## Old records (Phase 10)
+
+`0034_old_records.sql`. `audit.forget_entries()`, `identity.forget_sign_ins()` and others delete what is older than the time written in them, at most 10,000 rows in one call. They run as the owner; the application role may call them, but cannot delete those rows itself. The usage worker calls them every hour. How long each record is kept is in [11](11-security-assessment.md#how-long-records-are-kept). A table with a time and personal data needs a line there and a place in `crates/tenants/src/forget.rs`.
+
 ## Row-level security
 
 A second line of defence behind the checks in [07](07-authorization.md). Every transaction of the application sets `app.scope`, and policies compare ownership columns with it:

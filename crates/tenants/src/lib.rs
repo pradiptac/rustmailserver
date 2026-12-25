@@ -7,6 +7,7 @@
 //! shared lock on the parent keeps it from being closed in the meantime.
 
 mod customers;
+mod forget;
 mod moving;
 mod own;
 mod resellers;
@@ -18,6 +19,7 @@ mod usage;
 use std::sync::Arc;
 
 pub use customers::{Customer, CustomerFilter, NewCustomer, SubscriptionState};
+pub use forget::forget_old;
 pub use moving::refuse_while_moving;
 pub use own::{BillingState, OwnTenant};
 pub use resellers::{NewReseller, Reseller, ResellerFilter, ResellerKind};

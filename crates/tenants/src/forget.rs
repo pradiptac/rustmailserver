@@ -1,0 +1,163 @@
+//! Deletes records that are older than their time, see `docs/11-security-assessment.md`.
+//! Invoices, payments and the ledger are not here: the law wants them kept.
+
+use resellermail_rbac::Db;
+
+/// Rows in one transaction, so that each is short.
+const AT_ONCE: i32 = 5000;
+
+/// One kind of record: how many rows went, at most [`AT_ONCE`].
+#[derive(Clone, Copy, Debug)]
+enum Old {
+    Entries,
+    SignIns,
+    Emails,
+    Sessions,
+    Links,
+    ApiKeys,
+    SupportGrants,
+    Cases,
+    DeletedAddresses,
+    Payers,
+    Recoveries,
+}
+
+const ALL: [Old; 11] = [
+    Old::Entries,
+    Old::SignIns,
+    Old::Emails,
+    Old::Sessions,
+    Old::Links,
+    Old::ApiKeys,
+    Old::SupportGrants,
+    Old::Cases,
+    Old::DeletedAddresses,
+    Old::Payers,
+    Old::Recoveries,
+];
+
+/// Returns how many rows went. A kind that fails does not stop the others.
+pub async fn forget_old(db: &Db) -> Result<i64, sqlx::Error> {
+    let mut total = 0;
+    let mut problem = None;
+    for old in ALL {
+        loop {
+            match forget(db, old).await {
+                Ok(count) => {
+                    total += count;
+                    if count < i64::from(AT_ONCE) {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(kind = ?old, %error, "cannot delete old records");
+                    problem = Some(error);
+                    break;
+                }
+            }
+        }
+    }
+    problem.map_or(Ok(total), Err)
+}
+
+async fn forget(db: &Db, old: Old) -> Result<i64, sqlx::Error> {
+    let mut tx = db.begin_system().await?;
+    let conn = tx.conn();
+    let count = match old {
+        Old::Entries => {
+            sqlx::query_scalar!(r#"SELECT audit.forget_entries($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        Old::SignIns => {
+            sqlx::query_scalar!(r#"SELECT identity.forget_sign_ins($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        // The text of an email is gone as soon as it was sent. This is who got one, and when.
+        Old::Emails => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       DELETE FROM identity.outgoing_emails WHERE id = ANY (ARRAY(
+                           SELECT o.id FROM (SELECT id, created_at FROM identity.outgoing_emails
+                                             WHERE status <> 'queued' ORDER BY id LIMIT $1) o
+                           WHERE o.created_at < now() - interval '1 year'))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // With their refresh tokens. The history of sign-ins stays longer.
+        Old::Sessions => {
+            sqlx::query_scalar!(
+                r#"WITH old AS (
+                       SELECT id FROM identity.user_sessions
+                       WHERE least(coalesce(revoked_at, 'infinity'), expires_at)
+                             < now() - interval '7 days'
+                       LIMIT $1 FOR UPDATE),
+                   tokens AS (
+                       DELETE FROM identity.refresh_tokens WHERE session_id IN (SELECT id FROM old)),
+                   gone AS (
+                       DELETE FROM identity.user_sessions WHERE id IN (SELECT id FROM old)
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        // Invitations, forgotten passwords and new addresses.
+        Old::Links => {
+            sqlx::query_scalar!(
+                r#"WITH gone AS (
+                       DELETE FROM identity.user_tokens WHERE token_hash = ANY (ARRAY(
+                           SELECT token_hash FROM identity.user_tokens
+                           WHERE least(coalesce(used_at, 'infinity'), expires_at)
+                                 < now() - interval '7 days'
+                           LIMIT $1))
+                       RETURNING 1)
+                   SELECT count(*) AS "n!" FROM gone"#,
+                i64::from(AT_ONCE)
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        Old::ApiKeys => {
+            sqlx::query_scalar!(r#"SELECT identity.forget_api_keys($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        Old::SupportGrants => {
+            sqlx::query_scalar!(
+                r#"SELECT identity.forget_support_grants($1) AS "n!""#,
+                AT_ONCE
+            )
+            .fetch_one(conn)
+            .await?
+        }
+        Old::Cases => {
+            sqlx::query_scalar!(r#"SELECT abuse.forget_cases($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        Old::DeletedAddresses => {
+            sqlx::query_scalar!(r#"SELECT mail.forget_deleted($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        Old::Payers => {
+            sqlx::query_scalar!(r#"SELECT billing.forget_payers($1) AS "n!""#, AT_ONCE)
+                .fetch_one(conn)
+                .await?
+        }
+        Old::Recoveries => {
+            sqlx::query_scalar!(r#"SELECT infrastructure.forget_recoveries() AS "n!""#)
+                .fetch_one(conn)
+                .await?
+        }
+    };
+    tx.commit().await?;
+    Ok(count)
+}

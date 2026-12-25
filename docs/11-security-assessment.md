@@ -180,6 +180,32 @@ Known and accepted for now:
 - **A backup container that somebody has taken over can end the lock of its own server** by reporting an old state.
 - **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both would lock the platform. Think of it before the first one.
 
+## How long records are kept
+
+The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
+
+| Records | Personal data | Kept |
+|---|---|---|
+| Audit log | Who did what, from which address | 3 years |
+| History of sign-ins | Network address, browser | 1 year |
+| Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
+| Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |
+| API keys | Name, networks | 1 year after they ended |
+| Visits of support | Who, which customer, why | 3 years |
+| Cases of abuse with their notes | Signs and notes | 3 years after they were closed |
+| Figures of sending, networks of sign-ins | Per mailbox and hour | 30 days |
+| Figures of DMARC reports | Per domain and day | 90 days |
+| Storage per mailbox | Per day | 90 days, and gone with the mailbox |
+| Deleted mailboxes and forwarding addresses | Address, name, destinations | 1 year, then only the ID stays. Longer while a case about it is open |
+| Messages of the payment provider | Email address and phone number of the payer | 1 year, then empty |
+| Reports of a restore | Addresses | 1 year |
+| Usage per customer and day | Numbers only | 3 years |
+| Failed attempts to sign in | A hash | A day after the last one |
+| Invoices, credit notes, payments, ledger, versions of billing addresses | Name and address of the buyer | Never deleted here: tax law |
+| Users, customers, resellers, domains, contact data | Name, email address, phone number | Until the data of a closed customer is erased, see [07](07-authorization.md#erasing-a-customer). Those of a reseller stay |
+| Mail | Everything | Belongs to the customer: until it is deleted, see [09](09-provisioning-workflow.md) |
+| Backups | All of the above | As long as the backups, see [15](15-monitoring-and-recovery.md#settings) |
+
 ## Accepted for now
 
 - The API image contains all worker binaries. One image is simpler, and each process still has only the settings it needs.

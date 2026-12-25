@@ -1,5 +1,5 @@
 //! Usage worker: writes the hosts and brands of the webmail, the mail server of each
-//! domain, and what every customer has on each day. It has neither a key of the mail
+//! domain, and what every customer has on each day, and deletes old records. It has neither a key of the mail
 //! server nor one that reads emails to users.
 
 mod domains;
@@ -13,6 +13,7 @@ use resellermail_runtime::{Parts, repeat};
 
 /// The figures of a day are those of its last run.
 const USAGE_EVERY: Duration = Duration::from_secs(3600);
+const FORGET_EVERY: Duration = Duration::from_secs(3600);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -36,6 +37,13 @@ async fn main() -> anyhow::Result<()> {
                     resellermail_tenants::record_usage(&db)
                         .await
                         .map(|()| false)
+                }),
+                repeat::<_, _, anyhow::Result<()>, _>("old_records", FORGET_EVERY, async || {
+                    let deleted = resellermail_tenants::forget_old(&db).await?;
+                    if deleted > 0 {
+                        tracing::info!(deleted, "old records deleted");
+                    }
+                    anyhow::Ok(false)
                 }),
             )?;
             Ok(())

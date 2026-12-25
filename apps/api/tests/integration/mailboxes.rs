@@ -82,6 +82,12 @@ async fn with_anna() -> (World, Uuid, String, String) {
     (w, customer, token, id_of(anna.data()))
 }
 
+/// The customer and its mailbox anna@example.com.
+pub async fn with_mailbox() -> (World, Uuid, Uuid) {
+    let (w, customer, _, anna) = with_anna().await;
+    (w, customer, anna.parse().unwrap())
+}
+
 const ANNA: &str = "anna@example.com";
 
 async fn column(w: &World, id: &str, column: &str) -> Option<String> {

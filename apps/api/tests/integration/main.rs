@@ -13,6 +13,7 @@ mod conditions;
 mod database;
 mod documents;
 mod domains;
+mod forget;
 mod internet;
 mod keys;
 mod lost_mail;

@@ -4009,6 +4009,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "time",
+ "tracing",
  "utoipa",
  "uuid",
 ]

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM abuse.queued WHERE ctid = ANY (ARRAY(SELECT ctid FROM abuse.queued WHERE forget_at < now() LIMIT $1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50e688fc43b99e0cf4c097751aa3016fe5ba1f5a7f1a76c56eb9fe4f8147e3fd"
+}
