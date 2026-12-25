@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'deleting',\n             suspension_reason = coalesce(suspension_reason, 'admin'),\n             suspension_rank = coalesce(suspension_rank, $2),\n             next_run_at = now() + make_interval(days => $3, hours => 1), leased_until = NULL,\n             failures = 0, last_error = NULL\n         WHERE customer_id = $1 AND status IN ('verified', 'active')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c00058bc9fb6a6a9459ed30a948c686be9c0f02c7e8e40d3192137f414c7a5e7"
+}

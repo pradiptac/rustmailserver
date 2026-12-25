@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tells the platform what was done. Sourced by backup.sh. Started by itself it does so for
-# another container, which leaves its reports in the volume of $UNSENT.
+# another container, which leaves its reports in the volume of $UNSENT, and keeps the list
+# of gone customers for it, see gone.sh.
 UNSENT="${UNSENT:-/unsent}"
 
 # The platform knows from the role which server this is, and takes nothing about others.
@@ -29,5 +30,9 @@ send_jobs() {
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   set -euo pipefail
   server="${REPORTS_OF:?}"
-  while true; do send_jobs; sleep 60; done
+  while true; do
+    send_jobs
+    gone.sh || echo "The list of gone customers is not brought up to date." >&2
+    sleep 60
+  done
 fi

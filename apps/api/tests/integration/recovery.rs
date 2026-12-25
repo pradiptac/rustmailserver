@@ -7,7 +7,8 @@ use resellermail_mail_engine::{
     AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
 };
 use resellermail_recovery::{
-    AfterRestore, Note, NoteKind, Options, Outcome, Place, Report, payments_due, store_payments,
+    AfterRestore, Gone, Note, NoteKind, Options, Outcome, Place, Report, payments_due,
+    store_payments,
 };
 use resellermail_tenants::record_usage;
 use serde_json::{Value, json};
@@ -23,6 +24,8 @@ use crate::{
     world::{Home, NODE, PASSWORD, Reply, World},
 };
 
+#[path = "recovery_gone.rs"]
+mod recovery_gone;
 #[path = "recovery_review.rs"]
 mod recovery_review;
 
@@ -153,6 +156,7 @@ struct Went {
     /// The last moment that came back.
     since: OffsetDateTime,
     engines: BTreeMap<String, Arc<dyn MailEngine>>,
+    gone: Option<Gone>,
 }
 
 impl Went {
@@ -161,6 +165,7 @@ impl Went {
         Self {
             since,
             engines: [(NODE.to_owned(), engine)].into(),
+            gone: None,
         }
     }
 
@@ -174,6 +179,7 @@ impl Went {
             since: [("platform".to_owned(), self.since)].into(),
             redirected: Some(BTreeMap::new()),
             renumbered: self.engines.keys().cloned().collect(),
+            gone: self.gone.clone(),
             series_jump: 1000,
         }
     }

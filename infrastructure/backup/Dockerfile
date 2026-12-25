@@ -42,7 +42,8 @@ COPY --from=builder /out/ /
 RUN pgbackrest version | grep -qxF "pgBackRest ${PGBACKREST_VERSION}" \
     && install -d -m 0750 -o postgres -g postgres \
        /etc/pgbackrest /etc/pgbackrest/conf.d /etc/pgbackrest-link /var/lib/pgbackrest /run/pgbackrest /scratch \
-    && install -d -m 0777 /unsent
+    && install -d -m 0777 /unsent \
+    && install -d -m 0755 -o postgres -g postgres /gone
 COPY pgbackrest.conf database.conf /etc/pgbackrest/
 COPY scripts/ /usr/local/bin/
 ENTRYPOINT ["database.sh"]

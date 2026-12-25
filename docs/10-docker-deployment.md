@@ -503,7 +503,7 @@ Another way needs no break: add the new machine as a second mail server ([above]
 | `BACKUP_CIPHER_...` | One backup container each | **Never.** Older backups open only with the old one. After a leak: a new path in the storage (`BACKUP_S3_PATH`) with a new passphrase, and a whole backup at once. Delete the old path when the new one is old enough | Nothing. Meanwhile no restore to an earlier moment without the old passphrase | No |
 | Private half of `BACKUP_AGE_RECIPIENT` | Two people, on no server | `age-keygen` on another computer, the new public half into the settings. Keep the old one for 16 days | Nothing | No |
 
-`backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users.
+`backup-files` reads the whole folder with `.env` to back it up, encrypted for the last key in the table. It has no way to the database or to users. `backup-files-reports` has one, with a role that can call two functions: one to say what `backup-files` did, and one that gives it the IDs of closed and erased customers. It keeps them in the volume `backup-gone`, which `backup-files` can only read.
 
 ### Encryption keys
 

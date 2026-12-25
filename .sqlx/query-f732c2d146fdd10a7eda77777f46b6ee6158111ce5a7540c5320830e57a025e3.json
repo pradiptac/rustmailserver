@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id AS customer, d.name, d.status, n.name AS \"node?\", d.engine_id,\n               d.engine_enabled, d.suspension_reason IS NOT NULL AS \"suspended!\",\n               EXISTS (SELECT 1 FROM mail.domains o WHERE o.name = d.name AND o.id <> d.id\n                       AND (o.status IN ('verified', 'active', 'deleting')\n                            OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))\n                   AS \"name_in_use!\",\n               (SELECT max(m.opened_at) FROM infrastructure.mail_moves m\n                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at\n           FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id",
+  "query": "SELECT d.id, d.customer_id AS customer, d.name, d.status, n.name AS \"node?\", d.engine_id,\n               d.engine_enabled, d.suspension_reason IS NOT NULL AS \"suspended!\",\n               EXISTS (SELECT 1 FROM mail.domains o WHERE o.name = d.name AND o.id <> d.id\n                       AND (o.status IN ('verified', 'active', 'deleting')\n                            OR (o.customer_id = d.customer_id AND o.status <> 'deleted')))\n                   AS \"name_in_use!\",\n               EXISTS (SELECT 1 FROM customer.customers c WHERE c.id = d.customer_id\n                       AND c.erase_requested_at IS NOT NULL) AS \"erasing!\",\n               (SELECT max(m.opened_at) FROM infrastructure.mail_moves m\n                WHERE m.domain_id = d.id AND m.target_node_id = d.mail_node_id) AS arrived_at\n           FROM mail.domains d LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE d.status <> 'deleted' OR d.id = ANY($1) ORDER BY d.name, d.id",
   "describe": {
     "columns": [
       {
@@ -94,6 +94,12 @@
       },
       {
         "ordinal": 9,
+        "name": "erasing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
         "name": "arrived_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
@@ -114,8 +120,9 @@
       true,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "6fb55ebc1ffdfc9f90fadb4eb92176755d9adf8d3981b97f6bb8f5273540028e"
+  "hash": "f732c2d146fdd10a7eda77777f46b6ee6158111ce5a7540c5320830e57a025e3"
 }

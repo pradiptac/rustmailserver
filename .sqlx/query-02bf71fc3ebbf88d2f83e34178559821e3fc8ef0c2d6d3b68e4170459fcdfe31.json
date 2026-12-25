@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id FROM mail.mailboxes m\n         WHERE m.domain_id = $1 AND m.status = 'deleted'\n           AND (m.local_part = $2 OR m.local_part = m.id::text AND m.engine_id = $3)\n           AND NOT EXISTS (SELECT 1 FROM mail.addresses a\n                           WHERE a.domain_id = $1 AND a.local_part = $2)\n         ORDER BY m.local_part = $2 DESC, m.deleted_at DESC LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "02bf71fc3ebbf88d2f83e34178559821e3fc8ef0c2d6d3b68e4170459fcdfe31"
+}

@@ -313,12 +313,39 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Password or app password that was replaced after the moment, mail server went back | Works no longer, because it may be stolen. A mailbox with a new password since then is closed for signing in until somebody sets another one. Mail still arrives, the portal says why, and the customer gets an email |
 | Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
+| Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
+| Mail of an erased customer, mail server went back | Closed, destroyed after 7 days, and then the names are erased once more |
 | Domain on two servers, or in a move | Held until you decide |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
 | Settings of a restored mail server: limits, events, reports, password for figures | Set to those of today, from `.env` |
 | Keys of a restored mail server | All new. Those from before stop working |
+
+### Customers who must stay erased
+
+The backup from before an erasure still has the customer. So the platform tells the container `backup-files-reports` every minute which customers were closed or had to be erased: only IDs and times. It keeps them in the volume `backup-gone`, and the daily copy of the settings has them too. The list only grows. `restore.sh platform` asks the old database once more, if it still answers.
+
+`after-restore` compares this list with the platform:
+
+- **Erased since:** `change`. The customer is closed, its subscription ends, its mail is deleted as far as a mail server has it, and then its data is erased. Nothing is destroyed by the script itself: the workers do it after the opening. Mail that is still on a mail server goes after 7 days, and the names go after that.
+- **Closed since:** `check`, with name and ID. Close it once more, if that is still right.
+- **On the list, but unknown to the platform:** `check`. It was created and erased after the moment. A mail server that went back too can still have its domain: delete it there.
+- **After the time of the list:** `check`. Nobody can know who was erased then. Look at your letters and emails. On a new machine, the list is as old as the copy of the settings, up to a day.
+- **There is no list,** because the copy of the settings is from a version before 0.10: `check`. Erase again whoever was erased since.
+
+**The list cannot be read:** the script stops and changes nothing. Take the one from the newest good copy of the settings (`scripts/backup-secrets.sh open backup.key opened`):
+
+```bash
+docker compose run --rm --no-deps -T --entrypoint sh backup-files-reports \
+  -c 'cat > /gone/new && mv /gone/new /gone/customers' < opened/gone/customers
+rm -r opened
+scripts/after-restore.sh
+```
+
+If there is no good one: `scripts/after-restore.sh --without-list`. Then you have to know who was erased.
+
+If the list is older than a day, the copy of the settings is reported as failed (`BackupMissing` follows), and the page "Backups" says why. The copy itself is good.
 
 ### What is left for you
 
@@ -328,6 +355,7 @@ Keep the report. After a restore of the **platform**:
 - **Bank transfers** entered after the moment: compare with the statement of the bank and enter them again.
 - **Invoice numbers** that are left out: tell the accountant. Customers may hold documents that we no longer have; ask them for a copy.
 - **Refunds and disputes** at Razorpay: compare with their dashboard.
+- **Customers who were erased or closed** after the time that the report names: erase or close them again.
 - **Users who were blocked** and passwords for the portals that were changed after the moment are as before. Block them again.
 - **Domains that only the mail server knows:** say whose they are.
 

@@ -42,7 +42,7 @@ for image in "$@"; do
       docker build "${args[@]}" -t resellermail/monitoring:3.17.0-2 infrastructure/monitoring ;;
     backup)
       # The last number is that of our scripts in it.
-      docker build "${args[@]}" -t resellermail/postgres:18-pgbackrest-2.60.2-2 infrastructure/backup
+      docker build "${args[@]}" -t resellermail/postgres:18-pgbackrest-2.60.2-3 infrastructure/backup
       docker build "${args[@]}" "${ours[@]}" -f infrastructure/backup/files.Dockerfile \
         --build-arg "BASE_IMAGE=resellermail/platform:$tag" \
         -t "resellermail/backup-files:$tag" infrastructure/backup ;;

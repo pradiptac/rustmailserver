@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.domain_dns_records r USING mail.domains d\n         WHERE d.customer_id = $1 AND d.status = 'pending' AND r.domain_id = d.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc72ae635b2e4ab18d0639cba3ed702847f8bf42945b10c7be03b11d65344c16"
+}

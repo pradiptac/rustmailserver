@@ -357,6 +357,7 @@ def before():
     world["phone"] = phone["created"]["n"]["secret"]
     expect("the program of the thief", inbox(f"stolen@{A}", world["phone"]), [])
     expect("mail of the thief", send(f"stolen@{A}", f"gone@{A}", "from the thief"), True)
+    world["leaver"] = call("POST", "/customers", {"name": f"Leaver {RUN}"}, 201)["id"]
     reason = {"customer_id": customer, "reason": "Mail does not arrive"}
     call("POST", "/support-grants", reason, 201)
 
@@ -420,6 +421,8 @@ def nothing_is_counted_twice():
 
 def gap():
     """What the backup does not know."""
+    call("POST", f"/customers/{world['leaver']}/close")
+    call("POST", f"/customers/{world['leaver']}/erase", {"name": f"Leaver {RUN}", "reason": "Asked for it"}, 202)
     act(world["back"], "restore")
     world["new"] = make_mailbox(f"new@{A}")
     call("DELETE", f"/mailboxes/{world['gone']}", status=202)
@@ -482,6 +485,14 @@ def platform_works():
     make_mailbox(late)
     expect("mail after everything", send(f"ben@{B}", late, "after", node="node02"), True)
     arrives(late, "after", node="node02")
+
+
+def leaver_is_erased(report):
+    says(report, [world["leaver"], "had to be erased"])
+    until("the customer is erased again", lambda: sql(
+        f"SELECT erased_at IS NOT NULL FROM customer.customers WHERE id = '{world['leaver']}'") == "t", 300)
+    expect("its name", sql(f"SELECT count(*) FROM customer.customers WHERE name = 'Leaver {RUN}'"), "0")
+    ok("a customer who was erased after the backup is erased again")
 
 
 def nothing_is_destroyed():
@@ -566,6 +577,7 @@ def platform_part():
     expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B), signing_keys("node01", GAP)],
            [world["keys"][A], world["keys"][B], world["gap_keys"]])
     nothing_is_destroyed()
+    leaver_is_erased(report)
     money_after_the_platform_went_back(report)
     no_number_twice(old)
     platform_works()
@@ -693,6 +705,7 @@ def both_part():
     act(world["back"], "restore")
     expect("mail of back", inbox(f"back@{A}"), ["before"])
     ok("suspended stays closed; what was to be destroyed by now is still there and can be taken back")
+    leaver_is_erased(report)
     expect("signing keys", [signing_keys("node01", A), signing_keys("node02", B)], [world["keys"][A], world["keys"][B]])
     money_after_the_platform_went_back(report)
     no_number_twice(old)

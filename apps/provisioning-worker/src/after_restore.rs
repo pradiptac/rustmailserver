@@ -11,7 +11,7 @@ use anyhow::{Context, bail};
 use resellermail_mail_engine::MailEngine;
 use resellermail_rbac::Db;
 use resellermail_recovery::{
-    AfterRestore, Contents, Identity, Note, Options, Outcome, Place, Upgrades, confirm_clock,
+    AfterRestore, Contents, Gone, Identity, Note, Options, Outcome, Place, Upgrades, confirm_clock,
 };
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -20,7 +20,8 @@ const SERIES_JUMP: i32 = 1000;
 
 pub const USAGE: &str =
     "after-restore [--apply] [--since SERVER=TIME] [--redirected SERVER=DOMAIN,DOMAIN]
-              [--imap-renewed SERVER] [--series-jump NUMBER]
+              [--imap-renewed SERVER] [--series-jump NUMBER] [--gone-customers]
+              With --gone-customers it reads the list of infrastructure/backup/scripts/gone.sh
 settle-domain NAME --on SERVER | --go-on
 adopt-domain NAME --on SERVER --customer ID
 database-upgrade announce|count|accept|cancel|lost SERVER --system NUMBER --timeline NUMBER
@@ -56,7 +57,10 @@ impl Command {
     ) -> anyhow::Result<()> {
         let all = &AfterRestore::new(db.clone(), engines);
         match self {
-            Self::AfterRestore => after_restore(all, &options(arguments)?).await,
+            Self::AfterRestore => {
+                let read = || std::io::read_to_string(std::io::stdin());
+                after_restore(all, &options(arguments, read)?).await
+            }
             Self::Settle => settle(all, arguments).await,
             Self::Adopt => adopt(all, arguments).await,
             Self::Upgrade => upgrade(&Upgrades::new(db), arguments).await,
@@ -65,17 +69,26 @@ impl Command {
     }
 }
 
-fn options(mut arguments: impl Iterator<Item = String>) -> anyhow::Result<Options> {
+/// `list`: where the one of the gone customers comes from.
+fn options(
+    mut arguments: impl Iterator<Item = String>,
+    list: impl Fn() -> std::io::Result<String>,
+) -> anyhow::Result<Options> {
     let mut options = Options {
         apply: false,
         since: BTreeMap::new(),
         redirected: None,
         renumbered: BTreeSet::new(),
+        gone: None,
         series_jump: SERIES_JUMP,
     };
     while let Some(argument) = arguments.next() {
         if argument == "--apply" {
             options.apply = true;
+            continue;
+        }
+        if argument == "--gone-customers" {
+            options.gone = Some(list()?.parse::<Gone>()?);
             continue;
         }
         let value = arguments
@@ -278,7 +291,11 @@ mod tests {
     use super::*;
 
     fn read(arguments: &[&str]) -> anyhow::Result<Options> {
-        options(arguments.iter().map(|text| (*text).to_owned()))
+        read_with(arguments, "")
+    }
+    fn read_with(arguments: &[&str], list: &str) -> anyhow::Result<Options> {
+        let arguments = arguments.iter().map(|text| (*text).to_owned());
+        options(arguments, || Ok(list.to_owned()))
     }
 
     #[test]
@@ -317,6 +334,17 @@ mod tests {
         assert_eq!(redirected["node01"].len(), 2);
         assert!(redirected["node02"].is_empty());
         assert!(found.since.contains_key("node01"));
+    }
+
+    #[test]
+    fn a_list_of_gone_customers_that_cannot_be_read_stops_everything() {
+        let list = "customers 1 2026-12-25T10:00:00Z\nend 0\n";
+        assert!(read(&["--apply"]).unwrap().gone.is_none());
+        let found = read_with(&["--gone-customers", "--apply"], list).unwrap();
+        assert!(found.apply && found.gone.is_some());
+        for broken in ["", "customers 1 2026-12-25T10:00:00Z\n"] {
+            assert!(read_with(&["--gone-customers"], broken).is_err());
+        }
     }
 
     #[test]

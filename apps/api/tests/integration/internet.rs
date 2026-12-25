@@ -489,7 +489,17 @@ impl MailEngine for FakeEngine {
     }
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError> {
         self.called("delete".into())?;
-        if *self.in_use.lock().unwrap() {
+        let domains = self.domains.lock().unwrap().clone();
+        let left = |name: &str| {
+            let of = format!("@{name}");
+            let accounts = self.accounts.lock().unwrap();
+            let forwarders = self.forwarders.lock().unwrap();
+            accounts.keys().any(|address| address.ends_with(&of))
+                || forwarders.keys().any(|address| address.ends_with(&of))
+        };
+        // As the real one does.
+        let used = domains.iter().any(|(name, d)| d.id == *id && left(name));
+        if used || *self.in_use.lock().unwrap() {
             return Err(MailError::InUse);
         }
         self.domains
