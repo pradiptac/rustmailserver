@@ -2,7 +2,7 @@
 //   node scripts/portal-tests/customer.mjs [folder for screenshots]
 // SHARED: address of the portal without a brand, BRANDED: with one.
 import { get } from "node:http";
-import { API, accounts, assert, fits, latestEmail, open, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
+import { API, accounts, assert, enterEmailCode, fits, latestEmail, open, settled, shoot, step, totp, unique, walkMenu } from "./common.mjs";
 import { manyServers } from "./servers.mjs";
 import { block, signs } from "./signs.mjs";
 
@@ -331,6 +331,7 @@ await staff.getByRole("link", { name: "Sign in" }).click();
 await staff.getByLabel("Email").fill(person);
 await staff.getByLabel("Password").fill(secret);
 await button("Sign in", staff).click();
+await enterEmailCode(staff, person);
 const key = await staff.locator("details code").textContent();
 await staff.getByLabel("Code from the app").fill(totp(key));
 await button("Turn on", staff).click();

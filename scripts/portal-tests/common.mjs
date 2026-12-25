@@ -47,8 +47,16 @@ export async function freshCode(name) {
   return totp(accounts()[name].secret);
 }
 
+/** Two-step sign-in begins with a code from an email. */
+export async function enterEmailCode(page, address) {
+  const code = (await latestEmail(address, "Your code to set up two-step sign-in")).match(/^\d{8}$/m)[0];
+  await page.getByLabel("Code from the email").fill(code);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+}
+
 /** First sign-in of a demo account whose role needs a second factor: its key is kept with the accounts. */
 async function setUp(page, name) {
+  await enterEmailCode(page, accounts()[name].email);
   const secret = (await page.locator("details code").textContent()).replaceAll(" ", "");
   writeFileSync(FILE, JSON.stringify({ ...accounts(), [name]: { ...accounts()[name], secret } }, null, 2));
   await page.getByLabel("Code from the app").fill(await freshCode(name));
@@ -118,7 +126,7 @@ export async function open(portal) {
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       const code = page.getByLabel(/^Code/);
       await inside.or(code).first().waitFor({ timeout: 60_000 });
-      if (await page.getByText("Cannot scan it?").isVisible()) await setUp(page, name);
+      if (await page.getByLabel("Code from the email").isVisible()) await setUp(page, name);
       else if (await code.isVisible()) {
         const wrong = page.locator(".alert-error");
         for (let attempt = 0; ; attempt++) {
