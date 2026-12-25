@@ -33,7 +33,10 @@ put() { # name [value]
 }
 add() { has "$1" || put "$1" "$("${@:2}")"; } # name command...
 answer='' # of the last question
+about='' # what comes before the next question
 question() { # text
+  [[ -z "$about" ]] || echo "$about"
+  about=''
   read -rp "$1" answer || fail "No answer. Start this again; what is done stays done."
 }
 # Asks only for what is not in .env yet.
@@ -52,6 +55,8 @@ ask() { # name text pattern [default]
 ask_secret() { # name text [optional]
   # Also an empty one is an answer.
   ! grep -q "^$1=" .env || return 0
+  [[ -z "$about" ]] || echo "$about"
+  about=''
   while true; do
     read -rsp "$2: " answer || fail "No answer. Start this again; what is done stays done."
     echo
@@ -293,7 +298,7 @@ set_up_mail_server() {
   STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN)" MAIL_TRUSTED="$subnet.1.0/24 $subnet.2.1" \
     MAIL_MOVE_FROM="$subnet.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
     MAIL_EVENTS_URL=http://monitoring-worker:8000 \
-    scripts/add-node.sh node01 2> >(grep -v '^The certificate of node01 is not from an authority' >&2)
+    scripts/add-node.sh node01 2> >(grep -vE '^(The certificate of node01|Customers cannot use the permanent names)' >&2)
   stalwart resolver "$subnet.1.253"
   mail_certificate
   # New keys: this has to be the last step.
@@ -353,7 +358,7 @@ dns_zone() { # name token-setting
 }
 questions() {
   local web zone
-  echo "
+  about="
 Names. All of them must be your own, in domains that are at Cloudflare. Press Enter for what
 is in [ ]."
   ask BRAND_ZONE "Domain of the portals. Every brand gets a name directly below it, such as acme.example.com" "$name"
@@ -380,7 +385,7 @@ is in [ ]."
     put MAIL_NAMES_ZONE "$answer"
   fi
 
-  echo "
+  about="
 Tokens of Cloudflare, with the rights \"Zone: Read\" and \"DNS: Edit\" for these domains only. You
 do not see what you type."
   ask ACME_EMAIL "Your email address, for the authority that makes the certificates" "$email"
@@ -390,7 +395,7 @@ do not see what you type."
     ask_secret MAIL_NAMES_CLOUDFLARE_TOKEN "Token for $(setting MAIL_NAMES_ZONE), with which the platform sets them"
   fi
 
-  echo "
+  about="
 Emails of the platform itself. They need a provider elsewhere: whoever forgot a password
 must get an email also when our mail server does not work."
   ask SMTP_HOST "Its mail server" "$name"
@@ -400,7 +405,7 @@ must get an email also when our mail server does not work."
   ask_secret SMTP_PASSWORD "Password"
   ask SMTP_FROM "Sender of these emails" "$email" "no-reply@$web"
 
-  echo "
+  about="
 Alarms. Without them nobody hears of a problem."
   ask ALERT_EMAIL_TO "Email address for alarms, not on this server" "$email" "$(setting MAIL_POSTMASTER_TO)"
   has ALERT_EMAIL_HOST || {
@@ -414,7 +419,7 @@ Alarms. Without them nobody hears of a problem."
     put ALERT_WATCHDOG_URL "$answer"
   fi
 
-  echo "
+  about="
 Backup storage, compatible with S3, at another company or place. The bucket must keep older
 versions, and its key must not be able to delete them: docs/15-monitoring-and-recovery.md"
   ask BACKUP_S3_ENDPOINT "Address of the storage, without https://" '^[a-z0-9.-]+(:[0-9]+)?$'

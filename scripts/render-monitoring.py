@@ -221,10 +221,14 @@ def prometheus(known, folder):
 
 
 def main():
+    # Whoever started this may want new files for himself only.
+    os.umask(0o022)
     known = settings()
     folder = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".monitoring"
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
+    for inside in folder.rglob("*/"):
+        inside.chmod(0o755)
     prometheus(known, folder / "prometheus")
     for name, setting in (
         ("platform", "METRICS_DB_PASSWORD"),

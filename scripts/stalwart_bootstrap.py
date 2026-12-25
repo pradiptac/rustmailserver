@@ -519,15 +519,16 @@ def resolver(address):
 
 
 def own_certificate(zone, token_file, host, *more):
-    description = "ResellerMail: own certificate"
+    directory = os.environ.get("ACME_DIRECTORY") or "https://acme-v02.api.letsencrypt.org/directory"
+    # The address of an authority cannot be changed later: another one is another object.
+    description = f"ResellerMail: own certificate, {directory}"
     authority = {
-        "directory": os.environ.get("ACME_DIRECTORY") or "https://acme-v02.api.letsencrypt.org/directory",
         "challengeType": "Dns01",
         "contact": {os.environ["ACME_EMAIL"]: True},
         # Then a third of its time is left to find out why it does not work.
         "renewBefore": os.environ.get("ACME_RENEW_BEFORE") or "R23",
     }
-    provide("AcmeProvider", description, authority, by="description")
+    provide("AcmeProvider", description, authority, by="description", directory=directory)
     access = {"secret": {"@type": "File", "filePath": token_file}}
     provide("DnsServer", description, access, by="description", **{"@type": "Cloudflare"})
     found = {}

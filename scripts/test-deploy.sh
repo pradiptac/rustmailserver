@@ -31,7 +31,7 @@ fail() { echo "FAIL  $*" >&2; exit 1; }
 
 clean=(env -i "PATH=/usr/local/sbin:$PATH" TERM=dumb LANG=C.UTF-8)
 on_server() { nsenter -t "$(cat "$folder/server.pid")" -m -n "$@"; }
-server() { on_server --wd=/opt/resellermail "${clean[@]}" HOME=/root "$@"; }
+server() { on_server --wdns=/opt/resellermail "${clean[@]}" HOME=/root "$@"; }
 world() { nsenter --net="/run/netns/$name-world" "${clean[@]}" HOME="$folder/world" TEST_FOLDER="$folder" SSL_CERT_FILE="$folder/world/bundle.crt" "$@"; }
 sql() { server docker compose exec -T postgres psql -XAtq -U postgres -d resellermail_platform -v ON_ERROR_STOP=1 -c "$1"; }
 check() { world python3 "$PWD/scripts/test-deploy.py" "$@"; }
@@ -116,8 +116,9 @@ YML
 {"pebble": {"listenAddress": "198.51.100.7:14000", "managementListenAddress": "198.51.100.7:15000",
  "certificate": "$PWD/services.example.org.crt", "privateKey": "$PWD/services.example.org.key",
  "httpPort": 80, "tlsPort": 443, "ocspResponderURL": "", "retryAfter": {"authz": 3, "order": 3},
- "profiles": {"default": {"description": "short", "validityPeriod": ${TEST_CERTIFICATE_SECONDS:-3000}}}}}
+ "profiles": {"default": {"description": "short", "validityPeriod": ${TEST_CERTIFICATE_SECONDS:-3900}}}}}
 JSON
+  # The mail server takes none that ends within an hour.
   # The password of the provider for email.
   echo "platform:provider-secret" > smtp.users
   in_background cloudflare "TEST_FOLDER=$folder" python3 "$here/scripts/test-deploy.py" cloudflare
@@ -222,7 +223,7 @@ images_and_releases() {
     done
     # Something in the files changes as well.
     [[ "$version" == 0.90.0 ]] || { echo "# $version" >> "$source/infrastructure/monitoring/prometheus.yml" && "${git[@]}" commit -qam "$version"; }
-    on_server --wd="$source" "${clean[@]}" HOME=/root "${others[@]}" bash -ec "
+    on_server --wdns="$source" "${clean[@]}" HOME=/root "${others[@]}" bash -ec "
       [[ ! -e images.lock ]] || rm images.lock
       scripts/release.sh push $version $registry
       scripts/release.sh archive $version '$folder/world/releases/$version'
@@ -255,6 +256,8 @@ down() {
     while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$folder/$file"
     sleep 2
   done
+  # Places for mounts, which stay empty on the machine itself.
+  rmdir /opt/resellermail /etc/resellermail 2>/dev/null || true
   for side in server world; do ip netns del "$name-$side" 2>/dev/null || true; done
   for file in world server log; do rm -rf "${folder:?}/$file"; done
   rm -f "${folder:?}"/{pids,server.pid,docker.pid,.deploy-test}
@@ -273,7 +276,7 @@ part_install() {
   # Only what the simulation needs. Everything else has to come from the questions.
   mkdir -p "$folder/server/etc/test"
   cp "$folder/world/bundle.crt" "$folder/server/etc/test/"
-  python3 scripts/test-deploy.py override > "$folder/server/etc/test/test.yml"
+  python3 scripts/test-deploy.py override "$folder/server/etc/test"
   chmod 755 "$folder/server/etc" "$folder/server/etc/test"
   chmod 644 "$folder"/server/etc/test/*
   cat > "$folder/server/opt/.env" <<ENV
@@ -336,7 +339,7 @@ part_scan() {
   ok "firewall: from outside SSH, web and mail are open and nothing else, also after Docker starts again"
 }
 part_secrets() { python3 scripts/test-deploy.py secrets "$(cat "$folder/server.pid")"; }
-started() { on_server --wd=/opt/resellermail bash -c "docker compose ps -q | xargs docker inspect -f '{{.Name}} {{.State.StartedAt}}' | sort"; }
+started() { on_server --wdns=/opt/resellermail bash -c "docker compose ps -q | xargs docker inspect -f '{{.Name}} {{.State.StartedAt}}' | sort"; }
 part_settings() {
   local before after
   before="$(started)"
@@ -362,7 +365,7 @@ part_upgrade() {
   check note
   ! deploy upgrade 0.90.0 >"$folder/log/upgrade" 2>&1 || fail "An upgrade to the same version"
   # One at a time.
-  setsid nsenter -t "$(cat "$folder/server.pid")" -m -n --wd=/opt/resellermail flock .deploy.lock -c 'exec sleep 90' &
+  setsid nsenter -t "$(cat "$folder/server.pid")" -m -n --wdns=/opt/resellermail flock .deploy.lock -c 'exec sleep 90' &
   holder=$!
   sleep 1
   ! server DEPLOY_WAIT=1 scripts/deploy.sh upgrade 0.90.1 >"$folder/log/upgrade" 2>&1 || fail "Two at a time"
@@ -405,7 +408,7 @@ part_offline() {
   # Without the registry, from files.
   local files="$folder/server/etc/files"
   mkdir -p "$files"
-  on_server --wd="$folder/world/source" "${clean[@]}" HOME=/root bash -ec "
+  on_server --wdns="$folder/world/source" "${clean[@]}" HOME=/root bash -ec "
     cp '$folder'/world/releases/0.90.1/* /etc/resellermail/files/
     tar -xzOf /etc/resellermail/files/resellermail-0.90.1.tar.gz resellermail-0.90.1/images.lock > images.lock
     scripts/release.sh save 0.90.1 /etc/resellermail/files" >"$folder/log/save" 2>&1 || { tail "$folder/log/save"; fail "save"; }

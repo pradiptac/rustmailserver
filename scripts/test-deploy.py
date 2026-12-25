@@ -141,17 +141,19 @@ def storage():
     expect("rules of the storage", s3("PUT", "?policy=", "-d", policy) in ("200", "204"), True)
 
 
-def override():
-    """For Compose: the containers know the authority of the test, and the resolver its DNS."""
+def override(folder):
+    """Files for Compose: the containers know the authority of the test, and the resolver its DNS."""
     bundle = "/etc/resellermail/test/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro"
     services = {name: {"volumes": [bundle]} for name in (
         "api", "provisioning-worker", "billing-worker", "move-worker", "monitoring-worker", "usage-worker",
         "notification-worker", "stalwart", "proxy", "prometheus", "alertmanager", "webmail")}
     services["webmail"]["environment"] = {"NODE_EXTRA_CA_CERTS": "/etc/ssl/certs/ca-certificates.crt"}
-    services["resolver"] = {"configs": [{"source": "test-dns", "target": "/etc/unbound/local.d/test.conf"}]}
+    services["resolver"] = {"volumes": ["/etc/resellermail/test/unbound.conf:/etc/unbound/local.d/test.conf:ro"]}
+    with open(f"{folder}/test.yml", "w") as file:
+        json.dump({"services": services}, file, indent=1)
     # Nothing is signed here, and nobody has the real root.
-    asks = 'server:\n  module-config: "iterator"\nforward-zone:\n  name: "."\n  forward-addr: 198.51.100.53\n'
-    print(json.dumps({"services": services, "configs": {"test-dns": {"content": asks}}}, indent=1))
+    with open(f"{folder}/unbound.conf", "w") as file:
+        file.write('server:\n  module-config: "iterator"\nforward-zone:\n  name: "."\n  forward-addr: 198.51.100.53\n')
 
 
 # --- The person
@@ -188,7 +190,7 @@ def person(pid, *command):
     kill, after = None, 0
     if command[0] == "--kill":
         kill, after, command = command[1], float(command[2]), command[3:]
-    inside = ["nsenter", "-t", pid, "-m", "-n", "--wd=/opt/resellermail", "env", "-i", "HOME=/root", "TERM=dumb", "LANG=C.UTF-8",
+    inside = ["nsenter", "-t", pid, "-m", "-n", "--wdns=/opt/resellermail", "env", "-i", "HOME=/root", "TERM=dumb", "LANG=C.UTF-8",
               f"PATH={os.environ['PATH']}", "DEPLOY_LEAST_GB=1", "DEPLOY_UPGRADE_GB=1", *command]
     child, terminal = pty.fork()
     if child == 0:
@@ -305,7 +307,7 @@ def sign_in():
 def on_server(*command):
     with open(f"{FOLDER}/server.pid") as file:
         pid = file.read().strip()
-    done = subprocess.run(["nsenter", "-t", pid, "-m", "-n", "--wd=/opt/resellermail", *command], capture_output=True, text=True)
+    done = subprocess.run(["nsenter", "-t", pid, "-m", "-n", "--wdns=/opt/resellermail", *command], capture_output=True, text=True)
     expect(f"{command[:4]} {done.stderr[-400:]}", done.returncode, 0)
     return done.stdout.strip()
 

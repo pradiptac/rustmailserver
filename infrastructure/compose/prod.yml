@@ -282,10 +282,26 @@ services:
   grafana:
     <<: *logging
     ports: ["127.0.0.1:${GRAFANA_PORT:-3003}:3000"]
-  backup-platform: { <<: *logging }
-  backup-node01: { <<: *logging }
-  backup-files: { <<: *logging }
-  backup-files-reports: { <<: *logging }
+  # Without owner and rights, which Compose knows only for contents that it writes itself:
+  # render-secrets.py sets them.
+  backup-platform:
+    <<: *logging
+    configs: !override [&secrets-platform {source: storage-platform, target: /etc/pgbackrest/conf.d/secrets.conf}, {source: reporter-platform, target: /etc/pgbackrest/report.pgpass}]
+  restore-platform: { configs: !override [*secrets-platform] }
+  backup-node01:
+    <<: *logging
+    configs: !override [&secrets-node01 {source: storage-node01, target: /etc/pgbackrest/conf.d/secrets.conf}, {source: reporter-node01, target: /etc/pgbackrest/report.pgpass}]
+  restore-node01: { configs: !override [*secrets-node01] }
+  backup-node02:
+    <<: *logging
+    configs: !override [&secrets-node02 {source: storage-node02, target: /etc/pgbackrest/conf.d/secrets.conf}, {source: reporter-node02, target: /etc/pgbackrest/report.pgpass}]
+  restore-node02: { configs: !override [*secrets-node02] }
+  backup-files:
+    <<: *logging
+    configs: !override [{source: storage-files, target: /etc/storage-key.curl}]
+  backup-files-reports:
+    <<: *logging
+    configs: !override [{source: reporter-files, target: /etc/pgbackrest/report.pgpass}]
 
 configs:
   reporter-platform: !override { file: ../../.secrets/reporter_platform.pgpass }
