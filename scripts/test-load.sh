@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # How much one machine carries. A whole platform of its own, with the limits of production:
 # 100 resellers, 5,000 customers, 10,000 domains and 100,000 mailboxes, a month of what they
-# did and a year of bills. Then it measures and compares with the targets in docs/09-tests.md.
+# did and a year of bills. Then it measures and compares with the targets in docs/18-load.md.
 #   scripts/test-load.sh                 everything: start, fill, measure, remove
 #   scripts/test-load.sh start           only start and fill
 #   scripts/test-load.sh measure [PART]  api, jobs, suspend, mail (several with spaces)
@@ -12,7 +12,7 @@
 #   LOAD_IMAGE_TAG=x     the images to test, `dev` otherwise. LOAD_IMAGE_PLATFORM=name:tag
 #                        tests other programs with the same portals
 #   LOAD_NAME, LOAD_SUBNET (two numbers), LOAD_PORTS (three digits)  for a second one
-#   LIMIT_POSTGRES_MEMORY, LIMIT_STALWART_MEMORY and the others, as in .env
+#   LIMIT_POSTGRES_MEMORY, POSTGRES_BUFFERS, POSTGRES_CACHE and the other limits, as in .env
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME="${LOAD_NAME:-test-load}" SUBNET="${LOAD_SUBNET:-10.240}" PORTS="${LOAD_PORTS:-290}"
@@ -72,7 +72,7 @@ start() {
       echo "IMAGE_TAG=${LOAD_IMAGE_TAG:-dev}"
       [[ -z "${LOAD_IMAGE_PLATFORM:-}" ]] || echo "IMAGE_PLATFORM=$LOAD_IMAGE_PLATFORM"
       echo "DOCKER_SUBNET=$SUBNET"
-      env | grep '^LIMIT_' || true
+      env | grep -E '^(LIMIT_|POSTGRES_(BUFFERS|CACHE)=)' || true
       i=1
       for name in ADMIN RESELLER CUSTOMER WEBMAIL API MAIL_ADMIN SMTPS IMAPS MAILPIT SUBMISSION; do
         printf 'DEV_%s_PORT=%s%02d\n' "$name" "$PORTS" "$i"
@@ -87,7 +87,7 @@ start() {
   echo "==> Data"
   inside docker compose stop api {provisioning,billing,monitoring,usage,notification}-worker 2>/dev/null
   # Nothing here is worth keeping if the machine fails.
-  restart_with fsync=off full_page_writes=off shared_buffers=2GB shared_preload_libraries=pg_stat_statements
+  restart_with fsync=off full_page_writes=off shared_preload_libraries=pg_stat_statements
   sql -v part="$part" <scripts/load-data.sql
   sql -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
   restart_with shared_preload_libraries=pg_stat_statements
@@ -105,7 +105,8 @@ restart_with() { # name=value...
 
 # Gives work to the jobs that are done with the data: the invoices of last month are not
 # written yet, and a customer with many mailboxes, whom nobody uses in this test, is gone
-# and wants to be erased. Only in this database: elsewhere no invoice is ever deleted.
+# and wants to be erased. Nothing old was deleted for a day, and 200,000 records are older
+# than their years. Only in this database: elsewhere no invoice is ever deleted.
 work_to_do() {
   sql <<'SQL'
 BEGIN;
@@ -117,6 +118,24 @@ DELETE FROM billing.document_advances WHERE document_id IN (SELECT id FROM gone)
 DELETE FROM billing.document_files WHERE document_id IN (SELECT id FROM gone);
 DELETE FROM billing.document_file_work WHERE document_id IN (SELECT id FROM gone);
 DELETE FROM billing.documents WHERE id IN (SELECT id FROM gone);
+INSERT INTO abuse.sending_counts
+    SELECT mailbox_id, customer_id, hour - interval '31 days', messages, recipients, outside, refused, unknown, limited,
+        sign_ins, failed_sign_ins, judged_recipients, judged_outside, judged_refused, judged_unknown, judged_limited
+    FROM abuse.sending_counts WHERE hour > now() - interval '1 day' ON CONFLICT DO NOTHING;
+INSERT INTO abuse.sign_in_networks
+    SELECT mailbox_id, customer_id, day - 31, network, sign_ins, last_at - interval '31 days'
+    FROM abuse.sign_in_networks WHERE last_at > now() - interval '1 day' ON CONFLICT DO NOTHING;
+-- The same ID as if it had been made then.
+CREATE FUNCTION pg_temp.earlier(id uuid, at timestamptz) RETURNS uuid LANGUAGE sql AS $$
+    SELECT (substr(hex, 1, 8) || '-' || substr(hex, 9) || substr(id::text, 14))::uuid
+    FROM lpad(to_hex((extract(epoch FROM at) * 1000)::bigint), 12, '0') hex $$;
+INSERT INTO identity.login_history
+    SELECT pg_temp.earlier(id, created_at - interval '2 years'), user_id, outcome, ip, user_agent, created_at - interval '2 years'
+    FROM identity.login_history ORDER BY id DESC LIMIT 100000 ON CONFLICT DO NOTHING;
+INSERT INTO audit.audit_logs
+    SELECT pg_temp.earlier(id, created_at - interval '4 years'), created_at - interval '4 years', category, action,
+        actor_user_id, resource_type, resource_id, reseller_id, customer_id, ip, request_id, detail
+    FROM audit.audit_logs ORDER BY id DESC LIMIT 100000 ON CONFLICT DO NOTHING;
 SET session_replication_role = origin;
 CREATE TEMP TABLE leaving AS
     SELECT c.id FROM customer.customers c JOIN mail.mailboxes m ON m.customer_id = c.id
@@ -140,7 +159,7 @@ jobs() {
   work_to_do
   local result=0
   LOAD_DATABASE_URL="postgres://platform_app:$password@$address/resellermail_platform" \
-    ${LOAD_JOBS_PROGRAM:-cargo test -q --release -p resellermail-api --test load --} --ignored --nocapture || result=$?
+    ${LOAD_JOBS_PROGRAM:-cargo test -q $([[ -n "${SMALL:-}" ]] || echo --release) -p resellermail-api --test load --} --ignored --nocapture || result=$?
   inside docker compose up -d --wait {provisioning,billing,monitoring,usage,notification}-worker >/dev/null 2>&1
   return "$result"
 }

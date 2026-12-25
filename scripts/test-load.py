@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The measurements of scripts/test-load.sh, in the platform that it started."""
 
-import asyncio, http.client, itertools, json, os, queue, random, statistics, sys, threading, time, urllib.parse
+import asyncio, http.client, itertools, json, os, queue, random, re, statistics, subprocess, sys, threading, time, urllib.parse
 
 from live_tests import *
 
@@ -173,6 +173,34 @@ def memory():
     print("\n".join(sorted(stats.strip().split("\n"))))
 
 
+class Busy:
+    """What keeps the processors busy meanwhile. 100 % is one of them."""
+
+    def __enter__(self):
+        ids = compose("ps", "-q").split()
+        self.program = subprocess.Popen(["docker", "stats", "--format", "{{.Name}} {{.CPUPerc}}", *ids], stdout=subprocess.PIPE, text=True)
+        self.before = self.ticks()
+        self.found = {}
+        threading.Thread(target=self.read, daemon=True).start()
+        return self
+
+    def ticks(self):
+        numbers = [int(one) for one in open("/proc/stat").readline().split()[1:]]
+        return sum(numbers), numbers[3] + numbers[4]
+
+    def read(self):
+        for line in self.program.stdout:
+            name, share = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).split()
+            self.found.setdefault(name, []).append(float(share.strip("%")) if share != "--" else 0)
+
+    def __exit__(self, *_):
+        self.program.kill()
+        all_of_it, idle = (now - then for now, then in zip(self.ticks(), self.before))
+        most = sorted(((statistics.mean(shares), name) for name, shares in self.found.items()), reverse=True)[:4]
+        self.text = (f"whole machine {100 - 100 * idle / all_of_it:.0f} % busy, "
+              + ", ".join(f"{name} {share:.0f} %" for share, name in most))
+
+
 def statements(what):
     print(f"\nThe slowest statements while measuring {what}:\n| mean, ms | times | statement |\n| ---: | ---: | --- |")
     print(sql("""SELECT '| ' || round(mean_exec_time) || ' | ' || calls || ' | '
@@ -282,10 +310,14 @@ def api():
         from_day = sql("SELECT billing.today() - 13").strip()
         exports = [("export of the usage", admins[n].get(f"/usage/export?by=day&of=customers&from={from_day}")) for n in range(3)]
         table("Export of the usage of two weeks", at_rate(0.2, 15, iter(exports)), 5, detail=False)
-        for rate in () if SMALL else (100, 200, 400):
-            if table(f"The most it can do: {rate} a second", at_rate(rate, 15, mixed()), 0.2, detail=False):
+        for rate in () if SMALL else (100, 200, 300, 400):
+            with Busy() as busy:
+                results = at_rate(rate, 15, mixed())
+            if table(f"The most it can do: {rate} a second", results, 0.2, detail=False):
                 failures.pop()
+                print(f"  {busy.text}")
                 break
+            print(f"  {busy.text}")
     memory()
     statements("the API")
 
@@ -554,14 +586,15 @@ def mail():
         for box in boxes:
             of.setdefault(box.address, []).append(box)
             box.others = of[box.address]
-        print("\n| messages a second | taken in after, s | seen half under, s | seen 95 % under, s | not seen | refused | load |\n"
-              "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        print("\n| messages a second | taken in after, s | seen half under, s | seen 95 % under, s | not seen | refused | load | busy |\n"
+              "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
         for rate in (20,) if SMALL else (20, 50, 100, 200):
             seconds = 5 if SMALL else 30
-            accepted, taken, lost, refused = await flow(host, boxes, rate, seconds)
+            with Busy() as busy:
+                accepted, taken, lost, refused = await flow(host, boxes, rate, seconds)
             taken = taken or [999]
             print(f"| {rate} | {accepted:.0f} of {seconds} | {statistics.median(taken):.2f} | {share(taken, 0.95):.2f} | {lost} | "
-                  f"{len(refused)} {refused[:1]} | {load()} |", flush=True)
+                  f"{len(refused)} {refused[:1]} | {load()} | {busy.text} |", flush=True)
             slow = accepted > seconds * 1.2 or share(taken, 0.95) > 10
             if rate == 20 and (refused or lost or slow):
                 failures.append("20 messages a second")
