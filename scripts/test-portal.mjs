@@ -129,6 +129,12 @@ try {
   assert.equal(codes.length, 10);
   for (const key of ["Tab", "Tab", "Space", "Tab", "Enter"]) await page.keyboard.press(key);
   await heading("Dashboard");
+  // Alarms of this machine, such as a full disk, are not what is tested here.
+  const alarms = "**/api/v1/service-alerts**";
+  await page.context().route(alarms, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), data: [] } });
+  });
   await page.locator("aside summary", { hasText: "Infrastructure" }).click();
   await page.locator("aside").getByRole("link", { name: "Status" }).click();
   await heading("System status");
@@ -148,6 +154,7 @@ try {
   }
   await button("Check again").click();
   await page.getByText("All services are running").waitFor();
+  await page.context().unroute(alarms);
   await shot("status");
   step("sign-in with password and setup of two-step sign-in, keyboard only");
 

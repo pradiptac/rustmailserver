@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose() { docker compose --env-file .env -f infrastructure/compose/dev.yml "$@"; }
-volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$(compose config --format json |
-  python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')")"
+project="$(compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')"
+volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
 # A new environment.
 grep -q '_postgres$' <<<"$volumes" || exit 0
 
@@ -26,12 +26,11 @@ for node in "$@"; do
   [[ "$(psql_in postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$database'")" == 1 ]] || continue
   echo "==> A PostgreSQL of its own for $node"
   grep -qx "MAIL_SPLIT=begun" .env || echo "MAIL_SPLIT=begun" >> .env
-  compose rm -sf "$mail" >/dev/null 2>&1
+  compose rm -sf "$mail" "$server" >/dev/null 2>&1
+  # Begins anew if it was cut off before. The volume too: a PostgreSQL that is killed
+  # while it is made never becomes a whole one. Nobody uses it before the end of this.
+  if grep -qx "${project}_$server" <<<"$volumes"; then docker volume rm "${project}_$server" >/dev/null; fi
   compose up -d --wait "$server"
-  # Begins anew if it was cut off before.
-  psql_in "$server" -c "DROP DATABASE IF EXISTS $database WITH (FORCE)" \
-    -c "CREATE DATABASE $database OWNER stalwart_$node" \
-    -c "REVOKE ALL ON DATABASE $database FROM PUBLIC"
   compose exec -T postgres pg_dump -U postgres -Fc "$database" |
     compose exec -T "$server" pg_restore -U postgres --exit-on-error -d "$database"
   count="SELECT sum((xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I',
@@ -44,3 +43,9 @@ for node in "$@"; do
   echo "    $after rows copied"
 done
 sed -i '/^MAIL_SPLIT=/d' .env
+left="$([[ -z "$started" ]] || psql_in postgres -c "SELECT string_agg(datname, ' ') FROM pg_database WHERE datname LIKE '%\_before\_0\_9'")"
+if [[ -n "$left" ]]; then
+  echo "    The old databases are still in the PostgreSQL of the platform, and in its backups:"
+  echo "    $left"
+  echo "    When all people have their mail, drop them: docs/10-docker-deployment.md, \"Upgrade from 0.8\"."
+fi

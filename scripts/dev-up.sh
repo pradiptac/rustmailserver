@@ -32,6 +32,8 @@ secret() { openssl rand -hex 24; }
 # keeps working after an update.
 touch .env
 chmod 600 .env
+# An editor may have left the last line open. The next setting would become part of it.
+[[ -z "$(tail -c 1 .env)" ]] || echo >> .env
 add() { # name command...
   grep -q "^$1=" .env || { echo "==> New secret $1"; echo "$1=$("${@:2}")" >> .env; }
 }

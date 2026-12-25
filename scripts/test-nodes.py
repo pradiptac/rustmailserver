@@ -116,6 +116,20 @@ def each_other():
     ok("two servers write to each other with valid SPF, DKIM and DMARC, and outside")
 
 
+def without_platform():
+    """The mail servers need neither the platform nor its database. (See infrastructure/dns.)"""
+    compose("stop", "-t", "10", "postgres")
+    try:
+        time.sleep(5)  # the DNS server notices within three seconds
+        expect("sending", send(ANNA, BEN, "platform-away"), True)
+        arrives(BEN, "platform-away", "node02")
+    finally:
+        compose("up", "-d", "--wait", "postgres")
+        until("API", lambda: subprocess.run(["curl", "-sf", "--noproxy", "*", f"{API[:-7]}/health/ready"],
+                                            capture_output=True).returncode == 0, 90)
+    ok("mail goes from one server to the other while the database of the platform is away")
+
+
 def moved():
     """What a move leaves behind: closed on the first server, open on the second."""
     old = manage("node01", "PROVISIONING_KEY", "x:Domain/query", {"filter": {"name": ONE}})["ids"][0]
@@ -224,6 +238,7 @@ try:
         make_mailbox(address)
     move_keys()
     each_other()
+    without_platform()
     moved()
     no_bans()
 finally:

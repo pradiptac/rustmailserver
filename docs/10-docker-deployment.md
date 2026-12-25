@@ -15,7 +15,7 @@
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
 | `edge` | API, provisioning and billing workers, portal, Mailpit | yes; ports bind to `127.0.0.1` |
 
-`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all three are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
+`dev-up.sh` adds missing secrets to an existing `.env` and never changes one that is there, except for the keys of the mail server: if one is missing, all are issued again and the old ones stop working. After pulling a new version, run it with `--build`. When the setup of the mail server changed, it stops everything, applies the new setup and starts again; mail stays.
 
 **Move worker.** Its keys can open every mailbox, so it is not started with the others, and no other process gets its settings. Start it before the first copy of a planned move and again before `close_at`:
 
@@ -191,9 +191,31 @@ Separate Compose projects as in blueprint section 21: `control-plane`, `database
 - Node management listens on a private network or VPN, with TLS from a private CA (`RM__MAIL_NODES__NODE01__CA_CERTIFICATE_PATH`).
 - Outgoing connections are limited to the hosts named above, and to the mail nodes.
 - Secrets come from a secret manager, not an `.env` file.
-- PostgreSQL: one server for the platform and one for each mail server, each with a backup of its own. If that of the platform fails, mail goes on. **Upgrade from 0.8:** move the database of each mail server while that server is stopped, as `scripts/split-mail-databases.sh` does in development.
+- PostgreSQL: one server for the platform and one for each mail server, each with a backup of its own. If that of the platform fails, mail goes on. See [Upgrade from 0.8](#upgrade-from-08).
 - **Metrics:** every process of ours offers them on `RM__HTTP__METRICS_BIND`, a port of its own without a sign-in. Only the monitoring may reach it. Absent: no metrics.
 - Every service has resource limits, which are measured before they are set.
+
+## Upgrade from 0.8
+
+Until 0.8 the databases of the mail servers were in the PostgreSQL of the platform. Now each mail server has one of its own.
+
+**In development:** take the new version, then run `scripts/dev-up.sh --build`, if you like together with `--monitoring --backup`. What you wrote into `.env` stays. If it is cut off, run the same command again: it goes on, or begins again with the database that was not finished. Nobody can use the mail servers meanwhile, but no mail is lost.
+
+**In production,** for one mail server after the other:
+
+1. Start its new PostgreSQL. `infrastructure/postgres/mail-node.sql` makes role and database.
+2. Stop the mail server. From here on nobody can read mail, and other servers try again later.
+3. Copy the database with `pg_dump -Fc` and `pg_restore --exit-on-error`, and compare the number of rows, as `scripts/split-mail-databases.sh` does. Leave room for a second copy.
+4. Rename the old one, so that nobody writes to it by mistake. Start the mail server with the new one. Mail programs notice nothing.
+
+**Then remove the old copy.** It stays as `stalwart_mail_<name>_before_0_9` in the PostgreSQL of the platform, with everybody's mail. The backup of the platform contains it, and is kept for 35 days. With it, the [promise](15-monitoring-and-recovery.md#backup) about deleted mail does not hold. When all people have found their mail:
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/dev.yml exec postgres \
+  psql -U postgres -c 'DROP DATABASE stalwart_mail_node01_before_0_9'
+```
+
+In production, do this before you switch on the backup of the platform.
 
 ## Monitoring and backup
 

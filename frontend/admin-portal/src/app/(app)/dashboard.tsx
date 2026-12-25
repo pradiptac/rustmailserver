@@ -1,8 +1,10 @@
 "use client";
 
+import { useMe } from "@resellermail/portal/components/shell";
 import { Card, Loaded, Loading, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
 import { money, number } from "@resellermail/portal/lib/format";
+import { isSupport } from "@resellermail/portal/lib/support";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import {
   ArrowRightLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, CreditCard, Globe, HardDrive, Inbox, Repeat, Store, Users,
@@ -72,7 +74,20 @@ function Attention({ figures }: { figures: Figures }) {
   );
 }
 
+/** Where the work of a support agent begins. */
+function OpenCustomer() {
+  return (
+    <Card title="Help a customer">
+      <p className="max-w-prose">
+        You see names only. To see more of a customer, open it and say why: it stays open for an hour, and the customer can read your reason.
+      </p>
+      <p className="mt-4"><Link href="/support" className="btn btn-primary btn-sm">Find a customer</Link></p>
+    </Card>
+  );
+}
+
 export function Dashboard() {
+  const support = isSupport(useMe());
   const summary = useApi("/api/v1/summary", {}, () => 60_000);
   return (
     <>
@@ -82,6 +97,7 @@ export function Dashboard() {
           const { resellers, customers, domains, mailboxes, subscriptions, payments_this_month: payments, mail_nodes: nodes, mail_moves: moves } = figures;
           return (
             <>
+              {support && <OpenCustomer />}
               <Attention figures={figures} />
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}

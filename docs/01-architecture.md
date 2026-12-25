@@ -23,6 +23,10 @@ flowchart LR
   B[Webmail] --> G[Gateway: HAProxy] --> S1 & S2
   S1 --> D1[(stalwart_mail_node01)]
   S2 --> D2[(stalwart_mail_node02)]
+  S1 & S2 -->|events| W
+  BK[Backup containers] -->|encrypted| S3[(S3 storage elsewhere)]
+  PG & D1 & D2 --> BK
+  P[Prometheus, Alertmanager] -->|email, Telegram| T[Team]
   U[Mail users] -->|SMTP, IMAP, JMAP| S1 & S2
 ```
 
@@ -38,6 +42,8 @@ flowchart LR
 | One PostgreSQL server per mail server, and one for the platform | Independent Stalwart servers cannot share one database. Going back in time works for a whole PostgreSQL server only, so repairing the platform must not throw back anybody's mail. This refines the blueprint's single `stalwart_mail`. |
 | Every domain has a permanent mail name, `<code>.<zone>` | Customers and mail programs know only this name, so a domain can move to another server without anybody changing DNS or settings. See [09](09-provisioning-workflow.md#permanent-names-phase-8) |
 | Moves in a process of their own, normally off | Copying mail needs keys that open every mailbox. No process that always runs has them |
+| Alarms do not go through the platform | They must arrive while the platform or its database is down. The platform keeps only a history |
+| After a restore everything stands still until both sides are compared | Otherwise an old deletion would destroy a mailbox that was taken back since. See [15](15-monitoring-and-recovery.md) |
 | HAProxy between webmail and mail servers | The webmail knows one server only, or shows its list of domains to every visitor. The gateway chooses the server by domain and never by what the browser asks for |
 | Stalwart built from source without `enterprise` | No proprietary code in our image. See [08](08-stalwart-integration.md). |
 | daisyUI for every portal | Product decision of 2026-12-22, replacing shadcn/ui. Its themes are CSS variables, which is what reseller branding needs. |

@@ -816,8 +816,18 @@ async fn a_forgotten_block_of_sending_stays() {
     assert_eq!(row("dora@example.com").await, "active t");
     assert_eq!(row("gina@example.com").await, "suspended 90 t blocked true");
     // Lifted in the gap: nobody knows that any more.
-    let eva: String = row("eva@example.com").await;
-    assert!(eva.starts_with("active 100 t blocked"), "{eva}");
+    assert_eq!(row("eva@example.com").await, blocked);
+    let blocks_of_eva: i64 = lab
+        .one(
+            "SELECT count(*) FROM abuse.case_events e JOIN abuse.cases k ON k.id = e.case_id
+             JOIN mail.mailbox_details d ON d.id = k.mailbox_id
+             WHERE d.address = 'eva@example.com' AND e.kind = 'blocked'",
+        )
+        .await;
+    assert_eq!(
+        blocks_of_eva, 1,
+        "the block from before counts, not a new one"
+    );
     assert_eq!(lab.access("eva"), Some(AccountAccess::NoSending));
     for name in ["ben", "fred", "gina"] {
         let kind = told.about(&format!("{name}@example.com"), "cannot send on node01");
@@ -867,7 +877,7 @@ async fn a_block_of_sending_comes_before_an_old_server_is_reachable() {
         ids.insert(name, lab.create(name).await);
     }
     w.provision().await;
-    for (_, account) in w.engine.accounts.lock().unwrap().iter_mut() {
+    for account in w.engine.accounts.lock().unwrap().values_mut() {
         account.credentials.push(app_password());
     }
     let queue: BTreeMap<u64, String> = ["anna", "ben", "joben", "carl", "dora"]

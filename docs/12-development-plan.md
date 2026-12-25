@@ -16,7 +16,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 8 are approved. Phase 9 is being planned.
+**Status:** Phases 0 to 8 are approved. Phase 9 is built and waits for approval.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -27,6 +27,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 7:** the tests of the portals open every menu entry for every kind of person and walk through the main actions, see [14](14-portals.md). Online payment is shown in the browser with a simulated Razorpay only.
 
 **Phase 8:** `python3 scripts/test-nodes.py` lets domains on two servers write to each other with valid SPF and DKIM. `scripts/test-moves.sh` moves domains between two servers with the real move worker, which it kills at every kind of call, and compares every message afterwards. **Still unproven:** the zone of the permanent names at the real Cloudflare, real certificates and addresses, large mailboxes, and how long a move takes over a real network.
+
+**Phase 9:** `scripts/test-recovery.sh` destroys the databases of a system of its own, brings them back to different moments, and compares mail, money, invoice numbers, suspensions and signing keys. `scripts/test-monitoring.py` breaks the running system and waits for the messages; `scripts/test-abuse.py` lets a mailbox behave like a stolen one. **Still unproven:** real storage, Telegram and email provider; time and size of a restore with real mailboxes; answers of real blocklists; real spam complaints; the thresholds with real customers.
 
 ## Notes for later phases
 
@@ -40,6 +42,9 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
 | 8 | **Open:** choose the neutral domain for the permanent names before the first customer. It can practically never be changed. Check how many DNS entries the plan at Cloudflare allows: one or two per domain |
 | 8 | **Open:** the first real move with a mailbox of several GB: note its time, and look at the junk folder of the new server afterwards |
+| 9 | **Open:** measure a restore with real sizes before promising a time. The weekly test restore writes down how long it took |
+| 9 | **Open:** an accountant confirms that numbers of invoices may be left out after a disaster, with a written explanation |
+| 9 | **Open:** a block of sending belongs to one address. Counting blocks per customer would be the next step if somebody abuses that |
 | 10 | Wildcard certificate, Traefik and the addresses of the brands on a real server |
 
 ## Differences from the blueprint

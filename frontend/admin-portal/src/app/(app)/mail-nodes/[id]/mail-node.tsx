@@ -13,6 +13,7 @@ import type { MailNode, MailNodeDrained, MailNodeStatus } from "@resellermail/po
 import { bytes, number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
+import { isSupport } from "@resellermail/portal/lib/support";
 import { ApiFailure } from "@resellermail/portal/lib/session";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
 import { CircleAlert, CircleCheck } from "lucide-react";
@@ -70,7 +71,9 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
   const router = useRouter();
   const [open, setOpen] = useState<Open>(null);
   const [result, setResult] = useState<MailNodeDrained | null>(null);
-  const moves = useMoves({ node: node.id });
+  // Both tell which customers there are.
+  const tenants = !isSupport(me);
+  const moves = useMoves(tenants ? { node: node.id } : null);
   const close = () => setOpen(null);
   const { status } = node;
   const emptying = status === "draining" && node.domains > 0;
@@ -140,12 +143,14 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
         ]} />
       </Card>
 
-      {may(me, "domains:read") && <DomainsOn node={node} />}
+      {tenants && may(me, "domains:read") && <DomainsOn node={node} />}
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">Moves from and to this server</h2>
-        <MovesTable list={moves} empty="No domain was moved from or to this server yet." />
-      </section>
+      {tenants && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold">Moves from and to this server</h2>
+          <MovesTable list={moves} empty="No domain was moved from or to this server yet." />
+        </section>
+      )}
 
       {open === "edit" && <Edit node={node} close={close} changed={changed} />}
       {open === "drain" && (

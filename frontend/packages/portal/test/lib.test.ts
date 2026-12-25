@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { actionsFor, actionText } from "../src/features/security/actions.ts";
 import { brandColors } from "../src/lib/brand-colors.ts";
 import { ago, bytes, date, money, paise, words } from "../src/lib/format.ts";
+import { messagesIn, periodsIn, rangeOf } from "../src/lib/periods.ts";
 import { safeNext } from "../src/lib/next-page.ts";
+import { grantFor, untilOf } from "../src/lib/support.ts";
 
 test("money is exact in both directions", () => {
   assert.equal(money(12_345_600), "₹1,23,456.00");
@@ -52,6 +55,48 @@ test("a brand colour is kept if it can be seen, and moved if not", () => {
   for (const wrong of ["#777777", "teal", "#fff", ""]) assert.equal(brandColors(wrong), null, wrong);
 });
 
+test("periods of the usage are complete, also where nothing was recorded", () => {
+  // Already the next day in India.
+  const now = Date.parse("2026-12-23T19:00:00Z");
+  const days = rangeOf("day", {}, now);
+  assert.deepEqual(days, { from: "2026-11-25", to: "2026-12-24" });
+  assert.equal(periodsIn("day", days).length, 30);
+  const months = rangeOf("month", {}, now);
+  assert.deepEqual(months, { from: "2026-01-01", to: "2026-12-24" });
+  assert.equal(periodsIn("month", months).length, 12);
+  assert.deepEqual(rangeOf("month", { to: "2027-03-05" }, now).from, "2026-04-01");
+  assert.deepEqual(periodsIn("month", { from: "2026-11-30", to: "2027-01-01" }), ["2026-11-01", "2026-12-01", "2027-01-01"]);
+  assert.deepEqual(periodsIn("day", { from: "2026-12-24", to: "2026-12-23" }), []);
+  assert.deepEqual(rangeOf("day", { from: "nonsense", to: "2026-02-30" }, now).to.length, 10);
+});
+
+test("messages that nobody counted are not zero", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const point = (period: string, messages_sent: number | null) => ({ period, messages_sent });
+  assert.deepEqual(messagesIn([point("2026-12-22", null), point("2026-12-23", null)], now), { sum: null, missing: 1 });
+  assert.deepEqual(messagesIn([point("2026-12-21", 0), point("2026-12-22", 4), point("2026-12-23", null)], now), { sum: 4, missing: 0 });
+});
+
+test("the grant of support goes only to what is about the opened customer", () => {
+  const opened = { id: "g", customer: "c", name: "C", reason: "Ticket 4711", until: Date.now() + 1000 };
+  for (const path of ["/customers/c", "/domains?limit=5", "/mailboxes/1/sending", "/search?q=x", "/invoices/1/pdf"]) {
+    assert.equal(grantFor("GET", `/api/v1${path}`, opened), opened, path);
+    assert.equal(grantFor("GET", `/api/v1${path}`, null), null, path);
+  }
+  for (const path of ["/me", "/me/brand", "/support/customers?limit=5", "/support-grants", "/summary", "/mail-nodes/1", "/service-alerts?open=true"]) {
+    assert.equal(grantFor("GET", `/api/v1${path}`, opened), null, path);
+  }
+  assert.equal(grantFor("POST", "/api/v1/domains", opened), null);
+  assert.equal(grantFor("GET", "/api/status", opened), null);
+});
+
+test("the hour of a new grant does not depend on the clock of the computer", () => {
+  const grant = { created_at: "2026-12-23T12:00:00Z", expires_at: "2026-12-23T13:00:00Z" };
+  const wrong = Date.parse("2026-12-23T15:00:00Z");
+  assert.equal(untilOf(grant, true, wrong), wrong + 3_600_000);
+  assert.equal(untilOf(grant, false, wrong), Date.parse(grant.expires_at));
+});
+
 test("the filter of the audit log offers only what the log can contain", () => {
   const offered = (kind: "platform" | "reseller" | "customer") => actionsFor(kind).flatMap(([, actions]) => actions.map(([action]) => action));
   for (const kind of ["platform", "reseller", "customer"] as const) {
@@ -64,4 +109,11 @@ test("the filter of the audit log offers only what the log can contain", () => {
   for (const action of ["customer.moved_away", "reseller.closed", "price.set", "wallet.adjusted", "brand.changed"]) {
     assert(!offered("customer").includes(action), action);
   }
+});
+
+test("every action that the API writes has words", () => {
+  const source = readFileSync(new URL("../../../../crates/audit/src/lib.rs", import.meta.url), "utf8");
+  const actions = [...source.matchAll(/^ {4}\w+ = "([a-z_.]+)", "(?:security|admin)";$/gm)].map(([, action = ""]) => action);
+  assert(actions.length > 90, `${actions.length} actions found`);
+  assert.deepEqual(actions.filter((action) => !actionText(action)), []);
 });

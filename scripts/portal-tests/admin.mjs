@@ -13,6 +13,7 @@ import {
   accounts, API, assert, fits, latestEmail, menuEntries, open, settled, shoot, step, tooOften, totp, unique, walkMenu, freshCode,
 } from "./common.mjs";
 import { FIGURES, manyServers, setZone, sql, ZONE } from "./servers.mjs";
+import { BLOCKLIST, caller, forgetGrants, signs, TICKET } from "./signs.mjs";
 
 const PORTAL = process.env.PORTAL ?? "http://localhost:3000";
 const MAILPIT = process.env.MAILPIT ?? "http://127.0.0.1:8025";
@@ -44,17 +45,10 @@ const confirm = async (opener, submit, fill = async () => undefined) => {
   await dialog.waitFor({ state: "detached" });
 };
 const fact = (name) => page.locator("dl > div", { has: page.locator("dt", { hasText: new RegExp(`^${name}$`) }) }).first().locator("dd");
-/** Buttons that a support agent may have: they change nothing. */
-const allowed = /^(Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
+/** Buttons that a support agent may have: they change nothing of a tenant. */
+const allowed = /^(Open customer|Look again|Check again|Search|Details|Show more|Show all|Status|Download|PDF|Copy|Try again)/;
 /** For what the portal of the reseller does, not this one. */
-const call = async (method, route, data) => {
-  const { data: session } = await (await context.request.post(`${PORTAL}/api/v1/auth/refresh`, { headers: { Origin: PORTAL } })).json();
-  const answer = await context.request.fetch(`${API}/api/v1${route}`, {
-    method, data, headers: { Authorization: `Bearer ${session.access_token}` },
-  });
-  assert(answer.ok(), `${method} ${route}: ${answer.status()} ${await answer.text()}`);
-  return answer.status() === 204 ? null : (await answer.json()).data;
-};
+const call = caller(context, PORTAL);
 
 const shots = async (name, address) => {
   await go(address);
@@ -63,43 +57,274 @@ const shots = async (name, address) => {
 
 async function menus() {
   const all = await walkMenu(page, PORTAL);
-  assert.deepEqual(all, [
+  assert.deepEqual([...all].sort(), [
     "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Plans",
     "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail servers",
-    "Moves", "DNS entries", "Mail queue", "Monitoring", "Alarms", "Backups", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact",
-  ]);
+    "Moves", "DNS entries", "Mail queue", "Monitoring", "Alarms", "Backups", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact", "Support access", "Abuse", "Usage",
+  ].sort());
   step("every entry of the menu opens for an administrator, also on a phone");
 
-  const support = await test.as("support");
-  const less = await walkMenu(support.page, PORTAL);
-  assert.deepEqual(all.filter((name) => !less.includes(name)), ["Mail queue", "Backups", "API keys", "Brand of the platform", "Support contact"]);
-  // Nothing that changes something: only what a support agent may do is there.
-  const pages = (await menuEntries(support.page)).map(([, address]) => address);
-  const [reseller] = await call("GET", "/resellers?search=BlueWave");
-  const [customer] = await call("GET", "/customers?search=Northwind");
-  const [direct] = await call("GET", "/customers?search=Lotus");
-  const [mailbox] = await call("GET", `/mailboxes?customer=${customer.id}`);
-  const domains = await call("GET", `/domains?customer=${customer.id}`);
-  const [subscription] = await call("GET", `/subscriptions?customer=${customer.id}`);
-  pages.push(
-    ...["", "?tab=customers", "?tab=resellers", "?tab=staff", "?tab=domains", "?tab=billing", "?tab=history"].map((part) => `/resellers/${reseller.id}${part}`),
-    ...["", "?tab=domains", "?tab=mail", "?tab=staff", "?tab=history"].map((part) => `/customers/${customer.id}${part}`),
-    `/customers/${direct.id}?tab=billing`, `/mailboxes/${mailbox.id}`, ...domains.map((domain) => `/domains/${domain.id}`),
-    `/subscriptions/${subscription.id}`, `/wallets/${reseller.id}`,
-  );
+}
+
+/** Follows a link of the menu. Loading the page anew would end the access to the customer. */
+const pick = async (on, name) => {
+  const link = on.locator("aside").getByRole("link", { name, exact: true, includeHidden: true });
+  if (!(await link.isVisible())) await on.locator("aside details", { has: on.getByRole("link", { name, exact: true, includeHidden: true }) }).locator("summary").click();
+  await link.click();
+  await settled(on);
+};
+
+/** Opens a customer for support, with a reason, from the list of names. */
+async function openCustomer(on, name, reason) {
+  await on.goto(`${PORTAL}/support`);
+  await settled(on);
+  await on.getByRole("searchbox", { name: "Search customers" }).fill(name);
+  await on.waitForURL(/search=/);
+  await settled(on);
+  await on.getByRole("row", { name }).getByRole("button", { name: `Open customer ${name}` }).click();
+  const box = on.getByRole("dialog");
+  await box.getByText("can read").first().waitFor();
+  await box.getByLabel("Why do you open it?").fill(reason);
+  await box.getByRole("button", { name: "Open customer", exact: true }).click();
+  await on.getByRole("region", { name: "Support access" }).waitFor();
+  await on.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  await settled(on);
+}
+
+/** Support staff know names, and see one customer after they said why. */
+async function support() {
+  const agent = await test.as("support");
+  const on = agent.page;
+  const banner = on.getByRole("region", { name: "Support access" });
+  forgetGrants();
+  const reason = `${TICKET} ${id}`;
   const wrong = [];
-  support.page.on("response", (response) => {
-    if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) wrong.push(`${response.status()} ${response.url()}`);
+  let expected = false;
+  on.on("response", (response) => {
+    if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response) && !expected) wrong.push(`${response.status()} ${response.url()}`);
   });
-  for (const address of pages) {
-    await support.page.goto(PORTAL + address);
-    await settled(support.page);
-    const names = await support.page.locator("#content button:visible").allInnerTexts();
-    wrong.push(...names.map((name) => name.trim()).filter((name) => name && !allowed.test(name)).map((name) => `${address}: “${name}”`));
+  const look = async () => {
+    await settled(on);
+    const names = await on.locator("#content button:visible").allInnerTexts();
+    const at = new URL(on.url());
+    wrong.push(...names.map((name) => name.trim()).filter((name) => name && !allowed.test(name)).map((name) => `${at.pathname}${at.search}: “${name}”`));
+    wrong.push(...(await on.locator("#content .alert-error").allInnerTexts()).map((text) => `${at.pathname}${at.search}: ${text}`));
+  };
+
+  const OUTSIDE = ["Dashboard", "Mail servers", "Monitoring", "Alarms", "Status", "Support access"];
+  assert.deepEqual(await walkMenu(on, PORTAL), OUTSIDE);
+  await on.goto(`${PORTAL}/mailboxes`);
+  await on.getByRole("link", { name: "Open a customer" }).waitFor();
+  for (const address of ["/abuse", "/customers", "/subscriptions/new"]) {
+    await on.goto(PORTAL + address);
+    await on.getByText("This page is not a part of your role").waitFor();
+    assert.equal(await on.getByRole("link", { name: "Open a customer" }).count(), 0, "that would not help here");
+  }
+  assert.equal(await banner.count(), 0);
+  step("a support agent without an open customer sees names, servers and nothing else");
+
+  await openCustomer(on, "Northwind Traders", reason);
+  assert.match(await banner.innerText(), new RegExp(`Northwind Traders[\\s\\S]*(60|59) minutes left[\\s\\S]*${reason}`));
+  await look();
+  assert.equal(await on.getByText("Direct customer").count(), 0, "its reseller is hidden, and it has one");
+  assert.equal(await on.getByRole("columnheader", { name: "Price" }).count(), 0, "a column without a single price");
+  const inside = await menuEntries(on);
+  for (const [name] of inside) {
+    await pick(on, name);
+    await banner.waitFor();
+    await look();
+    await fits(on);
+  }
+  const names = inside.map(([name]) => name);
+  for (const name of ["Open customer", "Domains", "Mailboxes", "Aliases", "Forwarding", "Subscriptions", "Audit log"]) assert(names.includes(name), `${name} is missing`);
+  for (const name of ["Resellers", "Customers", "Prices", "Wallets", "Moves", "Mail queue", "Abuse", "Usage", "API keys"]) assert(!names.includes(name), `${name} is there`);
+  step(`support: ${names.length} entries while a customer is open, all without a refusal, an error or a button that cannot work`);
+
+  // The pages of details, always by clicks.
+  await pick(on, "Open customer");
+  for (const link of await on.locator("#content nav").getByRole("link").all()) {
+    await link.click();
+    await look();
+  }
+  for (const list of ["Domains", "Mailboxes", "Subscriptions", "Staff"]) {
+    await pick(on, list);
+    await on.locator("#content tbody a").first().click();
+    await on.waitForURL(/[0-9a-f-]{36}/);
+    await look();
   }
   assert.deepEqual(wrong, [], "a support agent sees what it may not do");
-  await support.close();
-  step("a support agent has no button and no request that the API refuses");
+  assert.equal(await on.evaluate((text) => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(text), reason), false);
+  step("support: the details of the customer open without a refusal, and nothing of it is kept in the browser");
+
+  await banner.getByRole("button", { name: "End now" }).click();
+  await banner.waitFor({ state: "detached" });
+  await on.waitForURL(/\/support/);
+  await settled(on);
+  assert.equal(await on.getByText("Your access to").count(), 0, "who ends it needs no explanation");
+  assert.deepEqual((await menuEntries(on)).map(([name]) => name), OUTSIDE);
+  step("support: “End now” leads back to the names");
+
+  // An administrator sees the access and ends it. The next question of the agent is refused.
+  await openCustomer(on, "Lotus Legal LLP", reason);
+  await go("/support");
+  const row = page.getByRole("row", { name: /Lotus Legal LLP/ }).filter({ hasText: reason }).first();
+  await row.getByText("Open until").waitFor();
+  await row.getByRole("button", { name: /^End now/ }).click();
+  await dialog.getByRole("button", { name: "End access" }).click();
+  await dialog.waitFor({ state: "detached" });
+  expected = true;
+  await pick(on, "Domains");
+  await on.waitForURL(/\/support/);
+  await on.getByText("Your access to Lotus Legal LLP has ended").first().waitFor();
+  assert.equal(await banner.count(), 0);
+  expected = false;
+  step("support: ended by an administrator, the agent is back at the names with a sentence");
+
+  // The hour is over: only the clock of the browser is moved.
+  await openCustomer(on, "Lotus Legal LLP", reason);
+  await on.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 61 * 60_000;
+  });
+  await on.getByText("The hour with Lotus Legal LLP is over.").first().waitFor();
+  await banner.waitFor({ state: "detached" });
+  step("support: after an hour the customer closes by itself");
+
+  // A page that is loaded anew has forgotten the customer, but the list knows it.
+  await openCustomer(on, "Lotus Legal LLP", reason);
+  await on.reload();
+  await settled(on);
+  assert.equal(await banner.count(), 0);
+  await on.goto(`${PORTAL}/support?tab=opened`);
+  await settled(on);
+  await on.getByRole("button", { name: "Go on with Lotus Legal LLP" }).first().click();
+  await banner.waitFor();
+  await banner.getByRole("button", { name: "End now" }).click();
+  await banner.waitFor({ state: "detached" });
+  await agent.close();
+  step("support: a loaded page forgets the customer, and “Go on” opens it again without a new reason");
+
+  await go("/audit-log");
+  await page.locator("#content tbody").getByText("Support opened the customer to look at it").first().waitFor();
+  await page.getByText(`Reason: ${reason}`).first().waitFor();
+  forgetGrants();
+  step("the audit log says it in words, with the reason");
+}
+
+async function abuse() {
+  const world = await signs(call);
+  const { address } = world.mailbox;
+  try {
+    await go("/abuse?state=open");
+    const row = page.getByRole("row", { name: new RegExp(address) });
+    assert.match(await row.innerText(), /Northwind Traders[\s\S]*Sending limit reached[\s\S]*High[\s\S]*To look at/);
+    await fits(page);
+    await shoot(page, folder, "50-abuse");
+    await row.getByRole("link", { name: address }).click();
+    await page.getByText("It reached the limit of 100 recipients an hour in 2 hours of a day.").first().waitFor();
+    await page.getByText("53 recipients were refused within six hours, 26% of all.").first().waitFor();
+    await page.getByText("203.0.113.0/24").waitFor();
+    const at = new URL(page.url()).pathname;
+    await fits(page);
+
+    await page.getByLabel("New note").fill(`Called the customer, ${id}`);
+    await button("Add note").click();
+    await notice("The note was added.");
+    await page.locator("ol").getByText(`Called the customer, ${id}`).waitFor();
+    await confirm("Only the platform decides", "Keep the decision");
+    await page.getByText("Only the platform may end the block").waitFor();
+    await confirm("Let the reseller decide", "Let the reseller decide");
+    step("a case of abuse: signs in words, figures, networks, a note, and who decides");
+
+    await button("Block sending").click();
+    await dialog.getByText("only after it got a new password").waitFor();
+    if (folder) await shoot(page, folder, "51-block-sending");
+    await dialog.getByLabel("Reason").fill("Spam to bought addresses");
+    await dialog.getByRole("button", { name: "Block sending" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.getByText("Before it may, it needs a new password").waitFor();
+    assert.equal(await button("Allow sending").count(), 0, "without a new password");
+    assert.equal(await button("Close case").count(), 0, "of a blocked mailbox");
+    // What the platform blocks, only the platform ends.
+    await confirm("Let the reseller decide", "Let the reseller decide");
+    await button("Only the platform decides").waitFor();
+    await shoot(page, folder, "52-case-blocked");
+
+    await go(`/mailboxes/${world.mailbox.id}`);
+    const blocked = page.getByRole("group", { name: "Sending is blocked" });
+    await blocked.getByText("The mailbox gets a new password").waitFor();
+    assert.equal(await page.getByText("cannot send yet").count(), 0, "the DNS records are not the reason");
+    assert.equal(await button("Block sending").count(), 0);
+    assert.match(await page.locator("section", { hasText: "Messages in the last 24 hours" }).last().innerText(), /113/);
+    await fits(page);
+    await shoot(page, folder, "53-mailbox-blocked");
+    await call("POST", `/mailboxes/${world.mailbox.id}/password`, { password: `Aa1-${unique()}-${unique()}` });
+    await go(`/mailboxes/${world.mailbox.id}`);
+    await blocked.getByText("Done:").waitFor();
+    await blocked.getByRole("link", { name: "open the case" }).click();
+    await page.waitForURL(`**${at}`);
+    await button("Allow sending").waitFor();
+    // Its waiting mail is removed first, by the worker.
+    for (let i = 0; ; i++) {
+      await button("Allow sending").click();
+      await dialog.getByLabel(/^What you found out/).fill("The owner had a virus, it is removed");
+      await dialog.getByRole("button", { name: "Allow sending" }).click();
+      const refused = dialog.getByRole("alert").filter({ hasText: /\w/ });
+      await page.locator(".toast").getByText("can send again.").or(refused).first().waitFor();
+      if ((await dialog.count()) === 0) break;
+      assert(i < 20, await refused.innerText());
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForTimeout(3000);
+    }
+    await page.getByText("Sending was allowed again, and the case closed").waitFor();
+    step("blocked with a reason, allowed only after a new password, and the case is closed by that");
+
+    await go("/abuse?tab=blocklists");
+    assert.match(await page.getByRole("row", { name: new RegExp(BLOCKLIST) }).innerText(), /198\.51\.100\.7[\s\S]*Listed[\s\S]*127\.0\.0\.2/);
+    await fits(page);
+    await shoot(page, folder, "54-blocklists");
+    await go(`/domains/${world.domain.id}`);
+    await page.getByRole("heading", { name: "Who sends with this domain" }).waitFor();
+    await fits(page);
+    await shoot(page, folder, "55-domain-dmarc");
+    step("blocklists, and the reports about a domain");
+
+    // --- what was used ---
+    await go("/usage?of=customers");
+    const used = page.getByRole("row", { name: /Northwind Traders/ });
+    // Other tests leave closed customers, so it may be on a later page.
+    const more = button("Show more");
+    await page.getByRole("row", { name: /Show history/ }).first().waitFor();
+    while (!(await used.count()) && (await more.count())) {
+      await more.click();
+      await page.waitForTimeout(500);
+    }
+    assert.match(await used.innerText(), /1 day was not counted/);
+    await used.getByRole("button", { name: "Show history of Northwind Traders" }).click();
+    await page.getByRole("heading", { name: "Northwind Traders", level: 2 }).waitFor();
+    await page.getByRole("heading", { name: "Messages sent", level: 3 }).waitFor();
+    await fits(page);
+    await shoot(page, folder, "56-usage");
+    await page.getByLabel("Figures for").selectOption("month");
+    await settled(page);
+    await page.waitForURL(/by=month/);
+    const [file] = await Promise.all([page.waitForEvent("download"), button("Download as CSV").click()]);
+    const lines = readFileSync(await file.path(), "utf8").trim().split("\n");
+    assert.match(lines[0], /Messages sent/);
+    assert(lines.some((line) => line.includes("Northwind Traders")), "the file has the customer");
+    await page.getByLabel("Show", { exact: true }).selectOption("resellers");
+    // The rows of the customers go first. They name their reseller too.
+    await page.getByRole("row", { name: /Northwind Traders/ }).waitFor({ state: "detached" });
+    await page.getByRole("row", { name: /^BlueWave Hosting/ }).waitFor();
+    await go(`/customers/${world.customer}?tab=usage`);
+    await page.getByRole("heading", { name: "Storage", level: 3 }).waitFor();
+    await fits(page);
+    await shoot(page, folder, "57-customer-usage");
+    step("usage: by day and month, of customers and resellers, one with charts, and as a file");
+  } finally {
+    await world.end();
+  }
 }
 
 async function tenants() {
@@ -649,18 +874,19 @@ async function several({ nodes, domains, moves }) {
   support.page.on("response", (response) => {
     if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) wrong.push(`${response.status()} ${response.url()}`);
   });
-  for (const address of [
-    "/mail-nodes", `/mail-nodes/${nodes.testold}`, "/mail-moves", `/mail-moves/${moves.planned}`, `/mail-moves/${moves.opened}`, "/mail-names",
-    `/domains/${domains.waiting}`, `/domains/${domains.movable}`,
-  ]) {
+  for (const address of ["/mail-nodes", `/mail-nodes/${nodes.testold}`]) {
     await support.page.goto(PORTAL + address);
     await settled(support.page);
     const names = await support.page.locator("#content button:visible").allInnerTexts();
     wrong.push(...names.map((name) => name.trim()).filter((name) => name && !allowed.test(name)).map((name) => `${address}: “${name}”`));
   }
+  for (const address of ["/mail-moves", "/mail-names"]) {
+    await support.page.goto(PORTAL + address);
+    await support.page.getByText("This page is not a part of your role").waitFor();
+  }
   assert.deepEqual(wrong, [], "a support agent sees what it may not do");
   await support.close();
-  step("a support agent sees servers, moves and entries, without a button that changes them");
+  step("a support agent sees servers without a button that changes them, and no moves");
 
   for (const [name, address] of folder ? [
     ["40-dashboard", "/"], ["41-mail-servers", "/mail-nodes"], ["42-mail-server", `/mail-nodes/${nodes.testeast}`], ["43-moves", "/mail-moves"],
@@ -864,7 +1090,7 @@ async function pictures() {
   }
 }
 
-const parts = { menus, tenants, refusals, keys, queue, servers, watching, rest, pictures };
+const parts = { menus, support, abuse, tenants, refusals, keys, queue, servers, watching, rest, pictures };
 const wanted = process.env.ONLY?.split(",") ?? Object.keys(parts);
 try {
   for (const name of wanted) await parts[name]();

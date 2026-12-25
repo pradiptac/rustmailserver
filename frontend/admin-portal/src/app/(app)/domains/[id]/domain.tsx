@@ -11,6 +11,7 @@ import type { MailNode } from "@resellermail/portal/lib/api-types";
 import { dateTime } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
+import { isSupport } from "@resellermail/portal/lib/support";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import Link from "next/link";
 import { useState } from "react";
@@ -22,7 +23,9 @@ type Props = { domain: DomainDetail; changed: (domain: DomainDetail) => void };
 
 /** The page of a domain with what only the platform sees and decides. */
 export function PlatformDomain({ id }: { id: string }) {
-  const read = may(useMe(), "mail-nodes:read");
+  const me = useMe();
+  // Inside a customer the API names no server.
+  const read = may(me, "mail-nodes:read") && !isSupport(me);
   return <DomainDetails id={id} place={read ? (domain, changed) => <Place domain={domain} changed={changed} /> : undefined} />;
 }
 

@@ -47,8 +47,15 @@ fixed() { # FIXED_NAMES: name=address, separated by spaces
 
 previous=none serial="$(date +%s)"
 while sleep 1; do
-  # The platform may not be there yet: then only the servers have names.
-  records="$(fixed; query 2>/dev/null || true)"
+  # Without the database everybody keeps the names from before. Otherwise mail from one
+  # server to the other would go outside. At first only the servers have names.
+  if customers="$(query 2>/dev/null)"; then
+    records="$(fixed; echo "$customers")"
+  elif [[ -s /zone/all ]]; then
+    continue
+  else
+    records="$(fixed)"
+  fi
   [[ "$records" != "$previous" ]] || continue
   serial=$((serial + 1)) previous="$records"
   {

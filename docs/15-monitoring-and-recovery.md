@@ -72,11 +72,11 @@ With the log, a database can go back to any second within that time, not only to
 
 | | Lost at most | Back within |
 |---|---|---|
-| Platform | About a minute. The alarm comes at 15 | Not measured with real sizes |
-| Mail server | About a minute. The alarm comes at 15 | Not measured with real sizes |
+| Platform | About a minute, because the log leaves every minute. Not measured with real sizes. The alarm comes at 15 | Not measured with real sizes |
+| Mail server | About a minute, because the log leaves every minute. Not measured with real sizes. The alarm comes at 15 | Not measured with real sizes |
 | Settings | One day | Under a minute |
 
-Measured in tests with databases of about 40 MB: a restore takes 40 to 50 seconds, `after-restore` 30 to 60, and a new machine with all three databases under 5 minutes. Real mail servers hold ten thousand times more, so the copy decides. **Measure it once with real sizes before you promise anything:** each weekly test restore writes its duration to `GET /backup-jobs`.
+Measured in tests with databases of about 40 MB: a restore takes 40 to 50 seconds, `after-restore` 30 to 60, and a new machine with all three databases under 5 minutes. Real mail servers hold very much more, so there the copy decides. **Measure it once with real sizes before you promise anything:** each weekly test restore writes its duration to `GET /backup-jobs`.
 
 ### Checks
 

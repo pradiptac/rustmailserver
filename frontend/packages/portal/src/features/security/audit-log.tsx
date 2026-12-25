@@ -8,6 +8,7 @@ import { Facts, Screen } from "../../components/ui";
 import type { AuditCategory, AuditEntry } from "../../lib/api-types";
 import { dateTime, words } from "../../lib/format";
 import { LinkTo, type PortalLinks } from "../../lib/links";
+import type { Viewer } from "../../lib/support";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { actionsFor, actionText } from "./actions";
@@ -16,7 +17,7 @@ const CATEGORIES: readonly AuditCategory[] = ["security", "admin"];
 const NAMES: Record<AuditCategory, string> = { security: "Safety of accounts", admin: "Changes" };
 
 /** What an entry is about: a word for it, and the page it has, if any. */
-const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription" | "mailNode" | "mailMove"]> = {
+const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription" | "mailNode" | "mailMove" | "abuseCase"]> = {
   user: ["Person", "user"],
   reseller: ["Reseller", "reseller"],
   customer: ["Customer", "customer"],
@@ -27,6 +28,7 @@ const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "cust
   plan: ["Plan", "plan"],
   subscription: ["Subscription", "subscription"],
   api_key: ["API key"],
+  abuse_case: ["Case of abuse", "abuseCase"],
   mail_node: ["Mail server", "mailNode"],
   mail_move: ["Move of a domain", "mailMove"],
 };
@@ -42,8 +44,15 @@ function About({ entry }: { entry: AuditEntry }) {
   return <LinkTo to={page satisfies keyof PortalLinks} id={entry.resource_id}>{text}</LinkTo>;
 }
 
-const who = (entry: AuditEntry) =>
-  entry.actor_name ?? (entry.actor_user_id ? "Your provider" : "Automatic");
+/** Whoever reads this may not know everybody who did something. */
+const who = (entry: AuditEntry, me: Viewer) =>
+  entry.actor_name ?? (!entry.actor_user_id ? "Automatic" : me.opened ? "Somebody outside the customer" : "Your provider");
+
+/** Why support staff looked: the most important of such an entry. */
+const reasonOf = (entry: AuditEntry) => {
+  const { reason } = entry.detail as { reason?: unknown };
+  return entry.action.startsWith("support.") && typeof reason === "string" ? reason : null;
+};
 
 /** Values as people can read them, also nested ones. */
 function plain(value: unknown): string {
@@ -56,12 +65,13 @@ function plain(value: unknown): string {
 }
 
 function Entry({ entry, close }: { entry: AuditEntry; close: () => void }) {
+  const me = useMe();
   const detail = Object.entries(entry.detail as Record<string, unknown>);
   return (
     <Dialog title={actionText(entry.action) ?? words(entry.action)} close={close}>
       <Facts items={[
         ["Time", dateTime(entry.created_at)],
-        ["By", entry.actor_email ? `${entry.actor_name} (${entry.actor_email})` : who(entry)],
+        ["By", entry.actor_email ? `${entry.actor_name} (${entry.actor_email})` : who(entry, me)],
         ["About", <About key="about" entry={entry} />],
         entry.customer_id && ["Customer", <LinkTo key="customer" to="customer" id={entry.customer_id}>Open customer</LinkTo>],
         entry.reseller_id && !NOBODY.test(entry.reseller_id) && ["Reseller", <LinkTo key="reseller" to="reseller" id={entry.reseller_id}>Open reseller</LinkTo>],
@@ -129,9 +139,17 @@ export function AuditLog({ customer, reseller, actor, section }: {
         label="Audit log"
         empty="Nothing found. Entries appear by themselves when somebody signs in or changes something."
         columns={[
-          { header: "What", cell: (row) => actionText(row.action) ?? words(row.action) },
+          {
+            header: "What",
+            cell: (row) => (
+              <>
+                {actionText(row.action) ?? words(row.action)}
+                {reasonOf(row) && <span className="block max-w-md font-normal break-words text-base-content/75">Reason: {reasonOf(row)}</span>}
+              </>
+            ),
+          },
           { header: "About", cell: (row) => <span className="break-all"><About entry={row} /></span> },
-          !actor && { header: "By", cell: (row) => who(row) },
+          !actor && { header: "By", cell: (row) => who(row, me) },
           { header: "Time", cell: (row) => <span className="whitespace-nowrap">{dateTime(row.created_at)}</span> },
           {
             header: "Details",

@@ -15,6 +15,7 @@ const FORWARDED = [
   "origin",
   "user-agent",
   "x-request-id",
+  "x-support-grant",
   // Clients can write anything into it, so it counts only behind a proxy that
   // overwrites it. Otherwise every client shares the limits of one address.
   ...(process.env.BEHIND_PROXY === "true" ? ["x-forwarded-for"] : []),
