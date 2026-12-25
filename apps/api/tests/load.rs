@@ -172,14 +172,12 @@ async fn jobs_end_in_time() {
     .await;
     for part in conditions {
         let part = [part];
-        r.job(
-            &format!("conditions_{}", part[0].part()),
-            1,
-            async || match resellermail_monitoring_worker::conditions::collect(&db, &part).await {
+        r.job(&format!("conditions_{}", part[0].part()), 1, async || {
+            match resellermail_monitoring_worker::conditions::collect(&db, &part).await {
                 true => Ok(false),
                 false => Err("see the log"),
-            },
-        )
+            }
+        })
         .await;
     }
     r.job("contact_addresses", 20, async || {
@@ -194,8 +192,10 @@ async fn jobs_end_in_time() {
         billing.forget_once().await.map(|_| false)
     })
     .await;
-    r.job("monthly_invoices", 200, async || billing.invoice_once().await)
-        .await;
+    r.job("monthly_invoices", 200, async || {
+        billing.invoice_once().await
+    })
+    .await;
     // The invoices from before.
     let files = resellermail_billing_worker::Files::new(billing.clone());
     r.job("pdf_files", 200, async || files.write_once().await)

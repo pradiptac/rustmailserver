@@ -56,18 +56,16 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM tenant.usage_daily WHERE day < billing.today() - interval '3 years'")
         .execute(tx.conn())
         .await?;
-    // Once for each finished day, an hour after its end, because events come late. A day
-    // on which nothing was counted for anybody stays unknown. Counts are kept 30 days.
-    // They are per hour of UTC, so half an hour can belong to the day before.
-    let days = sqlx::query_scalar!(
-        r#"SELECT d.day AS "day!" FROM (
-               SELECT DISTINCT day FROM tenant.usage_daily
-               WHERE messages_sent IS NULL AND day > billing.today() - 28
-                 AND day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date) d
-           WHERE EXISTS (SELECT 1 FROM abuse.sending_counts c
-               WHERE c.hour >= d.day::timestamp AT TIME ZONE 'Asia/Kolkata'
-                 AND c.hour < (d.day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
-           ORDER BY 1"#
+    // Once for each finished day, an hour after its end, because events come late. Counts
+    // are kept 30 days. They are per hour of UTC, so half an hour can belong to the day before.
+    let days = sqlx::query_as!(
+        Finished,
+        r#"SELECT day AS "day!", day::timestamp AT TIME ZONE 'Asia/Kolkata' AS "begin!",
+                  (day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' AS "end!"
+           FROM tenant.usage_daily
+           WHERE messages_sent IS NULL AND day > billing.today() - 28
+             AND day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date
+           GROUP BY day ORDER BY day"#
     )
     .fetch_all(tx.conn())
     .await?;
@@ -78,19 +76,28 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// One day at a time, because there are a few hundred thousand counts for each.
-async fn fill_in_messages(db: &Db, day: Date) -> Result<(), sqlx::Error> {
+struct Finished {
+    day: Date,
+    begin: OffsetDateTime,
+    end: OffsetDateTime,
+}
+
+/// A day on which nothing was counted for anybody stays unknown. One day at a time, because
+/// each has a few hundred thousand counts. The times are parameters: PostgreSQL does not use
+/// an index for a time that it has to work out in a table with policies.
+async fn fill_in_messages(db: &Db, of: Finished) -> Result<(), sqlx::Error> {
     let mut tx = db.begin_system().await?;
     sqlx::query!(
         "WITH counted AS MATERIALIZED (
              SELECT customer_id, sum(messages)::bigint AS messages FROM abuse.sending_counts
-             WHERE hour >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata'
-               AND hour < ($1::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'
-             GROUP BY 1)
+             WHERE hour >= $2 AND hour < $3 GROUP BY 1)
          UPDATE tenant.usage_daily u SET messages_sent = coalesce(c.messages, 0)
          FROM customer.customers k LEFT JOIN counted c ON c.customer_id = k.id
-         WHERE u.customer_id = k.id AND u.day = $1 AND u.messages_sent IS NULL",
-        day
+         WHERE u.customer_id = k.id AND u.day = $1 AND u.messages_sent IS NULL
+           AND EXISTS (SELECT 1 FROM counted)",
+        of.day,
+        of.begin,
+        of.end
     )
     .execute(tx.conn())
     .await?;

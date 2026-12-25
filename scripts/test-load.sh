@@ -105,8 +105,9 @@ restart_with() { # name=value...
 
 # Gives work to the jobs that are done with the data: the invoices of last month are not
 # written yet, and a customer with many mailboxes, whom nobody uses in this test, is gone
-# and wants to be erased. Nothing old was deleted for a day, and 200,000 records are older
-# than their years. Only in this database: elsewhere no invoice is ever deleted.
+# and wants to be erased. The messages of three days are not counted, nothing old was
+# deleted for a day, and 200,000 records are older than their years. Only in this database:
+# elsewhere no invoice is ever deleted.
 work_to_do() {
   sql <<'SQL'
 BEGIN;
@@ -118,6 +119,7 @@ DELETE FROM billing.document_advances WHERE document_id IN (SELECT id FROM gone)
 DELETE FROM billing.document_files WHERE document_id IN (SELECT id FROM gone);
 DELETE FROM billing.document_file_work WHERE document_id IN (SELECT id FROM gone);
 DELETE FROM billing.documents WHERE id IN (SELECT id FROM gone);
+UPDATE tenant.usage_daily SET messages_sent = NULL WHERE day BETWEEN billing.today() - 3 AND billing.today() - 1;
 INSERT INTO abuse.sending_counts
     SELECT mailbox_id, customer_id, hour - interval '31 days', messages, recipients, outside, refused, unknown, limited,
         sign_ins, failed_sign_ins, judged_recipients, judged_outside, judged_refused, judged_unknown, judged_limited

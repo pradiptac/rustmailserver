@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT day AS \"day!\", day::timestamp AT TIME ZONE 'Asia/Kolkata' AS \"begin!\",\n                  (day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' AS \"end!\"\n           FROM tenant.usage_daily\n           WHERE messages_sent IS NULL AND day > billing.today() - 28\n             AND day < ((now() - interval '1 hour') AT TIME ZONE 'Asia/Kolkata')::date\n           GROUP BY day ORDER BY day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "tenant.usage_daily",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "begin!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "end!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "ab83ee552526adfd7ed84e9cc8e5117cf9f98e7e4d29ab2d06f578dabdfae328"
+}
