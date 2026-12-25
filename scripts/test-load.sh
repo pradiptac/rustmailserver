@@ -5,6 +5,8 @@
 #   scripts/test-load.sh                 everything: start, fill, measure, remove
 #   scripts/test-load.sh start           only start and fill
 #   scripts/test-load.sh measure [PART]  api, jobs, suspend, mail (several with spaces)
+#   scripts/test-load.sh restore MB      a mail server with so much mail goes back. Needs
+#                                        five times as much disk
 #   scripts/test-load.sh stop            remove everything
 # Full size needs about 6 GB of disk and 8 GB of memory, and nothing else on the machine
 # that works. Settings:
@@ -61,7 +63,7 @@ open(sys.argv[1], "w").write(text[:begin] + limits + rest)
 PYTHON
 }
 
-start() {
+system() { # argument of dev-up.sh...
   stop
   mkdir -p "$folder"
   renew
@@ -81,9 +83,13 @@ start() {
     } >"$folder/.env"
   )
   echo "==> A platform of its own"
-  inside scripts/dev-up.sh >"$folder/dev-up.log" 2>&1 || { tail -30 "$folder/dev-up.log" >&2; exit 1; }
+  inside scripts/dev-up.sh "$@" >"$folder/dev-up.log" 2>&1 || { tail -30 "$folder/dev-up.log" >&2; exit 1; }
   # Nobody looks at pages here.
   inside docker compose stop admin-portal reseller-portal customer-portal webmail webmail-gateway proxy 2>/dev/null
+}
+
+start() {
+  system
   echo "==> Data"
   inside docker compose stop api {provisioning,billing,monitoring,usage,notification}-worker 2>/dev/null
   # Nothing here is worth keeping if the machine fails.
@@ -166,6 +172,31 @@ jobs() {
   return "$result"
 }
 
+# How long a mail server with real mail takes to come back, in a system of its own.
+restore() { # megabytes
+  local size began
+  NAME+=-restore folder="$PWD/target/$NAME"
+  trap stop EXIT
+  system --backup
+  echo "load average $(cut -d' ' -f1 /proc/loadavg)"
+  inside python3 scripts/test-load.py fill "$1"
+  size="$(inside docker compose exec -T mail-postgres du -sm /var/lib/postgresql/18/docker/base | cut -f1)"
+  timed() { # name command...
+    began="$(date +%s)"
+    "${@:2}" >"$folder/step.log" 2>&1 || { tail -20 "$folder/step.log" >&2; exit 1; }
+    awk -v name="$1" -v size="$size" -v taken="$(($(date +%s) - began))" -v load="$(cut -d' ' -f1 /proc/loadavg)" \
+      'BEGIN { printf "| %s | %.0f | %.0f | %s |\n", name, taken, size / (taken ? taken : 1), load }'
+  }
+  echo "The database of the mail server has $size MB."
+  echo "| step | seconds | MB a second | load |"
+  echo "| --- | ---: | ---: | ---: |"
+  timed "full backup" inside docker compose exec -T backup-node01 backup.sh full
+  timed "restore.sh, with a new full backup at its end" inside scripts/restore.sh node01 --newest --yes
+  grep '^Copied in' "$folder/step.log"
+  timed "after-restore.sh" inside scripts/after-restore.sh --yes
+  inside python3 scripts/test-load.py filled
+}
+
 measure() { # part...
   local one failed=()
   [[ -s "$folder/.env" ]] || { echo "First: scripts/test-load.sh start" >&2; exit 1; }
@@ -183,7 +214,8 @@ case "${1:-all}" in
   start) start ;;
   renew) renew ;;
   measure) shift; if (($#)); then measure "$@"; else measure api jobs suspend mail; fi ;;
+  restore) restore "${2:-1000}" ;;
   stop) stop ;;
   all) trap stop EXIT; start; measure api jobs suspend mail ;;
-  *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,23p' "$0" >&2; exit 2 ;;
 esac

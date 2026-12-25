@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The measurements of scripts/test-load.sh, in the platform that it started."""
 
-import asyncio, http.client, itertools, json, os, queue, random, re, statistics, subprocess, sys, threading, time, urllib.parse
+import asyncio, base64, http.client, itertools, json, os, queue, random, re, statistics, subprocess, sys, threading, time, urllib.parse
 
 from live_tests import *
 
@@ -394,6 +394,18 @@ class Names(asyncio.DatagramProtocol):
         return reply
 
 
+async def names():
+    # The bridge of the mail server's network is an address of this machine.
+    Names.gateway = next(line.split("=")[1].strip() for line in open(".env") if line.startswith("DOCKER_SUBNET=")) + ".2.1"
+    await asyncio.get_running_loop().create_datagram_endpoint(Names, (Names.gateway, 5453))
+
+
+def mail_server():
+    container = compose("ps", "-q", "stalwart").strip()
+    return subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container],
+                          capture_output=True, text=True).stdout.split()[0]
+
+
 class Mailbox:
     """One IMAP connection of a program that waits for mail, as phones do all day."""
 
@@ -459,7 +471,7 @@ class Sender:
         self.writer.write(f"{text}\r\n".encode())
         return await self.reply()
 
-    async def send(self, number, to):
+    async def send(self, number, to, attachment=0):
         """What the server said if it did not take the message."""
         sender = f"person{number}@company{number % 997}.test"
         if not self.left:
@@ -540,25 +552,24 @@ async def flow(host, boxes, rate, seconds):
     return accepted, taken, lost, refused
 
 
-def mail():
-    admin = f"mail-{RUN}@load.test"
-    sign_in(admin)
+def many_mailboxes(domain, number):
+    sign_in(f"mail-{RUN}@load.test")
     customer = call("POST", "/customers", {"name": f"Mail {RUN}"}, 201)["id"]
     sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
-    domain, number = f"mail{RUN}.example", 40 if SMALL else 200
     make_domain(customer, domain)
     rows = "".join(f"n{n}@{domain},{PASSWORD}\n" for n in range(number))
     made = call("POST", "/mailboxes/import", {"csv": f"address,password\n{rows}"}, 202)["id"]
     until("the mailboxes", lambda: call("GET", f"/mailboxes/imports/{made}")["done"] == number, 300)
+
+
+def mail():
+    domain, number = f"mail{RUN}.example", 40 if SMALL else 200
+    many_mailboxes(domain, number)
     imap = port("stalwart", 993)
-    container = compose("ps", "-q", "stalwart").strip()
-    host = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container],
-                          capture_output=True, text=True).stdout.split()[0]
+    host = mail_server()
 
     async def measure():
-        # The bridge of the mail server's network is an address of this machine.
-        Names.gateway = next(line.split("=")[1].strip() for line in open(".env") if line.startswith("DOCKER_SUBNET=")) + ".2.1"
-        await asyncio.get_running_loop().create_datagram_endpoint(Names, (Names.gateway, 5453))
+        await names()
         boxes = []
         # The mail server allows 16 for each mailbox.
         steps = (100,) if SMALL else (1000, 2000, 3000)
@@ -604,7 +615,51 @@ def mail():
     asyncio.run(measure())
 
 
+# A mail server that goes back -------------------------------------------------
+
+
+def fill():
+    """Real mail in 100 mailboxes, as many megabytes as the second argument says."""
+    domain, number, size = f"full{RUN}.example", 100, 200_000
+    many_mailboxes(domain, number)
+    count, host = int(sys.argv[2]) * 1_000_000 // size, mail_server()
+
+    async def send_all():
+        await names()
+        left, refused = iter(range(count)), []
+
+        async def one():
+            sender = Sender(host)
+            for message in left:
+                if reply := await sender.send(message, f"n{message % number}@{domain}", size):
+                    refused.append(reply)
+            if sender.left:
+                await sender.close()
+
+        await asyncio.gather(*(one() for _ in range(8)))
+        return refused
+
+    begin = time.monotonic()
+    refused = asyncio.run(send_all())
+    until("the mail", lambda: len(inbox(f"n{number - 1}@{domain}")) >= count // number, 300)
+    taken = time.monotonic() - begin
+    print(f"{count} messages of 0.2 MB in {number} mailboxes: {taken:.0f} s, {count * size / 1e6 / taken:.0f} MB a second, "
+          f"{len(refused)} refused {refused[:1]}, load average {load()}")
+    json.dump({"address": f"n{number - 1}@{domain}", "messages": count // number}, open("full.json", "w"))
+    if refused:
+        failures.append("filling")
+
+
+def filled():
+    """What was there before is there again."""
+    wanted = json.load(open("full.json"))
+    found = inbox(wanted["address"]) or []
+    print(f"{wanted['address']} has {len(found)} of {wanted['messages']} messages")
+    if len(found) != wanted["messages"]:
+        failures.append("mail after the restore")
+
+
 if __name__ == "__main__":
-    {"people": people, "api": api, "suspend": suspend, "mail": mail}[sys.argv[1]]()
+    {"fill": fill, "filled": filled, "people": people, "api": api, "suspend": suspend, "mail": mail}[sys.argv[1]]()
     if failures:
         sys.exit(f"\nTargets missed or calls failed: {', '.join(failures)}")
