@@ -96,6 +96,7 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 With a clock that is a month ahead, everything looks old and every bill due. So when it jumps by more than a day, `ClockJumped` comes, and **for three days nothing happens only because time has passed:**
 
 - **Nothing is destroyed** because of its age: no deleted mailbox, no old copy after a move, no old record.
+- **No email is given up.** Those with a link that seems to have ended wait too.
 - **Nobody pays, and nobody is blocked:** no renewal, no monthly invoice, no reminder, no end of a cancelled subscription or an unpaid order.
 
 What a person does counts at once, as always: orders, payments, and destroying something for good. An unpaid subscription goes on as soon as the money is there. Afterwards everything is made up for once, and for the right days.

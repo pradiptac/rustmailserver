@@ -67,12 +67,13 @@ pass "a list that is not whole is kept aside, and does not count as a short one"
 # One entry more each time, and killed at any moment.
 whole() { [[ "$(tail -1 "$list")" == "end $(($(wc -l < "$list") - 2))" ]]; }
 says 6
-gone.sh
+# How long it takes here, in microseconds.
+long=${EPOCHREALTIME/./}; gone.sh; long=$((${EPOCHREALTIME/./} - long))
 killed=0 most=0
 for i in $(seq 100 199); do
   says 6 "erased $(id "$i") $(at 6)"
   setsid gone.sh 2>/dev/null &
-  sleep "$(printf 0.%03d $((RANDOM % 250)))"
+  sleep "$(printf 0.%06d $((RANDOM * long / 32768 % 1000000)))"
   if kill -9 -- "-$!" 2>/dev/null; then killed=$((killed + 1)); fi
   wait "$!" 2>/dev/null || true
   whole || fail "half a list after it was killed"

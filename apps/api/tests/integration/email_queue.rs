@@ -270,6 +270,44 @@ async fn an_old_email_gets_its_chance_too() {
     assert_eq!(w.emails().await, ["done"]);
 }
 
+/// With a wrong clock every link looks outdated, and every email too old to go on.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_clock_that_is_ahead_gives_no_email_up() {
+    const MONTH: i32 = 31 * 24 * 60;
+    let w = World::new().await;
+    let (provider, mailer) = Provider::start().await;
+    let user = w.tree().await.customer_admin;
+    provider.is(Mood::Away);
+    w.auth.request_password_reset(&user.email).await.unwrap();
+    w.queue_notice("ann@example.com").await;
+    w.send_due(&mailer).await;
+    let waiting = ["done", "queued", "queued"];
+    assert_eq!(w.emails().await, waiting);
+
+    w.look_at_clock().await;
+    w.clock_moves("31 days").await;
+    w.later(MONTH).await;
+    // Also before the first look.
+    w.send_due(&mailer).await;
+    assert!(!w.look_at_clock().await);
+    for _ in 0..12 {
+        w.send_due(&mailer).await;
+        w.later(11).await;
+        w.clock_moves("11 minutes").await;
+        assert!(!w.look_at_clock().await);
+    }
+    assert_eq!(w.emails().await, waiting);
+
+    w.clock_moves("-31 days -132 minutes").await;
+    w.later(-MONTH - 12 * 11).await;
+    provider.is(Mood::Works);
+    assert!(w.look_at_clock().await);
+    w.send_due(&mailer).await;
+    assert_eq!(w.emails().await, ["done"; 3]);
+    assert_eq!(provider.got().len(), 2);
+}
+
 #[tokio::test]
 #[ignore = "needs services"]
 async fn no_link_is_sent_that_no_longer_works() {

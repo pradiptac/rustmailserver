@@ -377,7 +377,14 @@ part_settings() {
     { diff <(echo "$before") <(echo "$after"); fail "apply started again more or less than the one program"; }
   server sed -i 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=provider-secret/' .env
   deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply"; }
-  ok "apply: a changed secret reaches the program that uses it, and only that one starts again"
+  # A typing error, and then it is put right.
+  server cp -p .env .env.right
+  server sed -i 's/^PLATFORM_APP_PASSWORD=.*/PLATFORM_APP_PASSWORD=typing-error/' .env
+  ! deploy apply >"$folder/log/apply" 2>&1 || fail "apply does not notice a wrong password"
+  server mv .env.right .env
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply does not repair a wrong password"; }
+  all_well
+  ok "apply: a changed secret reaches the program that uses it, only that one starts again, and a wrong one can be put right"
 }
 is_version() { # version when
   local now runs

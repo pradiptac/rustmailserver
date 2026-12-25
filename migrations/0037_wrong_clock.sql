@@ -53,10 +53,10 @@ BEGIN
                 WHERE next_run_at BETWEEN $1 - interval ''1 minute'' AND $1 + interval ''61 minutes''', work)
                 USING was.last_seen;
         END LOOP;
+        -- One try too many does no harm.
         UPDATE identity.outgoing_emails SET next_attempt_at = now()
-        WHERE status = 'queued'
-          AND next_attempt_at BETWEEN was.last_seen - interval '1 minute' AND was.last_seen + interval '61 minutes';
-        -- A visit too many does no harm here: it only compares.
+        WHERE status = 'queued' AND next_attempt_at > now();
+        -- Nor does a visit too many here: it only compares.
         UPDATE billing.subscriptions SET next_run_at = now()
         WHERE status IN ('active', 'grace', 'blocked') AND next_run_at > now();
         UPDATE billing.payment_requests SET next_run_at = now()
