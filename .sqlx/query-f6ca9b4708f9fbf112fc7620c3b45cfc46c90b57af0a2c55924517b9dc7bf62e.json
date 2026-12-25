@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE infrastructure.planned_upgrades SET ended_at = now(), result = $2\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6ca9b4708f9fbf112fc7620c3b45cfc46c90b57af0a2c55924517b9dc7bf62e"
+}

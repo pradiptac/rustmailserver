@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, reason, system, timeline, restore_id, contents\n         FROM infrastructure.planned_upgrades WHERE server = $1 AND ended_at IS NULL FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "system",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "system"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "timeline",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "timeline"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "restore_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "restore_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "contents",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "infrastructure.planned_upgrades",
+            "name": "contents"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e561e4eb3c90baf89910a1d4aff3157dde2698ae61a65f9ebdf6695ed61c6bed"
+}

@@ -159,6 +159,11 @@ actions! {
     // After a database was restored. One entry for each thing that was set right.
     RecoveryChanged = "recovery.changed", "admin";
     RecoveryFinished = "recovery.finished", "admin";
+    // By scripts/accept-database.sh.
+    DatabaseUpgradeAnnounced = "database_upgrade.announced", "admin";
+    DatabaseUpgradeAccepted = "database_upgrade.accepted", "admin";
+    DatabaseUpgradeCancelled = "database_upgrade.cancelled", "admin";
+    DatabaseUpgradeLost = "database_upgrade.lost", "admin";
 }
 
 pub struct Event<'a> {

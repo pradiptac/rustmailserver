@@ -12514,7 +12514,7 @@
         "operationId": "get_health_ready",
         "responses": {
           "200": {
-            "description": "Every dependency answers",
+            "description": "Everything answers that this process needs. A component can be down that it can do without: Redis",
             "content": {
               "application/json": {
                 "schema": {
@@ -12524,7 +12524,7 @@
             }
           },
           "503": {
-            "description": "At least one dependency is down",
+            "description": "Something is down that this process needs",
             "content": {
               "application/json": {
                 "schema": {

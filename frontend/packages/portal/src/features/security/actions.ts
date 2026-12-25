@@ -145,6 +145,10 @@ const ACTIONS = {
   "After a restore": {
     "recovery.changed": "Set something right after a restore",
     "recovery.finished": "The restore was finished",
+    "database_upgrade.announced": "Announced the upgrade of a database",
+    "database_upgrade.accepted": "Went on with an upgraded database",
+    "database_upgrade.cancelled": "Cancelled the upgrade of a database",
+    "database_upgrade.lost": "Said that an upgraded database has lost something",
   },
 } as const;
 

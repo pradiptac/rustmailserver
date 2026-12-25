@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO identity.outgoing_emails (id, kind, user_id, payload, valid_until, link_hash)\n         VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5), $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Bytea",
+        "Int4",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9af61870cf9985fa4dd70db57495f12dec3b9808943473d630b831acf77a1b9a"
+}

@@ -12,7 +12,7 @@ use resellermail_provisioning_worker::{
     Workers, after_restore::Command, work, work_on_contacts, work_on_names,
 };
 use resellermail_rbac::Db;
-use resellermail_recovery::AfterRestore;
+use resellermail_recovery::{AfterRestore, Upgrades};
 use resellermail_runtime::Parts;
 
 const SECRETS: [&str; 2] = ["mail_nodes.api_key", "mail_names.cloudflare_token"];
@@ -31,8 +31,9 @@ async fn main() -> anyhow::Result<()> {
                     StalwartEngine::new(&mail.base_url, mail.api_key.clone(), ca.as_deref())?;
                 engines.insert(name.to_owned(), Arc::new(engine));
             }
-            let all = AfterRestore::new(Db::new(pool), engines);
-            command.run(&all, arguments).await
+            let db = Db::new(pool);
+            let all = AfterRestore::new(db.clone(), engines);
+            command.run(&all, &Upgrades::new(db), arguments).await
         })
         .await;
     }

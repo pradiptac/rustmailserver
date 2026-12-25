@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE status = 'queued'\n                          AND created_at < now() - interval '5 minutes') AS \"late!\",\n                      count(*) FILTER (WHERE status = 'queued' AND refused_since > coalesce(\n                          (SELECT max(finished_at) FROM identity.outgoing_emails\n                           WHERE status = 'done' AND kind = 'message'), '-infinity')) AS \"refused!\",\n                      count(*) FILTER (WHERE status = 'failed'\n                          AND (given_up IS NULL OR given_up = 'provider')\n                          AND finished_at > now() - interval '1 day') AS \"failed!\",\n                      count(*) FILTER (WHERE given_up = 'address'\n                          AND finished_at > now() - interval '1 day') AS \"address!\",\n                      count(*) FILTER (WHERE given_up = 'outdated'\n                          AND finished_at > now() - interval '1 hour') AS \"outdated!\"\n               FROM identity.outgoing_emails",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "late!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "refused!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "outdated!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "bc39d021d3381346c95d88481fa1c60b70ea3c033ebd8c2ca971fdd334118709"
+}

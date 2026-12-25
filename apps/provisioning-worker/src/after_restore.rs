@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, bail};
-use resellermail_recovery::{AfterRestore, Note, Options, Outcome, Place};
+use resellermail_recovery::{
+    AfterRestore, Contents, Identity, Note, Options, Outcome, Place, Upgrades,
+};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 /// Left out in every series of documents.
@@ -15,13 +17,16 @@ pub const USAGE: &str =
     "after-restore [--apply] [--since SERVER=TIME] [--redirected SERVER=DOMAIN,DOMAIN]
               [--imap-renewed SERVER] [--series-jump NUMBER]
 settle-domain NAME --on SERVER | --go-on
-adopt-domain NAME --on SERVER --customer ID";
+adopt-domain NAME --on SERVER --customer ID
+database-upgrade announce|count|accept|cancel|lost SERVER --system NUMBER --timeline NUMBER
+              [--restore-id ID] [--reason TEXT]";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     AfterRestore,
     Settle,
     Adopt,
+    Upgrade,
 }
 
 impl Command {
@@ -30,6 +35,7 @@ impl Command {
             "after-restore" => Self::AfterRestore,
             "settle-domain" => Self::Settle,
             "adopt-domain" => Self::Adopt,
+            "database-upgrade" => Self::Upgrade,
             other => bail!("unknown command `{other}`; expected nothing or:\n{USAGE}"),
         })
     }
@@ -37,12 +43,14 @@ impl Command {
     pub async fn run(
         self,
         all: &AfterRestore,
+        upgrades: &Upgrades,
         arguments: impl Iterator<Item = String>,
     ) -> anyhow::Result<()> {
         match self {
             Self::AfterRestore => after_restore(all, &options(arguments)?).await,
             Self::Settle => settle(all, arguments).await,
             Self::Adopt => adopt(all, arguments).await,
+            Self::Upgrade => upgrade(upgrades, arguments).await,
         }
     }
 }
@@ -116,6 +124,93 @@ async fn after_restore(all: &AfterRestore, options: &Options) -> anyhow::Result<
     Ok(())
 }
 
+/// `scripts/accept-database.sh` asks the database who it is and counts what it holds: this
+/// process has no key of the databases of the mail servers.
+async fn upgrade(
+    upgrades: &Upgrades,
+    mut arguments: impl Iterator<Item = String>,
+) -> anyhow::Result<()> {
+    let (Some(what), Some(server)) = (arguments.next(), arguments.next()) else {
+        bail!("expected:\n{USAGE}");
+    };
+    let (mut system, mut timeline, mut restore_id, mut reason) = (None, None, None, None);
+    while let Some(argument) = arguments.next() {
+        let value = arguments
+            .next()
+            .with_context(|| format!("{argument} needs a value"))?;
+        match argument.as_str() {
+            "--system" => system = Some(value),
+            "--timeline" => timeline = Some(value),
+            "--restore-id" => restore_id = Some(value.parse().context("--restore-id")?),
+            "--reason" => reason = Some(value),
+            other => bail!("unknown argument `{other}`; expected:\n{USAGE}"),
+        }
+    }
+    if what == "lost" {
+        upgrades.lost(&server).await?;
+        println!("{server} counts as restored now.");
+        return Ok(());
+    }
+    let now = Identity {
+        system: system.context("--system is missing")?,
+        timeline: timeline.context("--timeline is missing")?,
+        restore_id,
+    };
+    match what.as_str() {
+        "announce" => {
+            let reason = reason.context("--reason is missing")?;
+            upgrades.announce(&server, &now, &reason).await?;
+            println!("The upgrade of {server} is announced. The platform is locked.");
+        }
+        "count" => {
+            let contents = contents(&std::io::read_to_string(std::io::stdin())?)?;
+            upgrades.count(&server, &now, &contents).await?;
+            println!("Counted: {} tables.", contents.0.len());
+        }
+        "accept" => {
+            let contents = contents(&std::io::read_to_string(std::io::stdin())?)?;
+            upgrades.accept(&server, &now, &contents).await?;
+            println!(
+                "{server} holds the same as before, in {} tables.",
+                contents.0.len()
+            );
+        }
+        "cancel" => {
+            upgrades.cancel(&server, &now).await?;
+            println!("The announcement for {server} is gone.");
+        }
+        other => bail!("unknown command `{other}`; expected:\n{USAGE}"),
+    }
+    Ok(())
+}
+
+/// One table in each line: `number of rows|number made of them|database.schema.table`. The
+/// last line is `complete`, because a list that was cut off must not count.
+fn contents(text: &str) -> anyhow::Result<Contents> {
+    let mut lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+    if lines.pop() != Some("complete") {
+        bail!("the list of what the database holds is not complete");
+    }
+    let mut contents = Contents::default();
+    for line in lines {
+        let mut parts = line.splitn(3, '|');
+        let (Some(rows), Some(sum), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+            bail!("not a line of the list: {line}");
+        };
+        let rows = rows
+            .parse()
+            .with_context(|| format!("not a number: {line}"))?;
+        if contents
+            .0
+            .insert(name.to_owned(), (rows, sum.to_owned()))
+            .is_some()
+        {
+            bail!("twice in the list: {name}");
+        }
+    }
+    Ok(contents)
+}
+
 async fn settle(
     all: &AfterRestore,
     mut arguments: impl Iterator<Item = String>,
@@ -155,6 +250,22 @@ mod tests {
 
     fn read(arguments: &[&str]) -> anyhow::Result<Options> {
         options(arguments.iter().map(|text| (*text).to_owned()))
+    }
+
+    #[test]
+    fn a_list_that_was_cut_off_does_not_count() {
+        let all = contents("3|77|a.b.c\n0|0|a.b.d|e\ncomplete\n").unwrap();
+        assert_eq!(all.0["a.b.c"], (3, "77".into()));
+        assert_eq!(all.0["a.b.d|e"], (0, "0".into()));
+        for text in [
+            "",
+            "3|77|a.b.c\n",
+            "3|a.b.c\ncomplete\n",
+            "x|1|a\ncomplete",
+            "1|1|a\n1|1|a\ncomplete",
+        ] {
+            assert!(contents(text).is_err(), "{text:?}");
+        }
     }
 
     #[test]

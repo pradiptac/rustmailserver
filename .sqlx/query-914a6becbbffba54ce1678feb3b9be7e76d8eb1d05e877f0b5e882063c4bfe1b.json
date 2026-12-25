@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH accepted AS (\n            SELECT max(finished_at) AS last FROM identity.outgoing_emails\n            WHERE status = 'done' AND kind = 'message')\n        UPDATE identity.outgoing_emails e SET\n            next_attempt_at = now() + make_interval(secs => $2),\n            last_error = $3,\n            refused_since = CASE WHEN $4 THEN coalesce(refused_since, now()) ELSE refused_since END\n        FROM accepted\n        WHERE e.id = $1 AND e.status = 'queued'\n        RETURNING\n            (attempts >= $5 AND created_at < now() - make_interval(hours => $6)) AS \"old!\",\n            coalesce(accepted.last > refused_since, false) AS \"others_accepted!\",\n            (refused_since <= now() - interval '1 minute') IS TRUE AS \"long_refused!\",\n            EXISTS (SELECT 1 FROM identity.outgoing_emails o\n                    WHERE o.id <> e.id AND o.refused_since > now() - interval '1 day'\n                      AND o.refused_since > coalesce(accepted.last, '-infinity')) AS \"others_refused!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "old!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "others_accepted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "long_refused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "others_refused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Text",
+        "Bool",
+        "Int2",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "914a6becbbffba54ce1678feb3b9be7e76d8eb1d05e877f0b5e882063c4bfe1b"
+}

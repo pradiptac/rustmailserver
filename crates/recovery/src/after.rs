@@ -357,6 +357,16 @@ impl AfterRestore {
             sqlx::query_scalar!(r#"SELECT infrastructure.recovery_needed() AS "servers!""#)
                 .fetch_one(tx.conn())
                 .await?;
+        // Such a database may be the right one, and then nothing has to be set right.
+        let announced = sqlx::query_scalar!(
+            "SELECT server FROM infrastructure.planned_upgrades WHERE ended_at IS NULL
+             ORDER BY server LIMIT 1"
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(server) = announced {
+            return Err(RecoveryError::Announced(server));
+        }
         // An old report says nothing about a restore after it.
         let silent = sqlx::query_scalar!(
             "SELECT server FROM infrastructure.backup_servers
