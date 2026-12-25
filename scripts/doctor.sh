@@ -495,7 +495,13 @@ check_secrets() {
   for file in .env .env.* "$(setting MAIL_CERTIFICATES)" .certificates .backup* "${DOCTOR_SECRETS:-/etc/resellermail}"; do
     [[ -n "$file" && -e "$file" ]] || continue
     seen=yes mode="$(stat -c %a "$file")"
-    [[ "$mode" == *00 ]] || bad+=" $file"
+    [[ "$mode" != *00 ]] || continue
+    if [[ ! -d "$file" ]]; then
+      bad+=" $file"
+    else
+      # Others may look into it, so each file counts.
+      bad+="$(find "$file" -type f -perm /077 \( -name '*.key' -o -name '*.env' -o -path '*secret*' \) -printf ' %p' 2>/dev/null)"
+    fi
   done
   if [[ -n "$bad" ]]; then
     WRONG "Others on this machine can read secrets. Run: chmod go=$bad"

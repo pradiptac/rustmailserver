@@ -375,7 +375,7 @@ broken "clock" machine "Nothing keeps the clock right" replace clock yes no
 broken "unknown clock" machine "LOOK Is the clock right" replace clock yes ''
 
 broken "secrets for all" secrets "Run: chmod go= .env" chmod 644 .env
-broken "folder of secrets for all" secrets "secrets" chmod 750 secrets
+broken "key for all" secrets "/open/mail.key" sh -c 'mkdir -m 755 secrets/open; touch secrets/open/mail.key secrets/open/mail.crt; chmod 644 secrets/open/*; chmod 755 secrets'
 broken "no settings" secrets "There is no .env" sh -c 'rm .env; rmdir secrets'
 
 broken "service missing" containers "Not running: api" replace running api ''
