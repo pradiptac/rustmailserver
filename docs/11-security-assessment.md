@@ -185,7 +185,7 @@ Known and accepted for now:
 
 - **After a restore of a mail server, passwords that people had changed themselves in the webmail are the old ones again,** also stolen ones. The platform does not see such a change. Those that were set in a portal no longer work: the mailbox stays closed for signing in until it has a new password (Phase 10).
 - **A backup container that somebody has taken over can end the lock of its own server** by reporting an old state.
-- **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both would lock the platform. Think of it before the first one.
+- **An upgrade of PostgreSQL to another main version, and a change to a second copy,** change the number by which a restore is noticed. Both lock the platform. For an upgrade there is `scripts/accept-database.sh` ([15](15-monitoring-and-recovery.md#upgrading-postgresql)); a second copy does not exist yet.
 
 ## Review of Phase 10
 

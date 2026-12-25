@@ -16,7 +16,7 @@
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 9 are approved. Phase 10 is being planned.
+**Status:** Phases 0 to 9 are approved. Phase 10 is built and waits for its acceptance.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -30,6 +30,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 
 **Phase 9:** `scripts/test-recovery.sh` destroys the databases of a system of its own, brings them back to different moments, and compares mail, money, invoice numbers, suspensions and signing keys. `scripts/test-monitoring.py` breaks the running system and waits for the messages; `scripts/test-abuse.py` lets a mailbox behave like a stolen one. **Still unproven:** real storage, Telegram and email provider; time and size of a restore with real mailboxes; answers of real blocklists; real spam complaints; the thresholds with real customers.
 
+**Phase 10:** `scripts/test-deploy.sh` installs, upgrades and restores a whole production system behind a simulated internet. `scripts/test-delivery.py` meets difficult foreign servers, `scripts/test-load.sh` measures with 100,000 mailboxes ([18](18-load.md)), and `scripts/test-failover.sh` breaks every part while people work ([15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails)). Three reviewers that built none of it tried to break in, to lose data, and to follow the instructions alone ([11](11-security-assessment.md)). **Still unproven:** everything that needs a real server, a real domain or a real payment, line by line in the [launch checklist](16-production-runbook.md#launch-checklist).
+
 ## Notes for later phases
 
 | Phase | Note |
@@ -39,13 +41,11 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | 5 | **Open:** deleting a mailbox does not cancel mail that waits for it in the queue, see [08](08-stalwart-integration.md#queue) |
 | 6 | **Open:** pay, notify and refund for real in Razorpay's test mode. Also unknown until then: a payment on an expired link, and how long repeated requests are recognised |
 | 6 | **Open:** an accountant confirms vouchers for wallet money, service code and rounding, before the first real invoice |
-| 10 | A key of its own for queued emails, so that the billing worker cannot read MFA secrets |
 | 8 | **Open:** choose the neutral domain for the permanent names before the first customer. It can practically never be changed. Check how many DNS entries the plan at Cloudflare allows: one or two per domain |
 | 8 | **Open:** the first real move with a mailbox of several GB: note its time, and look at the junk folder of the new server afterwards |
 | 9 | **Open:** measure a restore with 10 GB and more on the real server before promising a time. Our tests had room for less, see [18](18-load.md#how-long-a-mail-server-takes-to-come-back). The weekly test restore writes down how long it took |
 | 9 | **Open:** an accountant confirms that numbers of invoices may be left out after a disaster, with a written explanation |
-| 9 | **Open:** a block of sending belongs to one address. Counting blocks per customer would be the next step if somebody abuses that |
-| 10 | Wildcard certificate, Traefik and the addresses of the brands on a real server |
+| 10 | **Open:** wildcard certificate, Traefik and the addresses of the brands on a real server |
 
 ## Differences from the blueprint
 

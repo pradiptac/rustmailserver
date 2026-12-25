@@ -36,6 +36,16 @@ Ready for a real server.
 - A page with all licences and the source of the mail server and the webmail.
 - Repaired: a webmail session that was open could go on reading for up to an hour after its domain was switched off.
 
+**Size and failures**
+
+- Measured with 5,000 customers and 100,000 mailboxes: portals, jobs and mail stay fast. What one machine carries, and when to buy a second one, is in [18](docs/18-load.md).
+- Repaired: with that many customers, the messages of each day were missing in the usage history.
+- Without Redis the portals work on, with half of each limit.
+- Emails of the platform are tried for a day if the provider is away. A link that has ended is not sent any more.
+- A new alarm if the email provider refuses everything, and one that also sees a database that hangs.
+- A command for upgrades of PostgreSQL that proves that nothing got lost: `scripts/accept-database.sh`.
+- What people notice when each part fails, and what to do, is in [15](docs/15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
+
 **Changed promise:** passwords of mailboxes need 12 characters, in the webmail too. Old ones go on.
 
 **Upgrading from 0.9:**

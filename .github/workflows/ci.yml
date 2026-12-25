@@ -87,6 +87,7 @@ jobs:
       - run: scripts/build-images.sh monitoring
       - run: scripts/test-alerts.sh
       - run: sudo scripts/test-doctor.sh
+      - run: sudo scripts/test-full-disk.sh
 
   frontend:
     runs-on: ubuntu-24.04

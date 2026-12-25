@@ -57,14 +57,7 @@ while read -r name at public addresses within rest; do
   names+=("$name") url[$name]="$at" host[$name]="$public" address[$name]="$addresses" inside[$name]="${within:-$at}"
 done < .mail-nodes
 
-setting() { echo "${!1:-$(sed -n "s/^$1=//p" .env 2>/dev/null || true)}"; }
-# Lines NAME=value on standard input replace those of the same names, in one step.
-store() { # file
-  local new; new="$(cat)"
-  [[ -n "$new" ]] || return 1
-  { grep -vE "^($(cut -d= -f1 <<<"$new" | paste -sd'|'))=" "$1" 2>/dev/null || true; echo "$new"; } > "$1.new"
-  mv "$1.new" "$1"
-}
+. scripts/lib.sh
 kept=(MAIL_TRUSTED MAIL_MOVE_FROM MAIL_EVENTS_URL MAIL_CERTIFICATES MAIL_AUTHORITY
   STALWART_PEER_CERTIFICATES STALWART_PLATFORM_DOMAIN DEV_RELAY DEV_DNS)
 for name in "${kept[@]}"; do

@@ -8,6 +8,31 @@ setting() { # name [default]
   local stored; stored="$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 || true)"
   echo "${!1:-${stored:-${2:-}}}"
 }
+# What cannot be written ends the program at once, also inside of `if` and `||`, where bash
+# goes on after an error. With a full disk it would else put half a file in the place of a
+# whole one. scripts/test-full-disk.sh
+not_written() { echo "$1 cannot be written, so it stays as it was. Is the disk full? Make room, then start this again: df -h" >&2; exit 1; }
+# Lines NAME=value on standard input replace those of the same names, in one step. The names
+# that are given go away. All other lines must still be there afterwards. No text of the file
+# goes through <<<, for which bash needs the disk as well.
+store() { # file [names...]
+  local file="$1" lines names stay=0 now
+  lines="$(cat)"
+  shift
+  names="$(printf '%s\n' "${lines%$'\n'}" "$@" | cut -d= -f1 | sed '/^$/d' | paste -sd'|')"
+  [[ -n "$names" ]] || return 1
+  [[ ! -e "$file" ]] || stay="$(grep -vcE "^($names)=" "$file")" || [[ "$stay" == 0 ]] || not_written "$file"
+  (
+    ((stay == 0)) || grep -vE "^($names)=" "$file" || exit 1
+    [[ -z "$lines" ]] || printf '%s\n' "$lines"
+  ) 2>/dev/null > "$file.new" || { rm -f "$file.new"; not_written "$file"; }
+  now="$(grep -vcE "^($names)=" "$file.new" || true)"
+  if [[ "$now" != "$stay" ]] || { [[ -n "$lines" ]] && [[ "$(grep -E "^($names)=" "$file.new")" != "$lines" ]]; } ||
+    ! sync "$file.new" 2>/dev/null || ! mv "$file.new" "$file"; then
+    rm -f "$file.new"
+    not_written "$file"
+  fi
+}
 # The mail servers that this environment runs, one in each line.
 mail_nodes() { compose config --services | sed -nE 's/^stalwart([0-9]*)$/\1/p' | sort -n | sed 's/^$/1/; s/^.$/0&/; s/^/node/'; }
 # The services of a mail server. The first one is from the time when it was the only one,
