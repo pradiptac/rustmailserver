@@ -69,7 +69,21 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
 | the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
 | A portal, Traefik, HAProxy or the webmail | FRONT | **none,** see below | By itself, or after `docker compose up -d` |
-MORE
+| Email provider of the platform, stopped, hangs or too busy | Invitations and links come late | `EmailsFailing`, when they are late | All within 1 min after 90 s |
+| the same, refuses every address | The same | `EmailProviderRefuses`, 11 min | All within 10 min after 11 min |
+| DNS server | Mail to outside waits. Inside, mail works | none | It leaves by itself, once |
+| Backup storage | Nothing | `BackupLogLate`, 17 min | The log is handed over within 3 min, without a gap |
+| Prometheus and Alertmanager | Nothing, **but no alarm comes** | only by the outside service | By itself |
+| Disk of the platform's database, full | No sign-in, no order: "internal error". Mail works | `DiskFilling`, long before | By itself as soon as there is room |
+| Disk of a mail server's database, full | Reading works. Sending says "try again" | `DiskFilling`, long before | By itself |
+| Disk of the mail server itself, full | Nothing in 2 minutes. Mail is in the database | `DiskFilling`, long before | By itself |
+| `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
+| Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
+| The whole machine | MACHINE |
+
+**Two at once:** with two of every worker nothing is done twice. With two APIs, one of them killed again and again, a sign-in at one is good at the other. In production there is one of each; the test shows that it does no harm if a second one runs for a moment.
+
+**Not tried:** the resolver of production (Unbound) and its certificates while mail flows; only that Unbound starts and stops within its limits. The DNS server of the test stands for it. Times of alarms about backups and full disks are those of the rules (`scripts/test-alerts.sh`), not measured here. Nor a mail server that is damaged but answers.
 
 ### What to do
 
@@ -105,7 +119,12 @@ Invitations, links for a new password and notices are tried for at least 24 hour
 
 The mail server tells the monitoring worker what is sent and who signs in. What it could not tell yet waits in its memory: for an hour at most, and at most 65,536 events. **If the mail server stops before the worker has them, they are gone,** and nobody can find them out later: it keeps no figures for each mailbox. A stolen mailbox is then noticed later. Its limits hold all the same, because the mail server itself watches them.
 
-EVENTS
+| What restarts | Of 24 messages, the platform counted |
+|---|---|
+| Only `monitoring-worker` | 24. The mail server tells the rest afterwards |
+| Only the mail server, 3 seconds after the last message | 24 |
+| Only the mail server, at once after the last message | 23 |
+| The mail server while `monitoring-worker` is away | **0** |
 
 So **never stop both at once**: first bring `monitoring-worker` up, wait ten seconds, then restart the mail server. `deploy.sh` keeps to this.
 
