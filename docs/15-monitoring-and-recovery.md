@@ -96,6 +96,7 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 With a clock that is a month ahead, everything looks old and every bill due. So when it jumps by more than a day, `ClockJumped` comes, and **for three days nothing happens only because time has passed:**
 
 - **Nothing is destroyed** because of its age: no deleted mailbox, no old copy after a move, no old record.
+- **No email is given up.** Those with a link that seems to have ended wait too.
 - **Nobody pays, and nobody is blocked:** no renewal, no monthly invoice, no reminder, no end of a cancelled subscription or an unpaid order.
 
 What a person does counts at once, as always: orders, payments, and destroying something for good. An unpaid subscription goes on as soon as the money is there. Afterwards everything is made up for once, and for the right days.
@@ -385,7 +386,7 @@ Write down what you did and when. If mail or personal data was lost, somebody ha
 
 `scripts/deploy.sh upgrade` never changes the main version of PostgreSQL (from 18 to 19). You do that by hand, one server at a time, and nobody can use it meanwhile.
 
-**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same.
+**Why it needs a word from you:** after such an upgrade, a database that was restored once begins a new history. That looks exactly as if somebody had put another database there, and the platform locks everything. So say it before. The script then counts every table before and after, and opens only if every row is there and the same. It also compares what protects them: rights, rules for rows, constraints and triggers.
 
 ```bash
 scripts/accept-database.sh before platform --reason "PostgreSQL 19"   # locks, counts, stops the database

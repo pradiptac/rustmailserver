@@ -262,8 +262,9 @@ clear_unfinished() {
 }
 up() { clear_unfinished; compose up -d --wait "$@" 2> >(without_progress >&2); }
 start_all() {
-  local all; mapfile -t all < <(all_services)
-  up --remove-orphans "${all[@]}" || return 1
+  local all restarted=''; mapfile -t all < <(all_services)
+  # A program with a wrong password is ill until it gets the file with the right one.
+  up --remove-orphans "${all[@]}" || { restart_outdated && [[ -n "$restarted" ]]; } || return 1
   restart_outdated
   up "${all[@]}"
 }

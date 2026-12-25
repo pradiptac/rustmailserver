@@ -117,7 +117,8 @@ pub async fn enqueue_valid(
 
 /// Takes the next due job and hides it for two minutes. If the worker dies,
 /// the job becomes due again. A job that is sealed with a key we do not have waits, until we
-/// get that key or [`reseal`] has replaced it. Drops those whose link no longer works.
+/// get that key or [`reseal`] has replaced it. Drops those whose link no longer works. While
+/// the clock may be wrong nobody knows that, and they wait.
 pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueError> {
     loop {
         let mut tx = db.begin_system().await?;
@@ -128,6 +129,8 @@ pub async fn claim(db: &Db, sealer: &Sealer) -> Result<Option<Claimed>, QueueErr
                 next_attempt_at = now() + interval '2 minutes'
             WHERE id = (SELECT id FROM identity.outgoing_emails
                         WHERE status = 'queued' AND next_attempt_at <= now()
+                          AND (valid_until IS NULL OR valid_until > now()
+                               OR (SELECT infrastructure.time_is_sure()))
                           AND EXISTS (SELECT 1 FROM unnest($1::bytea[]) mark
                                       WHERE substring(payload FROM 1 FOR length(mark)) = mark)
                         ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -273,7 +276,8 @@ pub async fn fail(db: &Db, claimed: &Claimed, unsent: &Unsent) -> Result<bool, s
         FROM accepted
         WHERE e.id = $1 AND e.status = 'queued'
         RETURNING
-            (attempts >= $5 AND created_at < now() - make_interval(hours => $6)) AS "old!",
+            (attempts >= $5 AND created_at < now() - make_interval(hours => $6)
+                AND (SELECT infrastructure.time_is_sure())) AS "old!",
             coalesce(accepted.last > refused_since, false) AS "others_accepted!",
             (refused_since <= now() - interval '1 minute') IS TRUE AS "long_refused!",
             EXISTS (SELECT 1 FROM identity.outgoing_emails o

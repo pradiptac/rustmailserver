@@ -62,6 +62,11 @@ test_restore() {
   local dir=/scratch/data socket=/scratch/socket name="test_$(date +%s)" before after size free
   copy() { psql -h "$socket" -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
   stop_copy() { pg_ctl -D "$dir" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir" "$socket"; }
+  # Without the storage there is no log to repeat, and then that is the reason.
+  not_repeated() {
+    tail -20 "$state/test-restore.log" >&2; stop_copy
+    ! quietly storage pgbackrest repo-ls >/dev/null || fail replay_failed
+  }
   stop_copy
   size="$(db -c 'SELECT (sum(pg_database_size(oid)) / 1024)::bigint FROM pg_database')" || { fail database; return 1; }
   free="$(df --output=avail /scratch | tail -1)"
@@ -73,11 +78,17 @@ test_restore() {
   quietly restore_failed nice -n 10 pgbackrest "--pg1-path=$dir" --archive-mode=off --type=name "--target=$name" \
     --target-action=promote --recovery-option=recovery_target_timeline=latest \
     --recovery-option="restore_command=$(restore_command "$dir")" restore || { stop_copy; return 1; }
+  # With hot_standby the copy would need every limit of the database, like max_connections.
+  # Without it, nobody can ask before the log is repeated.
   if ! nice -n 10 pg_ctl -D "$dir" -w -t 86400 -l "$state/test-restore.log" -o "-c listen_addresses='' \
-    -c unix_socket_directories=$socket -c shared_buffers=128MB -c autovacuum=off -c archive_mode=off" start >/dev/null; then
-    tail -20 "$state/test-restore.log" >&2; stop_copy; fail replay_failed; return 1
+    -c unix_socket_directories=$socket -c shared_buffers=128MB -c autovacuum=off -c archive_mode=off \
+    -c hot_standby=off" start >/dev/null; then
+    not_repeated; return 1
   fi
-  until [[ "$(copy -c 'SELECT pg_is_in_recovery()')" == f ]]; do sleep 1; done
+  until [[ "$(copy -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
+    pg_ctl -D "$dir" status >/dev/null || { not_repeated; return 1; }
+    sleep 1
+  done
   after="$(facts copy)" || { stop_copy; fail check_failed; return 1; }
   if ! perl -e '
     my @before = split /\n/, $ARGV[0]; my @after = split /\n/, $ARGV[1];

@@ -11,9 +11,11 @@ restore-database.sh restore "$(cat /proc/sys/kernel/random/uuid)" "$1" "$2" "${@
 copied="$(date +%s)"
 . storage.sh
 install -d -o postgres -m 0700 "$socket"
-# Nobody needs this copy after a power cut.
+# Nobody needs this copy after a power cut. With hot_standby it would need every limit of the
+# database, like max_connections.
 options=(-c listen_addresses= -c "unix_socket_directories=$socket" -c archive_mode=off -c fsync=off
-  -c full_page_writes=off -c autovacuum=off -c max_wal_size=512MB -c shared_buffers=256MB)
+  -c full_page_writes=off -c autovacuum=off -c max_wal_size=512MB -c shared_buffers=256MB
+  -c hot_standby=off)
 # The database that people use is on the same disk, and would stop if it were full.
 (while sleep 5; do
   (($(df --output=avail -B1 "$data" | tail -1) > 1000000000)) || {
@@ -28,7 +30,10 @@ gosu postgres pg_ctl -D "$data" -w -t 86400 -l "$log" -o "${options[*]@Q}" start
   exit 1
 }
 sql() { gosu postgres psql -h "$socket" -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
-until [[ "$(sql -c 'SELECT pg_is_in_recovery()')" == f ]]; do sleep 0.5; done
+until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
+  gosu postgres pg_ctl -D "$data" status >/dev/null || { tail -5 "$log" | cut -c1-300 >&2; exit 1; }
+  sleep 0.5
+done
 sql <<'SQL'
 \getenv node PGBACKREST_STANZA
 \getenv password COPY_DB_PASSWORD

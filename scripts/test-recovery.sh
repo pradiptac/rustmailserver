@@ -83,7 +83,13 @@ one() { # part number
     # From here the copy decides, not what this shell was given.
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
     cd "$folder"
-    scripts/dev-up.sh --backup --nodes 2 >dev-up.log 2>&1 || { tail -30 dev-up.log; exit 1; }
+    scripts/dev-up.sh --backup --nodes 2 >dev-up.log 2>&1 || {
+      tail -30 dev-up.log
+      # What ended with an error says why only in its own log.
+      docker compose ps -a --status exited --format '{{.Service}} {{.ExitCode}}' | awk '$2 != 0 { print $1 }' |
+        xargs -r docker compose logs --tail 20
+      exit 1
+    }
     docker run -d --name "$project-razorpay" --network "${project}_data" --network-alias razorpay --user 0 \
       -v "$PWD:/test:ro" --entrypoint node "resellermail/customer-portal:$TAG" \
       /test/scripts/portal-tests/billing/razorpay.mjs 0.0.0.0 3103 http://api:8000 /test/razorpay >/dev/null

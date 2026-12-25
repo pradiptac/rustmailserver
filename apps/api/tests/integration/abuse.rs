@@ -316,6 +316,42 @@ async fn the_same_code_twice_at_the_same_moment() {
     assert_eq!(results, [200, 422]);
 }
 
+/// Somebody signed in, and mistyped a password, while the clock was far ahead. Now it is right.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_clock_that_was_ahead_locks_nobody_out() {
+    let w = World::new().await;
+    let tree = w.tree().await;
+    let user = &tree.customer_admin;
+    let token = w.sign_in(user).await;
+    let secret = w.begin_mfa(&token, json!({"password": PASSWORD})).await;
+    w.post("/api/v1/me/mfa/confirm", json!({"code": code(&secret, -1)}))
+        .token(&token)
+        .send()
+        .await
+        .expect(200);
+    w.login(&user.email, WRONG).await;
+    w.sql("UPDATE identity.mfa_settings SET last_used_step = last_used_step + 100000")
+        .await;
+    w.sql("UPDATE identity.attempt_delays SET blocked_until = blocked_until + interval '34 days'")
+        .await;
+    let challenge = w.login(&user.email, PASSWORD).await.token();
+    let verify = async |code: String| {
+        w.post("/api/v1/auth/mfa/verify", json!({"code": code}))
+            .token(&challenge)
+            .send()
+            .await
+    };
+    verify(code(&secret, 0)).await.expect(200);
+    // And it is used up, like every other.
+    let again = w.login(&user.email, PASSWORD).await.token();
+    w.post("/api/v1/auth/mfa/verify", json!({"code": code(&secret, 0)}))
+        .token(&again)
+        .send()
+        .await
+        .expect(422);
+}
+
 /// The delay starts with the fifth attempt, whichever of them began first.
 #[tokio::test]
 #[ignore = "needs services"]

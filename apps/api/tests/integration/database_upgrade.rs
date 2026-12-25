@@ -249,3 +249,69 @@ async fn an_upgrade_can_be_cancelled_and_the_platform_can_be_upgraded_too() {
         .unwrap();
     assert!(u.needed().await.is_empty());
 }
+
+type Protection = BTreeMap<String, (i64, String)>;
+
+/// Rows alone are not enough: without a policy, one customer could see another.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_protection_that_is_gone_is_noticed() {
+    let w = World::new().await;
+    let look = async || -> Protection {
+        let sql = include_str!("../../../../scripts/database-protection.sql");
+        let sql = format!(
+            "SELECT * FROM ({}) p (count, sum, what)",
+            sql.trim_end().trim_end_matches(';')
+        );
+        let rows: Vec<(i64, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(
+            sql.replace("SELECT *", "SELECT count, sum::text, what"),
+        ))
+        .fetch_all(&w.root)
+        .await
+        .unwrap();
+        let name = |what: String| what.split_once(": ").unwrap().1.to_owned();
+        rows.into_iter()
+            .map(|(count, sum, what)| (name(what), (count, sum)))
+            .collect()
+    };
+    let mut before = look().await;
+    assert_eq!(before, look().await);
+    assert_eq!(before.len(), 10, "{before:?}");
+    for (sql, what) in [
+        (
+            "ALTER TABLE customer.customers DISABLE ROW LEVEL SECURITY",
+            "tables, views and indexes",
+        ),
+        (
+            "DROP POLICY scope ON identity.attempt_delays",
+            "policies of rows",
+        ),
+        (
+            "ALTER TABLE reseller.resellers DISABLE TRIGGER USER",
+            "triggers",
+        ),
+        (
+            "ALTER TABLE billing.plans DROP CONSTRAINT plans_name_check",
+            "constraints",
+        ),
+        ("GRANT DELETE ON audit.audit_logs TO platform_app", "rights"),
+        (
+            "GRANT EXECUTE ON FUNCTION infrastructure.time_is_sure() TO public",
+            "rights",
+        ),
+        ("GRANT UPDATE (name) ON billing.plans TO public", "rights"),
+        (
+            "ALTER FUNCTION infrastructure.time_is_sure() SECURITY INVOKER",
+            "functions",
+        ),
+        (
+            "ALTER TABLE identity.outgoing_emails ALTER COLUMN created_at DROP NOT NULL",
+            "columns",
+        ),
+    ] {
+        w.sql(sql).await;
+        let now = look().await;
+        assert_ne!(before.get(what), now.get(what), "{sql}");
+        before = now;
+    }
+}

@@ -124,10 +124,12 @@ impl Auth {
         let Some(step) = totp(&secret, &user.email, PRODUCT)?.check(code, now()?) else {
             return Ok(false);
         };
-        // Atomic: of two requests with the same code only one gets a row.
+        // Atomic: of two requests with the same code only one gets a row. A code can be one
+        // step early or late. So a last one further ahead was used with a wrong clock, and
+        // must not lock its owner out until then.
         let updated = sqlx::query!(
             "UPDATE identity.mfa_settings SET last_used_step = $2
-             WHERE user_id = $1 AND last_used_step < $2",
+             WHERE user_id = $1 AND (last_used_step < $2 OR last_used_step > $2 + 2)",
             user.id.as_uuid(),
             i64::try_from(step).map_err(|_| AuthError::Internal("TOTP step"))?
         )
