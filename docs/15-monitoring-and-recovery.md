@@ -52,7 +52,23 @@ Grafana has dashboards for servers, databases, queues, delivery, sign-ins and jo
 
 ## What users notice when a single part fails
 
-RESULTS
+Measured with `scripts/test-failover.sh`. All the time people send and read mail, order mailboxes, sign in and invite others, while one part after the other is killed, stopped or hangs. Afterwards every message, mailbox and invitation is counted: **each was there, and once,** unless the table says otherwise. The times are those of a small machine with little mail.
+
+| What fails | What users notice | Alarm after | When it is back |
+|---|---|---|---|
+| PostgreSQL of the platform, killed | Portals: 1 second | none | By itself |
+| the same, stopped or hangs | No portal, no sign-in, no order. **Mail works** | `DatabaseDown`, 1.5 min | Everything within 30 s |
+| Redis, killed, stopped or hangs | Nothing. Limits are half as high | `RedisDown`, 1.5 min | By itself |
+| Mail server, killed | Mail programs: 2 seconds | none | By itself |
+| the same, stopped or hangs | No mail program works. **Portals work;** orders wait | `MailServerDown`, 3 min | Waiting orders within 2 min |
+| PostgreSQL of a mail server, killed | Mail programs: 2 to 4 seconds | none | By itself |
+| the same, stopped or hangs | No mail program works. Portals work, orders wait. Mail programs show "temporary failure", not a wrong password | `MailDatabaseDown`: stopped 1.5 min, hangs 3.5 min | Within 1.5 min |
+| A worker, killed 6 times | Nothing | none | By itself. Its work goes on within 2 min |
+| A worker, stopped or hangs | Orders, emails or figures wait | `ProcessDown` or `MonitoringWorkerDown`, 2.5 min | Within 1 min |
+| API, killed 6 times in 26 s | Portals: errors while it starts, a few seconds each time | none | By itself |
+| the same, stopped or hangs | No portal works, no sign-in. **Mail works** | `ApiDown`, 1.5 min | At once |
+| A portal, Traefik, HAProxy or the webmail | FRONT | **none,** see below | By itself, or after `docker compose up -d` |
+MORE
 
 ### What to do
 

@@ -5,7 +5,7 @@ thing, waits for the alarm, repairs it, and then every message, mailbox and invi
 counted. What the mail server, the API or the platform once said yes to must be there, and
 only once. The lines that begin with `|` are the table in docs/15."""
 
-import collections, contextlib, math, signal, socket, threading
+import base64, collections, contextlib, math, signal, socket, threading
 import live_tests as live
 from live_tests import *
 
@@ -111,13 +111,13 @@ class Life:
 
     def begin(self):
         for name, pause in (("mail programs send", 4), ("mail programs read", 2), ("portals", 1),
-                            ("the API", 0.5), ("people sign in", 21), ("webmail", 1.5), ("orders of mailboxes", 7),
+                            ("the API", 0.5), ("people sign in", 21), ("webmail", 1.5), ("mail in the webmail", 3), ("orders of mailboxes", 7),
                             ("invitations", 20), ("alarms", 1)):
             threading.Thread(target=self.repeat, args=(name, pause), daemon=True).start()
 
     def repeat(self, name, pause):
         step = {"mail programs send": self.send, "mail programs read": self.read, "portals": self.portal,
-                "the API": self.api, "people sign in": self.sign_in, "webmail": self.webmail,
+                "the API": self.api, "people sign in": self.sign_in, "webmail": self.webmail, "mail in the webmail": self.webmail_mail,
                 "orders of mailboxes": self.order, "invitations": self.invite, "alarms": self.look}[name]
         number = 0
         while self.on:
@@ -167,6 +167,11 @@ class Life:
 
     def webmail(self, number):
         return self.page("proxy", 8080, "/", host="webmail.localhost")
+
+    def webmail_mail(self, number):
+        """As the browser asks for it: Traefik, HAProxy, mail server."""
+        who = base64.b64encode(f"{READERS[number % 2]}:{PASSWORD}".encode()).decode()
+        return self.page("proxy", 8080, "/jmap/session", host="webmail.localhost", authorization=f"Basic {who}")
 
     def request(self, method, path, body=None, who=0):
         """Status and data, as one of the people of the customer."""
