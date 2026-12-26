@@ -14,6 +14,7 @@ import { date } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 import { PartyFields, PartyLines, partyOf } from "./billing-profile";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -54,10 +55,10 @@ export function TaxSettings() {
     <>
       <PageHeader title="Tax settings" hint="Your company as it stands on invoices. Settings are never changed: a correction is a new entry, and existing documents stay as they are.">
         {may(me, "plans:manage") && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(true)}>
-            <FilePlus className="size-4" aria-hidden />
+          <Button onClick={() => setOpen(true)}>
+            <FilePlus aria-hidden />
             New settings
-          </button>
+          </Button>
         )}
       </PageHeader>
       <DataTable list={list} label="Tax settings" columns={columns} empty="Nothing can be sold before these settings exist. Enter your company, its state and the tax." />

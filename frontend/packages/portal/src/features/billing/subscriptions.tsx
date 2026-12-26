@@ -16,6 +16,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button, buttonLook } from "../../ui/button";
 import { OrderForm } from "./order";
 import { useArrival, useFocusHeading } from "./focus";
 import { PaidFrom, usePayer, type Payer } from "./payer";
@@ -82,8 +83,8 @@ export function Subscriptions({ customer, reseller, section, closed }: {
       hint={`What ${me.opened ? "the customer has" : "your customers have"}, and when it is renewed. Prices are without tax.`}
       actions={
         links.order && !closed && may(me, "billing:manage") && !running && !list.loading && (
-          <Link href={links.order(customer)} className={`btn btn-sm ${section ? "" : "btn-primary"}`}>
-            <Plus className="size-4" aria-hidden />
+          <Link href={links.order(customer)} className={buttonLook({ variant: section ? "outline" : "default" })}>
+            <Plus aria-hidden />
             New subscription
           </Link>
         )
@@ -161,19 +162,19 @@ export function SubscriptionActions({ subscription, changed, change }: {
   return (
     <>
       {status === "active" && (
-        <button type="button" className="btn btn-primary btn-sm" onClick={change}>
-          <Repeat className="size-4" aria-hidden />
+        <Button onClick={change}>
+          <Repeat aria-hidden />
           Change
-        </button>
+        </Button>
       )}
       {ending ? (
-        <button type="button" className="btn btn-sm" onClick={() => setResume(true)}>
+        <Button variant="outline" onClick={() => setResume(true)}>
           Take the cancellation back
-        </button>
+        </Button>
       ) : (
-        <button type="button" className="btn btn-sm" onClick={() => setCancel(true)}>
+        <Button variant="outline" onClick={() => setCancel(true)}>
           {status === "pending" ? "Withdraw the order" : "Cancel subscription"}
-        </button>
+        </Button>
       )}
       {resume && (
         <FormDialog
@@ -276,7 +277,7 @@ export function SubscriptionDetails({ id }: { id: string }) {
           <SubscriptionActions subscription={row} changed={found.set} change={() => setChanging(true)} />
         )}
         {row && manage && links.order && (row.status === "blocked" || row.status === "ended") && (
-          <Link href={links.order(row.customer)} className="btn btn-primary btn-sm">Order again</Link>
+          <Link href={links.order(row.customer)} className={buttonLook()}>Order again</Link>
         )}
       </PageHeader>
       <Loaded from={found}>
@@ -284,20 +285,19 @@ export function SubscriptionDetails({ id }: { id: string }) {
           <>
             {!payer.loading && <Explanation subscription={subscription} payer={payer} />}
             {changing && (
-              <Card title="Change the subscription">
-                <OrderForm
-                  customer={{ id: subscription.customer, name: subscription.customer_name }}
-                  change={subscription}
-                  payer={payer}
-                  cancel={() => setChanging(false)}
-                  done={(next) => {
-                    found.set(next);
-                    setChanging(false);
-                    focusHeading();
-                    notify(next.payment ? "Ordered. The change begins once it is paid." : next.next ? "The change begins with the next period." : "The subscription was changed.");
-                  }}
-                />
-              </Card>
+              <OrderForm
+                title="Change the subscription"
+                customer={{ id: subscription.customer, name: subscription.customer_name }}
+                change={subscription}
+                payer={payer}
+                cancel={() => setChanging(false)}
+                done={(next) => {
+                  found.set(next);
+                  setChanging(false);
+                  focusHeading();
+                  notify(next.payment ? "Ordered. The change begins once it is paid." : next.next ? "The change begins with the next period." : "The subscription was changed.");
+                }}
+              />
             )}
             <Card title="Plan">
               <SubscriptionFacts

@@ -15,6 +15,9 @@ import { messagesIn, periodsIn, rangeOf, type By, type Range } from "../../lib/p
 import { download, errorText } from "../../lib/session";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
+import { Spinner } from "../../ui/spinner";
+import { NativeSelect } from "../../ui/input";
 
 type Filters = ReturnType<typeof useFilters>;
 const BY = ["day", "month"] as const;
@@ -31,9 +34,9 @@ function Choose({ label, value, options, choose }: {
   return (
     <div>
       <label htmlFor={id} className="sr-only">{label}</label>
-      <select id={id} className="select select-sm w-auto" value={value} onChange={(event) => choose(event.target.value)}>
+      <NativeSelect id={id} look="sm" className="w-auto max-w-full" value={value} onChange={(event) => choose(event.target.value)}>
         {options.map(([one, text]) => <option key={one} value={one}>{text}</option>)}
-      </select>
+      </NativeSelect>
     </div>
   );
 }
@@ -132,10 +135,10 @@ function ExportButton({ query }: { query: object }) {
   };
   return (
     <span className="inline-flex flex-col items-end gap-1">
-      <button type="button" className="btn btn-sm" aria-disabled={busy} onClick={() => void get()}>
-        {busy ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <Download className="size-4" aria-hidden />}
+      <Button variant="outline" aria-disabled={busy} onClick={() => void get()}>
+        {busy ? <Spinner /> : <Download aria-hidden />}
         Download as CSV
-      </button>
+      </Button>
       <span role="alert" className={error ? "max-w-64 text-right text-sm text-destructive" : "sr-only"}>{error}</span>
     </span>
   );
@@ -176,9 +179,9 @@ export function UsageReport() {
         )}
         <PeriodFilters filters={filters} by={by} />
         {reseller && (
-          <button type="button" className="btn btn-sm" onClick={() => filters.set("reseller", "")}>
+          <Button variant="outline" size="sm" onClick={() => filters.set("reseller", "")}>
             Only {list.rows[0]?.reseller_name ?? (of === "resellers" ? list.rows[0]?.name : null) ?? "one reseller"}: show all
-          </button>
+          </Button>
         )}
       </FilterBar>
       {shown && <Chosen key={keyOf(shown)} row={shown} by={by} range={range} close={() => setChosen(null)} />}
@@ -201,9 +204,9 @@ export function UsageReport() {
             header: "History",
             actions: true,
             cell: (row) => (
-              <button type="button" className="btn btn-sm whitespace-nowrap" onClick={() => setChosen(row.id)}>
+              <Button variant="outline" size="sm" onClick={() => setChosen(row.id)}>
                 Show history<span className="sr-only"> of {nameOf({ ...row, name: row.name ?? null })}</span>
-              </button>
+              </Button>
             ),
           },
         ]}
@@ -225,15 +228,15 @@ function Chosen({ row, by, range, close }: { row: TenantUsage; by: By; range: Ra
     title.current?.scrollIntoView({ block: "center" });
   }, []);
   return (
-    <section className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-6">
+    <section className="space-y-5 rounded-xl border bg-card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 ref={title} tabIndex={-1} className="text-lg font-semibold break-words">{nameOf(row)}</h2>
           <p className="text-sm text-muted-foreground">{shownRange(range)}</p>
         </div>
-        <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Close the history of ${nameOf(row)}`} onClick={close}>
-          <X className="size-4" aria-hidden />
-        </button>
+        <Button variant="ghost" size="icon" aria-label={`Close the history of ${nameOf(row)}`} onClick={close}>
+          <X aria-hidden />
+        </Button>
       </div>
       <History usage={row.usage} by={by} range={range} />
     </section>
@@ -257,7 +260,7 @@ export function UsageOf({ kind, id }: { kind: "customer" | "reseller"; id: strin
       <FilterBar><PeriodFilters filters={filters} by={by} /></FilterBar>
       <Loaded from={from}>
         {({ usage }) => (
-          <div className="rounded-xl border border-border bg-card p-5 sm:p-6"><History usage={usage} by={by} range={range} /></div>
+          <div className="rounded-xl border bg-card p-5 sm:p-6"><History usage={usage} by={by} range={range} /></div>
         )}
       </Loaded>
     </Screen>

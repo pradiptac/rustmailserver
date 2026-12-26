@@ -13,6 +13,8 @@ import type { Interval, Plan } from "../../lib/api-types";
 import { may } from "../../lib/roles";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/input";
 import { includes, includesMore, price, whole } from "./parts";
 import { PriceDialog } from "./prices";
 
@@ -54,10 +56,10 @@ function CreatePlan({ close, done }: { close: () => void; done: (plan: Plan) => 
               <div className="min-w-0 flex-1">
                 <Field label="Storage per mailbox" name="storage_bytes" type="number" min={1} error={fields.storage_bytes} required />
               </div>
-              <select name="unit" aria-label="Unit of the storage" className="select w-20">
+              <NativeSelect name="unit" aria-label="Unit of the storage" className="w-20 shrink-0">
                 <option>GB</option>
                 <option>MB</option>
-              </select>
+              </NativeSelect>
             </div>
             <Field label="Aliases per mailbox" name="aliases" type="number" min={0} max={100} defaultValue={5} error={fields.aliases} required />
             <Field label="Forwarding addresses per domain" name="forwarders" type="number" min={0} max={1000} defaultValue={5} error={fields.forwarders} required />
@@ -175,18 +177,18 @@ export function Plans() {
           cell: (plan: Plan) => (
             <span className="flex flex-wrap justify-end gap-1">
               {plan.status === "active" && (
-                <button type="button" className="btn btn-sm" aria-label={`Set price for ${plan.name}`} onClick={() => setOpen({ what: "price", plan })}>
+                <Button variant="outline" size="sm" aria-label={`Set price for ${plan.name}`} onClick={() => setOpen({ what: "price", plan })}>
                   Set price
-                </button>
+                </Button>
               )}
               {platform && (
                 <>
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`Edit ${plan.name}`} onClick={() => setOpen({ what: "edit", plan })}>
+                  <Button variant="ghost" size="sm" aria-label={`Edit ${plan.name}`} onClick={() => setOpen({ what: "edit", plan })}>
                     Edit
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm" aria-label={`${plan.status === "active" ? "Retire" : "Offer again:"} ${plan.name}`} onClick={() => setOpen({ what: "retire", plan })}>
+                  </Button>
+                  <Button variant="ghost" size="sm" aria-label={`${plan.status === "active" ? "Retire" : "Offer again:"} ${plan.name}`} onClick={() => setOpen({ what: "retire", plan })}>
                     {plan.status === "active" ? "Retire" : "Offer again"}
-                  </button>
+                  </Button>
                 </>
               )}
             </span>
@@ -201,10 +203,10 @@ export function Plans() {
         hint={platform ? "What can be ordered. A plan is for sale once it has a price." : "What you can buy, and what it costs you without tax. What your customers pay, you decide under “My prices”."}
       >
         {platform && manage && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen({ what: "create" })}>
-            <PackagePlus className="size-4" aria-hidden />
+          <Button onClick={() => setOpen({ what: "create" })}>
+            <PackagePlus aria-hidden />
             New plan
-          </button>
+          </Button>
         )}
       </PageHeader>
       <FilterBar>

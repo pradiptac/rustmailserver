@@ -7,6 +7,8 @@ import { useMe } from "../../components/shell";
 import type { OpenPayment, PaymentRequest } from "../../lib/api-types";
 import { dateTime, money } from "../../lib/format";
 import { useList } from "../../lib/use-api";
+import { Spinner } from "../../ui/spinner";
+import { buttonLook } from "../../ui/button";
 import { Hint } from "./parts";
 
 /** How often to look whether something was paid. Only the API's word counts, never the way back from the payment page. */
@@ -26,7 +28,7 @@ export function Preparing() {
         "The page to pay is taking longer than usual. You can leave and come back later: nothing is lost, and nothing was charged. If it is still missing tomorrow, please contact support."
       ) : (
         <span className="flex items-center gap-2">
-          <span className="loading loading-dots loading-sm" aria-hidden />
+          <Spinner />
           The page to pay is being prepared. This takes a few seconds.
         </span>
       )}
@@ -90,31 +92,30 @@ export function PayBox({ payment, what }: {
 }) {
   const [went, setWent] = useState(false);
   return (
-    <Hint>
-      <p className="font-medium">{money(payment.amount_minor)} to pay</p>
+    <Hint
+      action={
+        payment.url && (
+          <a href={payment.url} target="_blank" rel="noopener noreferrer" className={buttonLook({ variant: went ? "outline" : "default" })} onClick={() => setWent(true)}>
+            <ExternalLink aria-hidden />
+            {went ? "Open the page to pay again" : `Pay ${money(payment.amount_minor)}`}
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        )
+      }
+    >
+      <p className="text-base font-medium tabular-nums">{money(payment.amount_minor)} to pay</p>
       {payment.url ? (
         <>
           {went && (
             <p role="status" className="flex items-center gap-2">
-              <span className="loading loading-dots loading-sm shrink-0" aria-hidden />
+              <Spinner />
               Waiting for the confirmation. If you have paid, there is nothing more to do.
             </p>
           )}
-          <p>
+          <p className="max-w-prose">
             {what} once the payment has arrived. This page notices it by itself; it can take a minute. You can pay until{" "}
             {dateTime(payment.expires_at)}.
           </p>
-          <a
-            href={payment.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`btn btn-sm ${went ? "" : "btn-primary"}`}
-            onClick={() => setWent(true)}
-          >
-            <ExternalLink className="size-4" aria-hidden />
-            {went ? "Open the page to pay again" : `Pay ${money(payment.amount_minor)}`}
-            <span className="sr-only">(opens in a new tab)</span>
-          </a>
         </>
       ) : (
         <Preparing />

@@ -121,8 +121,8 @@ const block = async (customer) => {
 async function choose(page, name, { extra = 0 } = {}) {
   await page.getByRole("radio", { name: new RegExp(`^${name}`) }).check();
   await page.getByLabel("Extra mailboxes").fill(String(extra));
-  await button(page, "Show the exact amount").click();
-  const order = dialog(page).locator("button[type=submit]");
+  // It names an amount only while that belongs to exactly this choice.
+  const order = page.locator("#content button[type=submit]").filter({ hasText: "₹" });
   await order.waitFor();
   const amount = /₹([\d,]+)\.(\d\d)/.exec(await order.innerText());
   return { order, amount: amount && Number(amount[1].replaceAll(",", "") + amount[2]) };
@@ -207,7 +207,7 @@ journeys.order = async () => {
   await shoot(page, SHOTS, "02-choose-a-plan");
   const { order, amount } = await choose(page, "Starter Mail", { extra: 2 });
   assert.equal(amount, Math.round((299_00 + 2 * 49_00) * 1.18), "first period with two extra mailboxes and 18 % tax");
-  assert.match(plain(await dialog(page).innerText()), /₹397\.00 \+ ₹71\.46 GST \(IGST, 18 %\)/);
+  assert.match(await content(page), /₹397\.00 \+ ₹71\.46 GST \(IGST, 18 %\)/);
   await shoot(page, SHOTS, "03-exact-amount");
 
   let release;
@@ -372,7 +372,7 @@ journeys.order = async () => {
   await shoot(page, SHOTS, "19-blocked");
   await button(page, "Order again").click();
   const back = await choose(page, "Starter Mail");
-  await dialog(page).getByText("includes 7 days that were used").waitFor();
+  await sees(page, "includes 7 days that were used");
   await shoot(page, SHOTS, "20-order-after-the-block");
   await back.order.click();
   await payLink(page).waitFor();
@@ -397,13 +397,13 @@ journeys.trouble = async () => {
   const second = await context.newPage();
   await second.goto(`${PORTALS.customer}/subscription`);
   const first = await choose(page, "Starter Mail");
-  assert.match(plain(await dialog(page).innerText()), /CGST and SGST/);
+  assert.match(await content(page), /CGST and SGST/);
   const other = await choose(second, "Starter Mail");
   // The answer to the first attempt gets lost, after the API has carried it out.
   const orders = (url) => url.pathname === "/api/v1/subscriptions";
   await page.route(orders, async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
   await first.order.click();
-  await dialog(page).getByText("No connection to the server").waitFor();
+  await sees(page, "No connection to the server");
   await first.order.click();
   await payLink(page).waitFor();
   assert.equal(requestsOf(customer).length, 1, "the second attempt asked for money again");
@@ -498,9 +498,9 @@ journeys.wallet = async () => {
   await go(page, `/subscriptions/new?customer=${customer}`);
   await sees(page, "Your wallet has ₹0.00 to spend");
   const early = await choose(page, "Starter Mail");
-  await dialog(page).getByText("which is too little for ₹352.82").waitFor();
-  assert.equal(await early.order.innerText(), "Choose again", "an order that the wallet cannot pay is not offered");
-  assert.equal(await dialog(page).getByRole("link", { name: "Add money" }).getAttribute("href"), "/wallet");
+  await sees(page, "which is too little for ₹352.82");
+  assert.equal(await early.order.getAttribute("aria-disabled"), "true", "an order that the wallet cannot pay is not offered");
+  assert.equal(await page.locator("#content").getByRole("link", { name: "Add money" }).getAttribute("href"), "/wallet");
   await shoot(page, SHOTS, "40b-order-with-an-empty-wallet");
   step("order page: a missing address and an empty wallet are said before the order, with the way to repair them");
   await go(page, "/wallet");

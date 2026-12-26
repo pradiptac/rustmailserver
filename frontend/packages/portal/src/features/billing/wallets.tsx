@@ -1,14 +1,14 @@
 "use client";
 
-import { Landmark, PlusCircle } from "lucide-react";
+import { HandCoins, Landmark, PlusCircle, WalletCards, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
 import { Field, optional, Select, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { DataTable, FilterBar, SearchFilter, SelectFilter, type Column } from "../../components/table";
-import { Card, Facts, Loaded, PageHeader } from "../../components/ui";
+import { Badge, Loaded, PageHeader } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Wallet, WalletEntry } from "../../lib/api-types";
 import { dateTime, money, words } from "../../lib/format";
@@ -18,6 +18,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { useFocusHeading } from "./focus";
 import { amount, Hint, MoneyField, rupees, wrong } from "./parts";
 import { missedText, PayBox, useOwnRequests } from "./pay";
@@ -46,15 +47,31 @@ function Balance({ value }: { value: number }) {
   return <span className={value < 0 ? "text-destructive" : ""}>{money(value)}</span>;
 }
 
+function Figure({ name, icon: Icon, children }: { name: string; icon: LucideIcon; children: ReactNode }) {
+  return (
+    <div className="bg-card p-4 sm:p-5">
+      <dt className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        {name}
+        <Icon className="size-4 shrink-0" aria-hidden />
+      </dt>
+      <dd className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
 function WalletFacts({ wallet }: { wallet: Wallet }) {
   return (
-    <Facts
-      items={[
-        ["Balance", <strong key="balance" className="text-2xl tabular-nums"><Balance value={wallet.balance_minor} /></strong>],
-        ["Can be spent", <span key="spend" className="text-2xl tabular-nums">{money(Math.max(available(wallet), 0))}</span>],
-        ["Credit limit", wallet.credit_limit_minor > 0 ? `The balance may fall to ${money(-wallet.credit_limit_minor)}` : "None"],
-      ]}
-    />
+    <dl className="grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-3">
+      <Figure name="Balance" icon={WalletCards}><Balance value={wallet.balance_minor} /></Figure>
+      <Figure name="Can be spent" icon={HandCoins}>{money(Math.max(available(wallet), 0))}</Figure>
+      <Figure name="Credit limit" icon={Landmark}>
+        {wallet.credit_limit_minor > 0 ? (
+          <span className="block text-base font-medium tracking-normal">The balance may fall to {money(-wallet.credit_limit_minor)}</span>
+        ) : (
+          "None"
+        )}
+      </Figure>
+    </dl>
   );
 }
 
@@ -95,9 +112,9 @@ function EntryTable({ list, takeBack }: { list: Entries; takeBack?: (entry: Wall
           actions: true,
           cell: (row: WalletEntry) =>
             row.kind === "manual_payment" && !row.reversed_by ? (
-              <button type="button" className="btn btn-ghost btn-sm" aria-label={`Take back the payment ${row.reference}`} onClick={() => takeBack(row)}>
+              <Button variant="ghost" size="sm" aria-label={`Take back the payment ${row.reference}`} onClick={() => takeBack(row)}>
                 Take back
-              </button>
+              </Button>
             ) : (
               ""
             ),
@@ -121,7 +138,7 @@ export function Wallets() {
       cell: (row) => (
         <>
           <LinkTo to="wallet" id={row.reseller}>{row.reseller_name}</LinkTo>
-          {row.reseller === me.tenant.id && <span className="badge badge-soft ml-2">Yours</span>}
+          {row.reseller === me.tenant.id && <Badge dot={false} className="ml-2">Yours</Badge>}
         </>
       ),
     },
@@ -239,12 +256,12 @@ export function WalletDetails({ reseller }: { reseller: string }) {
       <PageHeader title={title} back={links.wallets ? { href: links.wallets, label: "Wallets" } : undefined}>
         {keeper && found.data && (
           <>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen("payment")}>
-              <Landmark className="size-4" aria-hidden />
+            <Button onClick={() => setOpen("payment")}>
+              <Landmark aria-hidden />
               Enter a payment
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("correction")}>Correction</button>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("limit")}>Credit limit</button>
+            </Button>
+            <Button variant="outline" onClick={() => setOpen("correction")}>Correction</Button>
+            <Button variant="outline" onClick={() => setOpen("limit")}>Credit limit</Button>
           </>
         )}
       </PageHeader>
@@ -258,10 +275,8 @@ export function WalletDetails({ reseller }: { reseller: string }) {
                 </p>
               </Hint>
             )}
-            <Card>
-              <WalletFacts wallet={wallet} />
-            </Card>
-            <h2 className="text-lg font-semibold">Entries</h2>
+            <WalletFacts wallet={wallet} />
+            <h2 className="text-lg font-semibold tracking-tight">Entries</h2>
             <EntryTable list={list} takeBack={keeper ? setOpen : undefined} />
             {(open === "payment" || open === "correction") && (
               <AdjustDialog wallet={wallet} what={open} close={close} done={() => changed(open === "payment" ? "The payment was entered." : "The correction was entered.")} />
@@ -356,7 +371,7 @@ function TopUpDialog({ id, close, done }: { id: string; close: () => void; done:
         ) : (
           <>
             <p>You get a page to pay {money(value)} online, with a card, UPI or net banking. The money is in your wallet once the payment has arrived.</p>
-            <button type="button" className="btn btn-sm" onClick={() => setValue(null)}>Change the amount</button>
+            <Button variant="outline" size="sm" onClick={() => setValue(null)}>Change the amount</Button>
           </>
         )
       }
@@ -384,10 +399,10 @@ export function MyWallet({ company }: {
     <>
       <PageHeader title="Wallet" hint="Your prepaid money. Subscriptions of your customers are paid from it.">
         {pays && !noAddress && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAsking(true)}>
-            <PlusCircle className="size-4" aria-hidden />
+          <Button variant={open.length > 0 ? "outline" : "default"} onClick={() => setAsking(true)}>
+            <PlusCircle aria-hidden />
             Top up
-          </button>
+          </Button>
         )}
       </PageHeader>
       {me.direct === false && <PayTheSeller />}
@@ -432,10 +447,8 @@ function WalletNow({ id }: { id: string }) {
   const list = useList("/api/v1/wallets/{id}/entries", {}, { path });
   return (
     <>
-      <Card>
-        <Loaded from={found}>{(wallet) => <WalletFacts wallet={wallet} />}</Loaded>
-      </Card>
-      <h2 className="text-lg font-semibold">Entries</h2>
+      <Loaded from={found}>{(wallet) => <WalletFacts wallet={wallet} />}</Loaded>
+      <h2 className="text-lg font-semibold tracking-tight">Entries</h2>
       <EntryTable list={list} />
     </>
   );

@@ -15,6 +15,7 @@ import { money, paise } from "../../lib/format";
 import { LinkTo } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 import { amount, IntervalSelect, MoneyField, optionalAmount, PAID, price, rupees } from "./parts";
 
 type Buyer = { reseller?: string; customer?: string };
@@ -24,6 +25,18 @@ function margin(sale: number, cost: number) {
   const left = sale - cost;
   if (left < 0) return `${money(-left)} loss`;
   return sale > 0 ? `${money(left)} (${Math.floor((left * 100) / sale)} %)` : money(0);
+}
+
+/** The margin of `margin` as a picture: what is left of the price, or a loss. The words stand above it. */
+function Share({ sale, cost }: { sale: number; cost: number }) {
+  const loss = sale < cost;
+  const paid = sale > 0 ? (Math.min(sale, cost) / Math.max(sale, cost)) * 100 : 0;
+  return (
+    <svg className="h-2 w-full overflow-hidden rounded-full" aria-hidden>
+      <rect width={`${paid}%`} height="100%" className="fill-muted-foreground/40" />
+      <rect x={`${paid}%`} width={`${100 - paid}%`} height="100%" className={loss ? "fill-destructive" : "fill-chart-1"} />
+    </svg>
+  );
 }
 
 /** `plan` or `current` decide what the price is for; without them, people choose. */
@@ -39,6 +52,7 @@ export function PriceDialog({ plan, current, buyer = {}, close, done }: {
   const [chosen, setChosen] = useState(plan?.id ?? current?.plan ?? "");
   const [interval, setInterval] = useState<Interval>(current?.interval ?? "month");
   const [base, setBase] = useState(current ? rupees(current.base_minor) : "");
+  const [extra, setExtra] = useState(current?.extra_mailbox_minor != null ? rupees(current.extra_mailbox_minor) : "");
   const fixed: Buyer = current ? { reseller: current.reseller ?? undefined, customer: current.customer ?? undefined } : buyer;
   const everybody = !fixed.customer && !fixed.reseller;
   const [who, setWho] = useState<"all" | "customer" | "reseller">("all");
@@ -46,6 +60,7 @@ export function PriceDialog({ plan, current, buyer = {}, close, done }: {
 
   const cost = (plans.data?.find((one) => one.id === chosen) ?? plan)?.offers.find((offer) => offer.interval === interval);
   const typed = paise(base);
+  const typedExtra = paise(extra);
   return (
     <FormDialog
       title={current ? `Replace the price of ${current.plan_display_name}` : plan ? `Price for ${plan.name}` : "Set a price"}
@@ -119,14 +134,16 @@ export function PriceDialog({ plan, current, buyer = {}, close, done }: {
             }
             required
           />
+          {cost && typed !== null && <Share sale={typed} cost={cost.base_minor} />}
           <MoneyField
             label="Each extra mailbox (optional)"
             name="extra_mailbox_minor"
-            defaultValue={current?.extra_mailbox_minor != null ? rupees(current.extra_mailbox_minor) : ""}
+            value={extra}
+            onChange={(event) => setExtra(event.target.value)}
             error={fields.extra_mailbox_minor}
             hint={
               cost?.extra_mailbox_minor != null
-                ? `You pay ${money(cost.extra_mailbox_minor)} for each. Leave it empty if there are none for sale.`
+                ? `You pay ${money(cost.extra_mailbox_minor)} for each.${typedExtra === null ? "" : ` Your margin: ${margin(typedExtra, cost.extra_mailbox_minor)}.`} Leave it empty if there are none for sale.`
                 : "Beyond the ones that the plan includes. Leave it empty if there are none for sale."
             }
           />
@@ -203,12 +220,12 @@ export function Prices({ plan, reseller, customer, section }: {
           actions: true,
           cell: (row: PlanPrice) => (
             <span className="flex flex-wrap justify-end gap-1">
-              <button type="button" className="btn btn-sm" aria-label={`Replace the price of ${row.plan_display_name} for ${row.buyer_name ?? "everybody"}`} onClick={() => setOpen({ what: "replace", price: row })}>
+              <Button variant="outline" size="sm" aria-label={`Replace the price of ${row.plan_display_name} for ${row.buyer_name ?? "everybody"}`} onClick={() => setOpen({ what: "replace", price: row })}>
                 Replace
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" aria-label={`End the price of ${row.plan_display_name} for ${row.buyer_name ?? "everybody"}`} onClick={() => setOpen({ what: "end", price: row })}>
+              </Button>
+              <Button variant="ghost" size="sm" aria-label={`End the price of ${row.plan_display_name} for ${row.buyer_name ?? "everybody"}`} onClick={() => setOpen({ what: "end", price: row })}>
                 End
-              </button>
+              </Button>
             </span>
           ),
         }]
@@ -225,10 +242,10 @@ export function Prices({ plan, reseller, customer, section }: {
       }
       actions={
         manage && (
-          <button type="button" className={`btn btn-sm ${section ? "" : "btn-primary"}`} onClick={() => setOpen("new")}>
-            <Tag className="size-4" aria-hidden />
+          <Button variant={section ? "outline" : "default"} onClick={() => setOpen("new")}>
+            <Tag aria-hidden />
             Set a price
-          </button>
+          </Button>
         )
       }
     >
