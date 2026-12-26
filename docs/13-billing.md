@@ -100,10 +100,10 @@ sequenceDiagram
 
 ### Setting it up
 
-1. In the Razorpay dashboard, in test mode, create an API key. Use an account for this platform only, and switch automatic capture of payments on.
+1. In the Razorpay dashboard, create an API key. **In live mode for production:** it refuses test keys (`rzp_test_...`). In test mode for development. Use an account for this platform only, and switch automatic capture of payments on.
 2. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` into `.env`.
-3. Create a webhook to `https://<your host>/api/v1/webhooks/razorpay` for the events `payment_link.paid`, `payment_link.cancelled`, `payment_link.expired`, `payment.captured`, `refund.*` and `payment.dispute.*`. Put its secret into `RAZORPAY_WEBHOOK_SECRET`. When you change it, keep the old one in `RAZORPAY_PREVIOUS_WEBHOOK_SECRET` for a day.
-4. Run `scripts/dev-up.sh` again.
+3. Create a webhook in the same mode to `https://<your host>/api/v1/webhooks/razorpay`, in production with the name of the admin portal, for the events `payment_link.paid`, `payment_link.cancelled`, `payment_link.expired`, `payment.captured`, `refund.*` and `payment.dispute.*`. Put its secret into `RAZORPAY_WEBHOOK_SECRET`. When you change it, keep the old one in `RAZORPAY_PREVIOUS_WEBHOOK_SECRET` for a day.
+4. `scripts/deploy.sh apply`, in development `scripts/dev-up.sh`. The first payment is described in [16](16-production-runbook.md#3-before-the-first-customer).
 
 ## Tax documents
 

@@ -8,6 +8,7 @@ For whoever runs the platform. It says **what to do and when**. How each step wo
 | Know what to do today | [Regular work](#regular-work) |
 | Repair something now | [Emergency](#emergency) |
 | Know whether you may take money | [Launch checklist](#launch-checklist) |
+| Stop for good | [Closing the platform](#closing-the-platform) |
 
 ## Going live
 
@@ -17,31 +18,69 @@ Take the steps in this order. Some need days, because others have to answer.
 
 - [ ] **Lawyer:** open-source licences (AGPL), privacy law, terms of use, how long [records are kept](11-security-assessment.md#how-long-records-are-kept).
 - [ ] **Accountant:** vouchers, service code, gaps in invoice numbers, whether you need e-invoicing.
-- [ ] **Razorpay account** with test keys first.
+- [ ] **Razorpay account,** approved for live payments. A production server refuses test keys; those are for a development system.
 - [ ] **Server** as in [10](10-docker-deployment.md#the-server). Ask in writing: "Is port 25 open in both directions, and can I set the reverse DNS name?" Look its address up on blocklists before you keep it.
 - [ ] **Domains:** one for the portals and brands. Another one, neutral, for the permanent mail names, so that no customer sees the name of a competitor.
 - [ ] **Cloudflare tokens,** one for each use, each for its own domain only.
 - [ ] **Backup storage** at another company, [with versions switched on](15-monitoring-and-recovery.md#settings).
-- [ ] **Alarms:** an email account that is not ours, a Telegram bot and group, and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** inside, only a fault of the proxy or its certificate is noticed, not a portal that is down.
+- [ ] **Alarms:** an email address that is not ours, a Telegram bot and group (their token and number go into `.env` [after the installation](10-docker-deployment.md#install)), and an outside service that calls when the server is silent. **It must also watch the addresses of the admin, reseller and customer portal and of the webmail:** inside, only a fault of the proxy or its certificate is noticed, not a portal that is down.
 - [ ] **Two people** who keep the [offline key](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) at different places.
 
 ### 2. The day of the installation
 
-1. [Install](10-docker-deployment.md#install), and set the DNS records that it shows, also the reverse DNS name at the provider of the server.
-2. `scripts/doctor.sh` on the server, `./doctor.sh --outside` on another machine, until nothing is red. Yellow means that a person has to look.
-3. Both [test restores](10-docker-deployment.md#install) by hand. Without a good one there is no backup, only hope.
-4. Everything under [What only the real server can show](10-docker-deployment.md#what-only-the-real-server-can-show).
-5. Sign in, set up two-step sign-in, and invite a second administrator. One alone can lock everybody out.
+1. [Install](10-docker-deployment.md#install). The questions are listed there, so prepare the answers. Set the DNS records that it shows, also the reverse DNS name at the provider of the server.
+2. Put what the installer does not ask for into `.env`: Telegram and the size of the backup storage, see [there](10-docker-deployment.md#install). Then `scripts/deploy.sh apply`.
+3. Wait until both [test restores](10-docker-deployment.md#install) have succeeded. They run by themselves after the first backups.
+4. Look from both sides until nothing is red. Yellow means that a person has to look:
 
-### 3. The first week, only with your own mailboxes
+   ```bash
+   scripts/doctor.sh                                         # on the server
+   ./doctor.sh --outside mail1.example.com post.example.com  # on another machine: mail server, own mail domain
+   ```
+5. [Cause one alarm](15-monitoring-and-recovery.md#checking), and see that it arrives everywhere.
+6. Everything under [What only the real server can show](10-docker-deployment.md#what-only-the-real-server-can-show).
+7. Sign in to the admin portal, set up two-step sign-in, and invite a second administrator at Tenants → Staff. One alone can lock everybody out.
+
+### 3. Before the first customer
+
+Set up what is sold, and buy it yourself once. The names are those of the menu and the buttons. Why it works like this: [13](13-billing.md).
+
+In the admin portal:
+
+1. **Capacity.** Infrastructure → Mail servers → your server → "Edit": the storage capacity in GB. Without it no alarm says that it is full.
+2. **Tax settings.** Billing → Tax settings → "New settings": your company with address, state and GSTIN, the tax rate and the service code, as your accountant says. Nothing can be sold before. An entry is never changed, only followed by a new one. Numbers of invoices begin by themselves, there is nothing to set up.
+3. **Plan.** Billing → Plans → "New plan". Its contents cannot be changed later. Then "Set price" there, without tax.
+4. **Razorpay.** [Set it up](13-billing.md#setting-it-up) with live keys.
+5. **Reseller.** Tenants → Resellers → "New reseller": one of your own. On its page: Billing → "Billing address", then Staff → "Invite someone" with a second email address of yours.
+
+In the reseller portal, signed in as this person:
+
+6. **A real payment.** Finance → Wallet → "Top up" with a small amount, a little more than a month of your cheapest plan with tax. After you have paid at Razorpay, it is in the wallet within minutes.
+7. **Give a part back.** In the admin portal: Billing → Payments → "Pay back". It gives back only what is still in the wallet. Leave enough for the next step. Then look into the dashboard of Razorpay, and at the documents in Billing → Invoices.
+8. **Customer.** In the reseller portal again: Customers → "New customer", then on its page "New subscription" → "Show the exact amount" → "Order". The wallet pays.
+9. **Domain.** On the page of the customer: Domains → "Add domain". First one record proves that the domain is yours, then come those for mail. The page shows both and checks them.
+10. **Mailbox.** Mailboxes → "Create mailbox". Sign in to it in the webmail.
+
+**How others pay:**
+
+| Who | Pays |
+|---|---|
+| Reseller | From the wallet: "Top up" online, or a bank transfer. Enter that in Billing → Wallets → the reseller → "Enter a payment", and only when the money is there: it makes a tax document |
+| Customer of a reseller | The reseller, outside of the platform |
+| Direct customer: "Belongs to this reseller" stays empty | Online only, for each period. It has no wallet, so a bank transfer cannot be entered. Without Razorpay, the order is refused |
+
+A direct customer who cannot pay online has to become the customer of a reseller, perhaps one of your own. Then the platform writes its invoices to that reseller, and you write those to the customer yourself.
+
+**A direct customer's payment** cannot be paid back in the portal: "Pay back" is only for money in a wallet. Talk to your accountant before you give it back in the dashboard of Razorpay.
+
+### 4. The first week, only with your own mailboxes
 
 - [ ] Write to Gmail, Outlook, Yahoo and Zoho, and back. Look into the spam folder. In Gmail, "Show original" must say `PASS` for SPF, DKIM and DMARC.
 - [ ] Register at Google Postmaster Tools and at Microsoft SNDS. They tell how your address is seen.
-- [ ] A real payment of a small amount, and give it back.
 - [ ] [Practise](15-monitoring-and-recovery.md#practise) one restore with real sizes, and write down how long it took. Our tests had only little mail, see [18](18-load.md#how-long-a-mail-server-takes-to-come-back). Promise customers no shorter time.
-- [ ] Look at the use of memory and disk in Grafana.
+- [ ] Look at the use of memory and disk in [Grafana](10-docker-deployment.md#ports-and-firewall). The user is `admin`, the password is `GRAFANA_PASSWORD` in `.env`.
 
-### 4. The first customers
+### 5. The first customers
 
 **Begin slowly.** A new address that suddenly sends much looks like a spammer. Take a few customers a week for the first month, and none who sends newsletters. If mail to one big provider is refused, stop taking new ones until it is solved.
 
@@ -51,19 +90,21 @@ Take the steps in this order. Some need days, because others have to answer.
 |---|---|---|
 | **Every day** | Is all well? | `scripts/deploy.sh status`. Ends with an error if not |
 | | Alarms and cases of abuse | Admin portal: Alarms, Abuse |
-| | Mail to `postmaster@` and `abuse@` of the platform | Answer complaints within a day, or the address lands on blocklists |
+| | Mail to `postmaster@` and `abuse@` of the platform. It arrives at `MAIL_POSTMASTER_TO` | [Answer complaints](#a-complaint-about-spam) within a day, or the address lands on blocklists |
 | **Every week** | Did the test restore succeed? | Admin portal, or no alarm `BackupTestRestoreMissing` |
 | | Mail queue, disk, memory | Grafana |
 | **Every month** | Updates of the operating system | `apt-get upgrade`, then a restart at a quiet hour, then `scripts/deploy.sh status` and `scripts/firewall.sh status` |
 | | A new version of the platform | [Upgrade](10-docker-deployment.md#upgrade) |
 | | Is the server still ready? | `scripts/doctor.sh`, also from outside |
-| | Who has access? | Admin portal: users and API keys. Remove what nobody needs |
+| | Who has access? | Admin portal: Tenants → Staff, Security → API keys. Remove what nobody needs |
 | **Twice a year** | Practise a restore on another machine | [15](15-monitoring-and-recovery.md#practise) |
 | | Both people try the offline key | [15](15-monitoring-and-recovery.md#the-key-that-must-not-be-on-the-machine) |
 | **Once a year** | [Replace the secrets](10-docker-deployment.md#replacing-secrets) | At once if somebody leaves who could read `.env` |
 | | Domains, storage and tokens: when do they end? | At their providers. A domain that expires takes everything with it |
 
-Tell customers before planned work, in the admin portal under maintenance.
+**Before planned work** write to your resellers and direct customers yourself. The platform sends nothing. Their addresses are on their pages, as "Contact email".
+
+Then, if the mail server will be away: Infrastructure → Mail servers → your server → "Start maintenance". This only stops the alarms about this server and gives it no new domains. Nobody else sees it. Afterwards "Put into use", or a real fault has no alarm.
 
 ## Emergency
 
@@ -84,10 +125,12 @@ Tell customers before planned work, in the admin portal under maintenance.
 | Portals do not open, mail works | Mail | Parts `proxy`, `api`, `postgres`. After an upgrade: `scripts/deploy.sh rollback` |
 | Nobody can read or send mail | Portals | Parts `stalwart`, `mail-postgres`. Other servers try again for days, so no mail is lost |
 | Nothing answers | Nothing | The console of the provider. If the machine is gone: [a new machine](15-monitoring-and-recovery.md#a-new-machine) |
+| `password authentication failed`, after a change in `.env` | Depends | [The way back](10-docker-deployment.md#if-it-says-password-authentication-failed) |
+| An upgrade went back by itself | All, with the version before | [Look into `failed.log`](10-docker-deployment.md#upgrade). No hurry |
 | Data is missing or wrong | Perhaps much | **Change nothing more.** [Recovery](15-monitoring-and-recovery.md#recovery): begin with "First" |
 | One mailbox lost mail | All others | [One mailbox](15-monitoring-and-recovery.md#one-mailbox) |
 | `ClockJumped`, or the time is wrong | Most. For three days nothing old is destroyed, and nobody pays or is blocked | `timedatectl`, then [A wrong clock](15-monitoring-and-recovery.md#a-wrong-clock) |
-| The disk is full | Little | Find what grows: `docker system df`. Delete old images, never volumes. Then enlarge the disk |
+| The disk is full | Little | [Make room](15-monitoring-and-recovery.md#a-full-disk), in the order given there. Never delete a volume |
 | Browsers warn about the certificate, or `PortalCertificate` | Mail or portals | [Certificates](10-docker-deployment.md#certificates) |
 
 What users notice when a single part fails, measured, and what to do: [15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails).
@@ -99,19 +142,29 @@ What users notice when a single part fails, measured, and what to do: [15](15-mo
 3. Alarm `AddressOnBlocklist`: first find and stop the sender, then ask the list to remove the address. If you ask first, it lists you again, and longer.
 4. `scripts/doctor.sh`: a DNS record may have been changed.
 
+### A complaint about spam
+
+It comes to `abuse@`, or as a case in Security → Abuse. The platform blocks a mailbox that sends unusually much by itself, but not one that sends little and bad mail.
+
+1. **Find the sender.** The complaint mostly has the message with its headers. Look for the address in Mail → Mailboxes.
+2. **One mailbox:** on its page "Block sending". It can still get mail.
+3. **The whole customer:** on its page "Block sending". Its mail still arrives, and its administrators and those of its reseller are told by email. Only the platform can end this, with "Allow sending".
+4. **If it was on purpose,** and your terms allow it: "Suspend" with the reason for abuse. Then incoming mail is refused too. Nothing is deleted.
+5. **Answer the complaint** in one or two sentences: what you found, and that it has stopped. Name no customer.
+
 ### Somebody has broken in
 
 **One mailbox:** it is blocked by itself. The customer sets a new password. Ask how it was stolen.
 
 **Several mailboxes of one customer** (alarm `CustomerBlocked`): the whole customer cannot send. Somebody has probably got into its computers or its portal. Look at the customer's users and sessions first, then new passwords for all, and end the block at the case last.
 
-**A user of a portal:** end their sessions, set two-step sign-in back, and read the audit log for what they did.
+**A user of a portal:** Tenants → Staff → the person: "End all sessions", then reset two-step sign-in. Security → Audit log says what they did.
 
 **The server itself:**
 1. Close it at the firewall of the provider, but do not switch it off: the memory shows what happened.
 2. Take a new machine. **Never clean the old one.** Restore to a moment before the attack.
 3. Read what `after-restore` says about erased customers. Whoever asked to be erased must not come back, see [15](15-monitoring-and-recovery.md#customers-who-must-stay-erased).
-4. Replace **all** secrets, also those at Cloudflare, Razorpay, the storage and the registry.
+4. [Replace **all** secrets](10-docker-deployment.md#replacing-secrets), also those at Cloudflare, Razorpay, the storage and the registry.
 5. Call the lawyer the same day. Data protection laws have short terms for telling authorities and customers.
 
 ### Money
@@ -121,6 +174,21 @@ What users notice when a single part fails, measured, and what to do: [15](15-mo
 | `WalletBooksDiffer` | Change nothing by hand. The log of `billing-worker` names the wallets with both sums. Call the developer |
 | `PaymentKeyRefused` | Compare the key with the dashboard of Razorpay |
 | `PaymentNotificationGivenUp` | Compare the payments of the last day with the dashboard. Money may have arrived that is missing here |
+
+### Somebody wants their data deleted
+
+[Erasing a customer](07-authorization.md#erasing-a-customer): first a copy if they want one, then delete domains and mailboxes and "Close" the customer. "Erase data" works when the mailboxes are gone for good, after 30 days. The backups have the data for some weeks more.
+
+## Closing the platform
+
+For the day when you stop for good, or the server is no longer needed. Not tried as a whole.
+
+1. **Weeks before:** tell all resellers and customers, and give them time to copy their mail with a mail program. Take no new customers, and settle the money in the wallets.
+2. **Keep what the law wants:** invoices and the ledger. Ask the accountant how long and in which form. A copy of the database of the platform: `docker compose exec -T postgres pg_dump -U postgres -Fc resellermail_platform > platform.dump`. It has personal data, so store it encrypted, and not on this server.
+3. `docker compose down`. **Without `-v`,** until you are sure that nobody needs anything any more.
+4. Take back all tokens: Cloudflare, Razorpay with its webhook, registry, email provider. Stop the watchdog, or it calls you.
+5. Delete the DNS records. **Keep the domains registered** for some years: whoever gets them later also gets the mail to them.
+6. Erase the disk with the means of the provider, or have them confirm it. At last delete the bucket with all versions, and then the offline key.
 
 ## Launch checklist
 
