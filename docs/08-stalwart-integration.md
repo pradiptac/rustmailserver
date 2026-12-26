@@ -15,12 +15,16 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `delete_domain` | destroy the domain; if only `x:DkimSignature` objects are left, set DKIM to manual, destroy them and try again |
 | `create_account` | `x:Account/set` create, `@type: User`, closed until the first settings arrive |
 | `find_new_account` | `x:Account/query`, `/get`: one that was created, but the answer was lost |
-| `configure_account` | `x:Account/get`, which also returns `usedDiskQuota` and `credentials` without secrets, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases` |
+| `configure_account` | `x:Account/get`, which also returns `usedDiskQuota` and `credentials` without secrets, then a patch of what differs: `permissions` first, then `description`, `quotas/maxDiskQuota`, `aliases`. An alias carries the ID of its domain, so names in a second domain are aliases with another one |
 | `set_password` | patch `credentials/<slot>/secret`, and all other slots to `null`; with `TwoStep::Remove` also `credentials/<slot>/otpUrl` |
 | `revoke_app_passwords` | patch the slots of type `AppPassword` and `ApiKey` to `null` |
 | `delete_account` | `x:Account/set` destroy. Success also if the mailbox is gone, but only on the server that has its domain; a wrong ID is an error |
+| `set_catch_all` | patch `catchAllAddress` of the domain, read first |
+| `set_elsewhere`, `set_quiet`, `set_list`, `lookups`, `rules` | `x:MemoryLookupKeyValue/query`, `/get`, `/set` for the lists `elsewhere`, `quiet-domains` and `lists`, then `x:Action/set` with `ReloadLookupStores`. `rules` reads the version of our rules from the rules themselves: `x:SieveSystemScript/get`, `x:MtaOutboundStrategy/get` |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
+| `create_group` | `x:Account/set` create, `@type: Group`: a shared mailbox, closed until the first settings arrive |
+| `set_members` | `x:Account/query` by `memberGroupIds`, then patches `memberGroupIds/<id>` of the people who come or go, and reads back |
 
 | `MailQueue` method | Stalwart call |
 |---|---|
@@ -57,7 +61,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **IMAP and POP3 switched off look like a fault:** the server drops the connection at sign-in, and mail programs show an error of the network or the password. ManageSieve and sending give a clear refusal. `emailSend` covers SMTP, JMAP, mail rules (redirect, holiday reply) and read receipts.
 - **`emailSend` does not cover the calendar.** With `emailSend` off, a mailbox still sent invitations to events and polls to any outside address, with a title and text of its own. The engine therefore always switches off `calendarSchedulingSend`, `calendarPollInvite`, `calendarPollPublicLink` and `calendarBookingPublish` together with it. The event can still be saved without sending. The live test keeps this.
 - **A mailbox with `Refused` bounces mail.** The server accepts the message from an authenticated sender, then returns a permanent failure. That mail is lost to the recipient.
-- **An active domain is local at once,** also while its MX still points to the old provider (seen on a running server). Mail from other customers of the same server then goes to the new mailbox here, and is refused with `550` for people who have none here yet. Mail from everybody else goes to the old provider. **Open;** until then: make all mailboxes first, then change the MX soon.
+- **An active domain is local at once** for the mail server, also while its MX still points to the old provider. The lookup list `elsewhere` corrects that, see [Where mail between customers goes](#where-mail-between-customers-goes).
 - **A disabled domain** (`enable: false`, shown on a running server): nobody in it can sign in or send, outside senders get `550 5.7.1 Relay not allowed`, and stored mail is kept and back after enabling. Mail from other customers on the same server is accepted and then sent to the domain's public MX. That is this server again, so it should be refused there; **to be proven on the first real mail server**, because development sends outside mail to Mailpit.
   - **The webmail remembers** who may read, for up to an hour (seen on a running server: 20 seconds later the folders still opened). A change of the domain does not end that, only a change of the account or `InvalidateCaches`. So `set_domain_enabled` always sends that action after switching off.
 - **DKIM keys appear moments after the domain**, first Ed25519, then RSA, and sign immediately. Read the DNS records right after creation and one key is missing, so the worker waits for both before a customer sees the records. Until the customer publishes them, receivers see failing signatures. Mailboxes can therefore send only after SPF and all DKIM keys were right once.
@@ -68,6 +72,18 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Five SMTP connections per second** are accepted from one IP address, whatever is sent in them, and **10 messages in one connection** (then `452 4.4.5`). JMAP is not affected, so the webmail needs no exception.
 - **`x:Http` takes effect** after the action `ReloadSettings` or a restart.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
+
+## Shared mailboxes and lists
+
+A shared mailbox is an account of the type `Group`: it has no credential, so nobody signs in to it. The membership is stored with the person (`memberGroupIds`), not with the group. Seen on a running server (`shared_mailbox_lifecycle` in `crates/mail-engine/tests/live.rs`):
+
+- **A member finds it in their own account:** by JMAP as a further account, by IMAP under `Shared Folders`. Everybody has all rights in it; the server knows no lesser ones. POP3 and filters do not reach it.
+- **Who is taken out is out at once,** also in an IMAP connection that is open.
+- **Only members can send as its address,** and with `sending` off nobody can. Which of them wrote is not in the message.
+- **Closing it means taking the members out:** the permissions of the group do not stop people who signed in as themselves. So a suspended or deleted one has none, and the worker puts them back afterwards.
+- **A group with members cannot be destroyed** (`objectIsLinked`), so `delete_account` removes them first. Destroying a person takes them out of every group.
+
+A list is an `x:MailingList` like a forwarding address, with the members as `recipients`. The server does not know that they are mailboxes, so the worker computes them. Without a recipient it would refuse with a permanent error; the worker takes the list off the server then. **Who may write** is not in the list: for each one the engine keeps an entry in a lookup list (`set_list`), before the list appears and until it is gone.
 
 ## Sending limits
 
@@ -103,6 +119,32 @@ The webmail does not learn that a limit was reached: it shows a message as sent,
 | 587 | STARTTLS | only after it |
 
 Limits, events and rules count the account and are the same on 465 and 587. Port 587 is for programs and devices that know nothing else.
+
+### Lists, second domains and quiet domains
+
+- **A mailbox may write as its aliases in other domains** too: Stalwart checks the envelope against them, and our rule the headers.
+- **Members of a shared mailbox** write as it over SMTP and JMAP, but not as each other. `Sender` may name either of the two. Nobody gets the right to an address by receiving its mail: the owner of a catch-all cannot write as an unused name, and a member not as a list.
+- **`quiet-domains`:** nobody writes from such a domain. A second domain is in it until its SPF and DKIM records were right once.
+- **`lists`:** every list, with the domains whose people may write to it, after sign-in, or `*`. `list+anything@` is refused, because it would get past the limit: each list takes 30 messages an hour.
+- **Invitations of the calendar** pass with the mailbox as sender. The server writes them itself.
+
+## Where mail between customers goes
+
+A new customer keeps the old MX for some days. During this time all mail has to reach the same place.
+
+- **The list `elsewhere`** names active domains whose public MX is not ours. Mail that people of other customers send there goes to the public MX, like mail from anywhere. The rules for it are in `route` and `allowRelaying`.
+- **Whoever has no mailbox here yet** gets mail there as well, also from colleagues who have one. The script `resellermail-unknown` still refuses such names to strangers, who reach the public MX without us.
+- **Mail inside the domain** to an existing mailbox stays here.
+- **`moved` wins:** a server that a domain has left passes the mail to the new one, which decides.
+- **Who decides:** the worker, from the lookup of the MX. See [09](09-provisioning-workflow.md#mail-before-the-mx-changes).
+- **No loop:** only mail of people who signed in here is sent out. When it comes back because the MX is ours after all, it arrives on port 25 and stays.
+- **Limits** for outgoing mail count such mail as any other. An error message about it goes to the mailbox here.
+- **What remains:**
+  - Mail of strangers who write directly to this server goes to the mailbox here, also through a forwarding address or a list.
+  - `name+tag@` is sent out as `name@`.
+  - Between the creation of a domain and its first entry in the list there are moments in which it is local.
+
+`scripts/stalwart_bootstrap.py` sets the rules. Their version stands in the rules themselves, so an older script takes it away with them. The worker reads it from every server about once a minute into `infrastructure.mail_nodes.rules_version`. An older server gets no catch-all, second domain or entry in `elsewhere`; an upgrade sets the rules and a new key, because `mail_setup` in `scripts/lib.sh` was raised. The lists are in the database of the server, so they survive a restart. After a restore the platform writes them again.
 
 ## Our own domain
 
@@ -209,7 +251,7 @@ How it is set up and updated: [10](10-docker-deployment.md#webmail).
 
 | Key | Permissions | Held by |
 |---|---|---|
-| `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*`, and `sysActionCreate` with `actionInvalidateCaches` for calls without an answer | Provisioning worker |
+| `STALWART_API_KEY` | User role plus `sysDomain*`, `sysAccount*`, `sysDkimSignature*`, `sysMailingList*`, `sysMemoryLookupKeyValue*`, and `sysActionCreate` with `actionInvalidateCaches` for calls without an answer and `actionReloadLookupStores`; `sysSieveSystemScriptGet` and `sysMtaOutboundStrategyGet` to read the version of our rules | Provisioning worker |
 | `STALWART_QUEUE_KEY` | `sysQueuedMessage*` | API |
 | `STALWART_MONITOR_KEY` | `sysQueuedMessageQuery`: counts messages, also those of a given sender or recipient. `sysAccountPasswordGet`: the password field of its own account, and of no other | Monitoring worker |
 
@@ -220,6 +262,8 @@ Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
 **The move worker** has two accounts of its own, `svc-move` and `svc-move-accounts`, each with one key: only then do the short-lived keys that it makes inherit the restriction to addresses. `create-move-keys` issues both, limited to given networks (`allowedIps`). The first reads every mailbox and switches `includeSecrets`, the second is for provisioning. They are in `.env.move` and in no other process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
 
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
+
+**The provisioning key can change every lookup list,** also `moved`: Stalwart has one permission for all. Whoever holds it could send mail of a domain to another of our servers, but not out of the platform. It could set new passwords before as well, so nothing worse is possible than before.
 
 **The monitoring key cannot read an entry, but whoever holds it can guess addresses.** The server counts messages that contain a given text in an address, so repeated questions reveal who writes to whom. Stalwart has no narrower permission, and the Community edition does not report the queue length in its metrics.
 

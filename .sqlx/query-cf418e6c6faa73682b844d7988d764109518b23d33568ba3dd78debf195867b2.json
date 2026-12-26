@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.mail_forwarders\n                              WHERE domain_id = $1 AND status = 'deleting')\n                   -- Their names in this domain. After a failure only the server can tell.\n                   OR EXISTS (SELECT 1 FROM mail.domains d JOIN mail.mailboxes m\n                                  ON m.domain_id = d.main_domain_id AND m.status = 'active'\n                              WHERE d.id = $1 AND m.server_work AND m.failures = 0)\n                   OR EXISTS (SELECT 1 FROM mail.domains d JOIN mail.mail_forwarders f\n                                  ON f.domain_id = d.main_domain_id AND f.status = 'active'\n                              WHERE d.id = $1 AND f.server_work AND f.failures = 0) AS \"left!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cf418e6c6faa73682b844d7988d764109518b23d33568ba3dd78debf195867b2"
+}

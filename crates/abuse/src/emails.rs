@@ -21,7 +21,25 @@ fn for_customer(address: &str) -> String {
     )
 }
 
-fn for_reseller(address: &str, customer: &str, can_lift: bool) -> String {
+fn shared_for_customer(address: &str) -> String {
+    format!(
+        "Nobody can send mail as the shared mailbox {address} any more, because somebody else may \
+         be using it. Messages that were waiting to be sent have been cancelled. Mail still \
+         arrives and can be read.\n\n\
+         What to do now:\n\
+         1. A shared mailbox has no password of its own. Set a new password for each person who \
+         can open it.\n\
+         2. Check the computers and phones on which these people read their mail.\n\
+         3. Then ask your provider to allow the shared mailbox to send again."
+    )
+}
+
+fn for_reseller(address: &str, customer: &str, shared: bool, can_lift: bool) -> String {
+    let told = if shared {
+        "to set new passwords for the people who can open this shared mailbox"
+    } else {
+        "to set a new password"
+    };
     let end = if !can_lift {
         "After that, only we can allow the mailbox to send again. Please contact us."
     } else {
@@ -32,7 +50,7 @@ fn for_reseller(address: &str, customer: &str, can_lift: bool) -> String {
         "The mailbox {address} of your customer {customer} can no longer send mail, because \
          somebody else may be using it. Messages that were waiting to be sent have been cancelled. \
          Mail still arrives and can be read.\n\n\
-         Your customer was told to set a new password. {end}"
+         Your customer was told {told}. {end}"
     )
 }
 
@@ -134,10 +152,14 @@ pub(crate) async fn blocked(
     let subject = format!("Sending stopped: {address}");
     for admin in admins {
         let text = if admin.of_customer {
-            for_customer(address)
+            if mailbox.shared {
+                shared_for_customer(address)
+            } else {
+                for_customer(address)
+            }
         } else {
             let can_lift = Role::parse(&admin.role).is_some_and(|role| role.rank() >= rank);
-            for_reseller(address, &admin.customer, can_lift)
+            for_reseller(address, &admin.customer, mailbox.shared, can_lift)
         };
         send(conn, outbox, &admin, &subject, &text).await?;
     }

@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use secrecy::SecretString;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -51,6 +53,8 @@ pub struct EngineDomain {
     /// The marker of [`CreateDomainRequest`]. `None` for a domain that the
     /// platform did not create.
     pub owner_ref: Option<Uuid>,
+    /// Gets the mail to names that nobody has.
+    pub catch_all: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +69,25 @@ pub struct CreateAccountRequest {
     pub quota_bytes: u64,
 }
 
+/// A shared mailbox. Nobody signs in to it: its members open it with their own sign-in.
+#[derive(Clone, Debug)]
+pub struct CreateGroupRequest {
+    pub domain: DomainRef,
+    pub local_part: String,
+    /// As in [`CreateAccountRequest`].
+    pub owner_ref: Uuid,
+    pub quota_bytes: u64,
+}
+
+/// A name of an account or a forwarding address in another domain, the second one of its
+/// customer. The caller has checked that it is the same customer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MirroredName {
+    pub local_part: String,
+    /// When read from the server, the owner is nil if the platform did not create it.
+    pub domain: DomainRef,
+}
+
 /// Everything the platform decides about an account, except the password.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountSettings {
@@ -72,6 +95,8 @@ pub struct AccountSettings {
     pub quota_bytes: u64,
     /// Further names in the same domain.
     pub aliases: Vec<String>,
+    /// Its names in second domains.
+    pub mirrored: Vec<MirroredName>,
     pub access: AccountAccess,
     pub allowed: AccountUses,
 }
@@ -156,6 +181,15 @@ pub struct ForwarderRequest {
     pub owner_ref: Uuid,
     /// Addresses on this server or outside.
     pub destinations: Vec<String>,
+    /// Its names in second domains.
+    pub mirrored: Vec<MirroredName>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountKind {
+    Person,
+    /// Made by [`MailEngine::create_group`].
+    Shared,
 }
 
 /// An account as the server has it. Only for the comparison after a restore.
@@ -168,6 +202,9 @@ pub struct EngineAccount {
     /// forbidden [`AccountUses::sending`]. While the access is closed, `sending` is
     /// always off. Masked addresses are left out of the aliases.
     pub settings: AccountSettings,
+    pub kind: AccountKind,
+    /// IDs of the shared mailboxes that it can open.
+    pub member_of: Vec<String>,
 }
 
 /// A forwarding address as the server has it.
@@ -177,6 +214,31 @@ pub struct EngineForwarder {
     pub address: String,
     pub owner_ref: Option<Uuid>,
     pub destinations: Vec<String>,
+    pub mirrored: Vec<MirroredName>,
+}
+
+/// The rules of `scripts/stalwart_bootstrap.py` that a server needs for catch-all, second
+/// domains, lists only for own people, and domains whose mail still goes elsewhere.
+pub const RULES: u32 = 2;
+
+/// What the rules of the server look up, as a whole. Only for the comparison after a
+/// restore.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lookups {
+    /// Domains of [`MailEngine::set_elsewhere`].
+    pub elsewhere: BTreeSet<String>,
+    /// Domains of [`MailEngine::set_quiet`].
+    pub quiet: BTreeSet<String>,
+    /// Addresses of [`MailEngine::set_list`].
+    pub lists: BTreeMap<String, ListWriters>,
+}
+
+/// Who can write to a list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListWriters {
+    Everybody,
+    /// Only signed-in people of these domains.
+    Only(BTreeSet<String>),
 }
 
 /// Operations the platform needs from a mail server.
@@ -219,6 +281,33 @@ pub trait MailEngine: Send + Sync {
     /// Fails with [`MailError::InUse`] while the domain still has accounts or
     /// forwarding addresses, and then changes nothing.
     async fn delete_domain(&self, id: &EngineDomainId) -> Result<(), MailError>;
+
+    /// Which rules the server has: [`RULES`], a smaller number after an installation that
+    /// is older, or 0. Read from the rules themselves, so an older setup that is run again
+    /// is noticed as well.
+    async fn rules(&self) -> Result<u32, MailError>;
+    /// The mailbox or shared mailbox of this domain that gets the mail to names that nobody
+    /// has. Whoever has it could send as any unused name on a server without [`RULES`]:
+    /// that is refused with [`MailError::Conflict`]. The server itself would accept an
+    /// address anywhere, so the caller has to check whose it is.
+    async fn set_catch_all(
+        &self,
+        domain: &DomainRef,
+        address: Option<&str>,
+    ) -> Result<(), MailError>;
+    /// Mail that people of other domains here send to this domain goes to its public MX, as
+    /// mail from anywhere does. So does mail to people who have no mailbox here, also from
+    /// their colleagues. What comes in through the MX stays here, so nothing circles.
+    async fn set_elsewhere(&self, domain: &DomainRef, elsewhere: bool) -> Result<(), MailError>;
+    /// Nobody can send with an address of this domain. They still receive.
+    async fn set_quiet(&self, domain: &DomainRef, quiet: bool) -> Result<(), MailError>;
+    /// Tells the rules that the address is a list: how many messages it takes in an hour,
+    /// and who can write to it. `None` once it is no list any more. To be called before a
+    /// list is made, and after it is deleted, for each of its names. The caller checks whose
+    /// address it is.
+    async fn set_list(&self, address: &str, writers: Option<&ListWriters>)
+    -> Result<(), MailError>;
+    async fn lookups(&self) -> Result<Lookups, MailError>;
 
     /// The account starts closed ([`AccountAccess::Refused`]).
     async fn create_account(
@@ -269,6 +358,23 @@ pub trait MailEngine: Send + Sync {
     async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError>;
     /// The same with everything that the platform decides about.
     async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError>;
+
+    /// A shared mailbox without members, closed ([`AccountAccess::Refused`]). All calls for
+    /// accounts work for it too, except those about passwords.
+    async fn create_group(
+        &self,
+        request: CreateGroupRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError>;
+    /// Exactly these people can open the shared mailbox and send as it. Who is not named
+    /// any more is locked out at once, also when signed in, before anybody is added.
+    /// `true` if the server had others. All must be in the domain of the shared mailbox;
+    /// if one is not on the server, the others are set and the answer is
+    /// [`MailError::Conflict`].
+    async fn set_members(
+        &self,
+        group: &AccountRef,
+        members: &[AccountRef],
+    ) -> Result<bool, MailError>;
 
     /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside

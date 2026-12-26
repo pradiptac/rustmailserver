@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part,\n                 destinations, request_key, kind, everyone, internal_only)\n             VALUES ($1, $2, $3, $4, $5, $6, 'list', $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9757fbcd6edb13242bdd69f7d42191a61c028fb13e1b79a4839a08bce736e153"
+}

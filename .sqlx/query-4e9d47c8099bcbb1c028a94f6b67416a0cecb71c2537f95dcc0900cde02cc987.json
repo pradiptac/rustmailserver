@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.counted_mailboxes($1, $2) AS \"counted!\",\n                      (SELECT count(*) FROM mail.mailboxes WHERE customer_id = $1\n                       AND kind = 'shared' AND status <> 'deleted') AS \"shared!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "counted!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "shared!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4e9d47c8099bcbb1c028a94f6b67416a0cecb71c2537f95dcc0900cde02cc987"
+}

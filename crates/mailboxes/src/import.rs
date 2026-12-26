@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    Entry, MIB, MailboxError, Mailboxes,
+    Entry, MIB, MailboxError, MailboxKind, Mailboxes,
     address::{Place, customers_of, place},
     invalid,
     limits::{Limits, wrong_quota},
@@ -315,7 +315,7 @@ impl Mailboxes {
             };
             let quota = limits.quota(line.spec.quota_bytes).map_err(wrong_quota)?;
             // The names were free under the same locks.
-            let mailbox = insert(&mut tx, *place, &line.spec, quota, hash, &source)
+            let mailbox = insert(&mut tx, *place, &line.spec, quota, Some(hash), &source)
                 .await?
                 .ok_or(MailboxError::Data("address of an import"))?;
             mailboxes.push(ImportedMailbox {
@@ -431,7 +431,9 @@ impl Mailboxes {
         }
         let limits = Limits::of(&mut tx, customer).await?;
         let more = i64::try_from(lines.len()).unwrap_or(i64::MAX);
-        limits.mailboxes(&mut tx, customer, more).await?;
+        limits
+            .mailboxes(&mut tx, customer, MailboxKind::Person, more)
+            .await?;
         let mut problems = Problems::default();
         too_much(lines, &limits, &mut problems);
         taken(&mut tx, lines, &places, &mut problems).await?;

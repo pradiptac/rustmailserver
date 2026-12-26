@@ -534,8 +534,7 @@ pub(crate) async fn misfit(
     extra: i32,
 ) -> Result<Option<&'static str>, BillingError> {
     let fits = sqlx::query!(
-        r#"SELECT (SELECT count(*) FROM mail.mailboxes
-                   WHERE customer_id = $1 AND status <> 'deleted') <= p.mailboxes + $3
+        r#"SELECT mail.counted_mailboxes($1, p.shared_mailboxes) <= p.mailboxes + $3
                       AS "mailboxes!",
                   NOT EXISTS (SELECT 1 FROM mail.mailboxes
                               WHERE customer_id = $1 AND status <> 'deleted'
@@ -559,7 +558,8 @@ pub(crate) async fn misfit(
     Ok(if !fits.mailboxes {
         Some(
             "This customer has more mailboxes than that. Order further mailboxes, or delete some. \
-             Deleted ones count until they are destroyed.",
+             Shared mailboxes beyond those that the plan includes count as well, and deleted ones \
+             until they are destroyed.",
         )
     } else if !fits.storage {
         Some("A mailbox is larger than this plan allows. Make it smaller first.")

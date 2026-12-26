@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     Entry, MAX_DESTINATIONS, MailboxError, Mailboxes,
-    address::{Address, Owner, lock_customer, place, reserve},
+    address::{Address, Owner, Place, lock_customer, place, reserve},
     invalid,
     limits::Limits,
     manage::{KEY_USED, valid_key},
@@ -27,14 +27,43 @@ pub enum ForwarderStatus {
     Deleting,
 }
 
+impl ForwarderStatus {
+    pub(crate) fn parse(text: &str) -> Result<Self, MailboxError> {
+        match text {
+            "active" => Ok(Self::Active),
+            "deleting" => Ok(Self::Deleting),
+            _ => Err(MailboxError::Data("forwarder status")),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ForwarderKind {
+    Forwarder,
+    /// It has members. Everything else about it is at `/lists`.
+    List,
+}
+
+impl ForwarderKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Forwarder => "forwarder",
+            Self::List => "list",
+        }
+    }
+}
+
 /// An address without a mailbox. Mail to it goes to all destinations.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Forwarder {
     pub id: Uuid,
+    pub kind: ForwarderKind,
     pub customer: Uuid,
     pub customer_name: String,
     pub domain: Uuid,
     pub address: String,
+    /// Of a list, only those that are not its members.
     pub destinations: Vec<String>,
     /// `postmaster@` or `abuse@`, made by us. Leads to the oldest mailbox of the domain
     /// until the destinations are changed, and cannot be deleted.
@@ -63,6 +92,7 @@ pub struct NewForwarder {
 
 #[derive(Clone, Debug, Default)]
 pub struct ForwarderFilter {
+    pub kind: Option<ForwarderKind>,
     pub customer: Option<Uuid>,
     /// Its customers and those of all resellers below it.
     pub reseller: Option<Uuid>,
@@ -73,6 +103,7 @@ pub struct ForwarderFilter {
 
 struct Row {
     id: Uuid,
+    kind: String,
     customer_id: Uuid,
     customer_name: String,
     domain_id: Uuid,
@@ -97,11 +128,12 @@ impl Row {
             address: self.address,
             destinations: self.destinations,
             automatic: self.automatic,
-            status: match self.status.as_str() {
-                "active" => ForwarderStatus::Active,
-                "deleting" => ForwarderStatus::Deleting,
-                _ => return Err(MailboxError::Data("forwarder status")),
+            kind: match self.kind.as_str() {
+                "forwarder" => ForwarderKind::Forwarder,
+                "list" => ForwarderKind::List,
+                _ => return Err(MailboxError::Data("kind of a forwarder")),
             },
+            status: ForwarderStatus::parse(&self.status)?,
             pending: self.server_work,
             moving: self.moving,
             customer_sending_blocked_at: self.customer_sending_blocked_at,
@@ -119,7 +151,7 @@ async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Forwarder, MailboxError> {
         Row,
         r#"SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
-               f.automatic AS "automatic!",
+               f.automatic AS "automatic!", f.kind AS "kind!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
@@ -203,12 +235,13 @@ fn without_extension(address: &str) -> String {
     format!("{name}@{domain}")
 }
 
-/// Mail goes through one forwarding address at most. The mail server stops
-/// loops here, but not those over other servers. Needs the lock on the customer.
-async fn check_chain(
+/// Mail goes through one forwarding address or list at most. The mail server stops
+/// loops here, but not those over other servers. `name` is that of a new address. It and
+/// all others also exist in the second domains. Needs the lock on the customer.
+pub(crate) async fn check_chain(
     tx: &mut ScopedTx,
-    customer: Uuid,
-    address: &str,
+    place: Place,
+    name: Option<&str>,
     destinations: &[String],
 ) -> Result<(), MailboxError> {
     let destinations: Vec<String> = destinations
@@ -217,15 +250,22 @@ async fn check_chain(
         .collect();
     let chain = sqlx::query!(
         r#"SELECT
-               coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS "onward!",
-               coalesce(bool_or(EXISTS (
-                   SELECT FROM unnest(f.destinations) destination
-                   WHERE regexp_replace(destination, '\+[^@]*@', '@') = $2)
-                   AND NOT f.automatic), false) AS "from_other!"
-           FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
-           WHERE f.customer_id = $1 AND f.status = 'active'"#,
-        customer,
-        address,
+               EXISTS (
+                   SELECT FROM mail.addresses a
+                   JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+                   JOIN mail.domains d ON d.id = a.domain_id
+                   WHERE a.customer_id = $1 AND f.status = 'active'
+                     AND a.local_part || '@' || d.name = ANY($4)) AS "onward!",
+               EXISTS (
+                   SELECT FROM mail.mail_forwarders f
+                   CROSS JOIN unnest(f.destinations) destination
+                   JOIN mail.domains d ON d.id = $2 OR d.main_domain_id = $2
+                   WHERE f.customer_id = $1 AND f.status = 'active' AND NOT f.automatic
+                     AND regexp_replace(destination, '\+[^@]*@', '@') = $3 || '@' || d.name)
+                   AS "from_other!""#,
+        place.customer,
+        place.domain,
+        name,
         &destinations
     )
     .fetch_one(tx.conn())
@@ -233,17 +273,39 @@ async fn check_chain(
     if chain.onward {
         return Err(invalid(
             "destinations",
-            "A destination cannot be a forwarding address itself.",
+            "A destination cannot be a forwarding address or a list itself.",
         ));
     }
     if chain.from_other {
         return Err(invalid(
             "address",
-            "Another forwarding address already sends to this one.",
+            "Another forwarding address or list already sends to this one.",
         ));
     }
     Ok(())
 }
+
+/// Of a list. Mailboxes of its own domain are members instead.
+pub(crate) fn parse_outside(
+    destinations: &[String],
+    address: &Address,
+) -> Result<Vec<String>, MailboxError> {
+    if destinations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let parsed = parse_destinations(destinations, address)?;
+    let own = format!("@{}", address.domain);
+    if parsed.iter().any(|destination| destination.ends_with(&own)) {
+        return Err(invalid(
+            "destinations",
+            "Enter only addresses elsewhere here. Mailboxes of this domain are members.",
+        ));
+    }
+    Ok(parsed)
+}
+
+const A_LIST: MailboxError =
+    MailboxError::Conflict("This address is a list. Change or delete it among the lists.");
 
 impl Mailboxes {
     /// Newest first.
@@ -274,7 +336,7 @@ impl Mailboxes {
             )
             SELECT f.id AS "id!", f.customer_id AS "customer_id!", f.domain_id AS "domain_id!",
                f.local_part || '@' || d.name AS "address!", f.destinations AS "destinations!",
-               f.automatic AS "automatic!",
+               f.automatic AS "automatic!", f.kind AS "kind!",
                f.status AS "status!", f.server_work AS "server_work!",
                d.moving_since IS NOT NULL AS "moving!",
                f.created_at AS "created_at!", f.last_error,
@@ -287,6 +349,7 @@ impl Mailboxes {
               AND ($5::uuid IS NULL OR f.domain_id = $5)
               AND ($6::text IS NULL OR strpos(f.local_part || '@' || d.name, lower($6)) > 0)
               AND ($7::uuid IS NULL OR f.id < $7)
+              AND ($10::text IS NULL OR f.kind = $10)
             ORDER BY f.id DESC LIMIT $8
             "#,
             scope.all,
@@ -298,6 +361,7 @@ impl Mailboxes {
             page.before,
             page.limit + 1,
             filter.reseller,
+            filter.kind.map(ForwarderKind::as_str),
         )
         .fetch_all(tx.conn())
         .await?;
@@ -334,7 +398,7 @@ impl Mailboxes {
         let destinations = parse_destinations(&new.destinations, &address)?;
         let place = place(&mut tx, &address.domain).await?;
         let known = sqlx::query!(
-            "SELECT id, domain_id, local_part, status, destinations FROM mail.mail_forwarders
+            "SELECT id, domain_id, local_part, status, destinations, kind FROM mail.mail_forwarders
              WHERE customer_id = $1 AND request_key = $2",
             place.customer,
             key
@@ -344,6 +408,7 @@ impl Mailboxes {
         if let Some(known) = known {
             let same = known.domain_id == place.domain
                 && known.local_part == address.local_part
+                && known.kind == "forwarder"
                 && known.status == "active"
                 && known.destinations == destinations;
             return if same {
@@ -356,7 +421,7 @@ impl Mailboxes {
             .await?
             .forwarder(&mut tx, place.domain, &address.local_part)
             .await?;
-        check_chain(&mut tx, place.customer, &address.to_string(), &destinations).await?;
+        check_chain(&mut tx, place, Some(&address.local_part), &destinations).await?;
         let id = Uuid::now_v7();
         sqlx::query!(
             "INSERT INTO mail.mail_forwarders
@@ -400,6 +465,9 @@ impl Mailboxes {
     ) -> Result<Forwarder, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let before = target(&mut tx, id).await?;
+        if before.kind == ForwarderKind::List {
+            return Err(A_LIST);
+        }
         if before.status == ForwarderStatus::Deleting {
             return Err(MailboxError::Conflict("This address is being deleted."));
         }
@@ -408,7 +476,11 @@ impl Mailboxes {
         if destinations == before.destinations {
             return Ok(before);
         }
-        check_chain(&mut tx, before.customer, "", &destinations).await?;
+        let place = Place {
+            customer: before.customer,
+            domain: before.domain,
+        };
+        check_chain(&mut tx, place, None, &destinations).await?;
         sqlx::query!(
             "UPDATE mail.mail_forwarders
              SET destinations = $2, automatic = false, revision = revision + 1, next_run_at = now()
@@ -447,6 +519,9 @@ impl Mailboxes {
     ) -> Result<(), MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let before = target(&mut tx, id).await?;
+        if before.kind == ForwarderKind::List {
+            return Err(A_LIST);
+        }
         if before.status == ForwarderStatus::Deleting {
             return Ok(());
         }

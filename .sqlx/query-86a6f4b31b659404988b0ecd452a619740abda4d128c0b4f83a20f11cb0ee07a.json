@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tenant.usage_daily AS u\n             (customer_id, day, domains, mailboxes, storage_used_bytes, storage_booked_bytes)\n         SELECT c.id, billing.today(), coalesce(d.count, 0), coalesce(m.count, 0),\n                coalesce(m.used, 0), coalesce(m.booked, 0)\n         FROM customer.customers c\n         LEFT JOIN (SELECT customer_id, count(*)::integer AS count FROM mail.domains\n                    WHERE status <> 'deleted' GROUP BY 1) d ON d.customer_id = c.id\n         -- As the limit of the plan counts them: shared ones are free up to a number.\n         LEFT JOIN (SELECT customer_id,\n                           mail.counted_mailboxes(customer_id, billing.shared_mailboxes(customer_id))\n                               ::integer AS count,\n                           sum(coalesce(used_bytes, 0))::bigint AS used,\n                           sum(quota_bytes)::bigint AS booked\n                    FROM mail.mailboxes WHERE status <> 'deleted' GROUP BY 1) m\n             ON m.customer_id = c.id\n         WHERE c.status <> 'closed' OR d.count > 0 OR m.booked > 0\n         ON CONFLICT (customer_id, day) DO UPDATE SET\n             domains = excluded.domains, mailboxes = excluded.mailboxes,\n             storage_used_bytes = excluded.storage_used_bytes,\n             storage_booked_bytes = excluded.storage_booked_bytes\n         WHERE (u.domains, u.mailboxes, u.storage_used_bytes, u.storage_booked_bytes)\n             IS DISTINCT FROM (excluded.domains, excluded.mailboxes,\n                               excluded.storage_used_bytes, excluded.storage_booked_bytes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "86a6f4b31b659404988b0ecd452a619740abda4d128c0b4f83a20f11cb0ee07a"
+}

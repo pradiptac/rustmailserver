@@ -4,7 +4,8 @@ use resellermail_audit::{Action, Event};
 use resellermail_core::CustomerId;
 use resellermail_dns::{ExpectedRecord, Finding, RecordPurpose, RecordState, Resolver};
 use resellermail_mail_engine::{
-    CreateDomainRequest, DnsRecord, DomainRef, EngineDomainId, MailEngine, MailError, Unconfirmed,
+    CreateDomainRequest, DnsRecord, DomainRef, EngineDomainId, MailEngine, MailError, RULES,
+    Unconfirmed,
 };
 use resellermail_nodes::{Failure, choose_node};
 use resellermail_rbac::{Db, SystemTx, Tenant};
@@ -84,6 +85,16 @@ struct Claimed {
     leased_until: time::OffsetDateTime,
     seconds: f64,
     expired: bool,
+    /// What the mail server has to be told besides on and off.
+    settings_revision: i64,
+    applied_settings: i64,
+    second: bool,
+    sending: bool,
+    catch_all: Option<String>,
+    mx_elsewhere: bool,
+    sent_elsewhere: Option<bool>,
+    /// The server has the rules for these.
+    has_rules: bool,
     name_taken: bool,
     customer_active: bool,
 }
@@ -246,6 +257,48 @@ impl Worker {
         Ok(blocked)
     }
 
+    /// Asks the mail server which rules it has, and wakes the domains that waited for them.
+    pub async fn rules_once(&self) -> Result<bool, sqlx::Error> {
+        let rules = match tokio::time::timeout(STEP_TIMEOUT, self.engine.rules()).await {
+            Ok(Ok(rules)) => i32::try_from(rules).unwrap_or(i32::MAX),
+            // The next look will tell. What was known before is still the best guess.
+            Ok(Err(error)) => {
+                tracing::debug!(%error, "cannot ask the mail server for its rules");
+                return Ok(false);
+            }
+            Err(_) => return Ok(false),
+        };
+        let mut tx = self.db.begin_system().await?;
+        let changed = sqlx::query_scalar!(
+            "UPDATE infrastructure.mail_nodes SET rules_version = $2
+             WHERE name = $1 AND rules_version <> $2 RETURNING id",
+            &*self.node,
+            rules
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(node) = changed.filter(|_| rules >= needed_rules()) {
+            sqlx::query!(
+                "UPDATE mail.domains SET next_run_at = now()
+                 WHERE mail_node_id = $1 AND status = 'active' AND next_run_at > now()
+                   AND (mx_elsewhere IS DISTINCT FROM sent_elsewhere
+                        OR settings_revision <> applied_settings)",
+                node
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        tx.commit().await?;
+        if changed.is_some() {
+            tracing::info!(
+                node = &*self.node,
+                rules,
+                "the mail server has other rules now"
+            );
+        }
+        Ok(false)
+    }
+
     async fn block_moving(&self, move_id: Uuid) -> Result<(), StepError> {
         let mut tx = self.db.begin_system().await?;
         sqlx::query!("SELECT infrastructure.lock_target($1)", move_id)
@@ -286,7 +339,7 @@ impl Worker {
         let claimed = sqlx::query_as!(
             Claimed,
             r#"
-            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (
+            WITH node AS (SELECT id, rules_version FROM infrastructure.mail_nodes WHERE name = $1), due AS (
                 SELECT d.id FROM mail.domains d, node
                 WHERE d.status <> 'deleted' AND d.next_run_at <= now()
                   -- During a move only what blocks.
@@ -308,13 +361,18 @@ impl Worker {
                     AS "seconds!",
                 d.created_at < now() - make_interval(days => $3)
                     AND (SELECT infrastructure.time_is_sure()) AS "expired!",
+                d.settings_revision, d.applied_settings, d.main_domain_id IS NOT NULL AS "second!",
+                d.sending_since IS NOT NULL AS "sending!",
+                mail.catch_all_address(d.id) AS catch_all, d.mx_elsewhere, d.sent_elsewhere,
+                node.rules_version >= $6 AS "has_rules!",
                 identity.tenant_active(NULL, d.customer_id) AS "customer_active!"
             "#,
             &*self.node,
             LEASE_SECONDS,
             CLAIM_DAYS,
             self.claims,
-            NO_SERVER
+            NO_SERVER,
+            needed_rules()
         )
         .fetch_optional(tx.conn())
         .await?;
@@ -420,7 +478,8 @@ impl Worker {
             return Err(StepError::Moved);
         }
         let ended = sqlx::query!(
-            "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false
+            "UPDATE mail.domains SET status = 'deleted', deleted_at = now(), name_taken = false,
+                 main_domain_id = NULL, catch_all_mailbox_id = NULL, suspended_with_main = false
              WHERE id = $1 AND status = $2",
             domain.id,
             from
@@ -448,7 +507,7 @@ impl Worker {
     }
 
     async fn prove(&self, domain: &Claimed) -> Result<Duration, StepError> {
-        let states = self.check_records(domain).await?;
+        let (states, _) = self.check_records(domain).await?;
         if states != [RecordState::Verified] {
             let gone = [RecordState::Missing, RecordState::Incorrect];
             let gone = states.iter().any(|state| gone.contains(state));
@@ -555,7 +614,10 @@ impl Worker {
             return Err(StepError::Moved);
         }
         let active = sqlx::query!(
-            "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true
+            "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true,
+                 -- Until the first lookup: that way is right for whoever still works with an
+                 -- old provider, and mail comes back at once if the MX is ours.
+                 mx_elsewhere = true
              WHERE id = $1 AND status = 'verified' AND leased_until = $3",
             domain.id,
             engine_id.0,
@@ -606,10 +668,91 @@ impl Worker {
             self.switch(domain, &id).await?;
             return Ok(Duration::ZERO);
         }
-        let states = self.check_records(domain).await?;
+        self.apply_settings(domain).await?;
+        self.apply_elsewhere(domain, domain.mx_elsewhere).await?;
+        let (states, elsewhere) = self.check_records(domain).await?;
+        if let Some(elsewhere) = elsewhere.filter(|now| *now != domain.mx_elsewhere) {
+            self.apply_elsewhere(domain, elsewhere).await?;
+        }
         self.check_programs(domain).await?;
         // The optional records change nothing about the next time.
         Ok(next_check(&states, domain.seconds))
+    }
+
+    /// Who gets the mail to unknown names, and whether a second domain may send yet.
+    async fn apply_settings(&self, domain: &Claimed) -> Result<(), StepError> {
+        if domain.applied_settings == domain.settings_revision {
+            return Ok(());
+        }
+        let own = domain.on_server()?;
+        // Its mailboxes belong to the main domain, so nothing else stops their mail.
+        let quiet = domain.second && !domain.sending;
+        if !domain.has_rules {
+            if quiet || domain.catch_all.is_some() {
+                // The server was set up by an older version. `rules_once` wakes the domain.
+                return Ok(());
+            }
+            self.engine.set_catch_all(&own, None).await?;
+        } else {
+            self.engine.set_quiet(&own, quiet).await?;
+            let address = domain.catch_all.as_deref();
+            self.engine.set_catch_all(&own, address).await?;
+        }
+        domain.unconfirmed.settle(self.engine.refresh()).await?;
+        let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
+        sqlx::query!(
+            "UPDATE mail.domains SET applied_settings = $2 WHERE id = $1 AND leased_until = $3",
+            domain.id,
+            domain.settings_revision,
+            domain.leased_until
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// As long as the MX is somebody else's, mail of our other customers goes there, too.
+    async fn apply_elsewhere(&self, domain: &Claimed, elsewhere: bool) -> Result<(), StepError> {
+        let known = domain.sent_elsewhere == Some(elsewhere) && domain.mx_elsewhere == elsewhere;
+        if known {
+            return Ok(());
+        }
+        if !domain.has_rules {
+            // `mail_arrives` tells the customer. An older version never sent it elsewhere.
+            return Ok(());
+        }
+        let own = domain.on_server()?;
+        self.set_sent_elsewhere(domain, None).await?;
+        self.engine.set_elsewhere(&own, elsewhere).await?;
+        domain.unconfirmed.settle(self.engine.refresh()).await?;
+        self.set_sent_elsewhere(domain, Some(elsewhere)).await?;
+        tracing::info!(domain_id = %domain.id, elsewhere, "way of mail between customers set");
+        Ok(())
+    }
+
+    async fn set_sent_elsewhere(
+        &self,
+        domain: &Claimed,
+        elsewhere: Option<bool>,
+    ) -> Result<(), StepError> {
+        let mut tx = self.db.begin_system().await?;
+        if !Self::still_here(&mut tx, domain).await? {
+            return Err(StepError::Moved);
+        }
+        sqlx::query!(
+            "UPDATE mail.domains SET sent_elsewhere = $2 WHERE id = $1 AND leased_until = $3",
+            domain.id,
+            elsewhere,
+            domain.leased_until
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn check_programs(&self, domain: &Claimed) -> Result<(), StepError> {
@@ -706,7 +849,14 @@ impl Worker {
         let mut tx = self.db.begin_system().await?;
         let addresses = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM mail.mail_forwarders
-                              WHERE domain_id = $1 AND status = 'deleting') AS "left!""#,
+                              WHERE domain_id = $1 AND status = 'deleting')
+                   -- Their names in this domain. After a failure only the server can tell.
+                   OR EXISTS (SELECT 1 FROM mail.domains d JOIN mail.mailboxes m
+                                  ON m.domain_id = d.main_domain_id AND m.status = 'active'
+                              WHERE d.id = $1 AND m.server_work AND m.failures = 0)
+                   OR EXISTS (SELECT 1 FROM mail.domains d JOIN mail.mail_forwarders f
+                                  ON f.domain_id = d.main_domain_id AND f.status = 'active'
+                              WHERE d.id = $1 AND f.server_work AND f.failures = 0) AS "left!""#,
             domain.id
         )
         .fetch_one(tx.conn())
@@ -724,6 +874,19 @@ impl Worker {
                 if domain.engine_enabled != Some(!domain.suspended) {
                     self.switch(domain, &found.id).await?;
                 }
+                if domain.has_rules {
+                    // The entries go by the name, and somebody else may have it later.
+                    let own = DomainRef {
+                        id: found.id.clone(),
+                        owner_ref: domain.id,
+                    };
+                    if domain.sent_elsewhere != Some(false) {
+                        self.engine.set_elsewhere(&own, false).await?;
+                    }
+                    if domain.second || domain.applied_settings != domain.settings_revision {
+                        self.engine.set_quiet(&own, false).await?;
+                    }
+                }
                 self.engine.delete_domain(&found.id).await?;
             }
             Some(_) => {
@@ -737,8 +900,12 @@ impl Worker {
         Ok(DAY)
     }
 
-    /// Looks all records of a domain up and stores what was found.
-    async fn check_records(&self, domain: &Claimed) -> Result<Vec<RecordState>, StepError> {
+    /// Looks all records of a domain up and stores what was found. The second value says
+    /// whether the MX is somebody else's, if that is known.
+    async fn check_records(
+        &self,
+        domain: &Claimed,
+    ) -> Result<(Vec<RecordState>, Option<bool>), StepError> {
         let mut tx = self.db.begin_system().await?;
         let rows = sqlx::query!(
             "SELECT purpose, name, value FROM mail.domain_dns_records WHERE domain_id = $1",
@@ -775,19 +942,101 @@ impl Worker {
         if may_send(&findings) {
             // Once and for all: later faults are shown but stop nobody's mail.
             sqlx::query!(
-                "UPDATE mail.domains SET sending_since = now()
+                // The mail server learns it about a second domain at once.
+                "UPDATE mail.domains SET sending_since = now(),
+                     settings_revision = settings_revision + (main_domain_id IS NOT NULL)::int,
+                     next_run_at = CASE WHEN main_domain_id IS NULL THEN next_run_at ELSE now() END
                  WHERE id = $1 AND status = 'active' AND sending_since IS NULL",
                 domain.id
             )
             .execute(tx.conn())
             .await?;
         }
+        let elsewhere = match exchangers(&findings) {
+            Exchangers::Unknown => None,
+            Exchangers::Ours => Some(false),
+            Exchangers::Named(hosts) => Some(!any_is_ours(&mut tx, &hosts).await?),
+        };
+        if let Some(elsewhere) = elsewhere {
+            sqlx::query!(
+                "UPDATE mail.domains SET mx_elsewhere = $2 WHERE id = $1 AND mx_elsewhere <> $2",
+                domain.id,
+                elsewhere
+            )
+            .execute(tx.conn())
+            .await?;
+        }
         tx.commit().await?;
-        Ok(findings
-            .into_iter()
-            .map(|(_, finding)| finding.state)
-            .collect())
+        let states = findings.into_iter().map(|(_, finding)| finding.state);
+        Ok((states.collect(), elsewhere))
     }
+}
+
+impl Claimed {
+    fn on_server(&self) -> Result<DomainRef, StepError> {
+        let id = self.engine_id.clone();
+        Ok(DomainRef {
+            id: EngineDomainId(id.ok_or(DomainError::Data("engine ID"))?),
+            owner_ref: self.id,
+        })
+    }
+}
+
+fn needed_rules() -> i32 {
+    i32::try_from(RULES).unwrap_or(i32::MAX)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Exchangers {
+    /// Nothing changes after a lookup that failed, or while servers of the DNS still
+    /// differ.
+    Unknown,
+    /// Also if there is no MX: nobody else takes the mail then.
+    Ours,
+    /// Not only the one that we expect.
+    Named(Vec<String>),
+}
+
+fn exchangers(findings: &[(ExpectedRecord, Finding)]) -> Exchangers {
+    let Some((_, mx)) = findings
+        .iter()
+        .find(|(e, _)| e.purpose == RecordPurpose::Mx)
+    else {
+        return Exchangers::Unknown;
+    };
+    match mx.state {
+        RecordState::Verified | RecordState::Missing => Exchangers::Ours,
+        RecordState::Incorrect => {
+            let hosts = mx.found.iter().filter_map(|value| {
+                let host = value.split_ascii_whitespace().nth(1)?;
+                Some(host.trim_end_matches('.').to_ascii_lowercase())
+            });
+            // `0 .` says that nobody takes mail.
+            let hosts: Vec<String> = hosts.filter(|host| !host.is_empty()).collect();
+            if hosts.is_empty() {
+                Exchangers::Ours
+            } else {
+                Exchangers::Named(hosts)
+            }
+        }
+        RecordState::Propagating | RecordState::ProviderFailure => Exchangers::Unknown,
+    }
+}
+
+/// By the names of our servers, those that they had before included. A name of the customer
+/// for our server is not noticed, which does no harm: the mail goes out and comes back in.
+async fn any_is_ours(tx: &mut SystemTx, hosts: &[String]) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM unnest($1::text[]) host
+               WHERE EXISTS (SELECT 1 FROM infrastructure.mail_nodes n
+                             WHERE lower(n.hostname) = host AND n.status <> 'removed')
+                  OR EXISTS (SELECT 1 FROM infrastructure.mail_zone z
+                             WHERE right(host, length(z.zone) + 1) = '.' || z.zone)) AS "ours!""#,
+        hosts
+    )
+    .fetch_one(tx.conn())
+    .await
 }
 
 /// A failed lookup says nothing about the record, so the last result stays. One for
@@ -970,6 +1219,41 @@ mod tests {
         assert!(!of(&[(Spf, Verified), (Dkim, Verified), (Dkim, Missing)]));
         assert!(!of(&[(Spf, Missing), (Dkim, Verified)]));
         assert!(!of(&[(RecordPurpose::Ownership, Verified)]));
+    }
+
+    #[test]
+    fn a_foreign_mx_is_known_only_after_a_lookup_that_worked() {
+        let of = |state, found: &[&str]| {
+            let expected = ExpectedRecord {
+                purpose: RecordPurpose::Mx,
+                name: "example.com".into(),
+                value: "10 mx.host.example".into(),
+            };
+            let finding = Finding {
+                state,
+                found: found.iter().map(|&value| value.into()).collect(),
+                suggestion: None,
+            };
+            exchangers(&[(expected, finding)])
+        };
+        let google = ["1 ASPMX.L.GOOGLE.COM.", "5 alt1.aspmx.l.google.com"];
+        assert_eq!(
+            of(RecordState::Incorrect, &google),
+            Exchangers::Named(vec![
+                "aspmx.l.google.com".into(),
+                "alt1.aspmx.l.google.com".into()
+            ])
+        );
+        assert_eq!(
+            of(RecordState::Verified, &["10 mx.host.example"]),
+            Exchangers::Ours
+        );
+        assert_eq!(of(RecordState::Missing, &[]), Exchangers::Ours);
+        assert_eq!(of(RecordState::Incorrect, &["0 ."]), Exchangers::Ours);
+        for state in [RecordState::ProviderFailure, RecordState::Propagating] {
+            assert_eq!(of(state, &google), Exchangers::Unknown);
+        }
+        assert_eq!(exchangers(&[]), Exchangers::Unknown);
     }
 
     #[test]
