@@ -925,6 +925,206 @@ export interface paths {
         patch: operations["patch_forwarders_id"];
         trace?: never;
     };
+    "/api/v1/import-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Providers that old mail can come from, and what has to be done there first. */
+        get: operations["get_import_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the platform has paused all imports, and whether the import worker runs. */
+        get: operations["get_import_switch"];
+        /** Pause all imports of the platform, or let them go on. */
+        put: operations["put_import_switch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Imports of old mail in your scope, newest first. */
+        get: operations["get_imports"];
+        put?: never;
+        /**
+         * Prepare an import of old mail.
+         * @description The import worker checks each old mailbox in the background; ask for the import again
+         *     while something is `checking`. Nothing is copied before the start. The old mailboxes are
+         *     only read. With the same `Idempotency-Key`, a repeated request returns the import of the
+         *     first. 422 names rows as `2.password`.
+         */
+        post: operations["post_imports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One import with its mailboxes. */
+        get: operations["get_imports_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try all mailboxes again that have a problem. */
+        post: operations["post_imports_id_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages that did not come along. Without their subjects. */
+        get: operations["get_imports_id_failures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One last round now, also for mail of the last days, and then the end. */
+        post: operations["post_imports_id_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add mailboxes to an import. */
+        post: operations["post_imports_id_mailboxes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/mailboxes/{mailbox}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a mailbox out of an import. Mail that came already stays. */
+        delete: operations["delete_imports_id_mailboxes_mailbox"];
+        options?: never;
+        head?: never;
+        /** Correct the name or password of an old mailbox. It is checked again. */
+        patch: operations["patch_imports_id_mailboxes_mailbox"];
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start copying.
+         * @description 409 while something is still being checked, or if no mailbox can be read. If somebody
+         *     starts it for a customer, the administrators of the customer receive an email.
+         */
+        post: operations["post_imports_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an import at once and delete its passwords. Mail that came already stays. */
+        post: operations["post_imports_id_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invoices": {
         parameters: {
             query?: never;
@@ -1131,6 +1331,23 @@ export interface paths {
          *     why.
          */
         post: operations["post_mail_nodes_id_drain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-nodes/{id}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open imports into domains of a mail server, newest first. */
+        get: operations["get_mail_nodes_id_imports"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1732,6 +1949,91 @@ export interface paths {
          *     The name can only be changed by whoever is above it.
          */
         patch: operations["patch_me_tenant"];
+        trace?: never;
+    };
+    "/api/v1/microsoft-tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Companies at Microsoft whose administrator accepted our app, newest first. */
+        get: operations["get_microsoft_tenants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft-tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a company at Microsoft. An administrator there can also remove the app itself. */
+        delete: operations["delete_microsoft_tenants_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft-tenants/{id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the administrator runs at Microsoft, so that our app can read these mailboxes. */
+        get: operations["get_microsoft_tenants_id_commands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft-tenants/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a link to Microsoft where an administrator of the company accepts our app. */
+        post: operations["post_microsoft_tenants_consent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/microsoft/consented": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Microsoft sends the browser here. Leads on to the portal, without a sign-in. */
+        get: operations["get_microsoft_consented"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/monitoring/figures": {
@@ -3293,6 +3595,127 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailImport: {
+            data: {
+                counts: components["schemas"]["MailImportCounts"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /** Format: uuid */
+                domain: string;
+                domain_name: string;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /**
+                 * Format: date-time
+                 * @description It ends then by itself. Known once the MX record was seen.
+                 */
+                ends_at?: string | null;
+                host: string;
+                /** Format: uuid */
+                id: string;
+                include_junk: boolean;
+                include_trash: boolean;
+                /**
+                 * Format: uuid
+                 * @description ID of the company at Microsoft in `GET /microsoft-tenants`.
+                 */
+                microsoft_tenant?: string | null;
+                /** @description The platform paused all imports. They go on by themselves. */
+                platform_stopped: boolean;
+                /** @description Mail that comes by POP3 counts as read. */
+                pop3_read: boolean;
+                /** Format: int32 */
+                port: number;
+                /** @description `imap` or `pop3`. */
+                protocol: string;
+                /** @description As in `GET /import-providers`. */
+                provider: string;
+                /** @description Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`). */
+                recent_mail: components["schemas"]["MailImportRecentMail"];
+                /** Format: date-time */
+                started_at?: string | null;
+                state: components["schemas"]["MailImportState"];
+                /**
+                 * Format: date-time
+                 * @description When our MX record was seen.
+                 */
+                switched_at?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailImportDetail: {
+            data: components["schemas"]["MailImport"] & {
+                /** @description By address. */
+                mailboxes: components["schemas"]["MailImportMailbox"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailImportMailbox: {
+            data: {
+                address: string;
+                /** @description Of `certificate`: the names that the old server showed instead. */
+                certificate_names: string[];
+                /** Format: date-time */
+                checked_at?: string | null;
+                /** Format: int64 */
+                copied_bytes: number;
+                /** Format: int64 */
+                copied_messages: number;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /** Format: int64 */
+                failed_messages: number;
+                /** @description What was found has room in the mailbox. Absent before the check. */
+                fits?: boolean | null;
+                /** Format: int64 */
+                found_bytes?: number | null;
+                /** Format: int64 */
+                found_messages?: number | null;
+                /** @description We still have the password. Never true for Microsoft 365, which needs none. */
+                has_password: boolean;
+                /**
+                 * Format: int64
+                 * @description Too young: wait for the MX record.
+                 */
+                held_messages: number;
+                /** Format: uuid */
+                id: string;
+                /**
+                 * Format: int64
+                 * @description Were here already.
+                 */
+                known_messages: number;
+                /** Format: date-time */
+                last_round_at?: string | null;
+                /** Format: uuid */
+                mailbox: string;
+                /** @description What is in the way, in one word. */
+                problem?: string | null;
+                /** @description The name at the old provider. */
+                source_user: string;
+                state: components["schemas"]["MailImportMailboxState"];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailImportSwitch: {
+            /** @description The switch of the platform for all imports. */
+            data: {
+                reason?: string | null;
+                stopped: boolean;
+                /** Format: date-time */
+                stopped_at?: string | null;
+                worker_runs: boolean;
+                /**
+                 * Format: date-time
+                 * @description The last sign of life of the import worker. Without a recent one nothing is imported.
+                 */
+                worker_seen_at?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailMoveDetail: {
             data: components["schemas"]["MailMove"] & {
                 comparison?: components["schemas"]["MailMoveComparison"] | null;
@@ -3424,6 +3847,22 @@ export interface components {
                 otpauth_url: string;
                 /** @description For typing into the app by hand. */
                 secret: string;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MicrosoftCommands: {
+            data: {
+                commands: string;
+                note?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MicrosoftConsentLink: {
+            data: {
+                /** Format: date-time */
+                expires_at: string;
+                /** @description An administrator of the company signs in there. Works once. */
+                url: string;
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -3934,6 +4373,45 @@ export interface components {
             }[];
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Vec_ImportProvider: {
+            data: {
+                /** @description False: the platform has not set it up. */
+                available: boolean;
+                /**
+                 * Format: int64
+                 * @description The provider hands out no more than this on one day, for each mailbox.
+                 */
+                daily_bytes?: number | null;
+                /** @description People enter the host themselves. */
+                enter_server: boolean;
+                help_url?: string | null;
+                id: string;
+                name: string;
+                note?: string | null;
+                /** @description The recommended one first. */
+                servers: components["schemas"]["ImportServer"][];
+                sign_in: components["schemas"]["OldMailSignIn"];
+                /** @description What has to be done at the provider first. */
+                steps: string[];
+            }[];
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_Vec_MicrosoftTenant: {
+            data: {
+                /** Format: date-time */
+                consented_at: string;
+                /** Format: uuid */
+                customer: string;
+                /** Format: uuid */
+                id: string;
+                /**
+                 * Format: uuid
+                 * @description Its number at Microsoft.
+                 */
+                tenant: string;
+            }[];
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_Vec_SessionInfo: {
             data: {
                 /** Format: date-time */
@@ -4041,6 +4519,13 @@ export interface components {
              *     passwords work without the code. Absent before the first check.
              */
             two_step?: boolean | null;
+        };
+        AskMicrosoft: {
+            /**
+             * Format: uuid
+             * @description Customers leave this out.
+             */
+            customer?: string | null;
         };
         /** @enum {string} */
         AuditCategory: "security" | "admin";
@@ -4323,6 +4808,11 @@ export interface components {
             /** Format: int64 */
             storage_bytes?: number | null;
         };
+        ChangeOldMailbox: {
+            /** Format: password */
+            password?: string | null;
+            source_user?: string | null;
+        };
         ChangePassword: {
             /** Format: password */
             current_password: string;
@@ -4498,6 +4988,23 @@ export interface components {
              *     forwarding address of the same customer.
              */
             destinations: string[];
+        };
+        CreateImport: components["schemas"]["OldMailboxes"] & {
+            /** Format: uuid */
+            domain: string;
+            include_junk?: boolean;
+            include_trash?: boolean;
+            /**
+             * Format: uuid
+             * @description ID in `GET /microsoft-tenants`. Absent: the only one there is.
+             */
+            microsoft_tenant?: string | null;
+            /** @description POP3 does not say what was read. True if absent: everything counts as read. */
+            pop3_read?: boolean | null;
+            /** @description As in `GET /import-providers`. */
+            provider: string;
+            recent_mail?: components["schemas"]["MailImportRecentMail"];
+            server?: components["schemas"]["OldMailServer"] | null;
         };
         CreateMailbox: {
             /** @description Complete address. The domain must be active. */
@@ -5025,9 +5532,38 @@ export interface components {
              */
             csv: string;
         };
+        ImportProvider: {
+            /** @description False: the platform has not set it up. */
+            available: boolean;
+            /**
+             * Format: int64
+             * @description The provider hands out no more than this on one day, for each mailbox.
+             */
+            daily_bytes?: number | null;
+            /** @description People enter the host themselves. */
+            enter_server: boolean;
+            help_url?: string | null;
+            id: string;
+            name: string;
+            note?: string | null;
+            /** @description The recommended one first. */
+            servers: components["schemas"]["ImportServer"][];
+            sign_in: components["schemas"]["OldMailSignIn"];
+            /** @description What has to be done at the provider first. */
+            steps: string[];
+        };
         ImportResult: components["schemas"]["Import"] & {
             /** @description In the order of the rows. Empty if this repeats an earlier request. */
             mailboxes: components["schemas"]["ImportedMailbox"][];
+        };
+        ImportServer: {
+            /** @description Null if people enter it. */
+            host?: string | null;
+            /** @description For whom it is, or what it can do. */
+            label: string;
+            /** Format: int32 */
+            port: number;
+            protocol: components["schemas"]["OldMailProtocol"];
         };
         /** @enum {string} */
         Interval: "month" | "year";
@@ -5612,6 +6148,79 @@ export interface components {
                  * @description At the last check. Absent before the first.
                  */
                 used_bytes?: number | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_MailImport: {
+            data: {
+                counts: components["schemas"]["MailImportCounts"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                customer: string;
+                customer_name: string;
+                /** Format: uuid */
+                domain: string;
+                domain_name: string;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /**
+                 * Format: date-time
+                 * @description It ends then by itself. Known once the MX record was seen.
+                 */
+                ends_at?: string | null;
+                host: string;
+                /** Format: uuid */
+                id: string;
+                include_junk: boolean;
+                include_trash: boolean;
+                /**
+                 * Format: uuid
+                 * @description ID of the company at Microsoft in `GET /microsoft-tenants`.
+                 */
+                microsoft_tenant?: string | null;
+                /** @description The platform paused all imports. They go on by themselves. */
+                platform_stopped: boolean;
+                /** @description Mail that comes by POP3 counts as read. */
+                pop3_read: boolean;
+                /** Format: int32 */
+                port: number;
+                /** @description `imap` or `pop3`. */
+                protocol: string;
+                /** @description As in `GET /import-providers`. */
+                provider: string;
+                /** @description Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`). */
+                recent_mail: components["schemas"]["MailImportRecentMail"];
+                /** Format: date-time */
+                started_at?: string | null;
+                state: components["schemas"]["MailImportState"];
+                /**
+                 * Format: date-time
+                 * @description When our MX record was seen.
+                 */
+                switched_at?: string | null;
+            }[];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description List envelope: `{"data": [...], "page": {"next_cursor": "..."}}`. */
+        ListResponse_MailImportFailure: {
+            data: {
+                address: string;
+                /** Format: int64 */
+                bytes: number;
+                /** Format: date-time */
+                date?: string | null;
+                /** @description Where it is in the old mailbox. */
+                folder: string[];
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["MailImportFailureKind"];
+                /**
+                 * Format: uuid
+                 * @description ID of the mailbox.
+                 */
+                mailbox: string;
             }[];
             page: components["schemas"]["PageInfo"];
         };
@@ -6318,6 +6927,183 @@ export interface components {
         };
         /** @enum {string} */
         MailEncryption: "tls" | "starttls";
+        MailImport: {
+            counts: components["schemas"]["MailImportCounts"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            customer: string;
+            customer_name: string;
+            /** Format: uuid */
+            domain: string;
+            domain_name: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /**
+             * Format: date-time
+             * @description It ends then by itself. Known once the MX record was seen.
+             */
+            ends_at?: string | null;
+            host: string;
+            /** Format: uuid */
+            id: string;
+            include_junk: boolean;
+            include_trash: boolean;
+            /**
+             * Format: uuid
+             * @description ID of the company at Microsoft in `GET /microsoft-tenants`.
+             */
+            microsoft_tenant?: string | null;
+            /** @description The platform paused all imports. They go on by themselves. */
+            platform_stopped: boolean;
+            /** @description Mail that comes by POP3 counts as read. */
+            pop3_read: boolean;
+            /** Format: int32 */
+            port: number;
+            /** @description `imap` or `pop3`. */
+            protocol: string;
+            /** @description As in `GET /import-providers`. */
+            provider: string;
+            /** @description Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`). */
+            recent_mail: components["schemas"]["MailImportRecentMail"];
+            /** Format: date-time */
+            started_at?: string | null;
+            state: components["schemas"]["MailImportState"];
+            /**
+             * Format: date-time
+             * @description When our MX record was seen.
+             */
+            switched_at?: string | null;
+        };
+        /** @description Of all mailboxes of an import together. */
+        MailImportCounts: {
+            /** Format: int64 */
+            checking: number;
+            /** Format: int64 */
+            copied_bytes: number;
+            /** Format: int64 */
+            copied_messages: number;
+            /** Format: int64 */
+            ended: number;
+            /** Format: int64 */
+            failed_messages: number;
+            /** Format: int64 */
+            found_bytes: number;
+            /** Format: int64 */
+            found_messages: number;
+            /** Format: int64 */
+            held_messages: number;
+            /** Format: int64 */
+            known_messages: number;
+            /** Format: int64 */
+            mailboxes: number;
+            /**
+             * Format: int64
+             * @description Open ones with a `problem`.
+             */
+            problems: number;
+            /** Format: int64 */
+            ready: number;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            stopped: number;
+        };
+        MailImportDetail: components["schemas"]["MailImport"] & {
+            /** @description By address. */
+            mailboxes: components["schemas"]["MailImportMailbox"][];
+        };
+        /** @description A message that did not come along. Without its subject: only its owner should read that. */
+        MailImportFailure: {
+            address: string;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            date?: string | null;
+            /** @description Where it is in the old mailbox. */
+            folder: string[];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MailImportFailureKind"];
+            /**
+             * Format: uuid
+             * @description ID of the mailbox.
+             */
+            mailbox: string;
+        };
+        /** @enum {string} */
+        MailImportFailureKind: "too_big" | "refused";
+        MailImportMailbox: {
+            address: string;
+            /** @description Of `certificate`: the names that the old server showed instead. */
+            certificate_names: string[];
+            /** Format: date-time */
+            checked_at?: string | null;
+            /** Format: int64 */
+            copied_bytes: number;
+            /** Format: int64 */
+            copied_messages: number;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: int64 */
+            failed_messages: number;
+            /** @description What was found has room in the mailbox. Absent before the check. */
+            fits?: boolean | null;
+            /** Format: int64 */
+            found_bytes?: number | null;
+            /** Format: int64 */
+            found_messages?: number | null;
+            /** @description We still have the password. Never true for Microsoft 365, which needs none. */
+            has_password: boolean;
+            /**
+             * Format: int64
+             * @description Too young: wait for the MX record.
+             */
+            held_messages: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Were here already.
+             */
+            known_messages: number;
+            /** Format: date-time */
+            last_round_at?: string | null;
+            /** Format: uuid */
+            mailbox: string;
+            /** @description What is in the way, in one word. */
+            problem?: string | null;
+            /** @description The name at the old provider. */
+            source_user: string;
+            state: components["schemas"]["MailImportMailboxState"];
+        };
+        /** @enum {string} */
+        MailImportMailboxState: "checking" | "ready" | "running" | "ended" | "stopped";
+        /**
+         * @description What happens with mail that arrived in the last days.
+         * @enum {string}
+         */
+        MailImportRecentMail: "after_switch" | "now";
+        /**
+         * @description Which mailboxes a start is for.
+         * @enum {string}
+         */
+        MailImportStartWith: "ready" | "all";
+        /** @enum {string} */
+        MailImportState: "checking" | "running" | "waiting_for_mx" | "finishing" | "ended" | "stopped";
+        /** @description The switch of the platform for all imports. */
+        MailImportSwitch: {
+            reason?: string | null;
+            stopped: boolean;
+            /** Format: date-time */
+            stopped_at?: string | null;
+            worker_runs: boolean;
+            /**
+             * Format: date-time
+             * @description The last sign of life of the import worker. Without a recent one nothing is imported.
+             */
+            worker_seen_at?: string | null;
+        };
         MailMove: {
             /**
              * @description `person`, `not_ready` (the copy was not ready in time), `took_too_long`
@@ -6760,6 +7546,30 @@ export interface components {
             /** @description For typing into the app by hand. */
             secret: string;
         };
+        MicrosoftCommands: {
+            commands: string;
+            note?: string | null;
+        };
+        MicrosoftConsentLink: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description An administrator of the company signs in there. Works once. */
+            url: string;
+        };
+        /** @description A company whose administrator accepted the app of the platform at Microsoft. */
+        MicrosoftTenant: {
+            /** Format: date-time */
+            consented_at: string;
+            /** Format: uuid */
+            customer: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Its number at Microsoft.
+             */
+            tenant: string;
+        };
         MoveCustomer: {
             /**
              * Format: uuid
@@ -6827,6 +7637,42 @@ export interface components {
             extra_mailbox_minor?: number | null;
             interval: components["schemas"]["Interval"];
         };
+        OldMailbox: {
+            /** @description Where the mail goes: a mailbox that is here already. */
+            address: string;
+            /**
+             * Format: password
+             * @description Kept encrypted, and only until the import ends. Leave it out for Microsoft 365.
+             */
+            password?: string | null;
+            /** @description The name at the old provider. Absent: the address. */
+            source_user?: string | null;
+        };
+        /** @description Either `mailboxes` or `csv`, at most 200 at once. */
+        OldMailboxes: {
+            /** @description The first row names the columns: `address`, `password` and, if needed, `user`. */
+            csv?: string | null;
+            mailboxes?: components["schemas"]["OldMailbox"][] | null;
+        };
+        /**
+         * @description `imap` or `pop3`.
+         * @enum {string}
+         */
+        OldMailProtocol: "imap" | "pop3";
+        OldMailServer: {
+            host: string;
+            /**
+             * Format: int32
+             * @description 993 or 143 for IMAP, 995 or 110 for POP3. The connection is always encrypted.
+             */
+            port: number;
+            protocol: components["schemas"]["OldMailProtocol"];
+        };
+        /**
+         * @description What people need at the old provider.
+         * @enum {string}
+         */
+        OldMailSignIn: "password" | "app_password" | "microsoft";
         /** @description Something to pay online. */
         OpenPayment: {
             /** Format: int64 */
@@ -7323,6 +8169,11 @@ export interface components {
              */
             credit_limit_minor: number;
         };
+        SetImportSwitch: {
+            /** @description Needed to pause. Only the platform sees it. */
+            reason?: string | null;
+            stopped: boolean;
+        };
         SetPermissions: {
             /** @description Everything this person gets on top of the role. An empty list removes all. */
             permissions: components["schemas"]["Permission"][];
@@ -7371,6 +8222,9 @@ export interface components {
         };
         /** @enum {string} */
         SignInStage: "mfa_pending" | "mfa_setup" | "active";
+        StartImport: {
+            mailboxes?: components["schemas"]["MailImportStartWith"];
+        };
         Statement: {
             /** Format: int64 */
             cgst_minor: number;
@@ -7872,6 +8726,10 @@ export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
+export type ApiResponseMailImport = components['schemas']['ApiResponse_MailImport'];
+export type ApiResponseMailImportDetail = components['schemas']['ApiResponse_MailImportDetail'];
+export type ApiResponseMailImportMailbox = components['schemas']['ApiResponse_MailImportMailbox'];
+export type ApiResponseMailImportSwitch = components['schemas']['ApiResponse_MailImportSwitch'];
 export type ApiResponseMailMoveDetail = components['schemas']['ApiResponse_MailMoveDetail'];
 export type ApiResponseMailNode = components['schemas']['ApiResponse_MailNode'];
 export type ApiResponseMailNodeDrained = components['schemas']['ApiResponse_MailNodeDrained'];
@@ -7879,6 +8737,8 @@ export type ApiResponseMailQueue = components['schemas']['ApiResponse_MailQueue'
 export type ApiResponseMe = components['schemas']['ApiResponse_Me'];
 export type ApiResponseMfaConfirmed = components['schemas']['ApiResponse_MfaConfirmed'];
 export type ApiResponseMfaSetup = components['schemas']['ApiResponse_MfaSetup'];
+export type ApiResponseMicrosoftCommands = components['schemas']['ApiResponse_MicrosoftCommands'];
+export type ApiResponseMicrosoftConsentLink = components['schemas']['ApiResponse_MicrosoftConsentLink'];
 export type ApiResponseMyBrand = components['schemas']['ApiResponse_MyBrand'];
 export type ApiResponseOptionParty = components['schemas']['ApiResponse_Option_Party'];
 export type ApiResponseOptionSupportSeller = components['schemas']['ApiResponse_Option_SupportSeller'];
@@ -7905,12 +8765,15 @@ export type ApiResponseTopUp = components['schemas']['ApiResponse_TopUp'];
 export type ApiResponseUser = components['schemas']['ApiResponse_User'];
 export type ApiResponseUserPermissions = components['schemas']['ApiResponse_UserPermissions'];
 export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec_GrantableRole'];
+export type ApiResponseVecImportProvider = components['schemas']['ApiResponse_Vec_ImportProvider'];
+export type ApiResponseVecMicrosoftTenant = components['schemas']['ApiResponse_Vec_MicrosoftTenant'];
 export type ApiResponseVecSessionInfo = components['schemas']['ApiResponse_Vec_SessionInfo'];
 export type ApiResponseWallet = components['schemas']['ApiResponse_Wallet'];
 export type ApiResponseWalletEntry = components['schemas']['ApiResponse_WalletEntry'];
 export type AppPassword = components['schemas']['AppPassword'];
 export type AppPasswordKind = components['schemas']['AppPasswordKind'];
 export type AppPasswords = components['schemas']['AppPasswords'];
+export type AskMicrosoft = components['schemas']['AskMicrosoft'];
 export type AuditCategory = components['schemas']['AuditCategory'];
 export type AuditEntry = components['schemas']['AuditEntry'];
 export type Availability = components['schemas']['Availability'];
@@ -7939,6 +8802,7 @@ export type ChangeMailbox = components['schemas']['ChangeMailbox'];
 export type ChangeMailboxUses = components['schemas']['ChangeMailboxUses'];
 export type ChangeMailMove = components['schemas']['ChangeMailMove'];
 export type ChangeMailNode = components['schemas']['ChangeMailNode'];
+export type ChangeOldMailbox = components['schemas']['ChangeOldMailbox'];
 export type ChangePassword = components['schemas']['ChangePassword'];
 export type ChangePlan = components['schemas']['ChangePlan'];
 export type ChangeTenant = components['schemas']['ChangeTenant'];
@@ -7958,6 +8822,7 @@ export type CreateApiKey = components['schemas']['CreateApiKey'];
 export type CreateCustomer = components['schemas']['CreateCustomer'];
 export type CreatedApiKey = components['schemas']['CreatedApiKey'];
 export type CreateForwarder = components['schemas']['CreateForwarder'];
+export type CreateImport = components['schemas']['CreateImport'];
 export type CreateMailbox = components['schemas']['CreateMailbox'];
 export type CreatePlan = components['schemas']['CreatePlan'];
 export type CreateReseller = components['schemas']['CreateReseller'];
@@ -7999,7 +8864,9 @@ export type HealthStatus = components['schemas']['HealthStatus'];
 export type Import = components['schemas']['Import'];
 export type ImportedMailbox = components['schemas']['ImportedMailbox'];
 export type ImportMailboxes = components['schemas']['ImportMailboxes'];
+export type ImportProvider = components['schemas']['ImportProvider'];
 export type ImportResult = components['schemas']['ImportResult'];
+export type ImportServer = components['schemas']['ImportServer'];
 export type Interval = components['schemas']['Interval'];
 export type InviteUser = components['schemas']['InviteUser'];
 export type IssueCreditNote = components['schemas']['IssueCreditNote'];
@@ -8018,6 +8885,8 @@ export type ListResponseDomain = components['schemas']['ListResponse_Domain'];
 export type ListResponseForwarder = components['schemas']['ListResponse_Forwarder'];
 export type ListResponseLoginRecord = components['schemas']['ListResponse_LoginRecord'];
 export type ListResponseMailbox = components['schemas']['ListResponse_Mailbox'];
+export type ListResponseMailImport = components['schemas']['ListResponse_MailImport'];
+export type ListResponseMailImportFailure = components['schemas']['ListResponse_MailImportFailure'];
 export type ListResponseMailMove = components['schemas']['ListResponse_MailMove'];
 export type ListResponseMailNode = components['schemas']['ListResponse_MailNode'];
 export type ListResponsePayment = components['schemas']['ListResponse_Payment'];
@@ -8044,6 +8913,17 @@ export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
 export type MailEncryption = components['schemas']['MailEncryption'];
+export type MailImport = components['schemas']['MailImport'];
+export type MailImportCounts = components['schemas']['MailImportCounts'];
+export type MailImportDetail = components['schemas']['MailImportDetail'];
+export type MailImportFailure = components['schemas']['MailImportFailure'];
+export type MailImportFailureKind = components['schemas']['MailImportFailureKind'];
+export type MailImportMailbox = components['schemas']['MailImportMailbox'];
+export type MailImportMailboxState = components['schemas']['MailImportMailboxState'];
+export type MailImportRecentMail = components['schemas']['MailImportRecentMail'];
+export type MailImportStartWith = components['schemas']['MailImportStartWith'];
+export type MailImportState = components['schemas']['MailImportState'];
+export type MailImportSwitch = components['schemas']['MailImportSwitch'];
 export type MailMove = components['schemas']['MailMove'];
 export type MailMoveComparison = components['schemas']['MailMoveComparison'];
 export type MailMoveCounts = components['schemas']['MailMoveCounts'];
@@ -8072,6 +8952,9 @@ export type MailServer = components['schemas']['MailServer'];
 export type Me = components['schemas']['Me'];
 export type MfaConfirmed = components['schemas']['MfaConfirmed'];
 export type MfaSetup = components['schemas']['MfaSetup'];
+export type MicrosoftCommands = components['schemas']['MicrosoftCommands'];
+export type MicrosoftConsentLink = components['schemas']['MicrosoftConsentLink'];
+export type MicrosoftTenant = components['schemas']['MicrosoftTenant'];
 export type MoveCustomer = components['schemas']['MoveCustomer'];
 export type MyBrand = components['schemas']['MyBrand'];
 export type NewMailboxPassword = components['schemas']['NewMailboxPassword'];
@@ -8079,6 +8962,11 @@ export type NewMailMove = components['schemas']['NewMailMove'];
 export type NewPassword = components['schemas']['NewPassword'];
 export type NextPeriod = components['schemas']['NextPeriod'];
 export type Offer = components['schemas']['Offer'];
+export type OldMailbox = components['schemas']['OldMailbox'];
+export type OldMailboxes = components['schemas']['OldMailboxes'];
+export type OldMailProtocol = components['schemas']['OldMailProtocol'];
+export type OldMailServer = components['schemas']['OldMailServer'];
+export type OldMailSignIn = components['schemas']['OldMailSignIn'];
 export type OpenPayment = components['schemas']['OpenPayment'];
 export type OpenSupport = components['schemas']['OpenSupport'];
 export type Order = components['schemas']['Order'];
@@ -8127,12 +9015,14 @@ export type ServiceAlert = components['schemas']['ServiceAlert'];
 export type SessionInfo = components['schemas']['SessionInfo'];
 export type SetAliases = components['schemas']['SetAliases'];
 export type SetCreditLimit = components['schemas']['SetCreditLimit'];
+export type SetImportSwitch = components['schemas']['SetImportSwitch'];
 export type SetPermissions = components['schemas']['SetPermissions'];
 export type SetPrice = components['schemas']['SetPrice'];
 export type SetRole = components['schemas']['SetRole'];
 export type Side = components['schemas']['Side'];
 export type SignIn = components['schemas']['SignIn'];
 export type SignInStage = components['schemas']['SignInStage'];
+export type StartImport = components['schemas']['StartImport'];
 export type Statement = components['schemas']['Statement'];
 export type Subdomain = components['schemas']['Subdomain'];
 export type Subscription = components['schemas']['Subscription'];
@@ -11049,6 +11939,529 @@ export interface operations {
             };
         };
     };
+    get_import_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_ImportProvider"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_import_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportSwitch"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_import_switch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetImportSwitch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportSwitch"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_imports: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                customer?: string;
+                domain?: string;
+                limit?: number;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
+                state?: components["schemas"]["MailImportState"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_MailImport"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateImport"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_imports_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports_id_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_imports_id_failures: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                /** @description ID of the mailbox that the mail goes to. */
+                mailbox?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_MailImportFailure"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports_id_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports_id_mailboxes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OldMailboxes"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_imports_id_mailboxes_mailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description `id` of the entry */
+                mailbox: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportMailbox"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_imports_id_mailboxes_mailbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description `id` of the entry */
+                mailbox: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeOldMailbox"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImportMailbox"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports_id_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartImport"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_imports_id_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailImport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_invoices: {
         parameters: {
             query?: {
@@ -11769,6 +13182,46 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mail_nodes_id_imports: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListResponse_MailImport"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13406,6 +14859,188 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_microsoft_tenants: {
+        parameters: {
+            query?: {
+                customer?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_MicrosoftTenant"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_microsoft_tenants_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_microsoft_tenants_id_commands: {
+        parameters: {
+            query?: {
+                /** @description Names its mailboxes. Absent: with an example. */
+                import?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MicrosoftCommands"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_microsoft_tenants_consent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskMicrosoft"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MicrosoftConsentLink"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_microsoft_consented: {
+        parameters: {
+            query?: {
+                admin_consent?: string;
+                error?: string;
+                state?: string;
+                tenant?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description To the imports in the portal */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             429: {
                 headers: {
