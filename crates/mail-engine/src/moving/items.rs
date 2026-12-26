@@ -618,19 +618,21 @@ const PUBLIC_KEY: [&str; 4] = [
 ];
 
 impl Encryption {
-    async fn settings(side: &Side) -> Result<Value, MailError> {
+    /// `None`: a shared mailbox. The server never encrypts those.
+    async fn settings(side: &Side) -> Result<Option<Value>, MailError> {
         let mut settings = side
             .get_all("x:AccountSettings", Some(&["singleton"]))
             .await?;
-        let settings = settings
+        Ok(settings
             .pop()
-            .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?;
-        Ok(settings["encryptionAtRest"].clone())
+            .map(|settings| settings["encryptionAtRest"].clone()))
     }
 
     async fn read(side: &Side) -> Result<Self, MailError> {
         Ok(Self {
-            settings: Self::settings(side).await?,
+            settings: Self::settings(side)
+                .await?
+                .ok_or_else(|| MailError::Protocol("a mailbox without settings".into()))?,
             keys: side.get_all("x:PublicKey", None).await?,
         })
     }
@@ -689,5 +691,7 @@ impl Encryption {
 /// tell afterwards that two such messages are the same.
 pub(crate) async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
     let settings = Encryption::settings(side).await?;
-    Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
+    Ok(settings.is_some_and(|settings| {
+        settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false
+    }))
 }
