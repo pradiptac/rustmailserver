@@ -379,8 +379,8 @@ If it stops or is cut off, start the same command again. What is done stays done
 
 | Command | What it does |
 |---|---|
-| `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Ends with an error if something is wrong |
-| `scripts/deploy.sh apply` | After a change in `.env`. Only programs that use what has changed start again |
+| `scripts/deploy.sh status` | Version, services, certificates, backups, firewall, disk. Names every part that does not work, with the reason. Ends with an error if something is wrong, also when the disk is nearly full (80%) |
+| `scripts/deploy.sh apply` | After a change in `.env`. It first checks the settings, and changes nothing if one cannot work. Only programs that use what has changed start again. Then it copies the settings to the backup storage |
 | `scripts/deploy.sh records` | The DNS records once more |
 | `scripts/deploy.sh mail` | Gives the mail server all its settings and new keys again. It is away for a minute |
 | `scripts/deploy.sh certificate` | The mail server tries again to get a certificate |
@@ -590,7 +590,7 @@ A new copy of the settings goes to the backup storage at once. If it says that t
 | `WEBMAIL_SESSION_SECRET` | Webmail | `apply` | You can sign in to the webmail | Who chose "stay signed in" signs in again | No |
 | `ALERTS_SECRET` | Alertmanager, monitoring worker | `apply` | The next alarm is in the admin portal too | Nothing | No |
 | `SMTP_PASSWORD`, **and the same into `ALERT_EMAIL_PASSWORD`** if the alarms use this account. The installation puts it into both | Notification worker, Alertmanager | `apply` | An email arrives after "Forgot your password?" on the sign-in page | Emails of the platform come later. None is lost within a day | No |
-| `ALERT_TELEGRAM_TOKEN`, `ALERT_WATCHDOG_URL` | Alertmanager | `apply` | [A test alarm](16-production-runbook.md#2-the-day-of-the-installation) arrives | Nothing | No |
+| `ALERT_TELEGRAM_TOKEN`, `ALERT_WATCHDOG_URL` | Alertmanager | `apply` | [A test alarm](15-monitoring-and-recovery.md#checking) arrives | Nothing | No |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Billing worker | `apply` | The next payment is entered, and no alarm `PaymentKeyRefused` comes | Nothing | No |
 | `RAZORPAY_WEBHOOK_SECRET` | API | The old one becomes `RAZORPAY_PREVIOUS_WEBHOOK_SECRET`. `apply`. Then change it at Razorpay. After a day empty the previous one, and `apply` again | The dashboard of Razorpay shows that notifications are accepted | Nothing | In the integration tests |
 | `WEB_DNS_TOKEN` | Proxy | `scripts/deploy.sh install`. It asks Cloudflare whether the tokens are right | It ends without an error | Portals and webmail are away for some seconds | No |
