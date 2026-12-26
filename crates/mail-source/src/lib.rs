@@ -6,7 +6,15 @@
 //! of things. Nothing it says goes into a log or to a user; its refusals become our own
 //! reasons.
 
+mod address;
+mod date;
 mod error;
+mod folders;
+mod imap;
+mod internet;
+mod pop3;
+mod refusal;
+mod wire;
 
 use std::sync::Arc;
 
@@ -14,12 +22,25 @@ use async_trait::async_trait;
 use secrecy::SecretString;
 use time::OffsetDateTime;
 
+pub use address::host_name;
 pub use error::{AddressProblem, Limit, SignInProblem, SourceError};
+pub use internet::{Internet, Settings};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Protocol {
     Imap,
     Pop3,
+}
+
+impl Protocol {
+    /// The ports that exist here, and whether one is encrypted from the first byte.
+    pub const fn ports(self) -> [(u16, bool); 2] {
+        match self {
+            Self::Imap => [(993, true), (143, false)],
+            Self::Pop3 => [(995, true), (110, false)],
+        }
+    }
 }
 
 /// The port says how the connection is encrypted: 993 and 995 from the first byte, 143 and
@@ -75,10 +96,10 @@ pub struct Opened {
     pub messages: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MessageId {
     Uid(u32),
-    /// POP3. At most 70 printable ASCII letters.
+    /// POP3. At most 80 printable ASCII letters.
     Uidl(Box<str>),
 }
 
@@ -124,6 +145,8 @@ pub enum MessageProblem {
     TooBig,
     /// Deleted since it was listed.
     Gone,
+    /// The server lists it, but does not hand it out.
+    Unreadable,
 }
 
 #[derive(Clone, Debug)]

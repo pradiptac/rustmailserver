@@ -19,6 +19,8 @@ pub enum SignInProblem {
     AppPasswordNeeded,
     /// The provider says that IMAP or POP3 is switched off for this mailbox.
     SwitchedOff,
+    /// The token is right, but the app was not given this mailbox (Microsoft).
+    NotPermitted,
     /// Neither a password nor a token can be sent there.
     NoWay,
 }
@@ -83,6 +85,7 @@ impl SourceError {
             Self::SignIn(SignInProblem::Refused) => "sign_in_refused",
             Self::SignIn(SignInProblem::AppPasswordNeeded) => "app_password_needed",
             Self::SignIn(SignInProblem::SwitchedOff) => "switched_off",
+            Self::SignIn(SignInProblem::NotPermitted) => "microsoft_permission",
             Self::SignIn(SignInProblem::NoWay) => "no_sign_in_method",
             Self::Throttled => "throttled",
             Self::FolderGone => "folder_gone",
