@@ -90,6 +90,8 @@ typst-pdf = "=0.15.1"
 utoipa = { version = "6", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+# The authorities that browsers trust, for servers of others. sqlx has it already.
+webpki-roots = "1"
 # Only reads when a certificate ends.
 x509-parser = { version = "0.18", default-features = false }
 zxcvbn = "3.1"

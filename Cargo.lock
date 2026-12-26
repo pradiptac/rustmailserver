@@ -3799,9 +3799,21 @@ name = "resellermail-mail-source"
 version = "0.11.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
+ "ipnet",
+ "proptest",
+ "rustls",
  "secrecy",
+ "serde",
+ "serde_json",
  "thiserror",
  "time",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots",
 ]
 
 [[package]]
