@@ -17,6 +17,8 @@ import { may } from "../../lib/roles";
 import { ApiFailure, download, errorText } from "../../lib/session";
 import { useApi, useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
+import { Spinner } from "../../ui/spinner";
 import { PartyLines } from "./billing-profile";
 import { amount, Hint, MoneyField, period, rupees } from "./parts";
 
@@ -59,10 +61,10 @@ function PdfButton({ document: one, small }: { document: Document; small?: boole
   }
   return (
     <span className="inline-flex flex-col items-end gap-1">
-      <button type="button" className={`btn btn-sm ${small ? "" : "btn-primary"}`} aria-label={`Download ${one.number} as PDF`} aria-disabled={busy} onClick={() => void get()}>
-        {busy ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <Download className="size-4" aria-hidden />}
+      <Button variant={small ? "outline" : "default"} size={small ? "sm" : "default"} aria-label={`Download ${one.number} as PDF`} aria-disabled={busy} onClick={() => void get()}>
+        {busy ? <Spinner /> : <Download aria-hidden />}
         PDF
-      </button>
+      </Button>
       <span role="status" className={busy || error ? "max-w-56 text-right text-sm font-normal" : "sr-only"}>
         {busy ? (one.pdf_ready ? "Loading…" : "The file is being written…") : error && <span className="text-destructive">{error}</span>}
       </span>
@@ -206,9 +208,9 @@ export function InvoiceDetails({ id }: { id: string }) {
           header: "Actions",
           actions: true,
           cell: (one: DocumentItem) => (
-            <button type="button" className="btn btn-ghost btn-sm" aria-label={`Credit note for ${one.description}`} onClick={() => setItem(one)}>
+            <Button variant="ghost" size="sm" aria-label={`Credit note for ${one.description}`} onClick={() => setItem(one)}>
               Credit note
-            </button>
+            </Button>
           ),
         }]
       : []),
@@ -261,7 +263,7 @@ export function InvoiceDetails({ id }: { id: string }) {
               }}
             />
             <Card title="Total">
-              <dl className="ml-auto max-w-sm space-y-1 tabular-nums">
+              <dl className="ml-auto max-w-sm space-y-2 text-sm tabular-nums">
                 {(
                   [
                     ["Without tax", document.net_minor],
@@ -278,7 +280,7 @@ export function InvoiceDetails({ id }: { id: string }) {
                       </div>
                     ),
                 )}
-                <div className="flex justify-between gap-4 border-t border-border pt-1 text-lg font-semibold">
+                <div className="flex justify-between gap-4 border-t pt-2 text-lg font-semibold">
                   <dt>Total</dt>
                   <dd>{money(document.total_minor)}</dd>
                 </div>

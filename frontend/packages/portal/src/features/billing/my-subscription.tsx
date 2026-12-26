@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
-import { Card, Loaded, LoadError, Loading, PageHeader, Screen } from "../../components/ui";
+import { Badge, Card, Loaded, LoadError, Loading, PageHeader, Screen } from "../../components/ui";
 import type { PaymentPurpose, Subscription, Usage as Used } from "../../lib/api-types";
 import { ago, bytes, date, number } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
+import { Button } from "../../ui/button";
+import { Progress } from "../../ui/progress";
 import { BillingProfile } from "./billing-profile";
 import { useFocusHeading } from "./focus";
 import { OrderForm } from "./order";
@@ -25,27 +27,22 @@ function Bar({ label, used, limit, show = number, note }: {
 }) {
   const full = used >= limit;
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5 text-sm">
       <p className="flex flex-wrap justify-between gap-x-4">
         <span className="font-medium">{label}</span>
         <span className="tabular-nums">
           {show(used)} of {show(limit)}
-          {full && limit > 0 && <span className="ml-2 badge badge-soft badge-warning">Full</span>}
+          {full && limit > 0 && <Badge tone="warning" className="ml-2">Full</Badge>}
         </span>
       </p>
-      <progress
-        className={`progress w-full ${full ? "progress-warning" : "progress-primary"}`}
-        value={Math.min(used, limit)}
-        max={Math.max(limit, 1)}
-        aria-label={label}
-      />
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      <Progress tone={full ? "warning" : "default"} value={Math.min(used, limit)} max={Math.max(limit, 1)} aria-label={label} />
+      {note && <p className="text-muted-foreground">{note}</p>}
     </div>
   );
 }
 
 const Bars = ({ usage }: { usage: Used }) => (
-  <div className="space-y-5">
+  <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
     <Bar label="Mailboxes" used={usage.mailboxes} limit={usage.mailboxes_included} note="Deleted mailboxes count for as long as they can be restored." />
     <Bar
       label="Storage"
@@ -158,9 +155,9 @@ function DirectSubscription({ current, reload }: {
             manage && !choosing && (
               <span className="flex flex-wrap gap-2">
                 {(status === "pending" || status === "blocked") && (
-                  <button type="button" className="btn btn-sm" onClick={() => setChoosing(true)}>
+                  <Button variant="outline" onClick={() => setChoosing(true)}>
                     {current.payment ? "Choose another plan" : "Order again"}
-                  </button>
+                  </Button>
                 )}
                 <SubscriptionActions subscription={current} changed={reload} change={() => setChoosing(true)} />
               </span>
@@ -237,7 +234,7 @@ export function MySubscription() {
       {me.direct && list.rows.length > 0 && <Payments key={current?.period_end} customer={me.tenant.id ?? undefined} section />}
       {before.length > 0 && (
         <Card title="Earlier subscriptions">
-          <ul className="space-y-2">
+          <ul className="space-y-2 text-sm">
             {before.map((row) => (
               <li key={row.id}>
                 {row.plan.name}

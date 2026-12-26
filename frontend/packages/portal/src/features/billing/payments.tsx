@@ -14,6 +14,7 @@ import { LinkTo } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { known, MoneyField, optionalAmount, options, OUTCOME, PURPOSE, REQUEST_STATUS } from "./parts";
 
 const REFUND: Record<Refund["status"], string> = {
@@ -122,9 +123,9 @@ export function Payments({ reseller, customer, section }: { reseller?: string; c
           actions: true,
           cell: (row: Payment) =>
             row.purpose === "top_up" && row.outcome === "applied" && left(row) > 0 ? (
-              <button type="button" className="btn btn-sm whitespace-nowrap" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
+              <Button variant="outline" size="sm" aria-label={`Pay back the payment of ${row.payer_name ?? "somebody"}`} onClick={() => setOpen(row)}>
                 Pay back
-              </button>
+              </Button>
             ) : (
               ""
             ),

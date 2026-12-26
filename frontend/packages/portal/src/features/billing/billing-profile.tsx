@@ -9,6 +9,7 @@ import { api } from "../../lib/api";
 import type { Party } from "../../lib/api-types";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 import { stateName, STATES } from "./states";
 
 /** Name, address, state and GSTIN, as they are entered in several places. */
@@ -54,7 +55,7 @@ function ProfileForm({ id, party, done, cancel }: { id: string; party: Party | n
       <PartyFields party={party} fields={fields} />
       <div className="flex flex-wrap gap-2">
         <SubmitButton pending={pending} small>Save address</SubmitButton>
-        {cancel && <button type="button" className="btn" onClick={cancel}>Cancel</button>}
+        {cancel && <Button variant="outline" onClick={cancel}>Cancel</Button>}
       </div>
     </form>
   );
@@ -75,7 +76,7 @@ export function BillingProfile({ id, saved }: { id: string; saved?: () => void }
       title="Billing address"
       action={
         ready && manage && party && !editing && (
-          <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>Edit</button>
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Edit</Button>
         )
       }
     >
