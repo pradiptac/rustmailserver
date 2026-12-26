@@ -5,8 +5,14 @@
 //! Nothing here deletes or changes mail, neither there nor here.
 
 mod emails;
+mod look_after;
+mod notes;
+mod place;
+mod turn;
+mod work;
 
 pub use emails::{Notice, Unhappy, tell};
+pub use work::{Pace, Parts, Tokens, Worker};
 
 use uuid::Uuid;
 

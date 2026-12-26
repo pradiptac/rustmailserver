@@ -188,7 +188,8 @@ CREATE TABLE imports.batches (
     -- The first 16 bytes of SHA-256 of the content.
     digests bytea NOT NULL,
     -- c copied, f found at the mail server, k known (is there from another folder or number),
-    -- r refused by the mail server, b too big, o open
+    -- r refused by the mail server, b too big, u not handed out
+    -- by the old server, o open
     results text NOT NULL,
     -- Open only: how many messages with the same time and size were at the mail server before.
     before integer[],
@@ -215,7 +216,7 @@ CREATE TABLE imports.failures (
     customer_id uuid NOT NULL,
     sent_at timestamptz,
     bytes bigint NOT NULL,
-    kind text NOT NULL CHECK (kind IN ('too_big', 'refused')),
+    kind text NOT NULL CHECK (kind IN ('too_big', 'refused', 'unreadable')),
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (folder_id, message),
     FOREIGN KEY (folder_id, customer_id) REFERENCES imports.folders (id, customer_id) ON DELETE CASCADE,
@@ -284,6 +285,32 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 RETURN (SELECT stopped_at IS NOT NULL FROM imports.switch);
 REVOKE EXECUTE ON FUNCTION imports.stopped FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION imports.stopped TO platform_app;
+
+-- What keeps old mail out of this mailbox now, if anything:
+-- blocked: stopped for good, because of abuse
+-- suspended: until the mailbox, the domain and the customer are open again
+-- domain_moving: until the domain is open on its new mail server. From a little earlier on,
+--   or a mailbox that is copied without a break would keep the domain from closing
+-- mail_server: not there yet
+CREATE FUNCTION imports.hindrance(mailbox uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+RETURN (
+    SELECT CASE
+        WHEN 'abuse' IN (m.suspension_reason, d.suspension_reason, c.suspension_reason) THEN 'blocked'
+        WHEN c.status <> 'active' OR d.suspension_reason IS NOT NULL OR m.suspension_reason IS NOT NULL
+            THEN 'suspended'
+        WHEN d.moving_since IS NOT NULL OR EXISTS (
+            SELECT 1 FROM infrastructure.mail_moves v
+            WHERE v.domain_id = d.id AND v.ended_at IS NULL AND v.opened_at IS NULL
+              AND (v.closed_at IS NOT NULL OR v.close_at < now() + interval '5 minutes'))
+            THEN 'domain_moving'
+        WHEN m.status <> 'active' OR m.engine_id IS NULL OR d.status <> 'active' THEN 'mail_server'
+    END
+    FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id
+    JOIN customer.customers c ON c.id = m.customer_id
+    WHERE m.id = mailbox);
+REVOKE EXECUTE ON FUNCTION imports.hindrance FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION imports.hindrance TO platform_app;
 
 -- A deleted mailbox needs no old mail, and nobody shall wait until its password is gone.
 CREATE FUNCTION imports.mailbox_goes() RETURNS trigger
