@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id, d.customer_id, d.holder_id, d.direction, d.sender, d.recipient, d.list,\n                d.automatic, d.state, d.changed_at, d.next_try, d.size, d.other_server, d.reason,\n                d.code, d.answer\n         FROM unnest($1::date[], $2::uuid[], $3::uuid[]) AS q (day, first, last)\n         JOIN trace.deliveries d ON d.day = q.day AND d.id BETWEEN q.first AND q.last\n         WHERE d.mail_node_id = $4",
+  "query": "SELECT d.id, d.customer_id, d.holder_id, d.direction, d.sender, d.recipient, d.list,\n                d.automatic, d.state, d.changed_at, d.next_try, d.size, d.other_server, d.reason,\n                d.code, d.answer\n         FROM unnest($1::date[], $2::uuid[], $3::uuid[]) AS q (day, first, last)\n         -- OFFSET 0: looks for one message after the other. As a plain join PostgreSQL reads all\n         -- days instead, for every batch.\n         CROSS JOIN LATERAL (SELECT * FROM trace.deliveries a\n                             WHERE a.day = q.day AND a.id BETWEEN q.first AND q.last OFFSET 0) d\n         WHERE d.mail_node_id = $4",
   "describe": {
     "columns": [
       {
@@ -207,5 +207,5 @@
       true
     ]
   },
-  "hash": "218fe2ba3c191b1f4fd56dc5497a9a8f794fd8d7c1b37c4e1b488890efc1b94a"
+  "hash": "c9c3f2715506dd39dcfaf521e2118726619821025344c092896347b8ab1e316a"
 }

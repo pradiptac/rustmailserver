@@ -429,7 +429,10 @@ async fn stored_rows(
                 d.automatic, d.state, d.changed_at, d.next_try, d.size, d.other_server, d.reason,
                 d.code, d.answer
          FROM unnest($1::date[], $2::uuid[], $3::uuid[]) AS q (day, first, last)
-         JOIN trace.deliveries d ON d.day = q.day AND d.id BETWEEN q.first AND q.last
+         -- OFFSET 0: looks for one message after the other. As a plain join PostgreSQL reads all
+         -- days instead, for every batch.
+         CROSS JOIN LATERAL (SELECT * FROM trace.deliveries a
+                             WHERE a.day = q.day AND a.id BETWEEN q.first AND q.last OFFSET 0) d
          WHERE d.mail_node_id = $4",
         &days,
         &first,

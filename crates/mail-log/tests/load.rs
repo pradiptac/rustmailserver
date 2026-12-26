@@ -11,7 +11,7 @@ use resellermail_mail_engine::id_text;
 use resellermail_mail_log::{MailLog, Period, Search, take};
 use resellermail_rbac::{Access, Credential, Db, Identity, Permission, Role, Stage, Tenant};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{PgPool, postgres::PgConnectOptions};
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
@@ -43,7 +43,7 @@ SELECT (at AT TIME ZONE 'UTC')::date, (lpad(to_hex((((extract(epoch FROM at) * 1
        at + interval '2 seconds', (random() * 90000)::int, CASE WHEN sent THEN true END,
        CASE WHEN n % 50 = 0 AND sent THEN 'no_such_address' END, CASE WHEN sent THEN CASE WHEN n % 50 = 0 THEN 550 ELSE 250 END END,
        CASE WHEN sent THEN 'Queued mail for delivery as 4bXy7z2KQRz9sW1-' || n END
-FROM (SELECT n, m, c, n % 3 = 0 AS sent, $1::timestamptz + n * interval '24 hours' / $2 AS at,
+FROM (SELECT n, m, c, n % 3 = 0 AS sent, $1::timestamptz + n * interval '24 hours' / ($2 + 1) AS at,
              'person' || m || '@company' || c || '.example' AS own,
              'someone' || (random() * 50000)::int || '@supplier' || (random() * 9000)::int || '.example.com' AS other
       FROM (SELECT n, m, CASE WHEN m < 1000 THEN 0 ELSE 1 + (m - 1000) / 20 END AS c
@@ -179,10 +179,9 @@ async fn thirty_days_of_ten_thousand_mailboxes() {
             .await
             .unwrap();
     }
-    sqlx::raw_sql("VACUUM ANALYZE; CHECKPOINT")
-        .execute(&root)
-        .await
-        .unwrap();
+    for sql in ["VACUUM ANALYZE", "CHECKPOINT"] {
+        sqlx::raw_sql(sql).execute(&root).await.unwrap();
+    }
     let (rows, size): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM trace.deliveries),
                 (SELECT sum(pg_total_relation_size(oid))::bigint FROM pg_class
@@ -197,7 +196,10 @@ async fn thirty_days_of_ten_thousand_mailboxes() {
         begun.elapsed().as_secs()
     );
 
-    let pool = PgPool::connect(&url("LOAD_DATABASE_URL")).await.unwrap();
+    // As crates/database connects.
+    let options: PgConnectOptions = url("LOAD_DATABASE_URL").parse().unwrap();
+    let options = options.options([("statement_timeout", "5s"), ("jit", "off")]);
+    let pool = PgPool::connect_with(options).await.unwrap();
     let db = Db::new(pool);
     let log = MailLog::new(db.clone(), 30);
     let user = id_of(&root, "user").await;
