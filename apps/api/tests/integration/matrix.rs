@@ -927,6 +927,10 @@ fn any_body(route: &str) -> Value {
     }
     // On its own, because one macro does not take more names.
     body["members"] = json!([]);
+    if route.contains("/domains/") {
+        body["main"] = json!(Uuid::nil());
+        body["mailbox"] = json!(Uuid::nil());
+    }
     if route.contains("/mail-") {
         body["domain"] = json!(Uuid::nil());
         body["mail_node"] = json!(Uuid::nil());

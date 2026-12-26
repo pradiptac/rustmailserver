@@ -3480,6 +3480,210 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/catch-all": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Choose who gets the mail to names that nobody has.",
+        "description": "That is mostly junk, and it counts towards the size of the mailbox. While the mailbox is\nsuspended or deleted, unknown names are refused (`catch_all.works`).",
+        "operationId": "put_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCatchAll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Refuse mail to names that nobody has.",
+        "operationId": "delete_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/check": {
       "post": {
         "tags": [
@@ -3919,6 +4123,211 @@
         "security": [
           {
             "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/domains/{id}/main": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Make a domain a second name of another one.",
+        "description": "Every mailbox, alias, list and forwarding address of the main domain then exists here as\nwell, also each that is made later. Names that are in use here already stay as they are.\nUntil SPF and DKIM of this domain are right, nobody can send with its addresses.",
+        "operationId": "put_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMainDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "End that a domain is a second name.",
+        "description": "The names of the main domain no longer exist here. Mail that has arrived stays.",
+        "operationId": "delete_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
           }
         ]
       }
@@ -13546,7 +13955,8 @@
                 "type": "object",
                 "required": [
                   "records",
-                  "recommended"
+                  "recommended",
+                  "second_domains"
                 ],
                 "properties": {
                   "recommended": {
@@ -13562,6 +13972,13 @@
                       "$ref": "#/components/schemas/DomainRecord"
                     },
                     "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+                  },
+                  "second_domains": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/DomainLink"
+                    },
+                    "description": "Domains in which every address of this one exists as well."
                   }
                 }
               }
@@ -16702,6 +17119,27 @@
           }
         }
       },
+      "CatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox",
+          "address",
+          "works"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "works": {
+            "type": "boolean",
+            "description": "False while the mailbox is suspended or deleted: then unknown names are refused."
+          }
+        }
+      },
       "Change": {
         "allOf": [
           {
@@ -17982,6 +18420,17 @@
             "type": "boolean",
             "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
           },
+          "catch_all": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatchAll",
+                "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -18019,6 +18468,17 @@
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
           },
+          "mail_arrives": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailArrives",
+                "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mail_node": {
             "type": [
               "string",
@@ -18031,6 +18491,17 @@
             "type": "integer",
             "format": "int64",
             "description": "How many mailboxes it has, also deleted ones that still have their mail."
+          },
+          "main_domain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DomainLink",
+                "description": "Set for a second name of another domain: every address of that one exists here too."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "moving": {
             "type": "boolean",
@@ -18144,7 +18615,8 @@
             "type": "object",
             "required": [
               "records",
-              "recommended"
+              "recommended",
+              "second_domains"
             ],
             "properties": {
               "recommended": {
@@ -18160,6 +18632,13 @@
                   "$ref": "#/components/schemas/DomainRecord"
                 },
                 "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+              },
+              "second_domains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DomainLink"
+                },
+                "description": "Domains in which every address of this one exists as well."
               }
             }
           }
@@ -18181,6 +18660,22 @@
           "customer_name": {
             "type": "string"
           },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DomainLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
@@ -19785,6 +20280,17 @@
                   "type": "boolean",
                   "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
                 },
+                "catch_all": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CatchAll",
+                      "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
@@ -19822,6 +20328,17 @@
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
                 },
+                "mail_arrives": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MailArrives",
+                      "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mail_node": {
                   "type": [
                     "string",
@@ -19834,6 +20351,17 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "How many mailboxes it has, also deleted ones that still have their mail."
+                },
+                "main_domain": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DomainLink",
+                      "description": "Set for a second name of another domain: every address of that one exists here too."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "moving": {
                   "type": "boolean",
@@ -21819,6 +22347,14 @@
             "type": "string"
           }
         }
+      },
+      "MailArrives": {
+        "type": "string",
+        "enum": [
+          "here",
+          "elsewhere",
+          "split"
+        ]
       },
       "MailEncryption": {
         "type": "string",
@@ -24671,6 +25207,19 @@
           }
         }
       },
+      "SetCatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox"
+        ],
+        "properties": {
+          "mailbox": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active mailbox of this domain."
+          }
+        }
+      },
       "SetCreditLimit": {
         "type": "object",
         "required": [
@@ -24681,6 +25230,19 @@
             "type": "integer",
             "format": "int64",
             "description": "In paise. 0 for none."
+          }
+        }
+      },
+      "SetMainDomain": {
+        "type": "object",
+        "required": [
+          "main"
+        ],
+        "properties": {
+          "main": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active domain of the same customer."
           }
         }
       },

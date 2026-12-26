@@ -1166,6 +1166,17 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
              WHERE purpose = 'spf'",
             "permanent mail names",
         ),
+        (
+            "UPDATE mail.domains SET catch_all_mailbox_id = (SELECT id FROM mail.mailboxes LIMIT 1)",
+            "UPDATE mail.domains SET catch_all_mailbox_id = NULL",
+            "Mail to unknown names",
+        ),
+        (
+            "INSERT INTO mail.domains (id, customer_id, name, status, main_domain_id, next_run_at)
+             SELECT uuidv7(), customer_id, 'second.test', 'pending', id, now() FROM mail.domains",
+            "DELETE FROM mail.domains WHERE name = 'second.test'",
+            "with a second name",
+        ),
     ] {
         lab.w.sql(before).await;
         refused(lab.request(48), words).await;
@@ -1200,6 +1211,12 @@ async fn a_move_is_planned_only_if_everything_is_ready() {
     // Cancelled before a worker did anything: nothing keeps the next plan.
     assert!(lab.cancel().await);
     lab.plan().await;
+    // Nor can it get what a move cannot bring along.
+    let mailbox: Uuid = lab.one("SELECT id FROM mail.mailboxes LIMIT 1").await;
+    let path = format!("/domains/{}/catch-all", lab.domain);
+    let reply = lab.send("PUT", &path, json!({"mailbox": mailbox})).await;
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    assert!(reply.body.to_string().contains("about to be moved"));
 }
 
 #[tokio::test]
