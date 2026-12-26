@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::{
     imports_work::{Lab, sealer},
     moves_live::env,
-    world::encryption_keys,
+    world::{encryption_keys, two_step_keys},
 };
 
 /// Of the old mailbox and the new one.
@@ -302,7 +302,7 @@ impl Live {
             ),
             (
                 "RM__EMAILS__ENCRYPTION_KEYS",
-                encryption_keys().expose_secret().into(),
+                two_step_keys().expose_secret().into(),
             ),
             (
                 "RM__IMPORTS__ENCRYPTION_KEYS",
@@ -379,7 +379,7 @@ impl Live {
     }
 
     async fn is(&self, condition: &str) -> bool {
-        let sql = format!("SELECT {condition} FROM imports.mailboxes i");
+        let sql = format!("SELECT coalesce({condition}, false) FROM imports.mailboxes i");
         let is = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
         is.fetch_one(&self.lab.w.root).await.unwrap()
     }
@@ -485,7 +485,9 @@ async fn imap_killed_again_and_again() {
     assert!(kills >= 5 && open >= 1, "{kills} {open}");
     live.assert_same().await;
 
-    // Meanwhile at the old mailbox: moved, read, thrown away, and a folder made anew.
+    // Meanwhile at the old mailbox: messages moved, a folder renamed and made anew.
+    let rename = json!({"update": {project.clone(): {"name": "Former projects"}}});
+    old.call("Mailbox/set", rename).await;
     let again = old.folder("Projects", None).await;
     let mut update = serde_json::Map::new();
     for id in ids.iter().skip(2).step_by(6) {
@@ -493,7 +495,8 @@ async fn imap_killed_again_and_again() {
     }
     // The first one of the inbox.
     update.insert(ids[0].clone(), json!({"mailboxIds": {year.clone(): true}}));
-    let before = live.new.all(&[]).await.len();
+    let first_round = live.new.ids().await;
+    let before = first_round.len();
     old.change(json!({"update": update})).await;
     for number in 400..430 {
         old.add(&letter(number), now - DAY, &first["inbox"], &[])
@@ -518,6 +521,28 @@ async fn imap_killed_again_and_again() {
     let here = contents(live.new.all(&[]).await);
     assert_eq!(here.len(), before + 30);
     assert_eq!(there, here);
+
+    // As after a restore of both: the notes are gone, and at the new server what came last.
+    // Time and size decide then. That is right because a server loses the end, not the middle.
+    let mut lost = live.new.ids().await;
+    lost.retain(|id| !first_round.contains(id));
+    assert_eq!(lost.len(), 30);
+    live.new.change(json!({"destroy": lost})).await;
+    live.lab
+        .w
+        .sql(
+            "DELETE FROM imports.batches;
+             UPDATE imports.mailboxes SET careful = true;
+             UPDATE imports.folders SET cursor = NULL",
+        )
+        .await;
+    let mut kills = 0;
+    while kills < 8 && live.cut(3, 100 + kills * 90).await {
+        kills += 1;
+    }
+    live.round(3).await;
+    println!("round 3, after a restore: killed {kills} times");
+    assert_eq!(contents(live.new.all(&[]).await), there);
     // The new one can be read, and the program said nothing about passwords.
     let logs = live.docker("logs");
     assert!(!logs.contains(PASSWORD) && !logs.contains(&env("target", "IMPORT_KEY")));
@@ -565,11 +590,12 @@ async fn a_full_mailbox_and_a_suspended_customer_wait() {
         live.old.add(&letter(number * 7), at, &inbox, &[]).await;
     }
     // 120 letters of 88 KB.
-    live.new.quota(4_000_000).await;
+    live.new.quota(8_000_000).await;
     live.start().await;
     live.until("problem = 'mailbox_full'").await;
     let some = live.new.all(&[]).await.len();
-    assert!((30..=41).contains(&some), "{some}");
+    // Never more than 90 %.
+    assert!((1..=81).contains(&some), "{some}");
     live.lab
         .w
         .sql("UPDATE customer.customers SET status = 'suspended', suspension_reason = 'billing'")

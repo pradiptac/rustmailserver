@@ -210,4 +210,4 @@ The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One p
 - **It never fills a mailbox.** At 90 % it waits and goes on by itself when there is room.
 - **Whoever waits:** suspended mailboxes, domains that move, and all while the switch of the platform is off. A move does not begin to close a domain while a batch is under way. Blocked for abuse or deleted: it stops, and the password is gone.
 - **A wrong password is tried once.** After that only the customer can go on. Five failed sign-ins in an hour for one old mailbox, or 20 of one customer, and nobody can try more: otherwise somebody would guess passwords through us.
-- **After a restore** (`crates/recovery/src/imports.rs`) running imports look at every message again and count what the mail server has.
+- **After a restore** (`crates/recovery/src/imports.rs`) running imports look at every message again and count what the mail server has of its second and size. What people deleted here since the backup can come once more then. If two different messages have the same second and size, and only one of them is here, the wrong one can be taken for it: the key cannot read what is here.
