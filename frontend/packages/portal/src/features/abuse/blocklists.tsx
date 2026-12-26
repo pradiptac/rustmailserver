@@ -17,7 +17,7 @@ export function Blocklists() {
   const list = useList("/api/v1/blocklists", undefined, { refresh: () => 60_000 });
   return (
     <>
-      <p className="max-w-prose">
+      <p className="max-w-prose text-sm text-muted-foreground">
         Other providers ask these lists before they take mail. If a list has the address of a mail server, find the mailbox that sent the
         spam, block it, and then ask on the page of the list to be removed.
       </p>

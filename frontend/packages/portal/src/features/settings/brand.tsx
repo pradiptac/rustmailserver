@@ -7,14 +7,17 @@ import { Mark } from "../../components/brand";
 import { ErrorAlert, Field, SubmitButton, text, TextArea, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
-import { Badge, Card, Loaded, PageHeader } from "../../components/ui";
+import { Badge, Card, CopyButton, Loaded, PageHeader } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Availability, BrandColors, BrandSettings as Settings, BrandTone } from "../../lib/api-types";
 import { brandColors } from "../../lib/brand-colors";
 import { dateTime } from "../../lib/format";
 import { ApiFailure, errorText } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
-import { Hint } from "../billing/parts";
+import { Alert } from "../../ui/alert";
+import { Button, buttonLook } from "../../ui/button";
+import { Input } from "../../ui/input";
+import { Spinner } from "../../ui/spinner";
 
 /** The sign-in page of customers in one theme, in small. A picture, so nothing in it can be used. */
 function SignInPicture({ theme, label, tone, name, logo }: {
@@ -60,7 +63,7 @@ function SignInPicture({ theme, label, tone, name, logo }: {
 
 function Preview({ name, logo, colors }: { name: string; logo: string | null; colors: BrandColors }) {
   return (
-    <div className="flex flex-wrap gap-4 max-sm:flex-col">
+    <div className="flex gap-4 max-sm:flex-col">
       <SignInPicture theme="light" label="Light" tone={colors.light} name={name} logo={logo} />
       <SignInPicture theme="dark" label="Dark" tone={colors.dark} name={name} logo={logo} />
     </div>
@@ -82,10 +85,10 @@ function AddressCheck({ name }: { name: string }) {
   const found = current?.found;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="btn btn-sm" aria-disabled={!name || current?.busy} onClick={() => void check()}>
-        {current?.busy && <span className="loading loading-spinner loading-xs" aria-hidden />}
+      <Button variant="outline" aria-disabled={!name || current?.busy} onClick={() => void check()}>
+        {current?.busy && <Spinner />}
         Check whether it is free
-      </button>
+      </Button>
       <span role="status" className={`min-w-0 text-sm break-words ${current?.error || found?.free === false ? "text-destructive" : ""}`}>
         {current?.error ?? (found && (found.free ? `Free: ${found.url}` : (found.reason ?? "This address is not free.")))}
       </span>
@@ -110,11 +113,10 @@ function LookForm({ settings, of, saved }: { settings: Settings; of: string; sav
       }),
     );
   });
-  const earlier = subdomains.filter((one) => !one.current);
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
-      <ErrorAlert>{message}</ErrorAlert>
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={onSubmit} className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-[auto_1fr]">
+      <div className="space-y-5">
+        <ErrorAlert>{message}</ErrorAlert>
         <Field label="Name" name="name" value={name} onChange={(event) => setName(event.target.value)} error={fields.name} hint="2 to 40 characters. Emails to customers have it as sender, too." minLength={2} maxLength={40} required />
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -133,45 +135,63 @@ function LookForm({ settings, of, saved }: { settings: Settings; of: string; sav
               required
             />
           </div>
-          <input
+          <Input
             type="color"
             aria-label="Choose the main colour"
-            className="input mt-6 w-14 shrink-0 cursor-pointer p-1"
+            className="mt-6.5 w-14 shrink-0 cursor-pointer p-1"
             value={/^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : applies.colors.color}
             onChange={(event) => setColor(event.target.value)}
           />
         </div>
+        {!platform && (
+          <div className="space-y-3">
+            <Field
+              label="Address of your customers’ portal (optional)"
+              name="subdomain"
+              value={subdomain}
+              onChange={(event) => setSubdomain(event.target.value.trim().toLowerCase())}
+              error={fields.subdomain}
+              hint="Only the first part, such as “bluewave”. Without one, your customers use the address of the platform. It stays yours for good; links to earlier ones go on working."
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={63}
+            />
+            {of === me.tenant.id && subdomain !== current && subdomain !== "" && <AddressCheck name={subdomain} />}
+          </div>
+        )}
       </div>
-      {!platform && (
-        <div className="max-w-xl space-y-3">
-          <Field
-            label="Address of your customers’ portal (optional)"
-            name="subdomain"
-            value={subdomain}
-            onChange={(event) => setSubdomain(event.target.value.trim().toLowerCase())}
-            error={fields.subdomain}
-            hint="Only the first part, such as “bluewave”. Without one, your customers use the address of the platform. It stays yours for good; links to earlier ones go on working."
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={63}
-          />
-          {of === me.tenant.id && subdomain !== current && subdomain !== "" && <AddressCheck name={subdomain} />}
-          {subdomains.length > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {subdomains.length} of {settings.max_subdomains} addresses used.
-              {earlier.length > 0 && ` Earlier ones, which you can take again: ${earlier.map((one) => one.name).join(", ")}.`}
-            </p>
-          )}
-        </div>
-      )}
       {colors && (
-        <div className="space-y-2">
+        <div className="space-y-1.5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <p className="text-sm font-medium">Preview</p>
           <Preview name={name.trim() || "Your name"} logo={own?.logo_url ?? null} colors={colors} />
         </div>
       )}
-      <SubmitButton pending={pending} small>Save brand</SubmitButton>
+      <div>
+        <SubmitButton pending={pending} small>Save brand</SubmitButton>
+      </div>
     </form>
+  );
+}
+
+/** Every address that was ever chosen: all of them lead to the portal. */
+function Addresses({ settings: { subdomains, max_subdomains, blocked }, mine }: { settings: Settings; mine: boolean }) {
+  return (
+    <Card title="Addresses" hint={`${subdomains.length} of ${max_subdomains} addresses used`} flush>
+      <ul className="divide-y text-sm">
+        {subdomains.toSorted((a, b) => Number(b.current) - Number(a.current)).map(({ name, url, current }) => (
+          <li key={name} className="flex items-center gap-3 py-3 pr-4 pl-5">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{current ? `Portal of ${mine ? "your" : "its"} customers` : `Earlier address, which ${mine ? "you" : "the reseller"} can take again`}</p>
+              <p className="break-all text-muted-foreground">{url}</p>
+              <Badge className="mt-1.5" tone={blocked ? "error" : current ? "success" : "neutral"}>
+                {blocked ? "Switched off" : current ? "In use" : "Links go on working"}
+              </Badge>
+            </div>
+            <CopyButton value={url} label={url} />
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -193,15 +213,15 @@ function Logo({ settings, of, changed }: { settings: Settings; of: string; chang
   const [removing, setRemoving] = useState(false);
   return (
     <Card title="Logo">
-      <div className="space-y-4">
+      <div className="space-y-5 text-sm">
         {logo ? (
           <div className="flex flex-wrap items-center gap-4">
-            <span className="rounded-xl border border-border bg-muted p-3">
+            <span className="rounded-lg border bg-muted p-3">
               {/* Small and of unknown size: nothing for the image optimizer. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={logo} alt="Present logo" className="h-10 max-w-48 object-contain" />
             </span>
-            <button type="button" className="btn btn-sm" onClick={() => setRemoving(true)}>Remove logo</button>
+            <Button variant="outline" onClick={() => setRemoving(true)}>Remove logo</Button>
           </div>
         ) : (
           <p>No logo yet. Only the name is shown.</p>
@@ -213,14 +233,13 @@ function Logo({ settings, of, changed }: { settings: Settings; of: string; chang
             name="logo"
             type="file"
             accept={TYPES.join(",")}
-            className="file-input w-full max-w-md"
             onChange={(event) => setChosen(event.target.files?.[0]?.name ?? null)}
             hint="PNG, JPEG or WebP, at most 200 KB and 1024 by 1024 pixels. A transparent background looks best in light and dark."
           />
-          <button type="submit" className="btn btn-sm" aria-disabled={pending || !chosen}>
-            {pending ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <Upload className="size-4" aria-hidden />}
+          <Button type="submit" variant="outline" aria-disabled={pending || !chosen}>
+            {pending ? <Spinner /> : <Upload aria-hidden />}
             Upload logo
-          </button>
+          </Button>
         </form>
       </div>
       {removing && (
@@ -249,9 +268,9 @@ function Switch({ settings, of, changed }: { settings: Settings; of: string; cha
   const off = Boolean(settings.blocked);
   return (
     <>
-      <button type="button" className={`btn btn-sm ${off ? "" : "btn-error btn-outline"}`} onClick={() => setOpen(true)}>
+      <Button variant={off ? "outline" : "destructive"} onClick={() => setOpen(true)}>
         {off ? "Switch brand on" : "Switch brand off"}
-      </button>
+      </Button>
       {open && (
         <FormDialog
           title={off ? "Switch the brand on again" : `Switch the brand ${settings.own?.name ?? ""} off`}
@@ -294,8 +313,8 @@ export function BrandSettings({ of }: { of: string }) {
     <>
       <PageHeader title="Brand" hint={mine ? "What your customers see: in their portal, on the sign-in page and in emails." : "What customers see: in their portal, on the sign-in page and in emails."}>
         {portal && !settings?.blocked && (
-          <a href={portal.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm">
-            <ExternalLink className="size-4" aria-hidden />
+          <a href={portal.url} target="_blank" rel="noopener noreferrer" className={buttonLook({ variant: "outline" })}>
+            <ExternalLink aria-hidden />
             Open the portal of {mine ? "your customers" : "its customers"}
             <span className="sr-only">(opens in a new tab)</span>
           </a>
@@ -306,11 +325,11 @@ export function BrandSettings({ of }: { of: string }) {
         {(data) => (
           <>
             {data.blocked && (
-              <Hint tone="error">
+              <Alert tone="error">
                 <p className="font-medium">The platform has switched this brand off on {dateTime(data.blocked.blocked_at)}.</p>
                 <p>Reason: {data.blocked.reason}</p>
                 <p>Customers see the brand below under “What customers see now”. A new name does not switch it on again{mine && "; please contact the platform"}.</p>
-              </Hint>
+              </Alert>
             )}
             {(mine || platform) && (
               <Card title="Look">
@@ -324,10 +343,17 @@ export function BrandSettings({ of }: { of: string }) {
                 />
               </Card>
             )}
-            {(mine || platform) && data.own && <Logo key={data.own.logo_url} settings={data} of={of} changed={() => void found.reload()} />}
-            <Card title="What customers see now" action={data.own && !data.blocked ? <Badge tone="success">Own brand</Badge> : of !== "platform" && <Badge>Brand of the level above</Badge>}>
-              <Preview name={data.applies.name} logo={data.applies.logo_url ?? null} colors={data.applies.colors} />
-            </Card>
+            <div className={`grid items-start gap-6 ${data.own ? "lg:grid-cols-2" : ""}`}>
+              {data.own && (
+                <div className="min-w-0 space-y-6">
+                  {data.subdomains.length > 0 && <Addresses settings={data} mine={mine} />}
+                  {(mine || platform) && <Logo key={data.own.logo_url} settings={data} of={of} changed={() => void found.reload()} />}
+                </div>
+              )}
+              <Card title="What customers see now" action={data.own && !data.blocked ? <Badge tone="success">Own brand</Badge> : of !== "platform" && <Badge>Brand of the level above</Badge>}>
+                <Preview name={data.applies.name} logo={data.applies.logo_url ?? null} colors={data.applies.colors} />
+              </Card>
+            </div>
           </>
         )}
       </Loaded>

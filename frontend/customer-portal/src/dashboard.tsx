@@ -3,7 +3,7 @@
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { ErrorAlert } from "@resellermail/portal/components/form";
 import { useHome, useMe } from "@resellermail/portal/components/shell";
-import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { Card, Figures as Row, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
 import { lastDay } from "@resellermail/portal/features/billing/parts";
 import { DomainBadge } from "@resellermail/portal/features/mail/states";
 import type { Domain, OwnSubscription } from "@resellermail/portal/lib/api-types";
@@ -12,7 +12,10 @@ import { bytes, date, number } from "@resellermail/portal/lib/format";
 import { may } from "@resellermail/portal/lib/roles";
 import { errorText } from "@resellermail/portal/lib/session";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
-import { ExternalLink, Globe, HardDrive, Inbox, Repeat } from "lucide-react";
+import { Alert } from "@resellermail/portal/ui/alert";
+import { buttonLook } from "@resellermail/portal/ui/button";
+import { Progress } from "@resellermail/portal/ui/progress";
+import { ChevronRight, ExternalLink, Globe, HardDrive, Inbox, Repeat } from "lucide-react";
 import Link from "next/link";
 
 type Figures = Data<"/api/v1/summary">;
@@ -27,8 +30,8 @@ export function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" hint={me.tenant_name}>
-        <a href={webmail_url} target="_blank" rel="noopener" className="btn btn-sm">
-          <ExternalLink className="size-4" aria-hidden />
+        <a href={webmail_url} target="_blank" rel="noopener" className={buttonLook({ variant: "outline" })}>
+          <ExternalLink aria-hidden />
           Open webmail
           <span className="sr-only">(opens in a new tab)</span>
         </a>
@@ -46,7 +49,7 @@ export function Dashboard() {
             <Attention domains={domains.rows} />
             {!data.usage && !data.domains && !data.subscription && (
               <Card title="Nothing to manage yet">
-                <p>
+                <p className="max-w-prose text-sm">
                   Your account may not look at mailboxes or the subscription. An administrator of {me.tenant_name ?? "your company"} can
                   allow it, under “Staff”. To read your own mail, open the webmail.
                 </p>
@@ -61,60 +64,72 @@ export function Dashboard() {
 
 function SubscriptionNote({ subscription }: { subscription: OwnSubscription | null | undefined }) {
   const { direct } = useMe();
-  const settle = direct ? <Link href="/subscription" className="link">Pay now</Link> : <Link href="/support" className="link">Ask your provider</Link>;
+  const settle = direct ? <Link href="/subscription" className={buttonLook({ size: "sm" })}>Pay now</Link> : <Link href="/support" className={buttonLook({ size: "sm", variant: "outline" })}>Ask your provider</Link>;
   if (subscription?.status === "blocked") {
     return (
-      <div className="alert alert-soft alert-error block">
-        The subscription is not paid, so nobody can use mail at the moment. New mail still arrives and is kept. {settle}
-      </div>
+      <Alert tone="error" action={settle}>
+        The subscription is not paid, so nobody can use mail at the moment. New mail still arrives and is kept.
+      </Alert>
     );
   }
   if (subscription?.status === "grace") {
     return (
-      <div className="alert alert-soft alert-warning block">
-        The subscription is not paid. Mail still works, but not for long. {settle}
-      </div>
+      <Alert tone="warning" action={settle}>
+        The subscription is not paid. Mail still works, but not for long.
+      </Alert>
     );
   }
   return null;
 }
+
+/** Only a picture of the words above it. */
+const Share = ({ of, all }: { of: number; all: number }) => <Progress className="mt-3" value={Math.min(of, all)} max={all} aria-hidden />;
 
 function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | null }) {
   const { usage, subscription } = figures;
   const renews = subscription?.period_end;
   if (!usage && !domains && !subscription) return null;
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {usage && (
-        <Stat
-          label="Mailboxes"
-          icon={Inbox}
-          href="/mailboxes"
-          value={number(usage.mailboxes)}
-          detail={usage.mailboxes_included > 0 ? `of ${number(usage.mailboxes_included)} in the subscription` : "No subscription yet"}
-        />
-      )}
-      {usage && (
-        <Stat label="Storage" icon={HardDrive} href="/usage" value={bytes(usage.storage_used_bytes)} detail={`of ${bytes(usage.storage_allotted_bytes)} in all mailboxes`} />
-      )}
-      {domains && (
-        <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.length)} detail={domains.length > 0 && `${number(domains.filter(works).length)} working`} />
-      )}
-      {subscription && (
-        <Stat
-          label="Subscription"
-          icon={Repeat}
-          href="/subscription"
-          value={subscription.plan_name}
-          detail={
-            !renews
-              ? "Waiting for the first payment"
-              : subscription.status === "grace" || subscription.status === "blocked"
-                ? `Paid until ${date(lastDay(renews))}`
-                : `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}`
-          }
-        />
-      )}
+    // Three figures leave a place empty on tablets: it looks like the card, not like a line.
+    <div className="sm:max-xl:[&>div]:grid-cols-2 [&>div]:bg-card [&>div>*]:shadow-[0_0_0_1px_var(--line)]">
+      <Row>
+        {usage && (
+          <Stat
+            label="Mailboxes"
+            icon={Inbox}
+            href="/mailboxes"
+            value={number(usage.mailboxes)}
+            detail={usage.mailboxes_included > 0 ? <>of {number(usage.mailboxes_included)} in the subscription<Share of={usage.mailboxes} all={usage.mailboxes_included} /></> : "No subscription yet"}
+          />
+        )}
+        {usage && (
+          <Stat
+            label="Storage"
+            icon={HardDrive}
+            href="/usage"
+            value={bytes(usage.storage_used_bytes)}
+            detail={<>of {bytes(usage.storage_allotted_bytes)} in all mailboxes{usage.storage_allotted_bytes > 0 && <Share of={usage.storage_used_bytes} all={usage.storage_allotted_bytes} />}</>}
+          />
+        )}
+        {domains && (
+          <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.length)} detail={domains.length > 0 && `${number(domains.filter(works).length)} working`} />
+        )}
+        {subscription && (
+          <Stat
+            label="Subscription"
+            icon={Repeat}
+            href="/subscription"
+            value={subscription.plan_name}
+            detail={
+              !renews
+                ? "Waiting for the first payment"
+                : subscription.status === "grace" || subscription.status === "blocked"
+                  ? `Paid until ${date(lastDay(renews))}`
+                  : `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}`
+            }
+          />
+        )}
+      </Row>
     </div>
   );
 }
@@ -125,12 +140,15 @@ function Attention({ domains }: { domains: Domain[] }) {
   const open = domains.filter((domain) => !works(domain) && domain.status !== "deleting");
   if (open.length === 0) return null;
   return (
-    <Card title="Domains that need attention">
-      <ul className="divide-y divide-border">
+    <Card title="Domains that need attention" flush>
+      <ul className="divide-y text-sm">
         {open.map((domain) => (
-          <li key={domain.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-            <Link href={`/domains/${domain.id}`} className="link link-hover min-w-0 font-medium break-all">{domain.name}</Link>
+          <li key={domain.id} className="group relative flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-accent">
+            <Globe className="size-4 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden />
+            {/* The whole row leads there, but only the name is read aloud as the link. */}
+            <Link href={`/domains/${domain.id}`} className="min-w-0 flex-1 font-medium break-all after:absolute after:inset-0">{domain.name}</Link>
             <DomainBadge domain={domain} />
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
           </li>
         ))}
       </ul>

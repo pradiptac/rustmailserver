@@ -20,12 +20,12 @@ function Ways({ contact }: { contact: Contact }) {
     contact.opening_hours && ([Clock, "Hours", <span key="hours" className="whitespace-pre-line">{contact.opening_hours}</span>] as const),
   ].filter((way) => way !== "" && way != null);
   return (
-    <dl className="space-y-4">
+    <dl className="divide-y text-sm">
       {ways.map(([Icon, label, value]) => (
         // Only one element may stand between the list and its entries.
-        <div key={label} className="relative pl-8">
-          <dt className="text-sm text-muted-foreground">
-            <Icon className="absolute top-0.5 left-0 size-5 text-primary" aria-hidden />
+        <div key={label} className="relative py-3.5 pr-5 pl-13 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)]">
+          <dt className="text-muted-foreground">
+            <Icon className="absolute top-3.5 left-5 size-4.5" aria-hidden />
             {label}
           </dt>
           <dd className="break-words">{value}</dd>
@@ -43,11 +43,11 @@ export function SupportContact() {
       <PageHeader title="Support" hint="Whom you can ask if something does not work or you have a question." />
       <Loaded from={found}>
         {(seller) => (
-          <Card title={seller.name}>
+          <Card title={seller.name} flush>
             {seller.contact && Object.values(seller.contact).some(Boolean) ? (
               <Ways contact={seller.contact} />
             ) : (
-              <p>{seller.name} has not entered a contact here. Use the one from your contract or your invoices.</p>
+              <p className="p-5 text-sm">{seller.name} has not entered a contact here. Use the one from your contract or your invoices.</p>
             )}
           </Card>
         )}
