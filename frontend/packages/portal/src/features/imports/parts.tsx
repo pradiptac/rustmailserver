@@ -6,7 +6,7 @@ import { Input } from "../../ui/input";
 import { Progress } from "../../ui/progress";
 import { TABLE } from "../mail/import-mailboxes";
 import { rowErrors } from "./words";
-import type { MailImport, MailImportMailbox, MailImportState } from "./types";
+import type { MailImport, MailImportMailbox, MailImportState } from "../../lib/api-types";
 
 const STATES: Record<MailImportState, readonly [Tone, string]> = {
   checking: ["info", "Not started"],

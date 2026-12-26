@@ -27,7 +27,7 @@ import { useIsCustomer } from "./parts";
 import { MailArrives, SecondNames, UnknownNames } from "./second-names";
 import { DomainBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
-import type { DomainDetail } from "./types-new";
+import type { DomainDetail } from "../../lib/api-types";
 
 export type { DomainDetail };
 /** What only the portal of the platform shows: the mail server of the domain. */

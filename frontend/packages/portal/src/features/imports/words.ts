@@ -1,5 +1,5 @@
 import { bytes, date, number } from "../../lib/format.ts";
-import type { MailImport, MailImportMailbox } from "./types";
+import type { MailImport, MailImportMailbox } from "../../lib/api-types";
 
 /** `what` is the matter, and what helps. */
 export type Problem = {
@@ -126,7 +126,7 @@ export function nextOf(item: MailImport): Next {
 
 /** How much of what was found is here. Null as long as nobody counted. */
 export function progressOf(of: Pick<MailImportMailbox, "found_messages" | "copied_messages" | "known_messages" | "held_messages" | "failed_messages">) {
-  const total = of.found_messages;
+  const total = of.found_messages ?? null;
   if (total === null) return null;
   // New mail arrives while we copy, so more can be here than was found at first.
   const here = Math.min(of.copied_messages + of.known_messages, total);

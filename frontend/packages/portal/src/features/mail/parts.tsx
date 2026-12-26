@@ -8,7 +8,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
 import { Input, NativeSelect, RadioInput } from "../../ui/input";
-import type { Domain } from "./types-new";
+import type { Domain } from "../../lib/api-types";
 
 /** What a list of mail is limited to, and whether it stands on the page of something else. */
 export type Within = {

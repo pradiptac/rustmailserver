@@ -28,7 +28,7 @@ import { PasswordShown } from "./password-shown";
 import { BelongsTo, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
-import type { Mailbox } from "./types-new";
+import type { Mailbox } from "../../lib/api-types";
 
 type Open = "edit" | "password" | "suspend" | "restore" | "block" | "delete" | null;
 

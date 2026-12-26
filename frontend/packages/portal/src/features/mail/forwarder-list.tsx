@@ -19,7 +19,6 @@ import { Button } from "../../ui/button";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { NoDomain } from "./mailbox-list";
 import { AddressField, Webmail, addressesIn, typedAddress, useActiveDomains, useIsCustomer, type Within } from "./parts";
-import { sent } from "./types-new";
 
 type Open = "create" | { edit: Forwarder } | { remove: Forwarder } | null;
 
@@ -33,7 +32,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
   const list = useList(
     "/api/v1/forwarders",
     // Lists have a page of their own.
-    sent({ kind: "forwarder", customer, reseller, domain, search: filters.get(name) }),
+    { kind: "forwarder", customer, reseller, domain, search: filters.get(name) },
     { refresh: (rows) => (rows.some((row) => row.moving) ? 15_000 : rows.some((row) => row.pending || row.status === "deleting") ? 3000 : null) },
   );
   const close = () => setOpen(null);

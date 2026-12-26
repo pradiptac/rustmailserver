@@ -14,7 +14,7 @@ import { may } from "../../lib/roles";
 import { Alert } from "../../ui/alert";
 import { Button, buttonLook } from "../../ui/button";
 import { useActiveDomains, useIsCustomer } from "./parts";
-import type { Domain, DomainDetail, Mailbox } from "./types-new";
+import type { Domain, DomainDetail, Mailbox } from "../../lib/api-types";
 
 type Part = { domain: DomainDetail; changed: (domain: DomainDetail) => void };
 

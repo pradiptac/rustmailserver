@@ -36,7 +36,6 @@ import {
 } from "./parts";
 import { PasswordShown, type Shown } from "./password-shown";
 import { MailboxBadge } from "./states";
-import { sent } from "./types-new";
 
 export const MAILBOX_STATUS = [
   ["active", "Active"],
@@ -68,7 +67,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   const list = useList(
     "/api/v1/mailboxes",
     // Shared mailboxes have a page of their own.
-    sent({ ...query, kind: "person" }),
+    { ...query, kind: "person" },
     { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
   const filtered = Boolean(filters.get(name) || filters.get(state) || importOf || (chosenDomain && !domain));
