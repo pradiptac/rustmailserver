@@ -32,6 +32,8 @@ use crate::{
 
 #[path = "recovery_gone.rs"]
 mod recovery_gone;
+#[path = "recovery_imports.rs"]
+mod recovery_imports;
 #[path = "recovery_moves.rs"]
 mod recovery_moves;
 #[path = "recovery_review.rs"]

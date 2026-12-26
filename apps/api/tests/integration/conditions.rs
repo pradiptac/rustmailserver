@@ -431,3 +431,36 @@ async fn wrong_books_and_a_refused_key_are_states() {
     assert_eq!(values("resellermail_payment_key_refused"), [""; 0]);
     assert_shows(&["resellermail_wallets_differing 0"]);
 }
+
+#[tokio::test]
+#[ignore = "needs services"]
+async fn imports_that_stand_still_are_counted_by_reason() {
+    let lab = crate::imports_work::Lab::new().await;
+    let w = &lab.w;
+    let shown = async |idle: u8, server: u8, microsoft: u8| {
+        read(w, "imports").await;
+        assert_shows(&[
+            &format!("resellermail_imports_standing{{reason=\"idle\"}} {idle}"),
+            &format!("resellermail_imports_standing{{reason=\"mail_server\"}} {server}"),
+            &format!("resellermail_imports_standing{{reason=\"microsoft\"}} {microsoft}"),
+        ]);
+    };
+    shown(0, 0, 0).await;
+    w.sql("UPDATE imports.mailboxes SET next_run_at = now() - interval '2 hours'")
+        .await;
+    shown(1, 0, 0).await;
+    // The switch of the platform is off: that is on purpose.
+    w.sql("UPDATE imports.switch SET stopped_at = now()").await;
+    shown(0, 0, 0).await;
+    w.sql("UPDATE imports.switch SET stopped_at = NULL").await;
+    // Trouble at the old provider is not ours.
+    w.sql("UPDATE imports.mailboxes SET next_run_at = now(), problem = 'unreachable', failures = 9")
+        .await;
+    shown(0, 0, 0).await;
+    w.sql("UPDATE imports.mailboxes SET problem = 'mail_server'")
+        .await;
+    shown(0, 1, 0).await;
+    w.sql("UPDATE imports.mailboxes SET problem = 'microsoft_app'")
+        .await;
+    shown(0, 0, 1).await;
+}

@@ -45,7 +45,7 @@ pub(crate) fn sealer() -> Sealer {
 /// One import of one mailbox.
 pub(crate) struct Lab {
     pub(crate) w: World,
-    both: Arc<Both>,
+    pub(crate) both: Arc<Both>,
     customer: Uuid,
     domain: String,
     job: Uuid,
@@ -54,7 +54,7 @@ pub(crate) struct Lab {
 }
 
 impl Lab {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         Self::at("example.com").await
     }
 
@@ -149,14 +149,14 @@ impl Lab {
     }
 
     /// The next round, or the next attempt.
-    async fn later(&self) {
+    pub(crate) async fn later(&self) {
         self.w
             .sql("UPDATE imports.mailboxes SET next_run_at = now(), leased_until = NULL")
             .await;
         self.work(PATIENT).await;
     }
 
-    async fn all(&self) {
+    pub(crate) async fn all(&self) {
         self.w.sql("UPDATE imports.jobs SET hold_days = 0").await;
         self.work(PATIENT).await;
     }
@@ -190,12 +190,12 @@ impl Lab {
         row.fetch_one(&self.w.root).await.unwrap()
     }
 
-    fn old<T>(&self, change: impl FnOnce(&mut crate::old_mail::Old) -> T) -> T {
+    pub(crate) fn old<T>(&self, change: impl FnOnce(&mut crate::old_mail::Old) -> T) -> T {
         change(&mut self.both.old.lock().unwrap())
     }
 
     /// How often each text is there.
-    fn texts(&self) -> BTreeMap<String, usize> {
+    pub(crate) fn texts(&self) -> BTreeMap<String, usize> {
         let mut texts = BTreeMap::new();
         for mail in &self.both.new.lock().unwrap().mails {
             *texts.entry(mail.text.clone()).or_default() += 1;
@@ -203,7 +203,7 @@ impl Lab {
         texts
     }
 
-    fn assert_same(&self) {
+    pub(crate) fn assert_same(&self) {
         let old = self.old(|old| old.texts());
         assert_eq!(self.texts(), old);
     }
@@ -230,7 +230,7 @@ impl Lab {
     }
 }
 
-fn mail(n: usize) -> String {
+pub(crate) fn mail(n: usize) -> String {
     // The same size for all: time and size alone say nothing about which one it is.
     format!("Subject: old {n:04}\r\n\r\nbody")
 }
