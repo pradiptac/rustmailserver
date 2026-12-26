@@ -13,6 +13,7 @@ workspace = true
 anyhow.workspace = true
 resellermail-brands.workspace = true
 resellermail-config.workspace = true
+resellermail-mail-log.workspace = true
 resellermail-nodes.workspace = true
 resellermail-metrics.workspace = true
 resellermail-rbac.workspace = true

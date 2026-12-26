@@ -67,6 +67,19 @@ impl Way {
 /// web, one connection of the gateway serves several people.
 pub const WEBMAIL: &str = "webmail";
 
+/// Whether this is the address of a person. What the webmail asks for itself has the address
+/// of our gateway, which is a private one.
+pub fn of_a_person(listener: Option<&str>, address: IpAddr) -> bool {
+    match listener {
+        Some(name) if name.starts_with("http") => false,
+        Some(WEBMAIL) => match address.to_canonical() {
+            IpAddr::V4(address) => !address.is_private(),
+            IpAddr::V6(address) => !address.is_unique_local(),
+        },
+        _ => true,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Key {
     pub mailbox: Uuid,
@@ -110,7 +123,7 @@ pub fn sign_ins(events: &[Event], known: &Directory, now: OffsetDateTime) -> BTr
         let address = data
             .remote_ip
             .map(|ip| ip.to_canonical())
-            .filter(|_| !listener.is_some_and(|name| name.starts_with("http")));
+            .filter(|ip| of_a_person(listener, *ip));
         let place = (*id, data.remote_ip);
         let mut key = Key {
             mailbox: *id,

@@ -3,12 +3,14 @@
 
 mod abuse;
 mod files;
+mod mail_log;
 mod portals;
 mod production;
 
 use std::{collections::BTreeMap, ffi::OsString, net::SocketAddr, path::PathBuf};
 
 pub use abuse::AbuseSettings;
+pub use mail_log::MailLogSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -83,6 +85,9 @@ pub struct Settings {
     /// The monitoring worker.
     #[serde(default)]
     pub abuse: AbuseSettings,
+    /// The API and the usage worker.
+    #[serde(default)]
+    pub mail_log: MailLogSettings,
     /// Absent: nothing can be paid online.
     #[serde(default)]
     pub razorpay: RazorpaySettings,
@@ -623,6 +628,7 @@ impl Settings {
             }
         }
         self.abuse.validate()?;
+        self.mail_log.validate()?;
         let production = self.environment == Environment::Production;
         for (name, node) in &self.move_nodes {
             if !is_node_name(name) {
@@ -997,6 +1003,20 @@ mod tests {
             assert!(nodes(wrong).is_err(), "{wrong:?}");
         }
         assert!(load(&BASE).unwrap().mail_nodes().is_err());
+    }
+
+    #[test]
+    fn the_mail_log_is_kept_for_a_while_and_not_for_ever() {
+        let days = |value: &'static str| {
+            let mut vars = BASE.to_vec();
+            vars.push(("RM__MAIL_LOG__DAYS", value));
+            load(&vars).map(|settings| settings.mail_log.days)
+        };
+        assert_eq!(load(&BASE).unwrap().mail_log.days, 30);
+        assert_eq!((days("7").unwrap(), days("180").unwrap()), (7, 180));
+        for wrong in ["6", "181", "-1", "month"] {
+            assert!(days(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

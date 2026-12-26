@@ -272,6 +272,15 @@ impl Tenant {
         }
     }
 
+    /// Itself, as the thing that an entry in the audit log is about.
+    pub fn as_resource(self) -> (&'static str, uuid::Uuid) {
+        match self {
+            Self::Platform => ("platform", uuid::Uuid::nil()),
+            Self::Master(id) | Self::Reseller(id) => ("reseller", id.as_uuid()),
+            Self::Customer(id) => ("customer", id.as_uuid()),
+        }
+    }
+
     /// Rebuilds a tenant from the columns `tenant_kind, reseller_id, customer_id`.
     pub fn from_columns(
         kind: &str,

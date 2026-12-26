@@ -49,6 +49,12 @@ x-rust-env: &rust-env
   # proxy leads here.
   RM__HTTP__METRICS_BIND: 0.0.0.0:9000
 
+# For the API, which says so, and the usage worker, which deletes.
+x-mail-log-env: &mail-log-env
+  # Days for which "Where is my email?" and the list of sign-ins go back, 7 to 180. Read about
+  # it in docs/11-security-assessment.md first.
+  RM__MAIL_LOG__DAYS: ${MAIL_LOG_DAYS:-30}
+
 # For emails to users that wait to be sent. Whoever queues or sends them has it. Not the
 # keys of two-step sign-in and of sessions, which only the API has.
 x-emails-env: &emails-env
@@ -296,7 +302,7 @@ services:
     networks:
       mail-data:
       mail-admin:
-      mail-web:
+      mail-visitors:
       mail-edge: { ipv4_address: "${DOCKER_SUBNET:-10.213}.2.11" }
 
   stalwart2:
@@ -313,7 +319,7 @@ services:
     networks:
       mail-data2:
       mail-admin:
-      mail-web:
+      mail-visitors:
       mail-edge: { ipv4_address: "${DOCKER_SUBNET:-10.213}.2.12" }
 
 
@@ -338,7 +344,7 @@ services:
     cpus: 2
     command: ["resellermail-api"]
     environment:
-      <<: [*rust-env, *emails-env, *nodes-env]
+      <<: [*rust-env, *emails-env, *nodes-env, *mail-log-env]
       # No other process signs people in, or counts requests in Redis.
       RM__REDIS__URL: redis://:${REDIS_PASSWORD:?}@redis/0
       RM__AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?missing in .env}
@@ -422,7 +428,7 @@ services:
     <<: *rust
     command: ["resellermail-usage-worker"]
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *mail-log-env]
       RM__WEBMAIL__SERVER_URL: http://webmail:3000
       RM__WEBMAIL__MAIL_URL: http://webmail-gateway:8080
       RM__WEBMAIL__CONFIG_DIR: /var/lib/resellermail/webmail
@@ -524,10 +530,15 @@ services:
     environment:
       NODE01: stalwart
       NODE02: ${STALWART_NODE02_URL:+stalwart2}
+      # Its own, for requests of the webmail itself.
+      GATEWAY: ${DOCKER_SUBNET:-10.213}.6.253
     volumes:
       - ../webmail/gateway:/usr/local/etc/haproxy:ro
       - webmail-domains:/domains:ro
-    networks: [webmail, mail-web]
+    networks:
+      webmail:
+      # The mail servers believe this one what it says about the address of a visitor.
+      mail-visitors: { ipv4_address: "${DOCKER_SUBNET:-10.213}.6.253" }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8404 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
       interval: 5s
@@ -880,7 +891,11 @@ networks:
     ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.3.0/24", gateway: "${DOCKER_SUBNET:-10.213}.3.1" }] }
   webmail: { internal: true }
   # From the webmail to the mail servers, for the gateway only.
-  mail-web: { internal: true }
+  # The gateway of the webmail and the mail servers. Until 0.11 it was `mail-web`, without
+  # fixed addresses. The new name spares a change of a network that is in use.
+  mail-visitors:
+    internal: true
+    ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.6.0/24" }] }
   # Between the backup containers and the PostgreSQL of the platform.
   backup-reports: { internal: true }
   # To the backup storage, which is elsewhere.

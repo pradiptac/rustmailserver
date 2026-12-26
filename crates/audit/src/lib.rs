@@ -3,7 +3,7 @@
 //! application can insert and read entries, not change them.
 
 use ipnetwork::IpNetwork;
-use resellermail_core::{Client, Page, PageRequest, UserId};
+use resellermail_core::{Client, CsvError, CsvFile, LINES_AT_ONCE, Page, PageRequest, UserId};
 use resellermail_rbac::{ScopedTx, Tenant};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -477,4 +477,78 @@ pub async fn search(
         .await?
     };
     Ok(Page::from_rows(rows, page.limit, |entry| entry.id))
+}
+
+/// For a cell of a file: `2027-01-31 14:05:00` in Indian time, which spreadsheets understand.
+pub fn iso(time: time::OffsetDateTime) -> String {
+    let india = time::UtcOffset::from_hms(5, 30, 0).unwrap_or(time::UtcOffset::UTC);
+    let time = time.to_offset(india);
+    let (hour, minute, second) = time.to_hms();
+    format!("{} {hour:02}:{minute:02}:{second:02}", time.date())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error(transparent)]
+    File(#[from] CsvError),
+    #[error("database error: {0}")]
+    Database(#[from] sqlx::Error),
+}
+
+/// Everything that [`search`] would show on all its pages, as a CSV file. Whoever takes one
+/// is noted as well.
+pub async fn export(
+    tx: &mut ScopedTx,
+    filter: &Filter,
+    actor: (UserId, Tenant),
+    client: &Client,
+) -> Result<Vec<u8>, ExportError> {
+    let mut file = CsvFile::new(&[
+        "Time",
+        "Category",
+        "Action",
+        "Person",
+        "Email",
+        "Kind",
+        "ID",
+        "IP address",
+        "Detail",
+    ])?;
+    let mut page = PageRequest {
+        limit: LINES_AT_ONCE,
+        before: None,
+    };
+    loop {
+        let found = search(tx, filter, page).await?;
+        for entry in &found.items {
+            file.line([
+                iso(entry.created_at).as_str(),
+                &entry.category,
+                &entry.action,
+                entry.actor_name.as_deref().unwrap_or(""),
+                entry.actor_email.as_deref().unwrap_or(""),
+                &entry.resource_type,
+                &entry.resource_id.to_string(),
+                entry.ip.as_deref().unwrap_or(""),
+                &entry.detail.to_string(),
+            ])?;
+        }
+        page.before = found.next;
+        if page.before.is_none() {
+            break;
+        }
+    }
+    let event = Event {
+        action: Action::AuditLogExported,
+        actor: Some(actor.0),
+        resource: actor.1.as_resource(),
+        tenant: actor.1,
+        client: Some(client),
+        detail: serde_json::json!({"lines": file.lines(), "action": filter.action,
+            "category": filter.category.map(Category::as_str), "actor": filter.actor,
+            "resource": filter.resource, "from": filter.from.map(iso), "to": filter.to.map(iso),
+            "tenant": filter.tenant.map(|tenant| tenant.as_resource().1)}),
+    };
+    record(tx.conn(), event).await?;
+    Ok(file.finish()?)
 }

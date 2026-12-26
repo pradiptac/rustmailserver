@@ -572,6 +572,18 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/subscriptions/{id}/resume",
             On(Subscription, "billing:manage", none.clone()),
         ),
+        ("GET /api/v1/mail-log", Permission),
+        (
+            "GET /api/v1/mailboxes/{id}/sign-ins",
+            On(Mailbox, "mail-log:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/domains/{id}/unknown-recipients",
+            On(Domain, "mail-log:read", none.clone()),
+        ),
+        ("GET /api/v1/mailboxes/export", Permission),
+        ("GET /api/v1/customers/export", Permission),
+        ("GET /api/v1/audit-logs/export", Permission),
         ("GET /api/v1/usage", Permission),
         ("GET /api/v1/usage/export", Permission),
         (
@@ -755,6 +767,26 @@ fn mentions() -> Vec<(&'static str, Access)> {
         (
             "GET /api/v1/forwarders?customer={id}",
             On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/mailboxes/export?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/mailboxes/export?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/customers/export?reseller={id}",
+            On(Reseller, "customers:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs/export?customer={id}",
+            On(Customer, "audit:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs/export?reseller={id}",
+            On(Reseller, "audit:read", Value::Null),
         ),
         (
             "GET /api/v1/charges?reseller={id}",
@@ -960,6 +992,9 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/usage",
     "GET /api/v1/usage/export",
+    "GET /api/v1/mailboxes/export",
+    "GET /api/v1/customers/export",
+    "GET /api/v1/audit-logs/export",
     "PATCH /api/v1/customers/{id}",
     "POST /api/v1/customers/{id}/suspend",
     "POST /api/v1/customers/{id}/restore",
@@ -1113,9 +1148,12 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/domains",
     "GET /api/v1/domains/{id}",
     "GET /api/v1/domains/{id}/dmarc",
+    "GET /api/v1/domains/{id}/unknown-recipients",
+    "GET /api/v1/mail-log",
     "GET /api/v1/mailboxes",
     "GET /api/v1/mailboxes/{id}",
     "GET /api/v1/mailboxes/{id}/sending",
+    "GET /api/v1/mailboxes/{id}/sign-ins",
     "GET /api/v1/mailboxes/{id}/connection",
     "GET /api/v1/mailboxes/imports/{id}",
     "GET /api/v1/aliases",

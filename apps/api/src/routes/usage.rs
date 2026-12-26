@@ -1,8 +1,4 @@
-use axum::{
-    extract::State,
-    http::header,
-    response::{IntoResponse, Response},
-};
+use axum::{extract::State, response::Response};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::PageRequest;
 use resellermail_tenants::{MOST_ON_A_PAGE, TenantUsage, UsageFilter, UsageOf, UsagePeriod};
@@ -11,6 +7,7 @@ use time::Date;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
+use super::files::csv_file;
 use crate::{
     app::AppState,
     error::Result,
@@ -132,15 +129,7 @@ pub async fn export(
         reseller: params.reseller,
     };
     let file = state.tenants.export_usage(&actor, &filter, &client).await?;
-    let headers = [
-        (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
-        (
-            header::CONTENT_DISPOSITION,
-            "attachment; filename=\"usage.csv\"",
-        ),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-    ];
-    Ok((headers, file).into_response())
+    Ok(csv_file("usage.csv", file))
 }
 
 /// Domains, mailboxes and storage of one customer in the past, also of a closed one.

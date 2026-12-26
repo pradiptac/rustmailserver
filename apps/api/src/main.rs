@@ -274,6 +274,7 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
     if let Some(most) = settings.support.grants_per_day {
         state = state.with_support_grants_per_day(most);
     }
+    state = state.with_mail_log_days(settings.mail_log.days);
     if let Some(url) = &settings.monitoring.prometheus_url {
         let prometheus = Prometheus::new(url).context("monitoring.prometheus_url")?;
         state = state.with_monitoring(Monitoring::new(Db::new(pool.clone()), Some(prometheus)));

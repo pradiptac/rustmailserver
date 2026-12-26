@@ -7,7 +7,7 @@ use resellermail_core::{Client, CustomerId, PageRequest};
 use resellermail_rbac::{Access, Db, Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::TenantError;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
@@ -169,7 +169,7 @@ pub struct Known {
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[schema(as = MailLogMessages)]
 pub struct Messages {
-    pub messages: Vec<Message>,
+    pub entries: Vec<Message>,
     #[serde(flatten)]
     pub known: Known,
 }
@@ -425,7 +425,7 @@ impl MailLog {
         });
         Ok(MessagePage {
             data: Messages {
-                messages: messages.collect(),
+                entries: messages.collect(),
                 known,
             },
             next,

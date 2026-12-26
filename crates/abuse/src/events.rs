@@ -110,13 +110,20 @@ impl Data {
         }
     }
 
-    /// Of a mail program. HTTP is the webmail, where the address is that of our proxy.
+    /// Where a person is. On port 8080, `http`, the address is that of our own processes. The
+    /// gateway of the webmail says at the listener `webmail` where a visitor is, and gives its
+    /// own private address for what the webmail asks for itself.
     fn network(&self) -> Option<IpNetwork> {
         let listener = self.listener_id.as_deref()?;
         if listener.starts_with("http") {
             return None;
         }
-        network(self.remote_ip?)
+        let address = self.remote_ip?.to_canonical();
+        let own = match address {
+            IpAddr::V4(address) => address.is_private(),
+            IpAddr::V6(address) => address.is_unique_local(),
+        };
+        network(address).filter(|_| !(own && listener == "webmail"))
     }
 
     fn sends(&self) -> bool {
