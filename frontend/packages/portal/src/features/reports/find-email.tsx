@@ -61,7 +61,7 @@ export function MailLog({ addresses }: {
   const periods = [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["days", "Choose the days"]] as const;
   return (
     <div className="space-y-5">
-      <form ref={form} method="post" onSubmit={search} role="search" aria-label="Find an email" className="space-y-4 rounded-xl border bg-card p-5">
+      <form method="post" ref={form} onSubmit={search} role="search" aria-label="Find an email" className="space-y-4 rounded-xl border bg-card p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           {!addresses ? (
             <Field label="Address in your company (optional)" name="address" type="email" placeholder="asha@example.com" hint="A mailbox, an alias, a list or a forwarding address." error={fields.address} autoComplete="off" />
