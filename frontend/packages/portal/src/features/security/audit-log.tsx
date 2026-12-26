@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Dialog } from "../../components/dialog";
+import { Dialog, DialogActions } from "../../components/dialog";
 import { useMe } from "../../components/shell";
 import { DataTable, DateFilter, FilterBar, SelectFilter } from "../../components/table";
 import { Facts, Screen } from "../../components/ui";
@@ -11,6 +11,8 @@ import { LinkTo, type PortalLinks } from "../../lib/links";
 import type { Viewer } from "../../lib/support";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/input";
 import { actionsFor, actionText } from "./actions";
 
 const CATEGORIES: readonly AuditCategory[] = ["security", "admin"];
@@ -79,9 +81,9 @@ function Entry({ entry, close }: { entry: AuditEntry; close: () => void }) {
         ...detail.map(([name, value]) => [words(name), plain(value)] as const),
         entry.request_id && ["Request", <span key="request" className="break-all">{entry.request_id}</span>],
       ]} />
-      <div className="modal-action">
-        <button type="button" className="btn btn-sm" onClick={close}>Close</button>
-      </div>
+      <DialogActions>
+        <Button variant="outline" onClick={close}>Close</Button>
+      </DialogActions>
     </Dialog>
   );
 }
@@ -122,14 +124,14 @@ export function AuditLog({ customer, reseller, actor, section }: {
         <SelectFilter filters={filters} name="category" label="Kind" options={CATEGORIES.map((value) => [value, NAMES[value]])} />
         <div>
           <label htmlFor={id} className="sr-only">Action</label>
-          <select id={id} className="select select-sm w-full sm:w-auto" value={action ?? ""} onChange={(event) => filters.set("action", event.target.value)}>
+          <NativeSelect id={id} look="sm" className="w-auto max-w-full" value={action ?? ""} onChange={(event) => filters.set("action", event.target.value)}>
             <option value="">Action: all</option>
             {actionsFor(kind).map(([group, actions]) => (
               <optgroup key={group} label={group}>
                 {actions.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </optgroup>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         <DateFilter filters={filters} name="from" label="From" />
         <DateFilter filters={filters} name="to" label="To" />
@@ -148,16 +150,16 @@ export function AuditLog({ customer, reseller, actor, section }: {
               </>
             ),
           },
-          { header: "About", cell: (row) => <span className="break-all"><About entry={row} /></span> },
+          { header: "About", cell: (row) => <span className="break-all sm:inline-block sm:min-w-36"><About entry={row} /></span> },
           !actor && { header: "By", cell: (row) => who(row, me) },
-          { header: "Time", cell: (row) => <span className="whitespace-nowrap">{dateTime(row.created_at)}</span> },
+          { header: "Time", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
           {
             header: "Details",
             actions: true,
             cell: (row) => (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShown(row)}>
+              <Button variant="ghost" size="sm" onClick={() => setShown(row)}>
                 Details<span className="sr-only"> of: {actionText(row.action)}, {dateTime(row.created_at)}</span>
-              </button>
+              </Button>
             ),
           },
         ]}

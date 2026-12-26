@@ -9,6 +9,7 @@ import { Badge, Card, Facts, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
 import { dateTime } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 
 /** The brand that customers of a reseller see. The platform can switch it off. */
 export function ResellerBrand({ id, name }: { id: string; name: string }) {
@@ -20,9 +21,9 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
   return (
     <Card title="Brand" action={platform && brand.data?.own && (
       brand.data.blocked ? (
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("on")}>Switch on</button>
+        <Button size="sm" onClick={() => setOpen("on")}>Switch on</Button>
       ) : (
-        <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("off")}>Switch off</button>
+        <Button variant="destructive" size="sm" onClick={() => setOpen("off")}>Switch off</Button>
       )
     )}>
       <Loaded from={brand}>
@@ -42,7 +43,7 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
               )],
               ["Colour", (
                 <span key="colour" className="flex items-center gap-2">
-                  <svg viewBox="0 0 20 20" className="size-5 rounded-md border border-border" aria-hidden>
+                  <svg viewBox="0 0 20 20" className="size-5 rounded-md border" aria-hidden>
                     <rect width="20" height="20" fill={own.colors.color} />
                   </svg>
                   {own.colors.color}
@@ -51,9 +52,9 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
               ["Address", subdomains.length > 0 && (
                 <ul key="address">
                   {subdomains.map((subdomain) => (
-                    <li key={subdomain.name} className="break-all">
-                      {new URL(subdomain.url).host}
-                      {!subdomain.current && <span className="text-muted-foreground"> (earlier address)</span>}
+                    <li key={subdomain.name}>
+                      <span className="break-all">{new URL(subdomain.url).host}</span>
+                      {!subdomain.current && <span className="font-normal text-muted-foreground"> (earlier address)</span>}
                     </li>
                   ))}
                 </ul>
@@ -62,7 +63,7 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
               blocked && ["Customers see", applies.name],
             ]} />
           ) : (
-            <p>{name} has no brand of its own. Its customers see “{applies.name}”.</p>
+            <p className="text-sm">{name} has no brand of its own. Its customers see “{applies.name}”.</p>
           )
         }
       </Loaded>

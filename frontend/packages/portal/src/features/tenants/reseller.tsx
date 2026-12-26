@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Card, DetailHeader, DetailPage, Facts, gone, Loaded } from "../../components/ui";
+import { DetailHeader, DetailPage, gone, Loaded } from "../../components/ui";
 import { date, money, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 import { BillingProfile } from "../billing/billing-profile";
 import { Invoices } from "../billing/invoices";
 import { Payments } from "../billing/payments";
@@ -18,6 +19,7 @@ import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
 import { CustomerList } from "./customers";
 import { KINDS } from "./labels";
+import { Overview } from "./overview";
 import { ResellerBrand } from "./reseller-brand";
 import { ResellerList } from "./resellers";
 import { StaffList } from "./staff";
@@ -43,13 +45,13 @@ export function ResellerDetails({ id }: { id: string }) {
       <DetailHeader name={data.name} back={back}>
         {may(me, "resellers:manage") && data.id !== me.tenant.id && (
           <>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
+            <Button variant="outline" onClick={() => setOpen("edit")}>Change</Button>
             {data.status === "active" ? (
-              <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
+              <Button variant="outline" onClick={() => setOpen("suspend")}>Suspend</Button>
             ) : (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</button>
+              <Button onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</Button>
             )}
-            {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
+            {data.status !== "closed" && <Button variant="destructive" onClick={() => setOpen("close")}>Close</Button>}
           </>
         )}
       </DetailHeader>
@@ -60,8 +62,7 @@ export function ResellerDetails({ id }: { id: string }) {
           label: "Overview",
           content: (
             <>
-              <Card>
-                <Facts items={[
+              <Overview items={[
                   ["Status", <TenantState key="status" of={data} />],
                   platform && ["Level", KINDS[data.kind]],
                   data.parent_name && ["Below", <LinkTo key="parent" to="reseller" id={data.parent}>{data.parent_name}</LinkTo>],
@@ -70,8 +71,7 @@ export function ResellerDetails({ id }: { id: string }) {
                   ["Contact email", data.contact_email],
                   ["Contact phone", data.contact_phone],
                   ["Reseller since", date(data.created_at)],
-                ]} />
-              </Card>
+              ]} />
               {may(me, "branding:manage") && <ResellerBrand id={id} name={data.name} />}
             </>
           ),

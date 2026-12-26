@@ -16,11 +16,11 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { KINDS, known, options, TENANT_STATUS } from "./labels";
 import { ResellerSelect } from "./reseller-select";
 import { ContactFields } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
-
 
 /** `parent`: a master above it, already known. */
 function CreateReseller({ parent, close, done }: { parent?: string; close: () => void; done: () => unknown }) {
@@ -77,10 +77,10 @@ export function ResellerList({ parent, section }: { parent?: string; section?: b
     status: filters.choice(`${prefix}status`, known(TENANT_STATUS)),
   });
   const button = may(me, "resellers:manage") && (parent || me.tenant.kind !== "reseller") && (
-    <button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
-      <Plus className="size-4" aria-hidden />
+    <Button variant={section ? "outline" : "default"} onClick={() => setCreating(true)}>
+      <Plus aria-hidden />
       New reseller
-    </button>
+    </Button>
   );
   return (
     <Screen title="Resellers" section={section} actions={button}>

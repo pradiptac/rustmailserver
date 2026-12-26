@@ -12,7 +12,7 @@ export function TenantState({ of }: {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <StatusBadge value={of.status} map={TENANT_STATUS} />
-      {of.suspension_reason && <span className="text-sm">{REASONS[of.suspension_reason]}</span>}
+      {of.suspension_reason && <span className="text-sm font-normal text-muted-foreground">{REASONS[of.suspension_reason]}</span>}
     </span>
   );
 }

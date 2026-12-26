@@ -16,7 +16,9 @@ import {
   type SignIn,
 } from "../lib/session";
 import { safeNext } from "../lib/next-page";
+import { Button } from "../ui/button";
 import { MfaSetup, MfaSetupInSession } from "./mfa-setup";
+import { Title } from "./title";
 
 const postInSession = <T,>(path: string, body: unknown) => call<T>("POST", path, body);
 
@@ -96,7 +98,7 @@ function PasswordStep({ done, ended }: { done: (result: SignIn) => void; ended: 
   });
   return (
     <>
-      <h1 className="text-2xl font-semibold">Sign in</h1>
+      <Title>Sign in</Title>
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message ?? (ended && "The sign-in has expired. Start again.")}</ErrorAlert>
         <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
@@ -133,7 +135,7 @@ function CodeStep(props: {
   });
   return (
     <>
-      <h1 className="text-2xl font-semibold">Two-step sign-in</h1>
+      <Title>Two-step sign-in</Title>
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         {recovery ? (
@@ -163,9 +165,9 @@ function CodeStep(props: {
         )}
         <SubmitButton pending={pending}>Continue</SubmitButton>
       </form>
-      <button type="button" className="link text-sm" onClick={() => setRecovery(!recovery)}>
+      <Button variant="link" className="min-h-6" onClick={() => setRecovery(!recovery)}>
         {recovery ? "Use the authenticator app" : "Use a recovery code"}
-      </button>
+      </Button>
     </>
   );
 }

@@ -7,16 +7,19 @@ import { Checkbox, ErrorAlert, Field, Select, SubmitButton, text, useSubmit } fr
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Badge, Card, DetailHeader, DetailPage, Facts, gone, Loaded, StatusBadge } from "../../components/ui";
+import { Badge, Card, DetailHeader, DetailPage, gone, Loaded, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
 import type { Permission, Role, User } from "../../lib/api-types";
 import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may, outranks, ROLES } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
+import { Button, type ButtonLook } from "../../ui/button";
 import { ApiKeys } from "../security/api-keys";
 import { AuditLog } from "../security/audit-log";
 import { USER_STATUS } from "./labels";
+import { Overview } from "./overview";
 import { PERMISSIONS } from "./permissions";
 import { roleHint } from "./staff";
 
@@ -132,12 +135,9 @@ function Permissions({ user, done }: { user: User; done: () => unknown }) {
     <Loaded from={permissions}>
       {({ granted, grantable }) =>
         grantable.length === 0 && granted.length === 0 ? null : (
-          <Card title="Permissions">
-            <p className="mb-4 max-w-prose text-muted-foreground">
-              {grantable.length > 0 ? roleHint(user.role, me) : "Besides what the role includes, this person may:"}
-            </p>
+          <Card title="Permissions" hint={grantable.length > 0 ? roleHint(user.role, me) : "Besides what the role includes, this person may:"}>
             {grantable.length === 0 ? (
-              <ul className="list-disc space-y-1 pl-5">
+              <ul className="list-disc space-y-1 pl-5 text-sm">
                 {granted.map((permission) => <li key={permission}>{PERMISSIONS[permission]}</li>)}
               </ul>
             ) : (
@@ -166,8 +166,8 @@ function PermissionForm({ user, granted, grantable, done }: {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message ?? fields.permissions}</ErrorAlert>
-      <fieldset className="min-w-0 space-y-3">
-        <legend className="mb-3 max-w-full font-medium break-words">{user.display_name} may also</legend>
+      <fieldset className="grid min-w-0 gap-x-8 gap-y-3 sm:grid-cols-2">
+        <legend className="mb-3 max-w-full text-sm font-medium break-words">{user.display_name} may also</legend>
         {grantable.map((permission) => (
           <Checkbox key={permission} name={permission} label={PERMISSIONS[permission]} defaultChecked={granted.includes(permission)} />
         ))}
@@ -189,8 +189,8 @@ export function UserDetails({ id }: { id: string }) {
   const above = outranks(me, data);
   const manage = above && may(me, "users:manage");
   const support = above && may(me, "users:support") && data.status !== "invited";
-  const button = (action: Action, label: string, look = "") => (
-    <button type="button" className={`btn btn-sm ${look}`} onClick={() => setOpen(action)}>{label}</button>
+  const button = (action: Action, label: string, variant: ButtonLook["variant"] = "outline") => (
+    <Button variant={variant} onClick={() => setOpen(action)}>{label}</Button>
   );
   const keys = manage && may(me, "api-keys:manage") && data.status !== "invited";
   const history = may(me, "audit:read") && data.status !== "invited";
@@ -201,18 +201,17 @@ export function UserDetails({ id }: { id: string }) {
           <>
             {button("rename", "Change name")}
             {data.status !== "blocked" && button("role", "Change role")}
-            {data.status === "invited" && button("again", "Invite again", "btn-primary")}
-            {data.status === "invited" && button("cancel", "Cancel invitation", "btn-outline btn-error")}
+            {data.status === "invited" && button("again", "Invite again", "default")}
+            {data.status === "invited" && button("cancel", "Cancel invitation", "destructive")}
           </>
         )}
         {support && data.status === "active" && button("sessions", "End sessions")}
         {support && data.mfa_enabled && button("mfa", "Reset two-step sign-in")}
-        {manage && data.status === "active" && button("block", "Block", "btn-outline btn-error")}
-        {manage && data.status === "blocked" && button("restore", "Lift block", "btn-primary")}
+        {manage && data.status === "active" && button("block", "Block", "destructive")}
+        {manage && data.status === "blocked" && button("restore", "Lift block", "default")}
       </DetailHeader>
       <Loaded from={user}>{() => null}</Loaded>
-      <Card>
-        <Facts items={[
+      <Overview items={[
           ["Status", <StatusBadge key="status" value={data.status} map={USER_STATUS} />],
           ["Role", ROLES[data.role]],
           ["Email", <span key="email" className="break-all">{data.email}</span>],
@@ -223,9 +222,8 @@ export function UserDetails({ id }: { id: string }) {
           )],
           ["Two-step sign-in", data.mfa_enabled ? <Badge key="mfa" tone="success">On</Badge> : <Badge key="mfa">Off</Badge>],
           ["Invited", date(data.created_at)],
-        ]} />
-      </Card>
-      {data.id === me.id && <p>This is you. Your name, password and sessions are in the menu at the top right.</p>}
+      ]} />
+      {data.id === me.id && <Alert>This is you. Your name, password and sessions are in the menu at the top right.</Alert>}
       <Permissions user={data} done={user.reload} />
       {(keys || history) && (
         <Tabs label="More about this person" tabs={[

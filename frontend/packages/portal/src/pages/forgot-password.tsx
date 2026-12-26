@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "../components/form";
 import { publicCall } from "../lib/session";
+import { Alert } from "../ui/alert";
+import { Title } from "./title";
 
 export function ForgotPassword() {
   const [sent, setSent] = useState(false);
@@ -13,13 +15,13 @@ export function ForgotPassword() {
   });
   return (
     <>
+      <Title hint={!sent && "Enter your address and we will send you a link to choose a new one."}>Forgot your password?</Title>
       {sent ? (
-        <div role="status" className="alert alert-soft alert-success">
+        <Alert role="status" tone="success">
           If an account with this address exists, a link is on its way. It works for 30 minutes.
-        </div>
+        </Alert>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4">
-          <p>Enter your address and we will send you a link to choose a new one.</p>
           <ErrorAlert>{message}</ErrorAlert>
           <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
           <SubmitButton pending={pending}>Send link</SubmitButton>
