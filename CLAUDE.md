@@ -58,7 +58,7 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 1. Stable Rust, Axum, Tokio, SQLx. PostgreSQL is the only database; no MongoDB.
 2. Redis is for cache, coordination and rate limits. It is never the only record of a job or payment.
 3. Modular monolith plus workers. No further services. Create a crate when its phase needs it.
-4. Stalwart stays behind the `MailEngine` trait. Never touch its tables and never reimplement SMTP, IMAP or JMAP.
+4. Stalwart stays behind the `MailEngine` trait. Never touch its tables and never reimplement SMTP, IMAP or JMAP. One exception, approved on 26 December 2026: the small reader that fetches old mail from other providers by IMAP and POP3, because the library for it hides refusals.
 5. Verify every Stalwart call against the pinned source and a running server. Never invent method names. Community has no tenant administrators.
 6. Portals use Next.js, Tailwind CSS and the look of **shadcn/ui, ReUI and React Bits**, on Base UI. Its parts are copied into `frontend/packages/portal/src/ui`; use them and the shared `components` first. Only theme colours, because reseller branding changes them (`pnpm test` refuses others). Copy further parts by hand from the originals, with their licence; no shadcn CLI, no paid parts, no chart or toast library. Rules for screens: `docs/14-portals.md`.
 7. Left menu of every portal: icons on every entry, sections as an accordion with one open at a time.
