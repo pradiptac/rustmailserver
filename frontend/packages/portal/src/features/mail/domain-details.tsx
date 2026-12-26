@@ -147,7 +147,6 @@ function Details({ domain, place, checking, changed, checkStarted }: {
       </DetailHeader>
 
       {domain.moving && domain.status !== "deleting" && <MovingNote suspend={manage && !own} />}
-      <Situation domain={domain} />
       {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && (
         <Steps
           label="Setup of the domain"
@@ -155,6 +154,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           current={pending && !domain.being_prepared ? 0 : 1}
         />
       )}
+      <Situation domain={domain} />
 
       {pending && !domain.name_taken && !domain.being_prepared && (
         <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"} flush>
