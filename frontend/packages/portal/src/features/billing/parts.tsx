@@ -8,6 +8,7 @@ import type {
 } from "../../lib/api-types";
 import { bytes, date, money, number, paise } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
+import type { WithShared } from "../mail/types-new";
 import { Alert } from "../../ui/alert";
 
 export const STATUS: Record<SubscriptionStatus, readonly [Tone, string]> = {
@@ -52,13 +53,13 @@ export function lastDay(end: string) {
 }
 export const period = (start: string, end: string) => `${date(start)} – ${date(lastDay(end))}`;
 
-export type Includes = Pick<Plan, "aliases" | "api_access" | "domains" | "forwarders" | "mailboxes" | "storage_bytes">;
+export type Includes = Pick<Plan, "aliases" | "api_access" | "domains" | "forwarders" | "mailboxes" | "storage_bytes"> & WithShared;
 export const plural = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
 export const includes = (plan: Includes) =>
   `${plural(plan.mailboxes, "mailbox", "mailboxes")} with ${bytes(plan.storage_bytes)} each, ${plural(plan.domains, "domain", "domains")}`;
 export const includesMore = (plan: Includes) =>
-  `${plural(plan.aliases, "alias", "aliases")} per mailbox, ${plural(plan.forwarders, "forwarding address", "forwarding addresses")} per domain${plan.api_access ? ", API access" : ""}`;
+  `${plan.shared_mailboxes === undefined ? "" : `${plural(plan.shared_mailboxes, "shared mailbox", "shared mailboxes")}, `}${plural(plan.aliases, "alias", "aliases")} per mailbox, ${plural(plan.forwarders, "forwarding address or list", "forwarding addresses or lists")} per domain${plan.api_access ? ", API access" : ""}`;
 
 /** Without tax, as all prices are. */
 export const price = (offer: { base_minor: number; extra_mailbox_minor?: number | null }) => (

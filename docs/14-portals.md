@@ -109,13 +109,42 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **Three kinds of people:** an administrator, staff with chosen permissions (without any, only the dashboard and support), and customers who buy from the platform itself. Only the last see invoices; the others get them from their reseller.
 - **Brand:** name, logo, colours and webmail address follow the host name. An earlier address of a brand redirects, an unknown one answers 404. Customers of a brand never read the name of the platform: not in emails, in the app for sign-in codes, in the DNS record that proves a domain (`_mail-verify`), or in the PDF files of invoices.
 - **Dashboard:** until the first mailbox works, it leads through subscription, domain, DNS, mailbox and webmail.
-- **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals.
+- **Shared parts:** `features/mail` (domains, mailboxes, aliases, forwarding, import) is used by all portals, and so are `features/imports` and `features/reports`.
+- **Shared mailboxes** have a list of their own (`/shared-mailboxes`) and the page of a mailbox, without what they do not have: password, app passwords, settings of a mail program. The page says that everybody in it may read, answer and delete, that nobody sees which member wrote, and where members find it. What they cost is one sentence, `sharedPrice()` in `mail/choosing.ts`. The page "Mailboxes" shows only those of people.
+- **Lists** (`/lists`) are for own mailboxes and up to five addresses outside. Forwarding addresses keep their page (`kind=forwarder`).
+- **Choosing people** (`mail/people-picker.tsx`): the search is one stop for the Tab key and the list another, arrows move in it, Space chooses. It works for 20 and for 500, and what is chosen stays while people search.
+- **Second names of a domain and mail to unknown names** are set on the page of the domain (`mail/second-names.tsx`). Menus for new addresses leave second names out. A notice says when mail still goes to the old provider.
+- **Deleting a mailbox** says first what ends with it: mail to unknown names, shared mailboxes and lists. Test of these five: `node scripts/portal-tests/groups.mjs`.
 - **Mail programs:** the page of a mailbox shows both ways to send, 465 first and 587 for programs that know only STARTTLS.
 - **Optional DNS records** stand below the required ones, with their state. A missing one is never a warning, and no list or dashboard counts it.
 - **`postmaster@` and `abuse@`** are in the list of forwarding addresses as "made automatically". They can be changed, not deleted.
 - **Sending is blocked:** customers never see cases. The page of the mailbox says that sending is off and names three steps: new password, check the devices, ask the provider.
 - **Private to the owner of a mailbox:** automatic replies, filters and forwarding with a copy are set in webmail. The portal says so and links there.
 - **Test:** `node scripts/portal-tests/customer.mjs`. It checks passwords and suspensions at the mail server as well, not only in the portal. Run the tests of the three portals one after another: each page load renews the session, and the API limits that per address.
+
+## Bring old mail
+
+`/imports` in all portals, menu "Bring old mail". "Import mailboxes" is something else: it makes new mailboxes from a CSV file.
+
+- **Four steps:** choose the mailboxes, check, copy, switch over. The page of an import begins with one note that says what comes next (`nextOf()` in `imports/words.ts`). Until the import has ended it says not to close the old accounts, and only once the old mail is here it asks for the MX record.
+- **Problems** are words of the API. `PROBLEMS` in the same file says for each what is wrong and what helps, and whether a person has to act or it goes on by itself. A word that the portal does not know still gets a sentence.
+- **Old passwords** are sent once. They are in no state of React, not in the address and not in the storage of the browser, and they are never shown again. The table to fill in has none.
+- **Microsoft 365:** the portal opens only `https://login.microsoftonline.com`, in a new tab. The commands for the administrator are text to copy.
+- **What did not come along** is listed with folder, date and size. Never with the subject.
+- **Admin portal:** the switch that stops all imports is above the list, with the last sign of life of the worker. The page of a mail server names the imports that write to it.
+- **Test:** `node scripts/portal-tests/imports.mjs`.
+
+## Reports
+
+A section of the menu in the customer portal: "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", and also "Usage" and "Audit log", which keep their addresses. Resellers, the platform and support staff have no page for it: they search from the page of one mailbox (`reports/mailbox-tabs.tsx`).
+
+- **Each look at the mail log or at sign-ins is recorded.** So nothing is loaded before somebody presses "Search", chooses a mailbox or opens the tab, and nothing refreshes itself. What was searched for is not in the address of the page.
+- **Gaps are always shown** (`reports/known.tsx`), above the rows and also when there are none. If nothing was ever reported, the page says that instead of "nothing was found".
+- **One plain sentence for each recipient** (`outcome()` in `reports/words.ts`). "Accepted" is not "Arrived": another server does not tell where it puts an email.
+- **The answer of a foreign server** is text under "Details", never a link.
+- **"Unused"** needs sign-ins of the whole time. If they are not known for that long yet, the page says so without an error.
+- **Files:** `components/export.tsx` downloads a list with its filters as CSV. Support staff do not get the button.
+- **Test:** `node scripts/portal-tests/reports.mjs`.
 
 ## Money
 

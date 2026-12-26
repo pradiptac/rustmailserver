@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormDialog } from "../../components/dialog";
+import { ExportButton } from "../../components/export";
 import { optional, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
@@ -65,18 +66,24 @@ export function CustomerList({ reseller, section }: { reseller?: string; section
   const filters = useFilters();
   const [creating, setCreating] = useState(false);
   const prefix = section ? "customers-" : "";
-  const list = useList("/api/v1/customers", {
+  const query = {
     reseller,
     search: filters.get(`${prefix}search`),
     status: filters.choice(`${prefix}status`, known(TENANT_STATUS)),
-  });
+  };
+  const list = useList("/api/v1/customers", query);
   return (
-    <Screen title="Customers" section={section} actions={may(me, "customers:manage") && (
-      <Button variant={section ? "outline" : "default"} onClick={() => setCreating(true)}>
-        <Plus aria-hidden />
-        New customer
-      </Button>
-    )}>
+    <Screen title="Customers" section={section} actions={
+      <>
+        {!section && <ExportButton path="/api/v1/customers/export" query={query} />}
+        {may(me, "customers:manage") && (
+          <Button variant={section ? "outline" : "default"} onClick={() => setCreating(true)}>
+            <Plus aria-hidden />
+            New customer
+          </Button>
+        )}
+      </>
+    }>
       <FilterBar>
         <SearchFilter filters={filters} name={`${prefix}search`} label="Search customers" />
         <SelectFilter filters={filters} name={`${prefix}status`} label="Status" options={options(TENANT_STATUS)} />

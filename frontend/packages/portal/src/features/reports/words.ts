@@ -1,0 +1,92 @@
+import type { LogGap, LogMessage, MailboxSignIn, SignInWay } from "./types";
+
+const day = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const clock = new Intl.DateTimeFormat("en-IN", { timeStyle: "short" });
+const at = (value: string) => `${day.format(new Date(value))}, ${clock.format(new Date(value))}`;
+
+/** A time on one day names the day once. */
+export function gapText({ from, to }: LogGap) {
+  const one = day.format(new Date(from)) === day.format(new Date(to));
+  const time = one
+    ? `On ${day.format(new Date(from))} between ${clock.format(new Date(from))} and ${clock.format(new Date(to))}`
+    : `Between ${at(from)} and ${at(to)}`;
+  return `${time} the log has a gap.`;
+}
+
+/** Why the other side did not take it. */
+const REASONS: Record<string, string> = {
+  try_later: "The other server asks to try again later.",
+  unreachable: "The other server does not answer.",
+  no_server: "This domain has no mail server. Check the spelling.",
+  no_such_address: "Nobody has this address there.",
+  mailbox_full: "The mailbox is full.",
+  too_large: "The message is too large.",
+  not_wanted: "The other server does not want this message.",
+  insecure: "No safe connection was possible.",
+  other: "The other server gave another reason, see the details.",
+};
+const why = (reason: string | null) => (reason && REASONS[reason]) || "The reason is not known.";
+
+export type Tone = "success" | "info" | "warning" | "error" | "neutral";
+export type Outcome = { tone: Tone; word: string; text: string };
+
+/** What became of a message for one recipient: a word, and one plain sentence. */
+export function outcome(message: Pick<LogMessage, "state" | "reason" | "direction" | "other_server" | "next_try">): Outcome {
+  const arrived = (text: string): Outcome => ({ tone: "success", word: "Arrived", text });
+  switch (message.state) {
+    case "waiting":
+      return { tone: "info", word: "On its way", text: "Our mail server is handing it over." };
+    case "delayed":
+      return { tone: "warning", word: "Delayed", text: `${why(message.reason)}${message.next_try ? ` Next try ${at(message.next_try)}.` : ""}` };
+    case "refused":
+      return { tone: "error", word: "Not delivered", text: why(message.reason) };
+    case "expired":
+      return { tone: "error", word: "Given up", text: `Not delivered after many tries. ${why(message.reason)}` };
+    case "junk":
+      return { tone: "warning", word: "Junk", text: "It is in the junk folder." };
+    case "sorted":
+      return { tone: "success", word: "Accepted", text: "A rule of the mailbox then moved or removed it." };
+    case "to_list":
+      return { tone: "success", word: "Accepted", text: "It went on to the list or forwarding address." };
+    case "delivered":
+      // Whether it is in the inbox or in the junk folder there, nobody tells us.
+      if (message.other_server) return { tone: "success", word: "Accepted", text: "The other server took it." };
+      if (message.reason === "folder") return arrived("It is in the mailbox. A rule put it into another folder.");
+      if (message.reason === "duplicate") return arrived("The same message was in the mailbox already.");
+      return arrived("It is in the mailbox.");
+    default:
+      return { tone: "neutral", word: "Not known", text: "What happened to it is not known." };
+  }
+}
+
+export const DIRECTIONS: Record<LogMessage["direction"], string> = {
+  sent: "Sent",
+  received: "Received",
+  passed_on: "Passed on",
+};
+
+export const WAYS: Record<SignInWay, string> = {
+  webmail: "Webmail",
+  imap: "Mail program (IMAP)",
+  pop3: "Mail program (POP3)",
+  sending: "Sending (SMTP)",
+  other: "Another way",
+};
+export const RESULTS: Record<MailboxSignIn["result"], readonly [tone: Tone, text: string]> = {
+  ok: ["success", "Signed in"],
+  wrong_password: ["error", "Wrong password"],
+  code_missing: ["warning", "Needs an app password"],
+  suspended: ["neutral", "Mailbox suspended"],
+};
+
+const DAY = 86_400_000;
+/** Local midnight of a chosen day, moved by some days. */
+export function midnight(value: string, plus: number) {
+  const [year = 0, month = 1, date = 1] = value.split("-").map(Number);
+  return new Date(year, month - 1, date + plus).toISOString();
+}
+/** The times that belong to a choice: a number of days until now, or two days with all their hours. */
+export function periodOf(choice: string, from: string, to: string, now = Date.now()) {
+  if (choice !== "days") return { from: new Date(now - Number(choice) * DAY).toISOString(), to: new Date(now).toISOString() };
+  return { from: from ? midnight(from, 0) : undefined, to: to ? midnight(to, 1) : undefined };
+}
