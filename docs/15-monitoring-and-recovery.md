@@ -83,8 +83,8 @@ Measured with `scripts/test-failover.sh`. All the time people send and read mail
 | DNS server | Mail to outside waits. Inside, mail works | none | It leaves by itself, once |
 | Backup storage | Nothing | `BackupLogLate`, 17 min | The log is handed over within 3 min, without a gap |
 | Prometheus and Alertmanager | Nothing, **but no alarm comes** | only by the outside service | By itself |
-| Disk of the platform's database, full | No sign-in, no order: "internal error". Mail works | `DiskFilling`, long before | By itself as soon as there is room |
-| Disk of a mail server's database, full | Reading works. Sending says "try again" | `DiskFilling`, long before | By itself |
+| Disk of the platform's database, full | At first nothing, then no sign-in and no order: "internal error". Mail works | `DiskFilling`, long before | By itself as soon as there is room |
+| Disk of a mail server's database, full | Sending says "try again", reading works. As soon as its log needs a new file, the database stops, and no mail program works | `DiskFilling`, long before. Then `MailServerDown` | By itself, within 3 min after there is room |
 | Disk of the mail server itself, full | Nothing in 2 minutes. Mail is in the database | `DiskFilling`, long before | By itself |
 | `/tmp` full in every container | Webmail: 13 seconds | none | By itself |
 | Clock of one process 10 minutes wrong | API: everybody signs in again. Others: nothing | none | By itself |
@@ -559,7 +559,7 @@ scripts/test-recovery.sh platform node   # only these parts
 
 starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine), `again` (one restore after another) and `moved` (a domain has moved to another mail server, then one side or both go back). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
-`scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
+`scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. `restore-room` fills the disk in the middle of a restore. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
 Last complete run: 25 and 26 December 2026, version 0.10.0, all six parts passed. `platform` and `both` needed a second run: the test had destroyed the database before the list of erased customers was written, which happens once a minute. With databases of about 30 MB, a restore took 18 to 20 seconds with old data and 130 to 180 without, `after-restore` 15 to 60, and a new machine nine minutes. The storage was a simulated one on the same machine.
 
