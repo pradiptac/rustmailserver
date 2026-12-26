@@ -304,6 +304,7 @@ async fn nothing_happens_with_a_wrong_number(
         local_part: "mallory".into(),
         owner_ref,
         destinations: vec![account.address.clone()],
+        mirrored: Vec::new(),
     };
     let moved = AccountRef {
         id: account.id.clone(),
@@ -416,6 +417,7 @@ async fn domain_and_mailbox_lifecycle() {
         display_name: Some("Test".into()),
         quota_bytes: 10 * MIB,
         aliases: Vec::new(),
+        mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
     };
@@ -456,6 +458,7 @@ async fn domain_and_mailbox_lifecycle() {
         display_name: None,
         quota_bytes: 7 * MIB,
         aliases: vec!["info".into(), "office".into()],
+        mirrored: Vec::new(),
         access: AccountAccess::Blocked,
         allowed: AccountUses {
             pop3: false,
@@ -541,6 +544,7 @@ async fn domain_and_mailbox_lifecycle() {
     // Alias.
     let settings = AccountSettings {
         aliases: vec!["sales".into(), "Info".into()],
+        mirrored: Vec::new(),
         ..settings.clone()
     };
     for changed in [true, false] {
@@ -576,6 +580,7 @@ async fn domain_and_mailbox_lifecycle() {
     // not stop the change of access.
     let bad = AccountSettings {
         aliases: vec!["alice".into()],
+        mirrored: Vec::new(),
         ..with_access(AccountAccess::Refused)
     };
     assert!(engine.configure_account(&bob_account, &bad).await.is_err());
@@ -639,6 +644,7 @@ async fn domain_and_mailbox_lifecycle() {
     // Two mailboxes swap their aliases: the first attempts free the old ones.
     let with = |name: &str| AccountSettings {
         aliases: vec![name.into()],
+        mirrored: Vec::new(),
         ..settings.clone()
     };
     let (x, y) = (with("x"), with("y"));
@@ -987,6 +993,7 @@ impl Fixture {
                 display_name: None,
                 quota_bytes: 10 * MIB,
                 aliases: Vec::new(),
+                mirrored: Vec::new(),
                 access: AccountAccess::Full,
                 allowed: AccountUses::ALL,
             };
@@ -1042,6 +1049,7 @@ async fn forwarding_address_lifecycle() {
         local_part: "Sales".into(),
         owner_ref: Uuid::new_v4(),
         destinations: vec![anna.clone(), ben.clone(), outside.clone()],
+        mirrored: Vec::new(),
     };
     let sales = world.address("sales");
     let id = engine.provide_forwarder(request.clone()).await.unwrap();
@@ -1069,6 +1077,7 @@ async fn forwarding_address_lifecycle() {
         address: sales.clone(),
         owner_ref: Some(request.owner_ref),
         destinations,
+        mirrored: Vec::new(),
     };
     assert_eq!(found, expected);
 
@@ -1095,6 +1104,7 @@ async fn forwarding_address_lifecycle() {
     for _ in 0..2 {
         let only_ben = ForwarderRequest {
             destinations: vec![ben.clone()],
+            mirrored: Vec::new(),
             ..request.clone()
         };
         assert_eq!(engine.provide_forwarder(only_ben).await.unwrap(), id);
@@ -1138,6 +1148,7 @@ async fn deleted_forwarding_address_refuses_mail() {
         local_part: "sales".into(),
         owner_ref: Uuid::new_v4(),
         destinations: vec![world.address("anna")],
+        mirrored: Vec::new(),
     };
     let owner = request.owner_ref;
     let id = world.engine.provide_forwarder(request).await.unwrap();
@@ -1310,6 +1321,7 @@ async fn a_mailbox_reaches_100_recipients_an_hour() {
         display_name: None,
         quota_bytes: 10 * MIB,
         aliases: vec!["sales".into()],
+        mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
     };
@@ -1337,6 +1349,7 @@ async fn uses_and_app_passwords_of_a_mailbox() {
             display_name: None,
             quota_bytes: 10 * MIB,
             aliases: Vec::new(),
+            mirrored: Vec::new(),
             access,
             allowed,
         };
@@ -1512,6 +1525,7 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
             display_name: None,
             quota_bytes: 10 * MIB,
             aliases: Vec::new(),
+            mirrored: Vec::new(),
             access,
             allowed: AccountUses {
                 sending,

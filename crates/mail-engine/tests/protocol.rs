@@ -128,6 +128,7 @@ async fn object_errors_inside_http_200_are_reported() {
         display_name: None,
         quota_bytes: 1,
         aliases: Vec::new(),
+        mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
     };
@@ -647,6 +648,7 @@ fn forwarder(owner_ref: uuid::Uuid) -> ForwarderRequest {
         local_part: "Sales".into(),
         owner_ref,
         destinations: vec!["Anna@example.test".into(), "anna@example.test".into()],
+        mirrored: Vec::new(),
     }
 }
 
@@ -661,7 +663,7 @@ fn taken_by(object: &str) -> ResponseTemplate {
 fn list_of(owner: uuid::Uuid) -> ResponseTemplate {
     reply(
         "x:MailingList/get",
-        json!({"list": [{"id": "l", "emailAddress": "sales@example.test",
+        json!({"list": [{"id": "l", "emailAddress": "sales@example.test", "domainId": "c",
             "description": format!("resellermail:{owner}"),
             "recipients": {"anna@example.test": true}}], "notFound": []}),
     )
@@ -717,6 +719,7 @@ async fn forwarder_needs_valid_destinations() {
         let created = engine(&server)
             .provide_forwarder(ForwarderRequest {
                 destinations,
+                mirrored: Vec::new(),
                 ..forwarder(uuid::Uuid::new_v4())
             })
             .await;

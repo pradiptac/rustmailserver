@@ -324,6 +324,11 @@ pub struct FakeEngine {
     /// By address.
     pub accounts: Mutex<BTreeMap<String, Account>>,
     pub forwarders: Mutex<BTreeMap<String, (Uuid, Vec<String>)>>,
+    /// Names of the forwarding addresses in second domains.
+    pub mirrored: Mutex<BTreeMap<String, Vec<MirroredName>>>,
+    pub lookups: Mutex<Lookups>,
+    /// The server was set up with an older version.
+    pub old_rules: Mutex<bool>,
     /// DKIM keys that exist so far.
     pub keys: Mutex<Option<usize>>,
     /// Senders of the messages in the queue.
@@ -336,6 +341,18 @@ impl FakeEngine {
     fn called(&self, call: String) -> Result<(), MailError> {
         self.calls.lock().unwrap().push(call);
         self.fails.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn needs_rules(&self) -> Result<(), MailError> {
+        if *self.old_rules.lock().unwrap() {
+            return Err(MailError::Conflict("no rules for this yet".into()));
+        }
+        Ok(())
+    }
+
+    /// Without the `@`.
+    fn name_of(&self, domain: &DomainRef) -> Result<String, MailError> {
+        Ok(self.address(domain, "")?.split_off(1))
     }
 
     async fn answer(&self) {
@@ -427,6 +444,7 @@ impl MailEngine for FakeEngine {
                     name: request.name.clone(),
                     enabled: true,
                     owner_ref: Some(request.owner_ref),
+                    catch_all: None,
                 })
                 .clone();
             if domain.owner_ref == Some(request.owner_ref) {
@@ -516,6 +534,70 @@ impl MailEngine for FakeEngine {
         self.answer().await;
         Ok(())
     }
+    async fn rules(&self) -> Result<u32, MailError> {
+        self.called("rules".into())?;
+        Ok(self.needs_rules().map_or(0, |()| RULES))
+    }
+    async fn set_catch_all(
+        &self,
+        domain: &DomainRef,
+        address: Option<&str>,
+    ) -> Result<(), MailError> {
+        let name = self.name_of(domain)?;
+        self.called(format!("catch-all {name} {}", address.unwrap_or("-")))?;
+        if address.is_some() {
+            self.needs_rules()?;
+        }
+        if let Some(found) = self.domains.lock().unwrap().get_mut(&name) {
+            found.catch_all = address.map(str::to_owned);
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn set_elsewhere(&self, domain: &DomainRef, elsewhere: bool) -> Result<(), MailError> {
+        let name = self.name_of(domain)?;
+        self.called(format!("elsewhere {name} {elsewhere}"))?;
+        if elsewhere {
+            self.needs_rules()?;
+            self.lookups.lock().unwrap().elsewhere.insert(name);
+        } else {
+            self.lookups.lock().unwrap().elsewhere.remove(&name);
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn set_quiet(&self, domain: &DomainRef, quiet: bool) -> Result<(), MailError> {
+        let name = self.name_of(domain)?;
+        self.called(format!("quiet {name} {quiet}"))?;
+        if quiet {
+            self.needs_rules()?;
+            self.lookups.lock().unwrap().quiet.insert(name);
+        } else {
+            self.lookups.lock().unwrap().quiet.remove(&name);
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn set_list(
+        &self,
+        address: &str,
+        writers: Option<&ListWriters>,
+    ) -> Result<(), MailError> {
+        self.called(format!("list {address} {writers:?}"))?;
+        if let Some(writers) = writers {
+            self.needs_rules()?;
+            let entry = (address.to_owned(), writers.clone());
+            self.lookups.lock().unwrap().lists.extend([entry]);
+        } else {
+            self.lookups.lock().unwrap().lists.remove(address);
+        }
+        self.answer().await;
+        Ok(())
+    }
+    async fn lookups(&self) -> Result<Lookups, MailError> {
+        self.called("lookups".into())?;
+        Ok(self.lookups.lock().unwrap().clone())
+    }
     async fn create_account(
         &self,
         request: CreateAccountRequest,
@@ -533,6 +615,7 @@ impl MailEngine for FakeEngine {
                     display_name: None,
                     quota_bytes: request.quota_bytes,
                     aliases: Vec::new(),
+                    mirrored: Vec::new(),
                     access: AccountAccess::Refused,
                     allowed: AccountUses::ALL,
                 },
@@ -762,6 +845,13 @@ impl MailEngine for FakeEngine {
                 address: address.clone(),
                 owner_ref: Some(*owner),
                 destinations: to.clone(),
+                mirrored: self
+                    .mirrored
+                    .lock()
+                    .unwrap()
+                    .get(address)
+                    .cloned()
+                    .unwrap_or_default(),
             })
             .collect())
     }
@@ -791,6 +881,10 @@ impl MailEngine for FakeEngine {
             .lock()
             .unwrap()
             .insert(address.clone(), (request.owner_ref, request.destinations));
+        self.mirrored
+            .lock()
+            .unwrap()
+            .insert(address.clone(), request.mirrored);
         self.answer().await;
         Ok(EngineForwarderId(address))
     }

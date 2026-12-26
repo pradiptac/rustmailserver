@@ -387,6 +387,7 @@ impl Mover for FakeMover {
                     name: self.job.domain.clone(),
                     enabled: false,
                     owner_ref: Some(self.job.domain_id),
+                    catch_all: None,
                 });
             if domain.owner_ref != Some(self.job.domain_id) {
                 return Err(conflict());

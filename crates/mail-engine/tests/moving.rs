@@ -424,6 +424,7 @@ fn settings(aliases: &[&str]) -> AccountSettings {
         display_name: Some("Test Person".into()),
         quota_bytes: 100_000 * MIB,
         aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
+        mirrored: Vec::new(),
         access: AccountAccess::Blocked,
         allowed: AccountUses::ALL,
     }
@@ -1771,6 +1772,7 @@ async fn a_domain_moves_with_everything() {
         local_part: "team".into(),
         owner_ref: forwarder,
         destinations: vec![anna.clone(), "x@outside.test".into()],
+        mirrored: Vec::new(),
     };
     let created = Source
         .engine()
@@ -1852,6 +1854,7 @@ async fn a_domain_moves_with_everything() {
         };
         let wanted = AccountSettings {
             aliases,
+            mirrored: Vec::new(),
             ..settings(&[])
         };
         Source
@@ -2016,6 +2019,7 @@ async fn a_domain_moves_with_everything() {
             local_part: "news".into(),
             owner_ref: news_owner,
             destinations: vec![anna.clone()],
+            mirrored: Vec::new(),
         })
         .await
         .unwrap();
