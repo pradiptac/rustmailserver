@@ -356,6 +356,37 @@ async fn an_order_charges_every_level_at_its_own_price() {
     books_are_right(&s.w).await;
 }
 
+/// A reply without IDs and times: their digits can be those of a price by chance.
+fn words(reply: &str) -> String {
+    reply
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+        .filter(|word| {
+            let fraction = word.strip_suffix('Z').unwrap_or_default();
+            !word.is_empty()
+                && Uuid::parse_str(word).is_err()
+                && (fraction.is_empty() || fraction.contains(|c: char| !c.is_ascii_digit()))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn an_id_or_a_time_is_not_taken_for_a_price() {
+    let id = "01a2b1e6-bcac-775e-aecb-fab7003c5297";
+    let simple = id.replace('-', "");
+    let reply =
+        format!(r#"{{"id":"{id}","email":"a@{simple}.test","at":"2026-12-26T10:30:18.170037Z"}}"#);
+    assert!(reply.contains("7003") && !words(&reply).contains("7003"));
+    for shown in [
+        r#"{"base_minor":7003}"#,
+        r#"{"text":"INR 7003, Core-S"}"#,
+        r#"{"tax_settings":-7003}"#,
+    ] {
+        assert!(words(shown).contains("7003"), "{shown}");
+    }
+    assert!(words(r#"["Core-S","tax_settings"]"#).contains("Core-S tax_settings"));
+}
+
 /// Neither replies nor errors nor the audit log tell a level what those above it
 /// pay, nor how they call the plan.
 #[tokio::test]
@@ -379,7 +410,8 @@ async fn nobody_learns_what_a_higher_level_pays() {
             &format!("/plans/{}", s.small),
         ] {
             let reply = send(&s.w, token, "GET", path, Value::Null).await;
-            all += &reply.expect(200).body.to_string();
+            all += &words(&reply.expect(200).body.to_string());
+            all.push(' ');
         }
         all
     };
@@ -396,7 +428,7 @@ async fn nobody_learns_what_a_higher_level_pays() {
     let mut own = texts(&s.reseller).await;
     let path = format!("/subscriptions/{id}/preview");
     let quote = send(&s.w, &s.reseller, "POST", &path, s.choice(s.big, 2)).await;
-    own += &quote.expect(200).body.to_string();
+    own += &words(&quote.expect(200).body.to_string());
     assert!(own.contains("Gold-L") && own.contains("210100"));
     for secret in platform {
         assert!(!own.contains(secret), "{secret}: {own}");
