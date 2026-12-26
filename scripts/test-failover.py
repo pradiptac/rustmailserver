@@ -18,7 +18,7 @@ CHIEFS = [f"chief{n}-{RUN}@customer.test" for n in range(4)]
 ORDERED = [f"b{n}{RUN}.example" for n in range(len(CHIEFS))]
 SENDERS = [f"s{n}@{DOMAIN}" for n in range(12)]
 READERS = [f"r{n}@{DOMAIN}" for n in range(2)]
-WORKERS = ["provisioning-worker", "billing-worker", "monitoring-worker", "usage-worker", "notification-worker"]
+WORKERS = ["provisioning-worker", "billing-worker", "monitoring-worker", "usage-worker", "notification-worker", "import-worker"]
 world, tokens, customers, table = {}, {}, [], []
 
 

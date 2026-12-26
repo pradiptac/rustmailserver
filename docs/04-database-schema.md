@@ -185,6 +185,25 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `tenant.usage_daily` (`0026_support_and_usage.sql`): domains, mailboxes and storage of each customer per day, kept for three years. A finished day never changes; a trigger refuses it. The one exception is `messages_sent`, filled in once an hour after the day has ended. It is empty when nobody's mail was counted on that day.
 
+## Imports (Phase 12)
+
+`0041_imports.sql`, schema `imports`: old mail from other providers. Not to be mixed up with `mail.mailbox_imports`, which are files with new mailboxes.
+
+| Table | Content |
+|---|---|
+| `jobs` | One import of a domain: provider, server, choices, state (`checking`, `running`, `waiting_for_mx`, `finishing`, `ended`, `stopped`) |
+| `mailboxes` | One old mailbox and where it goes: sealed password, state, problem in one word, counts, lease. One open import for each mailbox |
+| `folders` | Folders there, how far the round is |
+| `batches` | What was copied: number, time, size and the first half of the SHA-256 of each message, 40 bytes for each. No subject, no sender. Stored **before** a batch is sent, with the number of messages of the same time and size at the mail server, so a batch that was cut off can be counted |
+| `failures` | Messages that did not come: folder, date, size, reason |
+| `microsoft_tenants`, `microsoft_consents` | Companies at Microsoft that accepted our app |
+| `failed_sign_ins` | Of the last hour, for the limits |
+| `switch`, `worker` | One row each: all imports stopped, and the process that runs |
+
+- `imports.hindrance(mailbox)` says why nothing may be added to a mailbox now: `blocked`, `suspended`, `domain_moving`, `mail_server`. The worker asks before every batch.
+- A trigger on `mail.mailboxes` stops the import of a mailbox that is deleted, and removes the password. Another one sets `careful` for a new import if something may have come before: then time and size decide what is there already.
+- `imports.erase()` is a part of `customer.erase_step()`. `imports.forget()` deletes the notes 30 days after the end.
+
 ## Old records (Phase 10)
 
 `0034_old_records.sql`. `audit.forget_entries()`, `identity.forget_sign_ins()` and others delete what is older than the time written in them, at most 10,000 rows in one call. They run as the owner; the application role may call them, but cannot delete those rows itself. The usage worker calls them every hour. How long each record is kept is in [11](11-security-assessment.md#how-long-records-are-kept). A table with a time and personal data needs a line there and a place in `crates/tenants/src/forget.rs`.

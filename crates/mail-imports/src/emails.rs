@@ -164,8 +164,12 @@ fn what_to_do(problem: &str) -> &'static str {
             "The old mailbox has more folders or messages than we can copy. Please ask us about it."
         }
         "microsoft_consent" => {
-            "Microsoft does not let us into the mailbox. Please look at the steps for Microsoft in \
-             the portal again."
+            "Nobody has allowed us to read the mailboxes of your company at Microsoft, or not any \
+             more. Please connect Microsoft 365 in the portal once more."
+        }
+        "microsoft_permission" => {
+            "Microsoft does not let us into this mailbox yet. Please run the commands for Exchange \
+             Online that the portal shows. It can take an hour until Microsoft knows them."
         }
         "unreachable" | "timeout" | "connection_lost" | "throttled" | "protocol"
         | "folder_gone" => {

@@ -20,6 +20,8 @@ flowchart LR
   W -->|JMAP, private network| S1[Stalwart node 01]
   W -->|JMAP, private network| S2[Stalwart node 02]
   M[Move worker, normally off] -->|moves a domain| S1 & S2
+  I[Import worker] -->|adds old mail| S1 & S2
+  I -->|IMAP, POP3| O[Old providers of customers]
   B[Webmail] --> G[Gateway: HAProxy] --> S1 & S2
   S1 --> D1[(stalwart_mail_node01)]
   S2 --> D2[(stalwart_mail_node02)]
@@ -42,6 +44,7 @@ flowchart LR
 | One PostgreSQL server per mail server, and one for the platform | Independent Stalwart servers cannot share one database. Going back in time works for a whole PostgreSQL server only, so repairing the platform must not throw back anybody's mail. This refines the blueprint's single `stalwart_mail`. |
 | Every domain has a permanent mail name, `<code>.<zone>` | Customers and mail programs know only this name, so a domain can move to another server without anybody changing DNS or settings. See [09](09-provisioning-workflow.md#permanent-names-phase-8) |
 | Moves in a process of their own, normally off | Copying mail needs keys that open every mailbox. No process that always runs has them |
+| Old mail from other providers in a process of its own | It is the only one that connects to servers that strangers name, so it is alone in a network with that way out, and its key at the mail servers can add mail but not open, change or delete it. See [08](08-stalwart-integration.md#importing-old-mail) |
 | Alarms do not go through the platform | They must arrive while the platform or its database is down. The platform keeps only a history |
 | After a restore everything stands still until both sides are compared | Otherwise an old deletion would destroy a mailbox that was taken back since. See [15](15-monitoring-and-recovery.md) |
 | HAProxy between webmail and mail servers | The webmail knows one server only, or shows its list of domains to every visitor. The gateway chooses the server by domain and never by what the browser asks for |
@@ -52,7 +55,7 @@ flowchart LR
 
 1. **Browser to API.** Nothing from the client is trusted, tenant IDs included. The portal forwards `/api/v1`, so the browser sees one origin; it adds no rights of its own.
 2. **Control plane to mail node.** Each process holds one key with only the rights it needs. The key that can change domains and mailboxes is with the provisioning worker, not with the API, which faces the internet. Portals and customers never receive one. The keys of the move worker open mailboxes, so they lie in a file that only this process gets.
-3. **Control plane to the outside.** DNS answers are written by strangers: bounded, cleaned. Only configured hosts are contacted, never one that a customer names.
+3. **Control plane to the outside.** DNS answers are written by strangers: bounded, cleaned. Only configured hosts are contacted, never one that a customer names, with **one exception: the import worker** connects to old mail servers of customers. It opens the ports 143, 993, 110 and 995 only, and only at public addresses that are not ours. It looks up the name itself, checks every address and connects to exactly the one that it checked. Whatever the server says counts as hostile: limits for time, size and folders, and people see fixed texts, never its answer. The API never connects to such a server, not even to test a password.
 4. **Platform to Stalwart data.** Separate database roles that cannot connect to each other's database. The platform never reads or writes Stalwart tables.
 
 ## What the Community edition does not give us

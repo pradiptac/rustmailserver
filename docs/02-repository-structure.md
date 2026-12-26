@@ -8,6 +8,7 @@ apps/
   monitoring-worker/       health of the mail servers, events, abuse, what the alarms look for
   usage-worker/            hosts, brands and mail servers of the webmail; usage history of each day; deletes old records
   move-worker/             moves domains between mail servers, brings lost mail back; runs only while it is needed
+  import-worker/           brings old mail from other providers; the only one that may reach strangers
   notification-worker/     account emails and password reset requests
 crates/                    see 03-rust-workspace.md
 frontend/                  pnpm workspace: three portals and packages/portal, which they share

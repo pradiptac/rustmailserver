@@ -3466,8 +3466,11 @@ dependencies = [
  "resellermail-database",
  "resellermail-dns",
  "resellermail-domains",
+ "resellermail-import-worker",
  "resellermail-mail-engine",
+ "resellermail-mail-imports",
  "resellermail-mail-moves",
+ "resellermail-mail-source",
  "resellermail-mailboxes",
  "resellermail-metrics",
  "resellermail-monitoring",
@@ -3726,6 +3729,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-import-worker"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "resellermail-config",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-mail-imports",
+ "resellermail-mail-source",
+ "resellermail-rbac",
+ "resellermail-runtime",
+ "rustls",
+ "secrecy",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "resellermail-mail-engine"
 version = "0.11.0"
 dependencies = [
@@ -3751,7 +3773,6 @@ dependencies = [
 name = "resellermail-mail-imports"
 version = "0.11.0"
 dependencies = [
- "async-trait",
  "resellermail-audit",
  "resellermail-auth",
  "resellermail-config",

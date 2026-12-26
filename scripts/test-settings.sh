@@ -54,7 +54,7 @@ chmod 755 "$W/bin/"*
 export W PATH="$W/bin:$PATH" DEPLOY_WAIT=1 TMPDIR="$W"
 
 key() { openssl rand -base64 32; }
-AUTH="k1:$(key)" EMAILS="e1:$(key)"
+AUTH="k1:$(key)" EMAILS="e1:$(key)" IMPORTS="i1:$(key)"
 begin() {
   rm -rf "${W:?}/site" "${W:?}/world" "${W:?}/said"
   mkdir "$W/site" "$W/world"
@@ -77,6 +77,7 @@ REDIS_PASSWORD=$(openssl rand -hex 24)
 AUTH_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)
 AUTH_ENCRYPTION_KEYS=$AUTH
 EMAILS_ENCRYPTION_KEYS=$EMAILS
+IMPORTS_ENCRYPTION_KEYS=$IMPORTS
 ALERTS_SECRET=$(openssl rand -hex 24)
 BACKUP_REPORT_PASSWORD_PLATFORM=$(openssl rand -hex 24)
 BACKUP_REPORT_PASSWORD_FILES=$(openssl rand -hex 24)
@@ -145,6 +146,8 @@ wrong AUTH_ENCRYPTION_KEYS "k2:$(key),k3" "number 2"
 wrong AUTH_ENCRYPTION_KEYS "k1:$(key),k1:$(key)" "the ID k1 twice"
 wrong EMAILS_ENCRYPTION_KEYS "k1:$(key)" "AUTH_ENCRYPTION_KEYS and EMAILS_ENCRYPTION_KEYS have the ID k1 twice"
 wrong EMAILS_ENCRYPTION_KEYS "e1:${AUTH#k1:}" "the same key twice"
+wrong IMPORTS_ENCRYPTION_KEYS "i1:${EMAILS#e1:}" "the same key twice"
+wrong MICROSOFT_CLIENT_SECRET "$(openssl rand -hex 20)" "is there without MICROSOFT_CLIENT_ID"
 wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
 wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
 wrong BACKUP_S3_KEY_SECRET 'wJalr"XUtnFEMI' "quotation mark"
@@ -268,7 +271,7 @@ if part "a copy after a change"; then
   applied "in another order"; copies 1 "although only the order has changed"
   mkdir "$W/site/.certificates"
   count=1
-  for name in .env .env.move .mail-nodes .certificates/one; do
+  for name in .env .env.move .env.import .mail-nodes .certificates/one; do
     echo "# $name" >> "$W/site/$name"
     applied "after a change of $name"; copies "$((++count))" "after a change of $name"
   done

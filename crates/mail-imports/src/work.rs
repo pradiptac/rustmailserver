@@ -9,6 +9,7 @@ use resellermail_crypto::{Sealer, sha256};
 use resellermail_mail_engine::{ImportPlace, Importer, Importers, MailError};
 use resellermail_mail_source::{
     Mailbox, MessageId, Protocol, Secret, Server, SignIn, SignInProblem, SourceError, Sources,
+    microsoft::Tokens, presets,
 };
 use resellermail_notifications::QueueError;
 use resellermail_rbac::{Db, SystemTx};
@@ -30,8 +31,6 @@ const PER_HOST: i64 = 3;
 /// Failed sign-ins in an hour.
 const FAILED_PER_SOURCE: i64 = 5;
 const FAILED_PER_CUSTOMER: i64 = 20;
-/// Google cuts off at 2,500 MB a day.
-const GOOGLE_BYTES_A_DAY: i64 = 2_000_000_000;
 /// For one of our mail servers: its backups grow as well.
 const NODE_BYTES_A_DAY: i64 = 50_000_000_000;
 /// Messages that are in memory at the same time, in MB.
@@ -67,13 +66,6 @@ impl Default for Pace {
             retry: MINUTE,
         }
     }
-}
-
-/// Access for our app at Microsoft.
-#[async_trait::async_trait]
-pub trait Tokens: Send + Sync {
-    /// For the mailboxes of the company with this number. Otherwise the word for the problem.
-    async fn token(&self, tenant: Uuid) -> Result<SecretString, &'static str>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -131,7 +123,7 @@ impl Ending {
         match error {
             StepError::Source(error) => {
                 let refused = matches!(error, SourceError::SignIn(problem)
-                    if *problem != SignInProblem::NoWay);
+                    if !matches!(problem, SignInProblem::NoWay | SignInProblem::NotPermitted));
                 Self {
                     problem: Some(error.as_str()),
                     names: match error {
@@ -233,11 +225,16 @@ impl Claimed {
     /// Bytes that may still come today.
     pub fn budget(&self) -> i64 {
         let node = NODE_BYTES_A_DAY - self.node_day_bytes;
-        if self.provider == "google" || self.host.ends_with("gmail.com") {
-            node.min(GOOGLE_BYTES_A_DAY - self.day_bytes)
+        // Also if somebody entered the server of Google by hand.
+        let provider = if self.host == "imap.gmail.com" {
+            "google"
         } else {
-            node
-        }
+            &*self.provider
+        };
+        let limit = presets::find(provider).and_then(|preset| preset.daily_bytes);
+        limit.map_or(node, |limit| {
+            node.min(i64::try_from(limit).unwrap_or(i64::MAX) - self.day_bytes)
+        })
     }
 }
 
@@ -267,7 +264,7 @@ pub struct Parts {
     pub importers: Arc<dyn Importers>,
     pub sources: Arc<dyn Sources>,
     /// Absent: the platform has no app at Microsoft.
-    pub tokens: Option<Arc<dyn Tokens>>,
+    pub tokens: Option<Arc<Tokens>>,
     /// Opens the passwords of the old mailboxes.
     pub passwords: Sealer,
     /// Seals emails.
@@ -631,7 +628,7 @@ impl Worker {
             (Some(tenant), _) => {
                 let tokens = self.parts.tokens.as_ref();
                 let tokens = tokens.ok_or(StepError::Person("microsoft_app"))?;
-                let token = tokens.token(tenant).await.map_err(StepError::Person)?;
+                let token = tokens.get(tenant).await?;
                 Secret::Token(token)
             }
             (None, Some(sealed)) => Secret::Password(self.password(claimed, sealed)?),
@@ -650,7 +647,14 @@ impl Worker {
             user: claimed.source_user.clone(),
             secret,
         };
-        Ok(self.parts.sources.connect(&server, &sign_in).await?)
+        let connected = self.parts.sources.connect(&server, &sign_in).await;
+        if let (Err(SourceError::SignIn(_)), Some(tenant), Some(tokens)) =
+            (&connected, claimed.microsoft_tenant, &self.parts.tokens)
+        {
+            // The rights are inside: one of before does not know those that come now.
+            tokens.forget(tenant);
+        }
+        Ok(connected?)
     }
 
     fn password(&self, claimed: &Claimed, sealed: &[u8]) -> Result<SecretString, StepError> {

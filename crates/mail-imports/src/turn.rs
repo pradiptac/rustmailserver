@@ -240,7 +240,7 @@ impl<'a> Turn<'a> {
         self.end_folder(id, messages).await
     }
 
-    async fn end_folder(&self, id: Uuid, messages: usize) -> Result<Part, StepError> {
+    async fn end_folder(&mut self, id: Uuid, messages: usize) -> Result<Part, StepError> {
         let mut tx = self.worker.begin(self.claimed).await?;
         sqlx::query!(
             "UPDATE imports.folders SET round = $2, cursor = NULL, messages = greatest($3, copied),
@@ -436,7 +436,7 @@ impl<'a> Turn<'a> {
     }
 
     /// How many messages at our mail server have the stamp of each open entry; 0 for others.
-    async fn count(&self, entries: &[Entry]) -> Result<Vec<u32>, StepError> {
+    async fn count(&mut self, entries: &[Entry]) -> Result<Vec<u32>, StepError> {
         count(self.importer, entries).await
     }
 
@@ -489,7 +489,7 @@ impl<'a> Turn<'a> {
         Ok(full)
     }
 
-    async fn targets(&self, wanted: &[ImportFolder]) -> Result<Vec<String>, StepError> {
+    async fn targets(&mut self, wanted: &[ImportFolder]) -> Result<Vec<String>, StepError> {
         let mut ids = Vec::with_capacity(wanted.len());
         for folder in wanted {
             let id = within(self.importer.folder(folder)).await?;

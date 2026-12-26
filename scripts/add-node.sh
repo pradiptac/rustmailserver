@@ -22,7 +22,8 @@
 #   MAIL_RESTART      command that restarts the server with the given name.
 #                     Without it, you are asked to do it.
 # * MAIL_TRUSTED      addresses and networks of our own processes, with commas
-# * MAIL_MOVE_FROM    network of the move worker. Without it, it gets no keys.
+# * MAIL_MOVE_FROM    network of the move worker and of the import worker. Without it, they get
+#                     no keys.
 # * MAIL_EVENTS_URL   where the mail servers reach the monitoring worker, for example
 #                     http://10.0.0.5:8000. In a private network only. Without it,
 #                     nobody notices a stolen mailbox.
@@ -199,6 +200,10 @@ keys() { # node
     # shellcheck disable=SC2086
     keys="$(stalwart "$name" create-move-keys ${MAIL_MOVE_FROM//,/ })"
     store .env.move <<<"RM__MOVE_NODES__${name^^}__BASE_URL=${inside[$name]}"$'\n'"$keys"
+    # Adds mail to every mailbox, and reads none.
+    # shellcheck disable=SC2086
+    keys="$(stalwart "$name" create-import-keys ${MAIL_MOVE_FROM//,/ })"
+    store .env.import <<<"RM__IMPORT_NODES__${name^^}__BASE_URL=${inside[$name]}"$'\n'"$keys"
   fi
 }
 if [[ -n "$restored" ]]; then

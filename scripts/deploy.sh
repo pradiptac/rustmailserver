@@ -527,6 +527,7 @@ make_secrets() {
   add AUTH_SIGNING_KEY signing_key
   add AUTH_ENCRYPTION_KEYS encryption_key "k$(date +%Y%m)"
   add EMAILS_ENCRYPTION_KEYS encryption_key "e$(date +%Y%m)"
+  add IMPORTS_ENCRYPTION_KEYS encryption_key "i$(date +%Y%m)"
 }
 # The key that opens the copies of the settings must not stay here: whoever takes over this
 # server would have it, and if the server is lost, so would be the key.
@@ -790,7 +791,7 @@ start_in_order() {
   up --no-deps postgres mail-postgres redis resolver &&
     { [[ -n "$(setting MIGRATE_WITH)" ]] || migrate; } &&
     up --no-deps stalwart &&
-    up --no-deps api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker &&
+    up --no-deps api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker import-worker &&
     up --no-deps admin-portal reseller-portal customer-portal webmail-gateway webmail proxy &&
     start_all
 }

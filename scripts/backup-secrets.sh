@@ -19,11 +19,11 @@ fail() { echo "$*" >&2; exit 1; }
 if [[ "${1:-}" == place ]]; then
   from="${2:-}"
   [[ -s "$from/platform/.env" ]] || fail "$from is not an opened copy."
-  for name in .env .env.move .mail-nodes .certificates; do
+  for name in .env .env.move .env.import .mail-nodes .certificates; do
     [[ ! -e "$name" ]] || fail "$name exists already. Nothing was changed."
   done
   check_settings "$from/platform/.env"
-  for name in .env .env.move .mail-nodes .certificates; do
+  for name in .env .env.move .env.import .mail-nodes .certificates; do
     [[ ! -e "$from/platform/$name" ]] || cp -a "$from/platform/$name" "$name"
   done
   # The services below read theirs from files.
