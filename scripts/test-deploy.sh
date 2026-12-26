@@ -621,7 +621,7 @@ part_machine() {
   ! grep -E -- '--apply|1 differences|dev-up' "$folder/log/after-restore" || fail "after-restore.sh says what nobody can do"
   person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || { tail -20 "$folder/log/machine"; fail "install after the restore"; }
   all_well
-  [[ "$(sql "SELECT resolved_at IS NOT NULL AND end_unknown FROM monitoring.service_alerts WHERE fingerprint = 'before'")" == t ]] ||
+  [[ "$(sql "SELECT bool_and(resolved_at IS NOT NULL AND end_unknown) FROM monitoring.service_alerts WHERE fingerprint = 'before'")" == t ]] ||
     fail "An alarm from before the restore is still open"
   # Whoever changes a key is told that nothing is left to do, and why.
   server docker compose exec -T api resellermail-api renew-encryption >"$folder/log/renew-encryption" 2>&1 || { cat "$folder/log/renew-encryption"; fail "renew-encryption"; }
