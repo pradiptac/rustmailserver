@@ -606,19 +606,19 @@ A new copy of the settings goes to the backup storage at once. If it says that t
 
 The database has to learn the password too. `\password` asks for it twice and shows nothing.
 
-| Secret | Database | ROLE | Users notice | Tried |
-|---|---|---|---|---|
-| `PLATFORM_APP_PASSWORD` | `postgres` | `platform_app` | Portals are away for some seconds | Yes |
-| `PLATFORM_OWNER_PASSWORD` | `postgres` | `platform_owner` | The same | Yes |
-| `POSTGRES_PASSWORD` | `postgres` | `postgres` | The same | No |
-| `MAIL_POSTGRES_PASSWORD` | `mail-postgres` | `postgres` | Mail programs connect again | No |
-| `STALWART_DB_PASSWORD` | `mail-postgres` | `stalwart_node01` | Mail programs connect again | No |
+| Secret | PART | ROLE | DATABASE | Users notice | Tried |
+|---|---|---|---|---|---|
+| `PLATFORM_APP_PASSWORD` | `postgres` | `platform_app` | `resellermail_platform` | Portals are away for some seconds | Yes |
+| `PLATFORM_OWNER_PASSWORD` | `postgres` | `platform_owner` | `resellermail_platform` | The same | Yes |
+| `POSTGRES_PASSWORD` | `postgres` | `postgres` | `postgres` | The same | No |
+| `MAIL_POSTGRES_PASSWORD` | `mail-postgres` | `postgres` | `postgres` | Mail programs connect again | No |
+| `STALWART_DB_PASSWORD` | `mail-postgres` | `stalwart_node01` | `stalwart_mail_node01` | Mail programs connect again | No |
 
 1. Put the new one into `.env`, but do not start anything yet.
 2. Tell the database:
 
    ```bash
-   docker compose exec DATABASE psql -U postgres
+   docker compose exec PART psql -U postgres
    \password ROLE
    \q
    ```
@@ -626,7 +626,7 @@ The database has to learn the password too. `\password` asks for it twice and sh
 4. It worked if this asks for the password, takes the new one and shows `1`:
 
    ```bash
-   docker compose exec DATABASE psql -h DATABASE -U ROLE -d postgres -tc 'SELECT 1'
+   docker compose exec PART psql -h PART -U ROLE -d DATABASE -tc 'SELECT 1'
    ```
 
 #### If it says `password authentication failed`
