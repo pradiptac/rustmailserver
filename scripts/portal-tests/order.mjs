@@ -96,10 +96,10 @@ const offers = (text) =>
     return found?.textContent.trim() === wanted && found.getAttribute("aria-disabled") !== "true";
   }, text).catch(async () => assert.fail(`the button does not offer “${text}”, but: ${await button.innerText()}, aria-disabled ${await button.getAttribute("aria-disabled")}`));
 /** The summary says all of this. What was hidden appears a few frames later. */
-async function says(parts) {
+async function says(parts, where = summary) {
   for (const part of parts) {
-    await page.waitForFunction(([form, text]) => form.innerText.includes(text), [await summary.elementHandle(), part])
-      .catch(async () => assert.fail(`the summary does not say “${part}”: ${await summary.innerText()}`));
+    await page.waitForFunction(([form, text]) => form.innerText.includes(text), [await where.elementHandle(), part])
+      .catch(async () => assert.fail(`“${part}” is not said, but: ${await where.innerText()}`));
   }
 }
 const idle = async (text) => assert.equal(await button.getAttribute("aria-disabled"), "true", text);
@@ -120,7 +120,7 @@ const shows = async (amount) => (await summary.innerText()).includes(amount);
   assert.deepEqual(previews, [{ customer: CUSTOMER, plan: STARTER, interval: "month", extra_mailboxes: 0 }]);
   await says(["Now, with tax", "₹118.00", "₹100.00 + ₹18.00 GST (IGST, 18 %)", "26 Dec 2026 – 25 Jan 2027", "Each renewal, at today’s prices", "₹118.00 with tax", "The amount leaves your wallet now", "Starter Mail, paid monthly"]);
   const said = summary.getByRole("status");
-  assert.match(await said.innerText(), /₹118\.00/, "the amount is read aloud");
+  await says(["₹118.00"], said); // read aloud
   await shoot(page, SHOTS, "order-1-amount");
 
   // Typed quickly: only the last number is asked for.
@@ -131,7 +131,7 @@ const shows = async (amount) => (await summary.innerText()).includes(amount);
   await offers("Order for ₹259.60");
   assert.equal(previews.length, 2, "one question after the last change");
   assert.equal(previews[1].extra_mailboxes, 12);
-  assert.match(await said.innerText(), /₹259\.60/);
+  await says(["₹259.60"], said);
 
   // There and back: that amount is known.
   await extra.fill("13");
