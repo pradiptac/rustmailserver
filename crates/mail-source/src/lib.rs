@@ -12,7 +12,9 @@ mod error;
 mod folders;
 mod imap;
 mod internet;
+pub mod microsoft;
 mod pop3;
+pub mod presets;
 mod refusal;
 mod wire;
 

@@ -56,6 +56,12 @@ pub enum SourceError {
     NoEncryption,
     #[error("sign-in failed: {0:?}")]
     SignIn(SignInProblem),
+    /// Nobody at the customer's Microsoft 365 has accepted the app, or not any more.
+    #[error("the app is not accepted at Microsoft")]
+    MicrosoftConsent,
+    /// The operator of the platform has to look after the app and its secret.
+    #[error("Microsoft refuses the app of the platform")]
+    MicrosoftApp,
     /// Too much was asked for, or somebody else is signed in. Later it works again.
     #[error("the server wants us to come back later")]
     Throttled,
@@ -87,6 +93,8 @@ impl SourceError {
             Self::SignIn(SignInProblem::SwitchedOff) => "switched_off",
             Self::SignIn(SignInProblem::NotPermitted) => "microsoft_permission",
             Self::SignIn(SignInProblem::NoWay) => "no_sign_in_method",
+            Self::MicrosoftConsent => "microsoft_consent",
+            Self::MicrosoftApp => "microsoft_app",
             Self::Throttled => "throttled",
             Self::FolderGone => "folder_gone",
             Self::AllMailHidden => "all_mail_hidden",
@@ -104,6 +112,7 @@ impl SourceError {
                 | Self::Certificate { .. }
                 | Self::NoEncryption
                 | Self::SignIn(_)
+                | Self::MicrosoftConsent
                 | Self::AllMailHidden
         )
     }
