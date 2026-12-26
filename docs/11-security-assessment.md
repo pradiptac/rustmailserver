@@ -273,6 +273,8 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Visits of support | Who, which customer, why | 3 years |
 | Cases of abuse with their notes | Signs and notes | 3 years after they were closed |
 | Figures of sending, networks of sign-ins | Per mailbox and hour | 30 days |
+| Mail log: who wrote to whom and when, whether it arrived, sign-ins with network address | Per message and recipient. Never subject or content | 30 days (`RM__MAIL_LOG__DAYS`), and as long as the backups |
+| Last sign-in of a mailbox | A time for each way | As long as the mailbox |
 | Figures of DMARC reports | Per domain and day | 90 days |
 | Storage per mailbox | Per day | 90 days, and gone with the mailbox |
 | Deleted mailboxes and forwarding addresses | Address, name, destinations | 1 year, then only the ID stays. Longer while a case about it is open |
@@ -285,6 +287,12 @@ With a wrong clock everything would look old. So nothing goes because of its age
 | Users, customers, resellers, domains, contact data | Name, email address, phone number | Until the data of a closed customer is erased, see [07](07-authorization.md#erasing-a-customer). Those of a reseller stay |
 | Mail | Everything | Belongs to the customer: until it is deleted, see [09](09-provisioning-workflow.md) |
 | Backups | All of the above | As long as the backups, see [15](15-monitoring-and-recovery.md#settings) |
+
+### The mail log
+
+It shows with whom somebody writes, so an employer or a reseller could use it to watch people. Therefore: a permission of its own, an entry in the audit log for each look, one complete address at a time for everybody but the customer, no export, never the subject.
+
+**How long it is kept** is a setting: `MAIL_LOG_DAYS` in `.env`, for the API and the usage worker, 7 to 180 days, 30 if absent. A longer time begins with what is there; a shorter one deletes within an hour. **For India:** the directions of CERT-In of April 2022 ask providers to keep logs of their systems for 180 days. Whether these are such logs, and what the privacy law (DPDP Act) says against keeping them that long, **must be decided by a lawyer before launch.** Customers have to be told about the log in the privacy notice.
 
 ## Accepted for now
 

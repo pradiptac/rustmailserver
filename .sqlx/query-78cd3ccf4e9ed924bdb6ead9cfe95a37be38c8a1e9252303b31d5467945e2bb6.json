@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT address, sum(count)::bigint AS \"tries!\", count(DISTINCT server) AS \"servers!\",\n                      max(last_at) AS \"last_at!\"\n               FROM trace.unknown_recipients\n               WHERE domain_id = $1 AND customer_id = $2 AND day BETWEEN $3 AND $4 AND last_at >= $5\n               GROUP BY address ORDER BY 2 DESC, 4 DESC LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.unknown_recipients",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "tries!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "servers!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "78cd3ccf4e9ed924bdb6ead9cfe95a37be38c8a1e9252303b31d5467945e2bb6"
+}

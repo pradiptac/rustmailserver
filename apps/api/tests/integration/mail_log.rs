@@ -1,6 +1,6 @@
 //! "Where is my email?": from the reports of a real mail server to what each side sees.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use aws_lc_rs::hmac::{self, HMAC_SHA256, Key};
 use axum::{Router, body::Body, http::Request};
@@ -74,7 +74,11 @@ impl Scene {
     async fn new() -> Self {
         let w = World::new().await;
         let node = w.check_node().await;
-        let (reseller, other) = (w.reseller(None).await, w.reseller(None).await);
+        let master = w.reseller(None).await;
+        let (reseller, other) = (
+            w.reseller(Some(master)).await,
+            w.reseller(Some(master)).await,
+        );
         let (one, two) = (
             w.customer(Some(reseller)).await,
             w.customer(Some(other)).await,
@@ -115,23 +119,24 @@ impl Scene {
             (carla, two, two_test, "carla", "f"),
             (dev, two, two_test, "dev", "g"),
         ] {
-            sqlx::query(
-                "WITH made AS (
-                     INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes,
-                         status, engine_id, applied_revision, next_run_at, created_at)
-                     VALUES ($1, $2, $3, $4, 1000, 'active', $5, 1, now() + interval '1 day',
-                             now() - interval '1 year'))
-                 INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
-                 VALUES ($3, $2, $4, $1)",
-            )
-            .bind(id)
-            .bind(customer)
-            .bind(domain)
-            .bind(name)
-            .bind(account)
-            .execute(&w.root)
-            .await
-            .unwrap();
+            for sql in [
+                "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes,
+                     status, engine_id, applied_revision, next_run_at, created_at)
+                 VALUES ($1, $2, $3, $4, 1000, 'active', $5, 1, now() + interval '1 day',
+                         now() - interval '1 year')",
+                "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
+                 SELECT $3, $2, $4, $1 WHERE $5 <> ''",
+            ] {
+                sqlx::query(sql)
+                    .bind(id)
+                    .bind(customer)
+                    .bind(domain)
+                    .bind(name)
+                    .bind(account)
+                    .execute(&w.root)
+                    .await
+                    .unwrap();
+            }
         }
         for (id, name, to) in [
             (team, "team", "ext@foreign.example,carla@two.test"),
@@ -271,11 +276,19 @@ async fn everybody_sees_their_own_side_of_a_message() {
     };
     let own = s.messages(&s.owner, "").await;
     let gone = &of(&own, "anna@one.test", "gone@foreign.example");
-    assert!(
-        gone.iter()
-            .all(|row| row["state"] == "refused" && row["reason"] == "no_such_address")
-    );
-    assert_eq!(gone[0]["answer"]["code"], 550);
+    assert!(gone.iter().all(|row| row["state"] == "refused"));
+    // One message was refused by its content as well, which the mail server says of everybody
+    // it was for. The sender got the same answer.
+    let mut answers: Vec<(&str, i64)> = gone
+        .iter()
+        .map(|row| {
+            let code = row["answer"]["code"].as_i64().unwrap();
+            (row["reason"].as_str().unwrap(), code)
+        })
+        .collect();
+    answers.sort_unstable();
+    answers.dedup();
+    assert_eq!(answers, [("no_such_address", 550), ("not_wanted", 554)]);
     assert_eq!(gone[0]["mailbox"], json!(s.anna));
     // Newest first, in pages that fit together.
     let mut paged = Vec::new();
@@ -377,16 +390,15 @@ async fn whoever_is_not_the_customer_names_one_address() {
             s.get(token, &path).await.expect_error(404, "NOT_FOUND");
         }
     }
-    // A key of the owner reaches nothing of it.
-    let sql =
-        "SELECT user_id FROM audit.audit_logs a JOIN identity.users u ON u.id = a.actor_user_id,
-               LATERAL (SELECT u.id AS user_id) x WHERE u.customer_id = $1 LIMIT 1";
-    let owner: Uuid = sqlx::query_scalar(sql)
+    // A key of the reseller reaches nothing of it.
+    let sql = "SELECT u.id FROM identity.users u JOIN customer.customers c USING (reseller_id)
+               WHERE c.id = $1";
+    let seller: Uuid = sqlx::query_scalar(sql)
         .bind(s.one)
         .fetch_one(&s.w.root)
         .await
         .unwrap();
-    let key = s.w.api_key(owner, &["mailboxes:read"]).await;
+    let key = s.w.api_key(seller, &["mailboxes:read"]).await;
     s.get(&key, "mail-log").await.expect_error(403, "FORBIDDEN");
     // The database itself refuses as well.
     let mut tx = scoped(&s.w, &format!("customer:{}", s.two)).await;
@@ -571,7 +583,13 @@ async fn sign_ins_say_how_and_from_where() {
     assert_eq!(find("sending", "code_missing").len(), 1);
     assert_eq!(find("webmail", "suspended")[0]["address"], "2001:db8::7");
     let wrong = find("pop3", "wrong_password");
-    assert_eq!(wrong.len(), 51, "50 addresses, and the others together");
+    let known: HashSet<&str> = rows
+        .iter()
+        .filter(|row| row["result"] != "ok")
+        .filter_map(|row| row["address"].as_str())
+        .collect();
+    assert_eq!(known.len(), 50, "and the others together");
+    assert!(wrong.iter().any(|row| row["address"].is_null()));
     let tries: i64 = wrong.iter().map(|row| row["count"].as_i64().unwrap()).sum();
     assert_eq!(tries, 80);
     let last = reply.data()["last"].as_array().unwrap();
@@ -625,18 +643,25 @@ async fn mail_to_addresses_that_nobody_has() {
 #[ignore = "needs services"]
 async fn every_address_of_a_mailbox_leads_to_it() {
     let s = Scene::new().await;
-    let second = Uuid::now_v7();
+    let (second, rest) = (Uuid::now_v7(), Uuid::now_v7());
     for sql in [
         "INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id,
-             engine_enabled, next_run_at, catch_all_mailbox_id)
+             engine_enabled, next_run_at)
          SELECT $1, customer_id, 'second.test', 'active', now(), mail_node_id, 'x', true,
-                now() + interval '1 day', $2 FROM mail.domains WHERE name = 'one.test'",
+                now() + interval '1 day' FROM mail.domains WHERE name = 'one.test' AND id <> $2",
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status,
+             engine_id, applied_revision, next_run_at)
+         SELECT $2, id, $1, 'rest', 1000, 'active', 'yy', 1, now() + interval '1 day'
+         FROM customer.customers WHERE id = (SELECT customer_id FROM mail.domains WHERE id = $1)",
+        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
+         SELECT $1, customer_id, 'rest', id FROM mail.mailboxes WHERE id = $2",
+        "UPDATE mail.domains SET catch_all_mailbox_id = $2 WHERE id = $1",
         "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, mirrored)
          SELECT $1, customer_id, 'anna', id, true FROM mail.mailboxes WHERE id <> $2 AND local_part = 'anna'",
     ] {
         sqlx::query(sql)
             .bind(second)
-            .bind(s.bob)
+            .bind(rest)
             .execute(&s.w.root)
             .await
             .unwrap();
@@ -651,7 +676,7 @@ async fn every_address_of_a_mailbox_leads_to_it() {
     for (address, holder, written) in [
         ("anna@one.test", s.anna, "anna+shop@second.test"),
         ("anna@second.test", s.anna, "anna+shop@second.test"),
-        ("bob@one.test", s.bob, "whatever@second.test"),
+        ("rest@second.test", rest, "whatever@second.test"),
     ] {
         let found = s.messages(&s.seller, &format!("&address={address}")).await;
         assert_eq!(found.len(), 1, "{address}");
@@ -931,7 +956,7 @@ async fn lists_as_files() {
     let cells: Vec<&str> = anna.split(',').collect();
     assert_eq!(
         [cells[1], cells[3], cells[4], cells[5], cells[6], cells[7]],
-        ["'=1+1", "active", "info", "950", "1000", "95"]
+        ["'=1+1", "active", "info@one.test", "950", "1000", "95"]
     );
     assert_eq!(cells[8].len(), "2027-01-31 14:05:00".len(), "{anna}");
     assert_eq!(file(&s, &s.other_seller, "mailboxes/export").await.len(), 3);

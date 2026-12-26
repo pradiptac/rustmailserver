@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.customer_id, f.domain_id, f.everyone, f.destinations,\n                  ARRAY(SELECT l.mailbox_id FROM mail.list_members l\n                        JOIN mail.mailboxes m ON m.id = l.mailbox_id AND m.status = 'active'\n                        WHERE l.forwarder_id = f.id) AS \"members!\"\n           FROM mail.mail_forwarders f WHERE f.id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "everyone",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "everyone"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "destinations",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail.mail_forwarders",
+            "name": "destinations"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "members!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "0accd36cd8b2cbfd0fd3d7e3d0861acc6e92cf329611375bad006f994c4be6e3"
+}

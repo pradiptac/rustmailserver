@@ -250,6 +250,12 @@ async function twoSteps() {
   assert.match(page.url(), /mail\/folder/);
   await shot(page, "two-steps");
   await page.context().close();
+  // The webmail itself asks the mail server, but the address is that of the browser.
+  await until("the sign-in with its address", async () => {
+    const { sign_ins } = await call("GET", `/mailboxes/${ids[BEN]}/sign-ins`);
+    const found = sign_ins.filter(({ way, result }) => way === "webmail" && ["ok", "code_missing"].includes(result));
+    return found.length && found.every(({ address }) => address);
+  });
   step("two-step sign-in: with a code, and still signed in after a reload");
 }
 
@@ -326,8 +332,18 @@ async function bans() {
   const right = `${curl} -u ${ANNA}:${PASSWORD} ${url}`;
   const codes = from(guesser, `${guess}; ${right}`).split(" ");
   assert.equal(codes[0], "401");
-  assert.equal(codes.at(-1), "403", `never banned: ${codes}`);
+  // The mail server takes no connection any more, so the gateway answers.
+  assert(["403", "502"].includes(codes.at(-1)), `never banned: ${codes}`);
   assert.equal(from(victim, right), "200");
+  // Each with the own address, and not with what the guesser claimed.
+  const seen = async (address, result) => {
+    const mailbox = result === "ok" ? ids[ANNA] : ids[BEN];
+    const { sign_ins } = await call("GET", `/mailboxes/${mailbox}/sign-ins`);
+    return sign_ins.some((one) => one.way === "webmail" && one.result === result && one.address === address);
+  };
+  await until("the sign-in of the victim", () => seen(victim, "ok"));
+  await until("the attempts of the guesser", () => seen(guesser, "wrong_password"));
+  assert.equal(await seen(victim, "wrong_password"), false);
   assert.equal((await raw("/jmap/session", { user: ANNA })).status, 200);
   // Bulwark, the proxy and the workers share none of it.
   await call("PATCH", `/mailboxes/${ids[ANNA]}`, { display_name: "After the ban" });

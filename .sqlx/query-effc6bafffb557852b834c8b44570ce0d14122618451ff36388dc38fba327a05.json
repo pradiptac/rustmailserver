@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT customer_id FROM mail.domains\n             WHERE id = $1 AND status <> 'deleted' AND ($2 OR customer_id = $4\n                 OR customer_id IN (SELECT id FROM customer.customers WHERE reseller_id IN\n                     (SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $3)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "customer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "effc6bafffb557852b834c8b44570ce0d14122618451ff36388dc38fba327a05"
+}

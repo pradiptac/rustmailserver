@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.customer_id, a.mailbox_id, coalesce(a.mailbox_id, a.forwarder_id) AS \"holder!\"\n           FROM mail.addresses a JOIN mail.domains d ON d.id = a.domain_id\n           WHERE a.local_part = $1 AND d.name = $2 AND d.status <> 'deleted'\n             AND ($3 OR a.customer_id = $5\n                 OR a.customer_id IN (SELECT id FROM customer.customers WHERE reseller_id IN\n                     (SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $4)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.addresses",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holder!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "d24502a13ffb64b8e06097071f5e3a1e08655d4f1ee0139419f055fc5362ef40"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.lists_written_to (mail_node_id, span_id, address, at)\n         SELECT $1, span, address, at FROM unnest($2::bigint[], $3::text[], $4::timestamptz[])\n              AS t (span, address, at) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1436720370789e8703cfc44c95d752da720951bcd33f62d7b5d55453aa96f2ad"
+}

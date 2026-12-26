@@ -5,7 +5,7 @@ apps/
   api/                     HTTP API; commands `migrate`, `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, `export-customer`, `renew-encryption`, `check-encryption`, `openapi`
   provisioning-worker/     domains, mailboxes and forwarding addresses, with their usage
   billing-worker/          renewals, billing block, invoices, payment links, refunds
-  monitoring-worker/       health of the mail servers, events, abuse, what the alarms look for
+  monitoring-worker/       health of the mail servers, events, abuse, mail log, what the alarms look for
   usage-worker/            hosts, brands and mail servers of the webmail; usage history of each day; deletes old records
   move-worker/             moves domains between mail servers, brings lost mail back; runs only while it is needed
   notification-worker/     account emails and password reset requests

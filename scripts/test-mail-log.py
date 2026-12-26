@@ -10,7 +10,7 @@ Containers of its own, named after LOG_PREFIX (mail-log-), in the network LOG_SU
 Linux: containers reach them, and the foreign server, at the gateway of their network."""
 
 import base64, datetime, glob, hashlib, hmac, http.client, imaplib, json, os, re, secrets, signal
-import smtplib, socketserver, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.request
+import smtplib, socket, socketserver, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 os.chdir(ROOT)
@@ -244,14 +244,13 @@ def ask(method, path, body=None, token=None):
 
 
 def administrator():
-    global SIGNING
+    global TOTP
     email = "log@platform.test"
     link = run("resellermail-api", "create-admin", email)
     ask("POST", "/auth/invitation/accept", {"token": re.search(r"#token=(\S+)", link)[1], "password": PASSWORD})
     token = ask("POST", "/auth/login", {"email": email, "password": PASSWORD})["access_token"]
     code = run("resellermail-api", "mfa-setup-code", email).strip().split("\n")[-1]
     secret = ask("POST", "/me/mfa/setup", {"email_code": code}, token)["secret"].replace(" ", "")
-    global TOTP
     ours, TOTP = TOTP, secret
     token = ask("POST", "/me/mfa/confirm", {"code": totp()}, token)["sign_in"]["access_token"]
     TOTP = ours
@@ -274,21 +273,23 @@ def make_people():
             new = {"@type": "User", "name": name, "domainId": at,
                    "credentials": {"0": {"@type": "Password", "secret": PASSWORD}}}
             account = call("x:Account/set", {"create": {"new": new}})["created"]["new"]["id"]
-            sql(f"""WITH m AS (INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id,
+            sql(f"""INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id,
                     applied_revision, next_run_at) SELECT uuidv7(), customer_id, id, '{name}', 1000000000, 'active', '{account}', 1,
-                    'infinity' FROM mail.domains WHERE name = '{domain}' RETURNING id, customer_id, domain_id)
-                INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id) SELECT domain_id, customer_id, '{name}', id FROM m""")
+                    'infinity' FROM mail.domains WHERE name = '{domain}';
+                INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
+                    SELECT domain_id, customer_id, local_part, id FROM mail.mailboxes WHERE engine_id = '{account}'""")
     # A list with a member of another customer and one elsewhere.
     one = sql("SELECT engine_id FROM mail.domains WHERE name = 'one.test'")
     members = {"ben@one.test": True, "carla@two.test": True, "ext@foreign.example": True}
     team = call("x:MailingList/set", {"create": {"new": {"name": "team", "domainId": one, "recipients": members}}})["created"]["new"]["id"]
-    sql(f"""WITH f AS (INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, engine_id, on_server,
+    sql(f"""INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations, engine_id, on_server,
                 applied_revision, next_run_at, kind) SELECT uuidv7(), customer_id, id, 'team', ARRAY['carla@two.test', 'ext@foreign.example'],
-                '{team}', true, 1, 'infinity', 'list' FROM mail.domains WHERE name = 'one.test' RETURNING id, customer_id, domain_id),
-            a AS (INSERT INTO mail.addresses (domain_id, customer_id, local_part, forwarder_id)
-                SELECT domain_id, customer_id, 'team', id FROM f)
+                '{team}', true, 1, 'infinity', 'list' FROM mail.domains WHERE name = 'one.test';
+        INSERT INTO mail.addresses (domain_id, customer_id, local_part, forwarder_id)
+            SELECT domain_id, customer_id, 'team', id FROM mail.mail_forwarders WHERE local_part = 'team';
         INSERT INTO mail.list_members (forwarder_id, mailbox_id, customer_id, domain_id)
-            SELECT f.id, m.id, f.customer_id, f.domain_id FROM f JOIN mail.mailboxes m USING (domain_id) WHERE m.local_part = 'ben'""")
+            SELECT f.id, m.id, f.customer_id, f.domain_id FROM mail.mail_forwarders f JOIN mail.mailboxes m USING (domain_id)
+            WHERE m.local_part = 'ben' AND f.local_part = 'team'""")
 
 
 def message(sender, to):
@@ -418,7 +419,6 @@ def visitors():
     # Nobody but the gateway may say who a visitor is.
     raw = b"PROXY TCP4 203.0.113.99 10.0.0.1 1 1\r\nGET /jmap/session HTTP/1.1\r\nHost: x\r\nAuthorization: " + \
         basic("dora@one.test").encode() + b"\r\nConnection: close\r\n\r\n"
-    import socket
     with socket.create_connection((MAIL, 8081), timeout=10) as line:
         line.sendall(raw)
         check("somebody else's word about an address is no request", line.recv(20).startswith(b"HTTP/1.1 200"), False)
