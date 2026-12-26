@@ -40,6 +40,9 @@ const COPIED = [
   { file: "shadcn-ui", name: "shadcn/ui", role: "Look of buttons, fields, windows and menus", license: "MIT", homepage: "https://ui.shadcn.com" },
 ];
 
+/** Needed only for building, but parts of them are in the style sheets. */
+const IN_STYLES = ["tailwindcss", "tw-animate-css"];
+
 function packages(...options) {
   const answer = execFileSync("pnpm", ["licenses", "list", "--json", ...options], {
     cwd: path.join(root, "frontend"), encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
@@ -78,7 +81,7 @@ const current = `${JSON.stringify({
   mailServer: { version: argument(stalwart, "STALWART_VERSION").replace(/^v/, ""), commit: argument(stalwart, "STALWART_COMMIT") },
   webmail: { version: bulwark },
   copied: COPIED.map(({ file, ...one }) => ({ ...one, text: readFileSync(path.join(texts, `${file}.txt`), "utf8").trim() })),
-  packages: packages("--prod")
+  packages: [...packages("--prod"), ...all.filter(({ name }) => IN_STYLES.includes(name))]
     .map(({ name, versions, paths, license, homepage }) => ({ name, versions, license, homepage: homepage ?? "", text: text(paths) }))
     .sort((a, b) => (a.name < b.name ? -1 : 1)),
 }, null, 1)}\n`;

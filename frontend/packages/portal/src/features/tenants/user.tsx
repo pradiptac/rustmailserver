@@ -164,7 +164,7 @@ function PermissionForm({ user, granted, grantable, done }: {
     notify("The permissions were changed. They apply at once.");
   });
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message ?? fields.permissions}</ErrorAlert>
       <fieldset className="grid min-w-0 gap-x-8 gap-y-3 sm:grid-cols-2">
         <legend className="mb-3 max-w-full text-sm font-medium break-words">{user.display_name} may also</legend>

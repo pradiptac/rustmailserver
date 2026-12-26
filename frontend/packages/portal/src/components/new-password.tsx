@@ -51,7 +51,7 @@ export function NewPassword(props: {
     );
   }
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       {used && (
         <div className="space-y-2 text-sm">

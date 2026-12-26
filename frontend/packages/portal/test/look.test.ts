@@ -67,3 +67,9 @@ test("no page has a colour or a style of its own", () => {
   });
   assert.deepEqual(wrong, []);
 });
+
+// Sent before the scripts have arrived, a form would otherwise put what was typed into the address.
+test("every form is sent by post", () => {
+  const wrong = files.filter((file) => /<form(?! method="post")/.test(readFileSync(file, "utf8")));
+  assert.deepEqual(wrong.map((file) => path.relative(here, file)), []);
+});

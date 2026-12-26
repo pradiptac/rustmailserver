@@ -57,7 +57,7 @@ export function FormDialog({ title, submit, cancel = "Cancel", danger, close, ac
   });
   return (
     <Dialog title={title} close={close} locked={pending}>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         {typeof children === "function" ? children(fields) : children}
         {/* Next to the button: in a long dialog nobody would see it at the top. */}
         <ErrorAlert>{message}</ErrorAlert>
@@ -84,7 +84,7 @@ export function SecretDialog({ title, close, children }: {
   return (
     <Dialog title={title} close={close} locked>
       {children}
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         <Checkbox label="I have saved it. It will not be shown again." required />
         <DialogActions>
           <SubmitButton pending={pending} small>

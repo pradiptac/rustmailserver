@@ -77,9 +77,13 @@ function onPage(color: Triple, page: Triple, step: number): BrandTone | null {
   return found;
 }
 
-// `oklch(24% 0.012 260)`, the windows in the dark theme: --popover in styles.css. The rest is darker.
-const HUE = (260 * Math.PI) / 180;
-const DARK = toRgb([0.24, 0.012 * Math.cos(HUE), 0.012 * Math.sin(HUE)]);
+const oklch = (light: number, chroma: number, degrees: number) => {
+  const hue = (degrees * Math.PI) / 180;
+  return toRgb([light, chroma * Math.cos(hue), chroma * Math.sin(hue)]);
+};
+// --muted in styles.css, the grey areas: everything else is lighter in the light theme and darker in the dark one.
+const LIGHT = oklch(0.962, 0.005, 230);
+const DARK = oklch(0.27, 0.016, 240);
 
 /** Null if it is no `#rrggbb`, or if neither black nor white can be read on it. */
 export function brandColors(text: string): BrandColors | null {
@@ -87,7 +91,7 @@ export function brandColors(text: string): BrandColors | null {
   if (!found) return null;
   const color = [1, 2, 3].map((part) => parseInt(found[part] ?? "", 16)) as [number, number, number];
   const own = tone(color);
-  const light = onPage(color, WHITE, -0.005);
+  const light = onPage(color, LIGHT, -0.005);
   const dark = onPage(color, DARK, 0.005);
   return own && light && dark ? { color: own.color, text_color: own.text, light, dark } : null;
 }

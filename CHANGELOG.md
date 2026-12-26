@@ -12,6 +12,8 @@ The new look of the three portals. Nothing that worked before is gone.
 - The page "Brand" lists the addresses of your customers' portal, also earlier ones that go on working. While you type a price, you see the margin.
 - The colours of brands are chosen anew for the darker theme, so that every one can be seen and read.
 - Repaired: pressing Escape twice closed a window with a new password or key, and it was lost. Now such a window closes only after you confirm that you have saved it.
+- Repaired: on a slow connection, a password sent before the page was ready could get into the address, and so into the history of the browser.
+- Repaired: "Cancel" below new recovery codes closed them before they were saved.
 - The page "Licences" also names the font and the parts of the design.
 
 ## 0.10.0

@@ -70,7 +70,7 @@ function ContactForm({ contact, saved }: { contact: Contact; saved: (contact: Co
     );
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-xl space-y-4">
+    <form method="post" onSubmit={onSubmit} className="max-w-xl space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       <Field label="Email" name="email" type="email" defaultValue={contact.email ?? ""} error={fields.email} />
       <Field label="Phone" name="phone" type="tel" defaultValue={contact.phone ?? ""} error={fields.phone} hint="With the country code, such as +91 33 4000 1234." />

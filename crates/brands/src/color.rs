@@ -30,9 +30,9 @@ pub struct Colors {
     pub color: String,
     /// Text on `color`.
     pub text_color: String,
-    /// The same colour, made darker if needed: 3:1 against a white page.
+    /// The same colour, made darker if needed: 3:1 against the page and grey areas.
     pub light: Tone,
-    /// Made lighter if needed: 3:1 against everything in the dark theme.
+    /// Made lighter if needed: 3:1 against the page, windows and grey areas of the dark theme.
     pub dark: Tone,
 }
 
@@ -108,16 +108,23 @@ impl Lab {
     }
 }
 
-/// `oklch(24% 0.012 260)`: the windows in the dark theme of the portals. The page and
-/// its boxes are darker, so a colour that stands out here does so everywhere.
-fn dark_page() -> Rgb {
-    let hue = 260_f64.to_radians();
+fn oklch(l: f64, chroma: f64, degrees: f64) -> Rgb {
+    let hue = degrees.to_radians();
     Lab {
-        l: 0.24,
-        a: 0.012 * hue.cos(),
-        b: 0.012 * hue.sin(),
+        l,
+        a: chroma * hue.cos(),
+        b: chroma * hue.sin(),
     }
     .to_rgb()
+}
+
+/// `--muted` of the portals (styles.css): the grey areas. In the light theme everything
+/// else is lighter and in the dark one darker, so a colour stands out there even more.
+fn light_page() -> Rgb {
+    oklch(0.962, 0.005, 230.0)
+}
+fn dark_page() -> Rgb {
+    oklch(0.27, 0.016, 240.0)
 }
 
 impl Rgb {
@@ -185,7 +192,7 @@ impl Rgb {
         Some(Colors {
             color: own.color,
             text_color: own.text,
-            light: self.on_page(WHITE, -0.005)?,
+            light: self.on_page(light_page(), -0.005)?,
             dark: self.on_page(dark_page(), 0.005)?,
         })
     }
@@ -261,7 +268,7 @@ mod tests {
 
     #[test]
     fn everything_can_be_read_in_both_themes() {
-        let dark = dark_page();
+        let (light, dark) = (light_page(), dark_page());
         let (mut all, mut refused) = (0, 0);
         for r in (0..=255).step_by(5) {
             for g in (0..=255).step_by(5) {
@@ -275,7 +282,11 @@ mod tests {
                         continue;
                     };
                     assert!(rgb(&colors.text_color).contrast(color) >= TEXT);
-                    for (tone, page) in [(&colors.light, WHITE), (&colors.dark, dark)] {
+                    for (tone, page) in [
+                        (&colors.light, WHITE),
+                        (&colors.light, light),
+                        (&colors.dark, dark),
+                    ] {
                         let shown = rgb(&tone.color);
                         assert!(shown.contrast(rgb(&tone.text)) >= TEXT, "{colors:?}");
                         assert!(shown.contrast(page) >= SHAPE, "{colors:?}");

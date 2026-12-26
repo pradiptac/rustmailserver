@@ -86,7 +86,7 @@ function StartSetup({ post, started, expired, password, hint }: Start & { hint: 
   return (
     <>
       <Title hint={hint}>Set up two-step sign-in</Title>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <EmailCode post={post} password={password} />
         <SubmitButton pending={pending}>Continue</SubmitButton>
@@ -127,7 +127,8 @@ export function ConfirmSetup({
   post,
   done,
   expired,
-}: Props & { setup: Setup }) {
+  cancel,
+}: Props & { setup: Setup; /** Only before the codes are shown: later they would be lost. */ cancel?: () => void }) {
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const { onSubmit, pending, message } = useSubmit(async (data) => {
     try {
@@ -156,7 +157,7 @@ export function ConfirmSetup({
         <p>Enter this key in the app:</p>
         <code className="mt-1 block font-mono break-words">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
       </Disclosure>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         <Field
           label="Code from the app"
           name="code"
@@ -169,6 +170,7 @@ export function ConfirmSetup({
         />
         <SubmitButton pending={pending}>Turn on</SubmitButton>
       </form>
+      {cancel && <Button variant="outline" onClick={cancel}>Cancel</Button>}
     </>
   );
 }
@@ -204,7 +206,7 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
       <p role="status" className={copied ? "text-sm" : "sr-only"}>
         {copied}
       </p>
-      <form
+      <form method="post"
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();

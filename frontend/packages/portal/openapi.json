@@ -16616,11 +16616,11 @@
           },
           "dark": {
             "$ref": "#/components/schemas/BrandTone",
-            "description": "Made lighter if needed: 3:1 against everything in the dark theme."
+            "description": "Made lighter if needed: 3:1 against the page, windows and grey areas of the dark theme."
           },
           "light": {
             "$ref": "#/components/schemas/BrandTone",
-            "description": "The same colour, made darker if needed: 3:1 against a white page."
+            "description": "The same colour, made darker if needed: 3:1 against the page and grey areas."
           },
           "text_color": {
             "type": "string",

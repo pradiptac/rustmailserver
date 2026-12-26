@@ -20,7 +20,7 @@
 /*
  * Every colour of the portals. A brand replaces only --brand and --brand-ink
  * (server/branded.tsx); everything that has the colour of the brand derives
- * from these two. A brand is sure to be seen on the page (3:1) and to carry
+ * from these two. A brand is sure to be seen on the page and on --muted (3:1) and to carry
  * --brand-ink (4.5:1), but not to be readable as text: use --brand-text for that.
  * `x-foreground` is text in the colour of x on the page or on a light tint of x.
  */

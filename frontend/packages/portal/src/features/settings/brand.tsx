@@ -114,7 +114,7 @@ function LookForm({ settings, of, saved }: { settings: Settings; of: string; sav
     );
   });
   return (
-    <form onSubmit={onSubmit} className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-[auto_1fr]">
+    <form method="post" onSubmit={onSubmit} className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-[auto_1fr]">
       <div className="space-y-5">
         <ErrorAlert>{message}</ErrorAlert>
         <Field label="Name" name="name" value={name} onChange={(event) => setName(event.target.value)} error={fields.name} hint="2 to 40 characters. Emails to customers have it as sender, too." minLength={2} maxLength={40} required />
@@ -226,7 +226,7 @@ function Logo({ settings, of, changed }: { settings: Settings; of: string; chang
         ) : (
           <p>No logo yet. Only the name is shown.</p>
         )}
-        <form onSubmit={onSubmit} className="space-y-3">
+        <form method="post" onSubmit={onSubmit} className="space-y-3">
           <ErrorAlert>{message ?? Object.values(fields)[0]}</ErrorAlert>
           <Field
             label="New logo"

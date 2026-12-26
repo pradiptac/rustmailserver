@@ -308,6 +308,28 @@ const shows = async (amount) => (await summary.innerText()).includes(amount);
   step("everything works with the keyboard alone");
 }
 
+// --- A change at the renewal costs nothing now, so the server cannot tell that the price for later is another one
+{
+  fresh();
+  let renewal = 1000_00;
+  preview = (choice) => ok({ ...quoteOf(choice), effect: "renewal", amount_minor: 0, net_minor: 0, igst_minor: 0, renewal_minor: renewal, period_start: "2027-01-01", period_end: "2027-02-01" });
+  await go(`/subscriptions/${SUBSCRIPTION}`);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await extra.fill("1");
+  await offers("Change on 1 Jan 2027");
+  await says(["₹1,000.00 with tax"]);
+  renewal = 9000_00;
+  await button.click();
+  await summary.getByRole("alert").getByText("The amount has changed").waitFor();
+  await offers("Change on 1 Jan 2027");
+  await says(["₹9,000.00 with tax"]);
+  assert.equal(orders.length, 0, "nobody agrees to a price they have not seen");
+  await button.click();
+  await page.locator(NOTICES).getByText("The subscription was changed.").waitFor();
+  assert.equal(orders.length, 1);
+  step("a changed price of the renewals is shown before a change for later is made");
+}
+
 // --- A change
 {
   fresh();

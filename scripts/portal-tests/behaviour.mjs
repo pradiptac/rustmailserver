@@ -53,6 +53,19 @@ const refused = (fields, message = "Check the fields.") => ({ status: 422, json:
 /** A key as the API describes it. */
 const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up", permissions: ["customers:read"], networks: [], created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 9e9).toISOString(), last_used_at: null, revoked_at: null };
 
+// --- Before the scripts have arrived, on a slow connection
+{
+  const guest = await browser.browser.newPage();
+  await guest.route("**/_next/static/**/*.js", (route) => route.abort());
+  await guest.goto(`${PORTAL}/sign-in`);
+  await guest.getByLabel("Email").fill("nobody@example.com");
+  await guest.getByLabel("Password").fill("not-a-password");
+  await Promise.all([guest.waitForEvent("framenavigated"), guest.keyboard.press("Enter")]);
+  assert(!guest.url().includes("password"), `the password is in the address: ${guest.url()}`);
+  await guest.close();
+  step("without scripts a password does not get into the address");
+}
+
 // --- A form in a window
 {
   await go("/customers");
@@ -199,7 +212,6 @@ const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up",
   broken = true;
   await page.route(/\/api\/v1\/customers(\?|$)/, (route) =>
     broken ? route.fulfill({ status: 503, json: { error: { code: "SERVICE_UNAVAILABLE", message: "It broke." } } }) : route.fallback());
-  browser.problems.length = 0;
   await page.goto(`${PORTAL}/customers`);
   const again = button("Try again");
   await again.waitFor();

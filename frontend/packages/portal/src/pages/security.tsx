@@ -30,7 +30,7 @@ function Password() {
   });
   return (
     <Card title="Password" hint="A new password ends all other sessions and revokes your API keys.">
-      <form id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
+      <form method="post" id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <Field label="Current password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />
         <Field label="New password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Several unrelated words work well." error={fields.password} minLength={12} maxLength={128} required />
@@ -79,8 +79,8 @@ function TwoStep() {
               void refresh();
             }}
             expired={() => setSetup(null)}
+            cancel={() => setSetup(null)}
           />
-          <Button variant="outline" onClick={() => setSetup(null)}>Cancel</Button>
         </div>
       </Card>
     );

@@ -21,7 +21,7 @@ export function ForgotPassword() {
           If an account with this address exists, a link is on its way. It works for 30 minutes.
         </Alert>
       ) : (
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form method="post" onSubmit={onSubmit} className="space-y-4">
           <ErrorAlert>{message}</ErrorAlert>
           <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
           <SubmitButton pending={pending}>Send link</SubmitButton>

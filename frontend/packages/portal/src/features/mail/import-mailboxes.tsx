@@ -118,7 +118,7 @@ function Upload({ done }: { done: (result: Result) => void }) {
     .sort((a, b) => a.row - b.row);
   return (
     <Card title="2. Import the file">
-      <form onSubmit={onSubmit} className="space-y-4 text-sm">
+      <form method="post" onSubmit={onSubmit} className="space-y-4 text-sm">
         <ErrorAlert>{message ?? fields.csv ?? (cells.length > 0 && "Nothing was imported. Correct these cells and choose the file again.")}</ErrorAlert>
         {cells.length > 0 && (
           <div className="overflow-x-auto rounded-lg border" role="region" aria-label="Errors in the file" tabIndex={0}>

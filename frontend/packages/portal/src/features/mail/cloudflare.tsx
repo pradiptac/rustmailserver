@@ -43,7 +43,7 @@ function Token({ domain, close, next }: {
     next(token, await api("post", "/api/v1/domains/{id}/cloudflare/preview", { path: { id: domain.id }, body: { token } }));
   });
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       <ol className="list-decimal space-y-2 pl-5">
         <li>
@@ -97,7 +97,7 @@ function Confirm({ domain, token, plan, close, done }: {
   const conflicts = [...new Set(plan.changes.filter((change) => change.action === "conflict").map((change) => change.purpose))];
   const something = replace.length > 0 || plan.changes.some((change) => change.action === "add");
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form method="post" onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       <ul className="divide-y rounded-lg border">
         {plan.changes.map((change) => (

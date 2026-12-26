@@ -50,7 +50,7 @@ function ProfileForm({ id, party, done, cancel }: { id: string; party: Party | n
     done(await api("put", "/api/v1/billing-profiles/{id}", { path: { id }, body: partyOf(data) }));
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-xl space-y-4">
+    <form method="post" onSubmit={onSubmit} className="max-w-xl space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       <PartyFields party={party} fields={fields} />
       <div className="flex flex-wrap gap-2">

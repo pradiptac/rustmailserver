@@ -19,7 +19,7 @@ function Name() {
   });
   return (
     <Card title="Name">
-      <form onSubmit={onSubmit} className="max-w-md space-y-4">
+      <form method="post" onSubmit={onSubmit} className="max-w-md space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <Field
           label="Your name"
@@ -55,7 +55,7 @@ function Email() {
           Open the link that we sent to {sent}. It works for 24 hours. Until then, nothing changes.
         </Alert>
       ) : (
-        <form onSubmit={onSubmit} className="max-w-md space-y-4">
+        <form method="post" onSubmit={onSubmit} className="max-w-md space-y-4">
           <ErrorAlert>{message}</ErrorAlert>
           <Field
             label="New address"

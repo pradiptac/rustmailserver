@@ -119,12 +119,15 @@ export function OrderForm({ title, customer, change, payer, after, done, cancel 
   const answer = answers[key];
   const asking = plan !== "" && (!answer || Boolean(answer.again));
 
+  const preview = (signal?: AbortSignal) => {
+    const body: Choice = { plan, interval, extra_mailboxes: extraMailboxes(extra) };
+    return change
+      ? api("post", "/api/v1/subscriptions/{id}/preview", { path: { id: change.id }, body, ...(signal && { signal }) })
+      : api("post", "/api/v1/subscriptions/preview", { body: { ...body, customer: customer?.id }, ...(signal && { signal }) });
+  };
   const ask = useEffectEvent(async (signal: AbortSignal) => {
     try {
-      const body: Choice = { plan, interval, extra_mailboxes: extraMailboxes(extra) };
-      const quote = change
-        ? await api("post", "/api/v1/subscriptions/{id}/preview", { path: { id: change.id }, body, signal })
-        : await api("post", "/api/v1/subscriptions/preview", { body: { ...body, customer: customer?.id }, signal });
+      const quote = await preview(signal);
       learn({ quote, error: undefined, again: false });
     } catch (error) {
       if (!signal.aborted) learn({ quote: undefined, error, again: false });
@@ -153,6 +156,13 @@ export function OrderForm({ title, customer, change, payer, after, done, cancel 
     const idempotencyKey = attempt.keyFor([change?.id ?? customer?.id, body]);
     let result;
     try {
+      // The API refuses another amount than the shown one. A change for later has none, so its price is compared here.
+      if (answer.quote.effect === "renewal") {
+        const now = await preview();
+        if (now.effect !== "renewal" || now.renewal_minor !== answer.quote.renewal_minor) {
+          throw new ApiFailure(409, "CONFLICT", "The amount has changed. Look at it again before you order.");
+        }
+      }
       result = change
         ? await api("post", "/api/v1/subscriptions/{id}/change", { path: { id: change.id }, body, idempotencyKey })
         : await api("post", "/api/v1/subscriptions", { body: { ...body, customer: customer?.id }, idempotencyKey });
@@ -276,7 +286,7 @@ export function OrderForm({ title, customer, change, payer, after, done, cancel 
               </div>
             </Card>
             <div className="space-y-6 xl:sticky xl:top-20">
-              <form
+              <form method="post"
                 onSubmit={(event) => {
                   if (ready) void onSubmit(event);
                   else event.preventDefault();

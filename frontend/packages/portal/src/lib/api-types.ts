@@ -4223,9 +4223,9 @@ export interface components {
         BrandColors: {
             /** @description As chosen. */
             color: string;
-            /** @description Made lighter if needed: 3:1 against everything in the dark theme. */
+            /** @description Made lighter if needed: 3:1 against the page, windows and grey areas of the dark theme. */
             dark: components["schemas"]["BrandTone"];
-            /** @description The same colour, made darker if needed: 3:1 against a white page. */
+            /** @description The same colour, made darker if needed: 3:1 against the page and grey areas. */
             light: components["schemas"]["BrandTone"];
             /** @description Text on `color`. */
             text_color: string;

@@ -30,6 +30,7 @@ const PAIRS = [
   ["accent-foreground", "accent", 4.5], ["foreground", "accent", 4.5], ["muted-foreground", "accent", 4.5],
   ["muted-foreground", "muted", 4.5], ["muted-foreground", "background", 4.5],
   ["secondary-foreground", "secondary", 4.5], ["destructive-ink", "destructive", 4.5],
+  ["brand", "background", 3], ["brand", "card", 3], ["brand", "popover", 3], ["brand", "muted", 3],
   ["input", "card", 3], ["input", "background", 3],
 ] as const;
 
@@ -43,7 +44,7 @@ for (const scheme of ["light", "dark"] as const) {
       if (!colors) continue;
       brands++;
       const brand = toLab(HEX(colors[scheme].color));
-      const shown = (name: string) => toRgb(read(value(name), brand));
+      const shown = (name: string) => (name === "brand" ? HEX(colors[scheme].color) : toRgb(read(value(name), brand)));
       for (const [front, back, least] of PAIRS) {
         const found = contrast(shown(front), shown(back));
         const key = `${front} on ${back}`;

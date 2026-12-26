@@ -243,7 +243,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   });
   return (
     <Card title="What the mailbox may be used for">
-      <form onSubmit={onSubmit} className="space-y-5">
+      <form method="post" onSubmit={onSubmit} className="space-y-5">
         <ErrorAlert>{message}</ErrorAlert>
         <fieldset disabled={readOnly}>
           <legend className="sr-only">Allowed uses</legend>
@@ -356,7 +356,7 @@ function Aliases({ box, changed, readOnly }: Part & { readOnly: boolean }) {
 function AddAlias({ domain, add }: { domain: string; add: (name: string) => Promise<void> }) {
   const { onSubmit, pending, fields, message } = useSubmit((data) => add(text(data, "alias").trim()));
   return (
-    <form onSubmit={onSubmit} className="space-y-3">
+    <form method="post" onSubmit={onSubmit} className="space-y-3">
       <ErrorAlert>{message}</ErrorAlert>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

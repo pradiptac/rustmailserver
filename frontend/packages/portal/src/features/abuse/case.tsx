@@ -251,7 +251,7 @@ function AddNote({ id, changed }: { id: string; changed: (data: AbuseCaseDetail)
     notify("The note was added.");
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t pt-5">
+    <form method="post" onSubmit={onSubmit} className="max-w-prose space-y-3 border-t pt-5">
       <TextArea label="New note" name="note" hint="Everybody who sees this case can read it. Customers cannot." error={fields.note} maxLength={2000} required />
       <ErrorAlert>{message}</ErrorAlert>
       {/* Not the main button of the page: that is what ends the block. */}

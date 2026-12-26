@@ -19,7 +19,7 @@ function ContactForm({ tenant, saved }: { tenant: OwnTenant; saved: (tenant: Own
     );
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-xl space-y-4">
+    <form method="post" onSubmit={onSubmit} className="max-w-xl space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
       <div className="text-sm">
         <p className="text-muted-foreground">Name</p>

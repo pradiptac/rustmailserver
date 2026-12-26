@@ -99,7 +99,7 @@ function PasswordStep({ done, ended }: { done: (result: SignIn) => void; ended: 
   return (
     <>
       <Title>Sign in</Title>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message ?? (ended && "The sign-in has expired. Start again.")}</ErrorAlert>
         <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
         <Field
@@ -136,7 +136,7 @@ function CodeStep(props: {
   return (
     <>
       <Title>Two-step sign-in</Title>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form method="post" onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         {recovery ? (
           <Field
