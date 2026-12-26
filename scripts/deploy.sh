@@ -381,13 +381,13 @@ trouble() { # service
 }
 # Whether the whole system does its work, seen from outside. Names all parts that do not.
 healthy() {
-  local name host code wrong bad=() lines=()
+  local name host code wrong broken=() lines=()
   for name in $(all_services); do
     wrong="$(trouble "$name")"
-    [[ -z "$wrong" ]] || { bad+=("$name"); lines+=("  $name $wrong"); }
+    [[ -z "$wrong" ]] || { broken+=("$name"); lines+=("  $name $wrong"); }
   done
-  if ((${#bad[@]})); then
-    printf '%s\n' "These parts do not work:" "${lines[@]}" "More about one of them: docker compose logs --tail 50 ${bad[0]}" >&2
+  if ((${#broken[@]})); then
+    printf '%s\n' "These parts do not work:" "${lines[@]}" "More about one of them: docker compose logs --tail 50 ${broken[0]}" >&2
     return 1
   fi
   compose exec -T api curl -fsS -m 10 http://127.0.0.1:8000/health/ready >/dev/null ||
@@ -396,9 +396,9 @@ healthy() {
     host="$(setting "$host")"
     # Longer than the first answer of a portal takes.
     code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' --noproxy '*' --resolve "$host:443:127.0.0.1" -L "https://$host/")" || code="$code no connection"
-    [[ "$code" == 200 ]] || { echo "https://$host answers with $code." >&2; bad+=("$host"); }
+    [[ "$code" == 200 ]] || { echo "https://$host answers with $code." >&2; broken+=("$host"); }
   done
-  ((${#bad[@]} == 0))
+  ((${#broken[@]} == 0))
 }
 wait_for_web_certificate() {
   local host; host="$(setting ADMIN_HOST)"

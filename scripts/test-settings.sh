@@ -2,10 +2,12 @@
 # What the programs for an administrator say, and that they change nothing when they refuse:
 # settings that no program can use, a system of which parts do not work, scripts of the
 # development on a production server, the copy of the settings after a change. Runs the real
-# scripts in a folder of its own with a "docker" that only writes down what it is asked.
+# scripts in a folder of its own with a "docker" that only writes down what it is asked. Needs
+# root, as deploy.sh does.
 #   scripts/test-settings.sh [part of a name...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+((EUID == 0)) || { echo "Only root can do this." >&2; exit 1; }
 W="$(mktemp -d)"
 trap 'rm -rf "${W:?}"' EXIT
 fail() { echo "FAIL  $*" >&2; [[ ! -s "$W/said" ]] || sed 's/^/      /' "$W/said" >&2; exit 1; }
