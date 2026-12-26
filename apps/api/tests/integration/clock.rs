@@ -656,6 +656,8 @@ const LEFT_ALONE: &[(&str, &str)] = &[
         "created_at verified_at deleted_at sending_since moving_since",
     ),
     ("mail.mail_forwarders", "created_at deleted_at"),
+    ("mail.mailbox_members", "created_at"),
+    ("mail.list_members", "created_at"),
     ("mail.mailbox_imports", "created_at"),
     (
         "mail.mailboxes",

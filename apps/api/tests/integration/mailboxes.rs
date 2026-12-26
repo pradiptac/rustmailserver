@@ -28,12 +28,12 @@ pub async fn call(w: &World, token: &str, method: &str, path: &str, body: Value)
     reply
 }
 
-async fn create(w: &World, token: &str, address: &str) -> Reply {
+pub async fn create(w: &World, token: &str, address: &str) -> Reply {
     let body = json!({"address": address, "password": PASSWORD});
     call(w, token, "POST", "/mailboxes", body).await
 }
 
-async fn forward(w: &World, token: &str, address: &str, to: &[&str]) -> Reply {
+pub async fn forward(w: &World, token: &str, address: &str, to: &[&str]) -> Reply {
     let body = json!({"address": address, "destinations": to});
     call(w, token, "POST", "/forwarders", body).await
 }
@@ -67,7 +67,7 @@ pub async fn publish(w: &World, token: &str, domain: &str) {
 }
 
 /// A customer with the domain example.com, ready to send.
-async fn ready() -> (World, Uuid, String, String) {
+pub async fn ready() -> (World, Uuid, String, String) {
     let (w, customer, token) = world().await;
     let domain = active(&w, &token, "example.com").await;
     publish(&w, &token, &domain).await;
@@ -114,7 +114,7 @@ async fn audit_text(w: &World) -> String {
 }
 
 /// The worker dies in every lane while the server works; another continues.
-async fn dies_and_is_replaced(w: &World, lane: Lane) {
+pub async fn dies_and_is_replaced(w: &World, lane: Lane) {
     *w.engine.hangs.lock().unwrap() = true;
     let worker = w.mailbox_worker();
     let step = tokio::time::timeout(Duration::from_millis(400), worker.run_once(lane));

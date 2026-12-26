@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mail_forwarders\n             SET everyone = $2, internal_only = $3, destinations = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bool",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9a109731b4899f7745d13201522112d73d04d20a607a1921f12cdefb5aa93ed"
+}

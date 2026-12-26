@@ -11,6 +11,7 @@ mod manage;
 mod name;
 mod names;
 mod programs;
+mod second;
 mod work;
 
 pub use manage::{DomainFilter, NewDomain};
@@ -155,6 +156,13 @@ pub struct Domain {
     /// Why the last step on the mail server failed; it is repeated. Only for
     /// the platform.
     pub last_error: Option<String>,
+    /// Set for a second name of another domain: every address of that one exists here too.
+    pub main_domain: Option<DomainLink>,
+    /// Where mail goes that other customers of the platform send to the domain. Absent
+    /// until it is on a mail server.
+    pub mail_arrives: Option<MailArrives>,
+    /// Who gets the mail to names that nobody has. A second domain follows its main one.
+    pub catch_all: Option<CatchAll>,
     /// How many mailboxes only the mail server knows. Only for the platform.
     pub unknown_mailboxes: Option<i32>,
 }
@@ -168,6 +176,35 @@ pub struct DomainDetail {
     pub records: Vec<Record>,
     /// Records that help mail programs to find their servers. Nothing depends on them.
     pub recommended: Vec<RecommendedRecord>,
+    /// Domains in which every address of this one exists as well.
+    pub second_domains: Vec<DomainLink>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct DomainLink {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MailArrives {
+    /// The MX record is right, missing or not known.
+    Here,
+    /// The MX record names another provider, and mail of other customers goes there too, as
+    /// mail from everywhere does.
+    Elsewhere,
+    /// The MX record names another provider, but mail of other customers of the platform
+    /// already arrives here. People who still read their old mailbox do not see it.
+    Split,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct CatchAll {
+    pub mailbox: Uuid,
+    pub address: String,
+    /// False while the mailbox is suspended or deleted: then unknown names are refused.
+    pub works: bool,
 }
 
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]

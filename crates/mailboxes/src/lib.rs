@@ -13,18 +13,22 @@ mod contacts;
 mod forwarders;
 mod import;
 mod limits;
+mod lists;
 mod lost_passwords;
 mod manage;
 mod password_told;
+mod shared;
 mod work;
 
 pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use contacts::provide_contacts;
-pub use forwarders::{Forwarder, ForwarderFilter, ForwarderStatus, NewForwarder};
+pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
+pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox};
+pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -45,6 +49,9 @@ const MAX_QUOTA: i64 = 1024 * 1024 * MIB;
 const DEFAULT_QUOTA: i64 = 1024 * MIB;
 const MAX_ALIASES: usize = 100;
 const MAX_DESTINATIONS: usize = 5;
+/// Of a shared mailbox.
+const MAX_MEMBERS: usize = 20;
+const MAX_LIST_MEMBERS: usize = 500;
 /// How long a deleted mailbox can be restored.
 const KEEP_DAYS: i32 = 30;
 
@@ -138,6 +145,31 @@ impl MailboxStatus {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MailboxKind {
+    #[default]
+    Person,
+    /// Belongs to nobody. Its members open it with their own sign-in.
+    Shared,
+}
+
+impl MailboxKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Shared => "shared",
+        }
+    }
+    fn parse(text: &str) -> Result<Self, MailboxError> {
+        match text {
+            "person" => Ok(Self::Person),
+            "shared" => Ok(Self::Shared),
+            _ => Err(MailboxError::Data("kind of a mailbox")),
+        }
+    }
+}
+
 /// What a mailbox may do, from its own suspension, the state of its customer and
 /// the DNS records of its domain. A suspended domain stops everything besides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -201,6 +233,14 @@ impl MailboxUses {
         sending: true,
     };
 
+    /// The programs of its members ask for their own mailbox; only sending is a choice here.
+    pub(crate) const SHARED: Self = Self {
+        imap: true,
+        pop3: false,
+        manage_sieve: false,
+        sending: true,
+    };
+
     pub(crate) fn with(self, change: ChangeUses) -> Self {
         Self {
             imap: change.imap.unwrap_or(self.imap),
@@ -245,19 +285,30 @@ pub struct ChangeUses {
     pub sending: Option<bool>,
 }
 
+impl ChangeUses {
+    /// Of a shared mailbox nothing else can change.
+    pub(crate) const fn only_sending(self) -> bool {
+        self.imap.is_none() && self.pop3.is_none() && self.manage_sieve.is_none()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct SendingBlock {
     #[serde(with = "time::serde::rfc3339")]
     pub since: OffsetDateTime,
-    /// It has a new password since then. Without one the block cannot be ended.
+    /// It has a new password since then. Without one the block cannot be ended. Always true
+    /// for a shared mailbox, which has none.
     pub password_changed: bool,
     /// What happened and what to do, for whoever manages the mailbox.
     pub message: String,
 }
 
 impl SendingBlock {
-    fn new(since: OffsetDateTime, password_changed: bool) -> Self {
-        let next = if password_changed {
+    fn new(since: OffsetDateTime, password_changed: bool, kind: MailboxKind) -> Self {
+        let next = if kind == MailboxKind::Shared {
+            "Set new passwords for the members who wrote from it, then ask your provider to \
+             allow sending again."
+        } else if password_changed {
             "It has a new password. Now ask your provider to allow sending again."
         } else {
             "Set a new password that is used nowhere else, then ask your provider to allow \
@@ -277,6 +328,9 @@ impl SendingBlock {
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Mailbox {
     pub id: Uuid,
+    pub kind: MailboxKind,
+    /// How many people were chosen to open the shared mailbox. Absent for that of a person.
+    pub members: Option<i64>,
     pub customer: Uuid,
     pub customer_name: String,
     pub domain: Uuid,

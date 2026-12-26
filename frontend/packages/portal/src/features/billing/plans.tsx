@@ -38,6 +38,7 @@ function CreatePlan({ close, done }: { close: () => void; done: (plan: Plan) => 
               domains: whole(data, "domains"),
               aliases: whole(data, "aliases"),
               forwarders: whole(data, "forwarders"),
+              shared_mailboxes: whole(data, "shared_mailboxes"),
               api_access: data.has("api_access"),
             },
           }),
@@ -62,7 +63,8 @@ function CreatePlan({ close, done }: { close: () => void; done: (plan: Plan) => 
               </NativeSelect>
             </div>
             <Field label="Aliases per mailbox" name="aliases" type="number" min={0} max={100} defaultValue={5} error={fields.aliases} required />
-            <Field label="Forwarding addresses per domain" name="forwarders" type="number" min={0} max={1000} defaultValue={5} error={fields.forwarders} required />
+            <Field label="Forwarding addresses and lists per domain" name="forwarders" type="number" min={0} max={1000} defaultValue={5} error={fields.forwarders} required />
+            <Field label="Shared mailboxes" name="shared_mailboxes" type="number" min={0} max={1000} defaultValue={5} hint="Such as support@, for several people. Each further one counts as a mailbox." error={fields.shared_mailboxes} required />
           </div>
           <Checkbox label="Access for programs (API)" name="api_access" />
         </>

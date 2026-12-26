@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.suspension_reason IS NOT NULL AS \"off!\"\n           FROM mail.domains d JOIN mail.domains o ON o.id = d.main_domain_id WHERE d.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "off!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e4768f4ec473c087a533ca9073f92601537a619551e3ae0da140ad19f9de89f1"
+}

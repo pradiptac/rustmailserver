@@ -134,7 +134,7 @@ def send(sender, to, subject, password=PASSWORD, login=None, size=0, node="node0
 
 def jmap(address, method, arguments, password=PASSWORD):
     """What the mail server answers to the owner of a mailbox."""
-    using = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
+    using = [f"urn:ietf:params:jmap:{part}" for part in ("core", "mail")] + ["urn:stalwart:jmap"]
     body = {"using": using, "methodCalls": [[method, arguments, "0"]]}
     login = base64.b64encode(f"{address}:{password}".encode()).decode()
     headers = {"authorization": f"Basic {login}", "content-type": "application/json"}

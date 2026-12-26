@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 27] = [
+const PARTS: [(&str, &str); 29] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -88,7 +88,7 @@ const PARTS: [(&str, &str); 27] = [
     ),
     (
         "mailboxes",
-        "SELECT m.id, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
+        "SELECT m.id, m.kind, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
                 m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
                 m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
                 m.created_at, m.deleted_at,
@@ -98,8 +98,18 @@ const PARTS: [(&str, &str); 27] = [
     ),
     (
         "forwarding_addresses",
-        "SELECT id, domain_id, local_part, destinations, automatic, status, created_at, deleted_at
+        "SELECT id, kind, domain_id, local_part, destinations, everyone, internal_only, automatic, status, created_at, deleted_at
          FROM mail.mail_forwarders WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "members_of_shared_mailboxes",
+        "SELECT mailbox_id, member_id FROM mail.mailbox_members
+         WHERE customer_id = $1 ORDER BY mailbox_id, member_id",
+    ),
+    (
+        "members_of_lists",
+        "SELECT forwarder_id AS list_id, mailbox_id FROM mail.list_members
+         WHERE customer_id = $1 ORDER BY forwarder_id, mailbox_id",
     ),
     (
         "sending_per_hour",

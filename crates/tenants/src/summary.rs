@@ -80,9 +80,14 @@ pub struct WalletSummary {
 /// What a customer has and may have.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Usage {
-    /// All that count towards the limit, so also deleted ones that can be restored.
+    /// All that count towards the limit, so also deleted ones that can be restored, and
+    /// shared ones beyond those that the plan includes.
     pub mailboxes: i64,
     pub mailboxes_included: i64,
+    /// Also deleted ones that can be restored.
+    pub shared_mailboxes: i64,
+    /// Each further one counts as a mailbox.
+    pub shared_mailboxes_included: i64,
     pub storage_used_bytes: i64,
     /// Sum of what the mailboxes may use.
     pub storage_allotted_bytes: i64,
@@ -93,6 +98,7 @@ pub struct Usage {
     /// In all mailboxes together. The limit applies to each one.
     pub aliases_included: i64,
     pub aliases_per_mailbox: i64,
+    /// Lists are among them.
     pub forwarders: i64,
     /// In all domains together. The limit applies to each one.
     pub forwarders_included: i64,
@@ -282,7 +288,9 @@ async fn usage(tx: &mut ScopedTx) -> Result<Option<Usage>, sqlx::Error> {
     let scope = tx.scope().filter();
     sqlx::query_as!(
         Usage,
-        r#"SELECT m.count AS "mailboxes!", l.mailboxes AS "mailboxes_included!",
+        r#"SELECT mail.counted_mailboxes(c.id, billing.shared_mailboxes(c.id)) AS "mailboxes!",
+                  l.mailboxes AS "mailboxes_included!", m.shared AS "shared_mailboxes!",
+                  billing.shared_mailboxes(c.id) AS "shared_mailboxes_included!",
                   m.used AS "storage_used_bytes!", m.allotted AS "storage_allotted_bytes!",
                   m.checked_at AS storage_checked_at,
                   (SELECT count(*) FROM mail.addresses a
@@ -297,7 +305,8 @@ async fn usage(tx: &mut ScopedTx) -> Result<Option<Usage>, sqlx::Error> {
            FROM customer.customers c
            CROSS JOIN LATERAL billing.limits(c.id) l
            CROSS JOIN LATERAL (
-               SELECT count(*) AS count, coalesce(sum(b.used_bytes), 0)::bigint AS used,
+               SELECT count(*) AS count, count(*) FILTER (WHERE b.kind = 'shared') AS shared,
+                      coalesce(sum(b.used_bytes), 0)::bigint AS used,
                       coalesce(sum(b.quota_bytes), 0)::bigint AS allotted,
                       min(b.checked_at) AS checked_at
                FROM mail.mailboxes b WHERE b.customer_id = c.id AND b.status <> 'deleted') m

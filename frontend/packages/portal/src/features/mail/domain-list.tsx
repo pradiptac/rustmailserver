@@ -9,7 +9,6 @@ import { useMe } from "../../components/shell";
 import { DataTable, FilterBar, SearchFilter, SelectFilter } from "../../components/table";
 import { Screen } from "../../components/ui";
 import { api } from "../../lib/api";
-import type { Domain } from "../../lib/api-types";
 import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -19,6 +18,7 @@ import { Button } from "../../ui/button";
 import { CustomerSelect } from "../tenants/customer-select";
 import { useIsCustomer, type Within } from "./parts";
 import { DomainBadge } from "./states";
+import type { Domain } from "../../lib/api-types";
 
 const STATUS = [
   ["pending", "Not set up yet"],
@@ -71,7 +71,15 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
         list={list}
         label="Domains"
         columns={[
-          { header: "Domain", cell: (row) => <LinkTo to="domain" id={row.id}>{row.name}</LinkTo> },
+          {
+            header: "Domain",
+            cell: (row) => (
+              <>
+                <LinkTo to="domain" id={row.id}>{row.name}</LinkTo>
+                {row.main_domain && <span className="block text-sm font-normal text-muted-foreground">Second name of {row.main_domain.name}</span>}
+              </>
+            ),
+          },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
           { header: "Status", cell: (row) => <DomainBadge domain={row} /> },
           { header: "Mailboxes", right: true, cell: (row) => row.mailboxes },

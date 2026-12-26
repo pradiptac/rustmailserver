@@ -290,6 +290,7 @@ async fn only_the_mail_server_went_back_and_has_erased_mail() {
             domains: server_then.domains.clone(),
             accounts: server_then.accounts.clone(),
             forwarders: server_then.forwarders.clone(),
+            lists: server_then.lists.clone(),
         };
         server_then.comes_back(&w.engine);
         node_reports(w, NODE, Some(since)).await;

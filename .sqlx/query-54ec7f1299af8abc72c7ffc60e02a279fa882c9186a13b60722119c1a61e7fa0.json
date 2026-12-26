@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET sent_elsewhere = $2 WHERE id = $1 AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "54ec7f1299af8abc72c7ffc60e02a279fa882c9186a13b60722119c1a61e7fa0"
+}

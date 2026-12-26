@@ -732,6 +732,8 @@ impl World {
 
     pub async fn provision_on<E: MailEngine + 'static>(&self, node: &str, engine: &Arc<E>) {
         let worker = self.worker_on(node, engine);
+        // While the server fails there is no answer, and the old one counts.
+        worker.rules_once().await.unwrap();
         worker.block_moving_once().await.unwrap();
         while worker.run_once().await.unwrap() {}
         let worker = self.mailbox_worker_on(node, engine);

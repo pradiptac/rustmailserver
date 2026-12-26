@@ -31,7 +31,8 @@ const EXAMPLE = [
   "",
 ].join("\n");
 
-function save(name: string, content: string) {
+/** A small file that is made here. */
+export function save(name: string, content: string) {
   const address = URL.createObjectURL(new Blob([content], { type: "text/csv" }));
   const link = document.createElement("a");
   link.href = address;
@@ -41,7 +42,7 @@ function save(name: string, content: string) {
 }
 
 /** Small tables inside a card or a window. */
-const TABLE =
+export const TABLE =
   "w-full text-sm [&_td]:border-t [&_td]:px-3 [&_td]:py-2 [&_th]:h-9 [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted-foreground";
 
 /** Creates many mailboxes from a file. All or nothing. */

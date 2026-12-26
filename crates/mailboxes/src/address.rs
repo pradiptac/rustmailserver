@@ -137,7 +137,8 @@ pub(crate) async fn place(tx: &mut ScopedTx, domain: &str) -> Result<Place, Mail
     ))?;
     lock_customer(tx, found.customer_id).await?;
     let state = sqlx::query!(
-        r#"SELECT d.state AS "state!", identity.tenant_active(NULL, d.customer_id) AS "active!"
+        r#"SELECT d.state AS "state!", identity.tenant_active(NULL, d.customer_id) AS "active!",
+                  d.main_domain_id IS NOT NULL AS "second!"
            FROM mail.domains d WHERE d.id = $1 FOR SHARE OF d"#,
         found.id
     )
@@ -150,6 +151,10 @@ pub(crate) async fn place(tx: &mut ScopedTx, domain: &str) -> Result<Place, Mail
     }
     refuse_while_moving(tx.conn(), found.id).await?;
     match state.state.as_str() {
+        "active" if state.second => Err(MailboxError::Conflict(
+            "This domain is a second name of another one. Create the address in the main domain, \
+             and it exists in both.",
+        )),
         "active" => Ok(Place {
             customer: found.customer_id,
             domain: found.id,

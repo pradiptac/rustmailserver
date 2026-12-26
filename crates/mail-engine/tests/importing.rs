@@ -86,6 +86,7 @@ impl Mailbox {
             display_name: None,
             quota_bytes,
             aliases: vec![],
+            mirrored: vec![],
             access: AccountAccess::Full,
             allowed: AccountUses::ALL,
         };

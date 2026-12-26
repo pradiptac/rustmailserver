@@ -1,22 +1,19 @@
 "use client";
 
-import { Download, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Chart } from "../../components/chart";
-import { useNotice } from "../../components/notice";
+import { ExportButton } from "../../components/export";
 import { useMe } from "../../components/shell";
 import { DataTable, DateFilter, FilterBar } from "../../components/table";
 import { Loaded, PageHeader, Screen } from "../../components/ui";
-import { address } from "../../lib/api";
 import type { TenantUsage, UsagePoint } from "../../lib/api-types";
 import { bytes, date, number } from "../../lib/format";
 import { LinkTo } from "../../lib/links";
 import { messagesIn, periodsIn, rangeOf, type By, type Range } from "../../lib/periods";
-import { download, errorText } from "../../lib/session";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { Button } from "../../ui/button";
-import { Spinner } from "../../ui/spinner";
 import { NativeSelect } from "../../ui/input";
 
 type Filters = ReturnType<typeof useFilters>;
@@ -116,34 +113,6 @@ const nameOf = (row: TenantUsage) => row.name ?? "Direct customers of the platfo
 /** The direct customers of the platform are a row without an ID. */
 const keyOf = (row: TenantUsage) => row.id ?? "direct";
 
-function ExportButton({ query }: { query: object }) {
-  const notify = useNotice();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const get = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await download(address("/api/v1/usage/export", { query }));
-      notify("The file with all rows was downloaded.");
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <span className="inline-flex flex-col items-end gap-1">
-      <Button variant="outline" aria-disabled={busy} onClick={() => void get()}>
-        {busy ? <Spinner /> : <Download aria-hidden />}
-        Download as CSV
-      </Button>
-      <span role="alert" className={error ? "max-w-64 text-right text-sm text-destructive" : "sr-only"}>{error}</span>
-    </span>
-  );
-}
-
 /** What resellers and customers used in the past, for whoever is above them. */
 export function UsageReport() {
   const me = useMe();
@@ -163,7 +132,7 @@ export function UsageReport() {
         title="Usage"
         hint="Domains, mailboxes and storage are those of the last recorded day of the period. Messages are the sum of all its days, without today."
       >
-        <ExportButton query={query} />
+        <ExportButton path="/api/v1/usage/export" query={query} />
       </PageHeader>
       <FilterBar>
         {both && (

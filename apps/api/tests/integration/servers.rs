@@ -1048,6 +1048,7 @@ async fn a_wrong_number_touches_nobody_elses_mail() {
             name: "foreign.example".into(),
             enabled: true,
             owner_ref: Some(Uuid::new_v4()),
+            catch_all: None,
         };
         domains.insert("foreign.example".into(), foreign);
     }

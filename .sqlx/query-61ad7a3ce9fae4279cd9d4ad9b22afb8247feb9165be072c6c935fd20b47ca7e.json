@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.engine_id AS \"id!\" FROM mail.mailboxes m\n               JOIN mail.mailbox_details v ON v.id = m.id AND v.access IN ('full', 'no_sending')\n               JOIN mail.mailbox_members s ON s.mailbox_id = m.id\n               JOIN mail.mailboxes p ON p.id = s.member_id\n               WHERE m.domain_id = $1 AND m.engine_id = $2 AND p.state = 'active'\n                 AND p.engine_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "engine_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "61ad7a3ce9fae4279cd9d4ad9b22afb8247feb9165be072c6c935fd20b47ca7e"
+}

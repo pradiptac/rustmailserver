@@ -2,10 +2,10 @@
 # Compiling Stalwart is slow, so its image is cached until the Dockerfile changes.
 name: Environment
 on:
-  pull_request:
+  # By hand before a phase is handed over, and once a month.
   workflow_dispatch:
   schedule:
-    - cron: "23 2 * * 1"
+    - cron: "23 2 1 * *"
 permissions:
   contents: read
 concurrency:

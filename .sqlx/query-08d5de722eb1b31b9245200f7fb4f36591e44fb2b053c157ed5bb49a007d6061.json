@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.list_members (forwarder_id, mailbox_id, domain_id, customer_id)\n         SELECT $1, member, $2, $3 FROM unnest($4::uuid[]) member ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08d5de722eb1b31b9245200f7fb4f36591e44fb2b053c157ed5bb49a007d6061"
+}

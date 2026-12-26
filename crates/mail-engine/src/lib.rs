@@ -26,6 +26,7 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod groups;
 mod importer;
 mod importing;
 mod lost;

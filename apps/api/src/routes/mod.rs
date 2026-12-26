@@ -16,6 +16,7 @@ mod domains;
 mod forwarders;
 mod imports;
 mod invoices;
+mod lists;
 mod mail_moves;
 mod mail_names;
 mod mail_nodes;
@@ -90,6 +91,8 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(domains::suspend))
         .routes(routes!(domains::restore))
         .routes(routes!(domains::choose_mail_node))
+        .routes(routes!(domains::set_main, domains::end_main))
+        .routes(routes!(domains::set_catch_all, domains::end_catch_all))
         .routes(routes!(domains::cloudflare_preview))
         .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(mailboxes::list, mailboxes::create))
@@ -107,6 +110,8 @@ pub fn router() -> OpenApiRouter<AppState> {
             mailboxes::app_passwords,
             mailboxes::revoke_app_passwords
         ))
+        .routes(routes!(mailboxes::members, mailboxes::set_members))
+        .routes(routes!(mailboxes::memberships))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
         .routes(routes!(aliases::list))
@@ -116,6 +121,9 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(lists::list, lists::create))
+        .routes(routes!(lists::get, lists::change, lists::delete))
+        .routes(routes!(lists::members, lists::set_members))
         .routes(routes!(payments::list))
         .routes(routes!(payments::get))
         .routes(routes!(payments::refund))

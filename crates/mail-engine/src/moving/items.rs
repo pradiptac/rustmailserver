@@ -226,6 +226,7 @@ impl StalwartMover {
                     local_part: local_part(item)?,
                     owner_ref: item.id,
                     destinations: destinations.clone(),
+                    mirrored: Vec::new(),
                 };
                 let id = self.target.engine.provide_forwarder(request).await?;
                 return Ok(id.0);
@@ -454,6 +455,7 @@ impl StalwartMover {
             local_part: local_part(item)?,
             owner_ref: item.id,
             destinations: vec![item.address.clone()],
+            mirrored: Vec::new(),
         };
         match engine.provide_forwarder(request).await {
             Ok(id) => engine.delete_forwarder(&id, item.id).await,

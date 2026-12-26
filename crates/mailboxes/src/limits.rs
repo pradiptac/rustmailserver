@@ -2,7 +2,7 @@ use resellermail_rbac::ScopedTx;
 use uuid::Uuid;
 
 use crate::{
-    MailboxError,
+    MailboxError, MailboxKind,
     contacts::{CONTACTS, is_contact},
     invalid,
 };
@@ -12,6 +12,8 @@ use crate::{
 pub(crate) struct Limits {
     state: String,
     mailboxes: i64,
+    /// So many shared mailboxes are free. Each further one counts as a mailbox.
+    shared_mailboxes: i64,
     storage_bytes: i64,
     forwarders: i64,
     aliases: i64,
@@ -22,6 +24,7 @@ impl Limits {
         sqlx::query_as!(
             Self,
             r#"SELECT state AS "state!", mailboxes AS "mailboxes!",
+                      billing.shared_mailboxes($1) AS "shared_mailboxes!",
                       storage_bytes AS "storage_bytes!", forwarders AS "forwarders!",
                       aliases AS "aliases!"
                FROM billing.limits($1)"#,
@@ -51,17 +54,27 @@ impl Limits {
         &self,
         tx: &mut ScopedTx,
         customer: Uuid,
+        kind: MailboxKind,
         more: i64,
     ) -> Result<(), MailboxError> {
         self.may_add()?;
-        let count = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "count!" FROM mail.mailboxes
-               WHERE customer_id = $1 AND status <> 'deleted'"#,
-            customer
+        let now = sqlx::query!(
+            r#"SELECT mail.counted_mailboxes($1, $2) AS "counted!",
+                      (SELECT count(*) FROM mail.mailboxes WHERE customer_id = $1
+                       AND kind = 'shared' AND status <> 'deleted') AS "shared!""#,
+            customer,
+            self.shared_mailboxes
         )
         .fetch_one(tx.conn())
         .await?;
-        if count + more > self.mailboxes {
+        let more = match kind {
+            MailboxKind::Person => more,
+            MailboxKind::Shared => {
+                let free = (self.shared_mailboxes - now.shared).max(0);
+                (more - free).max(0)
+            }
+        };
+        if more > 0 && now.counted + more > self.mailboxes {
             return Err(MailboxError::Conflict(
                 "The subscription does not include that many mailboxes. Extra mailboxes or a \
                  larger plan allow more, or delete some. Deleted ones count until they are destroyed.",

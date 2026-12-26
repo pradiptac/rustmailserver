@@ -70,8 +70,8 @@ pub const EMAIL_CODE: Limit = limit("email-code", 10, 3600);
 pub const OWN_DATA: Limit = limit("own-data", 60, 3600);
 /// New mailboxes and forwarding addresses per user.
 pub const MAILBOX: Limit = limit("mailbox", 300, 3600);
-/// Changes of mailboxes and forwarding addresses per user. Each is work for the
-/// mail server.
+/// Changes of mailboxes, forwarding addresses, second domains and catch-all per user.
+/// Each is work for the mail server.
 pub const MAILBOX_CHANGE: Limit = limit("mailbox-change", 600, 3600);
 /// Blocks of sending and cases of abuse, per user.
 pub const ABUSE: Limit = limit("abuse", 300, 3600);
