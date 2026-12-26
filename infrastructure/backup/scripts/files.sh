@@ -23,6 +23,8 @@ names() {
   s3 GET "?list-type=2&prefix=$(sed 's|^/||; s|/|%2F|g' <<<"$prefix/")" | grep -oE '<Key>[^<]+</Key>' |
     sed -E 's|</?Key>||g; s|.*/||' | grep -E '^[0-9T-]+Z\.tar\.age$' | sort
 }
+# The list of erased customers is renewed every minute, but not while the platform is off.
+list_is_old() { [[ -d /files/gone && -e "$state/done" && -z "$(find /files/gone/customers -mmin -1440 2>/dev/null)" ]]; }
 now() {
   local file="$state/new.tar.age" what=() name paths
   # Not everything exists in every environment.
@@ -37,8 +39,7 @@ now() {
     { problem=storage; return 1; }
   # The copy is good, but who was erased since would come back with a restore. Not the first
   # time: then the list is about to be made.
-  [[ ! -d /files/gone || ! -e "$state/done" || -n "$(find /files/gone/customers -mmin -1440 2>/dev/null)" ]] ||
-    problem=old_list
+  ! list_is_old || problem=old_list
   stored="$(stat -c %s "$file")"
   rm -f "$file"
   date +%s > "$state/done"
@@ -62,8 +63,12 @@ case "${1:-}" in
   list) names ;;
   get) [[ "${2:-}" =~ ^[0-9T-]+Z\.tar\.age$ ]] || exit 2; s3 GET "$prefix/$2" ;;
   loop)
+    waited=0
     while sleep 20; do
       (($(cat "$state/done" 2>/dev/null || echo 0) < $(last_slot))) || continue
+      # After a day off it is new in a minute. Half an hour is enough for a slow start too.
+      if list_is_old && ((waited < 90)); then waited=$((waited + 1)); continue; fi
+      waited=0
       run || sleep 1800
     done ;;
   *) sed -n '2,8p' "$0" >&2; exit 2 ;;

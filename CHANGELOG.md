@@ -58,6 +58,7 @@ Ready for a real server.
 - A full disk during `deploy.sh` leaves the settings as they were. If Docker itself crashes, everything runs on.
 - A new alarm if the email provider refuses everything, and one that also sees a database that hangs.
 - Repaired: on a production server, one mailbox could not be brought back from a backup.
+- Repaired: after more than a day off, a false alarm about the backup of the settings could stay for a day.
 - Repaired: a damaged file in the backup storage looked like the end of the changes. A restore then said "is back", and everything after that file was missing without a word. Now nothing is opened, and `restore.sh` says what to do. The weekly test finds such a file too, if it is newer than the last backup.
 - `restore.sh --backup` takes an older backup if the newest one is damaged.
 - Repaired: after one failed backup, the next one that was needed at once, for example after a gap in the log, could wait for half an hour, although others had worked since.

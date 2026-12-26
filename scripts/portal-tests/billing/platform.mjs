@@ -1,6 +1,6 @@
 // A second platform on this machine, only for the test of the billing screens:
-// throwaway databases, the API and the billing worker from the platform image, a
-// simulated Razorpay and the three portals from this source. It shares nothing
+// throwaway databases, the API and two workers from the platform image, a simulated
+// Razorpay, a mailbox for all emails and the three portals from this source. It shares nothing
 // with the development environment and needs no mail server.
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
@@ -18,6 +18,8 @@ const PG = 25432;
 const REDIS = 26379;
 const API_PORT = 8100;
 const RAZORPAY_PORT = 3103;
+const SMTP_PORT = 3105;
+const MAIL_PORT = 3106;
 const FOLDER = path.join(tmpdir(), NAME);
 const FILE = path.join(FOLDER, "accounts.json");
 export const PASSWORD = "orbit-lantern-violet-42";
@@ -30,6 +32,7 @@ export const PORTALS = {
 // `common.mjs` reads them when it is loaded, which comes later.
 process.env.DEMO_ACCOUNTS = FILE;
 process.env.API = API;
+process.env.MAILPIT = `http://127.0.0.1:${MAIL_PORT}`;
 
 const docker = (args, options = {}) => execFileSync("docker", args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...options });
 
@@ -103,9 +106,23 @@ function startPlatform() {
     RM__RAZORPAY__KEY_ID: KEY_ID,
     RM__RAZORPAY__KEY_SECRET: KEY_SECRET,
   });
+  // Without a code from an email nobody can set up two-step sign-in.
+  docker([
+    "run", "-d", "--name", `${NAME}-mail`, "--network", "host", "axllent/mailpit:v1.35.1",
+    "--smtp", `127.0.0.1:${SMTP_PORT}`, "--listen", `127.0.0.1:${MAIL_PORT}`,
+  ]);
+  run("emails", ["resellermail-notification-worker"], {
+    ...portals,
+    RM__HTTP__BIND: `127.0.0.1:${API_PORT + 2}`,
+    RM__EMAILS__ENCRYPTION_KEYS: secrets.emails,
+    RM__SMTP__HOST: "127.0.0.1",
+    RM__SMTP__PORT: SMTP_PORT,
+    RM__SMTP__TLS: "none",
+    RM__SMTP__FROM: "ResellerMail <no-reply@platform.test>",
+  });
 }
 
-const removePlatform = () => docker(["rm", "-f", ...["api", "worker", "pg", "redis"].map((part) => `${NAME}-${part}`)]);
+const removePlatform = () => docker(["rm", "-f", ...["api", "worker", "emails", "mail", "pg", "redis"].map((part) => `${NAME}-${part}`)]);
 export const worker = (action) => docker([action, `${NAME}-worker`]);
 
 const answers = (address) =>

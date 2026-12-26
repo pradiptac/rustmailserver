@@ -309,6 +309,27 @@ if part "a copy beside the daily one"; then
   ((result == 0)) || fail "$what: it waits for ever, or fails ($result)"
   [[ ! -e "$box/two" && "$(wc -l < "$box/sent")" == 2 ]] || fail "$what: both at the same time"
   ok "$what: one after the other"
+
+  # After more than a day off, the list of erased customers is old for a minute.
+  mkdir "$box/files/gone"; touch -d "2 days ago" "$box/files/gone/customers"
+  echo 1 > "$box/state/done"
+  rm -f "$box/unsent/"*
+  PATH="$box/bin:$PATH" "$box/bin/files.sh" loop > "$W/said" 2>&1 & loop=$!
+  sleep 1.5
+  touch "$box/files/gone/customers"
+  for _ in $(seq 100); do ! compgen -G "$box/unsent/*.json" >/dev/null || break; sleep 0.1; done
+  kill "$loop" || true; wait "$loop" 2>/dev/null || true
+  grep -h '"result":"ok"' "$box/unsent/"*.json >/dev/null || fail "$what: it does not wait for the list of erased customers: $(cat "$W/said")"
+  # But not for ever.
+  touch -d "2 days ago" "$box/files/gone/customers"
+  echo 1 > "$box/state/done"
+  rm -f "$box/unsent/"*
+  sed 's#sleep 0.2#sleep 0.02#' "$box/bin/files.sh" > "$box/bin/fast.sh"; chmod 755 "$box/bin/fast.sh"
+  PATH="$box/bin:$PATH" "$box/bin/fast.sh" loop > "$W/said" 2>&1 & loop=$!
+  for _ in $(seq 100); do ! compgen -G "$box/unsent/*.json" >/dev/null || break; sleep 0.1; done
+  kill "$loop" || true; wait "$loop" 2>/dev/null || true
+  grep -h '"error":"old_list"' "$box/unsent/"*.json >/dev/null || fail "$what: nobody hears of a list that stays old: $(cat "$W/said")"
+  ok "$what: it waits for the list of erased customers, and says so if it stays old"
 fi
 
 # --- What a changed secret needs

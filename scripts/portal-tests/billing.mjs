@@ -5,7 +5,7 @@
 //   node scripts/portal-tests/billing.mjs
 //
 // Needs Docker, the image resellermail/platform:dev, `pnpm install` and pdftotext.
-// Uses the ports 3100 to 3104, 8100, 8101, 25432 and 26379. SHOTS=<folder> also takes
+// Uses the ports 3100 to 3106, 8100 to 8102, 25432 and 26379. SHOTS=<folder> also takes
 // pictures and keeps the PDF files. KEEP=1 leaves everything running, and the
 // next run uses it again. ONLY=<journey> runs one part.
 import { execFileSync } from "node:child_process";
