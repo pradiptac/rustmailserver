@@ -454,8 +454,10 @@ async fn imports_that_stand_still_are_counted_by_reason() {
     shown(0, 0, 0).await;
     w.sql("UPDATE imports.switch SET stopped_at = NULL").await;
     // Trouble at the old provider is not ours.
-    w.sql("UPDATE imports.mailboxes SET next_run_at = now(), problem = 'unreachable', failures = 9")
-        .await;
+    w.sql(
+        "UPDATE imports.mailboxes SET next_run_at = now(), problem = 'unreachable', failures = 9",
+    )
+    .await;
     shown(0, 0, 0).await;
     w.sql("UPDATE imports.mailboxes SET problem = 'mail_server'")
         .await;

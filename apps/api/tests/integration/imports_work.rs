@@ -446,6 +446,12 @@ async fn what_cannot_come_is_named_once() {
     assert_eq!(lab.number("failed_messages").await, 3);
     assert_eq!(kinds().await, ["refused", "too_big", "too_big"]);
     assert_eq!(lab.texts().len(), 2);
+    // Other numbers: each is named once still.
+    lab.old(|old| old.made_anew("INBOX"));
+    lab.later().await;
+    assert_eq!(lab.number("failed_messages").await, 3);
+    assert_eq!(kinds().await, ["refused", "too_big", "too_big"]);
+    assert_eq!(lab.texts().len(), 2);
 }
 
 // What never comes twice ------------------------------------------------------------
@@ -768,8 +774,8 @@ async fn suspended_moving_and_halted_imports_wait() {
     lab.old(|old| old.mail("INBOX", &mail(1), lab.now - 30 * DAY));
     for (closes, opens, problem) in [
         (
-            "UPDATE mail.mailboxes SET suspension_reason = 'admin'",
-            "UPDATE mail.mailboxes SET suspension_reason = NULL",
+            "UPDATE mail.mailboxes SET status = 'suspended', suspension_reason = 'admin'",
+            "UPDATE mail.mailboxes SET status = 'active', suspension_reason = NULL",
             Some("suspended"),
         ),
         (
@@ -825,7 +831,7 @@ async fn suspended_moving_and_halted_imports_wait() {
 async fn blocked_and_deleted_mailboxes_stop_and_lose_the_password() {
     for (sql, problem) in [
         (
-            "UPDATE mail.mailboxes SET suspension_reason = 'abuse'",
+            "UPDATE mail.mailboxes SET status = 'suspended', suspension_reason = 'abuse'",
             "blocked",
         ),
         (

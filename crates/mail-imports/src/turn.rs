@@ -172,7 +172,8 @@ impl<'a> Turn<'a> {
             // Deleted just now. Its messages are somewhere else or gone.
             return self.end_folder(id, 0).await;
         };
-        if self.folders[index].generation != generation || self.claimed.is_pop3() {
+        let anew = self.folders[index].generation != generation;
+        if anew || self.claimed.is_pop3() {
             self.folders[index].cursor = None;
         }
         let row = &self.folders[index];
@@ -181,6 +182,19 @@ impl<'a> Turn<'a> {
             .and_then(|uid| u32::try_from(uid).ok())
             .map(MessageId::Uid);
         let mut tx = self.worker.begin(self.claimed).await?;
+        if anew {
+            // Its messages have other numbers now, and those that failed are tried again.
+            sqlx::query!(
+                "WITH former AS (DELETE FROM imports.failures WHERE folder_id = $1 RETURNING 1)
+                 UPDATE imports.mailboxes
+                 SET failed_messages = greatest(failed_messages - (SELECT count(*) FROM former), 0)
+                 WHERE id = $2",
+                id,
+                self.claimed.id
+            )
+            .execute(tx.conn())
+            .await?;
+        }
         sqlx::query!(
             "UPDATE imports.folders SET generation = $2, cursor = $3,
                  held = CASE WHEN $3::bigint IS NULL THEN 0 ELSE held END WHERE id = $1",
@@ -674,13 +688,10 @@ async fn store_done(
             Fate::Unreadable => "unreadable",
             _ => "refused",
         };
-        // Once, also if its folder was made anew.
         failed += sqlx::query!(
             "INSERT INTO imports.failures
                  (folder_id, message, import_mailbox_id, customer_id, sent_at, bytes, kind)
-             SELECT $1, $2, $3, $4, $5, $6, $7
-             WHERE NOT EXISTS (SELECT 1 FROM imports.failures WHERE import_mailbox_id = $3
-                               AND folder_id = $1 AND sent_at = $5 AND bytes = $6)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT DO NOTHING",
             folder,
             entry.spot.id,
