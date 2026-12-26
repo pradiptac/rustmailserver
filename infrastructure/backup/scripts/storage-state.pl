@@ -163,7 +163,12 @@ if ($want eq 'summary') {
     fail('too_old', 'The oldest backup is from ' . gmtime($backups[0]{stop}) . ' UTC, so that moment cannot be restored.') unless @before;
     @before = grep { $_->{label} eq $wanted } @before if $wanted;
     fail('too_old', "The backup $wanted is from after that moment.") unless @before;
-    fail('too_new', 'The newest change in the storage is from ' . gmtime($newest) . ' UTC. Use --newest.')
+    fail('too_new', 'That moment is in the future. Times are in UTC, and now it is ' . gmtime() . ' UTC.')
+        if defined $time && $time > time;
+    # Whoever hears of --newest here takes it, and has the mistake again.
+    fail('too_new', 'The log up to that moment is not in the storage yet. It ends at ' . gmtime($newest)
+        . " UTC. Wait a minute, then start the same command again.\n--newest is not the same: it would also bring back"
+        . ' the mistake that you want to undo. It is right only if the database itself is lost.')
         if defined $time && $time > $newest;
     my ($backup) = grep { leads($_, $until) } @before;
     fail('left', 'The log does not lead from ' . ($wanted ? "the backup $wanted" : 'any backup')
