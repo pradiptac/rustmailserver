@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM unnest($1::text[]) host\n               WHERE EXISTS (SELECT 1 FROM infrastructure.mail_nodes n\n                             WHERE lower(n.hostname) = host AND n.status <> 'removed')\n                  OR EXISTS (SELECT 1 FROM infrastructure.mail_zone z\n                             WHERE right(host, length(z.zone) + 1) = '.' || z.zone)) AS \"ours!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ours!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "86bb726f67eff847ef9dc5b29f9e1dc4a5a68d7d646da930cb58a5c71217a460"
+}

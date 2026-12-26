@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port,\n                 microsoft_tenant, hold_days, include_junk, include_trash, pop3_seen, created_by,\n                 request_key)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Uuid",
+        "Int2",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "366004597c47d85537f6fb5d452c9fd67c0a513132120669d386f47d620787ba"
+}

@@ -42,6 +42,8 @@ pub(crate) struct Target {
     /// None: a customer of the platform itself.
     pub reseller: Option<Uuid>,
     pub address: String,
+    /// It has no password: whoever got in did so as one of its members.
+    pub shared: bool,
     pub blocked_at: Option<OffsetDateTime>,
     pub rank: Option<i16>,
     pub password_changed: bool,
@@ -54,7 +56,8 @@ pub(crate) async fn lock(conn: &mut PgConnection, id: Uuid) -> Result<Target, Ab
     sqlx::query_as!(
         Target,
         r#"SELECT m.id, m.customer_id AS customer, c.reseller_id AS reseller,
-               m.local_part || '@' || d.name AS "address!", m.sending_blocked_at AS blocked_at,
+               m.local_part || '@' || d.name AS "address!", m.kind = 'shared' AS "shared!",
+               m.sending_blocked_at AS blocked_at,
                m.sending_block_rank AS rank,
                coalesce(m.password_changed_at > m.sending_blocked_at, false) AS "password_changed!",
                m.cancel_mail_requested_at IS NOT NULL AS "cancelling!"
@@ -301,7 +304,7 @@ pub(crate) async fn lift(
             "Only someone above you can allow this mailbox to send again. Ask them to do it.",
         ));
     }
-    if !mailbox.password_changed {
+    if !mailbox.shared && !mailbox.password_changed {
         return Err(AbuseError::Conflict(
             "Somebody else may know the password. Set a new one for this mailbox first.",
         ));

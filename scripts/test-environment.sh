@@ -160,6 +160,21 @@ if [[ -s .env.move ]]; then
   done < .env.move
   pass "no running process but the move worker holds a key that opens mailboxes"
 fi
+# They add mail to every mailbox.
+[[ -s .env.import ]] || fail "there are no keys for the import worker"
+[[ "$(stat -c %a .env.import)" == 600 ]] || fail "others can read .env.import"
+git check-ignore -q .env.import || fail "git does not ignore .env.import"
+while IFS='=' read -r name secret; do
+  [[ "$name" == *_KEY ]] || continue
+  for other in "${!passed[@]}"; do
+    if [[ "$other" == import-worker ]]; then
+      [[ "${passed[$other]}" == *"$secret"* ]] || fail "$other lacks $name"
+    else
+      [[ "${passed[$other]}" != *"$secret"* ]] || fail "$other holds $name"
+    fi
+  done
+done < .env.import
+pass "only the import worker holds the keys that add old mail to mailboxes"
 # With them, somebody could make sessions and codes, or read links in emails to users.
 only() { # name service...
   local secret name="$1" other; shift
@@ -176,13 +191,14 @@ only() { # name service...
 only AUTH_SIGNING_KEY api
 only AUTH_ENCRYPTION_KEYS api
 only REDIS_PASSWORD api redis
-senders=(api billing-worker monitoring-worker notification-worker)
+only IMPORTS_ENCRYPTION_KEYS api import-worker
+senders=(api billing-worker monitoring-worker notification-worker import-worker)
 [[ -z "${passed[move-worker]:-}" ]] || senders+=(move-worker)
 only EMAILS_ENCRYPTION_KEYS "${senders[@]}"
 pass "only the API holds the keys of sessions and of two-step sign-in; emails have a key of their own"
 # These secrets are optional.
 for pair in billing-worker:RAZORPAY_KEY_SECRET api:RAZORPAY_WEBHOOK_SECRET \
-  provisioning-worker:MAIL_NAMES_CLOUDFLARE_TOKEN; do
+  provisioning-worker:MAIL_NAMES_CLOUDFLARE_TOKEN import-worker:MICROSOFT_CLIENT_SECRET; do
   service="${pair%%:*}" secret="$(value "${pair##*:}")"
   [[ -n "$secret" ]] || continue
   for other in "${!passed[@]}"; do
@@ -320,9 +336,9 @@ done | ways_are
 pass "a mail server reaches its own PostgreSQL only, and no other process reaches that one"
 for server in "${mail_servers[@]}"; do
   for service in api provisioning-worker monitoring-worker webmail-gateway \
-    billing-worker notification-worker usage-worker webmail proxy ${monitoring:+prometheus alertmanager}; do
+    import-worker billing-worker notification-worker usage-worker webmail proxy ${monitoring:+prometheus alertmanager}; do
     case "$service" in
-      api | provisioning-worker | monitoring-worker | webmail-gateway | prometheus) wanted=open ;;
+      api | provisioning-worker | monitoring-worker | import-worker | webmail-gateway | prometheus) wanted=open ;;
       *) wanted=closed ;;
     esac
     echo "$service $server 8080 $wanted"
@@ -348,6 +364,15 @@ for target in "postgres 5432" "redis 6379" "api 8000"; do
   [[ "$(ways webmail-gateway $target)" == closed ]] || fail "the gateway reaches $target"
 done
 pass "the gateway reaches the mail servers and nothing else"
+# It connects to servers of strangers, so whoever takes it over must not get to ours from there.
+for target in "redis 6379" "api 8000" "webmail-gateway 8080" "proxy 8080"; do
+  # shellcheck disable=SC2086
+  [[ "$(ways import-worker $target)" == closed ]] || fail "the import worker reaches $target"
+done
+alone="$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}} {{end}}' \
+  "$(compose ps -q import-worker)" | tr ' ' '\n' | grep 'import-out$')")"
+[[ "$(wc -w <<<"$alone")" == 1 ]] || fail "others are in the network of the import worker: $alone"
+pass "the import worker is alone on its way out, and reaches neither the API nor Redis"
 # The way into the figures from the internet would be the proxy.
 [[ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' -H "Host: webmail.localhost" -K - \
   "http://$(compose port proxy 8080)/metrics/prometheus" <<<"user = metrics:$(value STALWART_METRICS_PASSWORD)")" != 200 ]] ||
@@ -362,8 +387,8 @@ through() { # authorization, more options of curl
 }
 inside="$(docker inspect -f '{{range $name, $n := .NetworkSettings.Networks}}{{$name}}={{$n.IPAddress}} {{end}}' \
   "$(compose ps -q api)" | tr ' ' '\n' | sed -n 's/.*mail-admin=//p')"
-for name in STALWART_API_KEY $([[ -s .env.move ]] && grep -o '^[A-Z0-9_]*_KEY' .env.move); do
-  key="$(cat .env .env.move 2>/dev/null | sed -n "s/^$name=//p")"
+for name in STALWART_API_KEY $(cat .env.move .env.import 2>/dev/null | grep -o '^[A-Z0-9_]*_KEY'); do
+  key="$(cat .env .env.move .env.import 2>/dev/null | sed -n "s/^$name=//p")"
   # Stalwart reads the first of two headers, and knows a key that was used lately
   # also after the word "Basic".
   for way in "Bearer $key" "Basic $key" "Bearer $key, Basic eDp4"; do
@@ -434,13 +459,13 @@ while IFS='=' read -r name secret; do
   case "$name" in # no secrets
     BACKUP_CIPHER_* | BACKUP_S3_KEY_SECRET | BACKUP_REPORT_PASSWORD_* | BACKUP_STORAGE_OWNER_SECRET) ;;
     BACKUP_* | BACKED_UP_SERVERS | RAZORPAY_KEY_ID) continue ;;
-    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | STALWART_URL | STALWART_HOSTNAME | IMAGE_TAG | DOCKER_SUBNET | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_POSTMASTER_TO | STALWART_PLATFORM_DOMAIN | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_EVENTS_URL | MAIL_GATEWAY | MAIL_CERTIFICATES | MAIL_AUTHORITY | LIMIT_* | POSTGRES_BUFFERS | POSTGRES_CACHE | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL) continue ;;
+    STALWART_SETUP | STALWART_NODE*_SETUP | STALWART_NODE*_URL | STALWART_NODE*_HOSTNAME | STALWART_URL | STALWART_HOSTNAME | IMAGE_TAG | DOCKER_SUBNET | DEV_* | COMPOSE_* | MAIL_NAMES_ZONE | MAIL_REPORTS_TO | MAIL_POSTMASTER_TO | STALWART_PLATFORM_DOMAIN | MAIL_FORWARDED_PER_HOUR | MAIL_TRUSTED | MAIL_MOVE_FROM | MAIL_GATEWAY | MAIL_EVENTS_URL | MAIL_CERTIFICATES | MAIL_AUTHORITY | LIMIT_* | POSTGRES_BUFFERS | POSTGRES_CACHE | STALWART_PEER_CERTIFICATES | RM__MOVE_NODES__*_URL | RM__IMPORT_NODES__*_URL | MICROSOFT_CLIENT_ID) continue ;;
     PROMETHEUS_* | ALERT_EMAIL_TO | ALERT_EMAIL_FROM | ALERT_EMAIL_HOST | ALERT_EMAIL_TLS | ALERT_TELEGRAM_CHAT | ALERT_TELEGRAM_API | ALERT_GROUP_* | ALERT_REPEAT | MONITOR_HOSTS) continue ;;
   esac
   [[ -n "$secret" ]] || continue
   grep -qF -- "$secret" <<<"$logs" && fail "$name appears in the logs"
-done < <(cat .env .env.move 2>/dev/null)
-for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS; do
+done < <(cat .env .env.move .env.import 2>/dev/null)
+for name in AUTH_ENCRYPTION_KEYS EMAILS_ENCRYPTION_KEYS IMPORTS_ENCRYPTION_KEYS; do
   # Without the names of the keys, and each of several.
   for secret in $(value "$name" | tr ',' '\n' | cut -d: -f2); do
     grep -qF -- "$secret" <<<"$logs" && fail "a key of $name appears in the logs"

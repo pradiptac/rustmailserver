@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name FROM mail.domains\n             WHERE catch_all_mailbox_id = $1 AND customer_id = $2 AND status <> 'deleted'\n             ORDER BY name LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dee019c07d3f077ad26d6cb68d924450d47f13b245507cf866ae3f8102107c34"
+}

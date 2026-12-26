@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 26] = [
+const PARTS: [(&str, &str); 32] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -88,7 +88,7 @@ const PARTS: [(&str, &str); 26] = [
     ),
     (
         "mailboxes",
-        "SELECT m.id, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
+        "SELECT m.id, m.kind, m.domain_id, m.local_part, m.display_name, m.status, m.suspension_reason,
                 m.quota_bytes, m.used_bytes, m.allow_imap, m.allow_pop3, m.allow_manage_sieve,
                 m.allow_sending, m.two_step, m.sending_blocked_at, m.password_changed_at,
                 m.created_at, m.deleted_at,
@@ -98,8 +98,18 @@ const PARTS: [(&str, &str); 26] = [
     ),
     (
         "forwarding_addresses",
-        "SELECT id, domain_id, local_part, destinations, automatic, status, created_at, deleted_at
+        "SELECT id, kind, domain_id, local_part, destinations, everyone, internal_only, automatic, status, created_at, deleted_at
          FROM mail.mail_forwarders WHERE customer_id = $1 ORDER BY id",
+    ),
+    (
+        "members_of_shared_mailboxes",
+        "SELECT mailbox_id, member_id FROM mail.mailbox_members
+         WHERE customer_id = $1 ORDER BY mailbox_id, member_id",
+    ),
+    (
+        "members_of_lists",
+        "SELECT forwarder_id AS list_id, mailbox_id FROM mail.list_members
+         WHERE customer_id = $1 ORDER BY forwarder_id, mailbox_id",
     ),
     (
         "sending_per_hour",
@@ -186,6 +196,33 @@ const PARTS: [(&str, &str); 26] = [
                 CASE WHEN u.customer_id = $1 THEN a.ip END AS ip
          FROM audit.audit_logs a LEFT JOIN identity.users u ON u.id = a.actor_user_id
          WHERE a.customer_id = $1 ORDER BY a.id",
+    ),
+    // Without the passwords and what the worker notes about single messages.
+    (
+        "mail_imports",
+        "SELECT j.id, d.name AS domain, j.provider, j.protocol, j.host, j.port, j.microsoft_tenant,
+                j.hold_days, j.include_junk, j.include_trash, j.state, j.created_by, j.created_at,
+                j.started_at, j.switched_at, j.ended_at
+         FROM imports.jobs j JOIN mail.domains d ON d.id = j.domain_id
+         WHERE j.customer_id = $1 ORDER BY j.id",
+    ),
+    (
+        "mail_import_mailboxes",
+        "SELECT i.id, i.job_id, i.mailbox_id, i.source_user, i.state, i.problem, i.found_messages,
+                i.found_bytes, i.copied_messages, i.copied_bytes, i.known_messages,
+                i.failed_messages, i.held_messages, i.created_at, i.ended_at
+         FROM imports.mailboxes i WHERE i.customer_id = $1 ORDER BY i.id",
+    ),
+    (
+        "mail_import_failures",
+        "SELECT f.import_mailbox_id, o.path AS folder, f.sent_at, f.bytes, f.kind, f.created_at
+         FROM imports.failures f JOIN imports.folders o ON o.id = f.folder_id
+         WHERE f.customer_id = $1 ORDER BY f.created_at, f.id",
+    ),
+    (
+        "microsoft_tenants",
+        "SELECT tenant, consented_at, consented_by FROM imports.microsoft_tenants
+         WHERE customer_id = $1 ORDER BY consented_at",
     ),
 ];
 

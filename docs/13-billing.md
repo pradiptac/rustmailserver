@@ -23,6 +23,20 @@ The reseller orders for its customers. They cannot do it themselves, because tha
 - A seller sets a price for all its buyers or for a single one, which wins, and may give the plan a name of its own. Without a price at every level, a plan is not for sale.
 - A price is never changed, only ended and replaced. A running period keeps the price it was sold at, also for what is added to it.
 
+### What counts
+
+A plan includes a number of shared mailboxes for the whole customer (`shared_mailboxes`, 5 unless chosen otherwise). **Each further one counts as a mailbox.** Lists count as forwarding addresses of their domain.
+
+| Figure | Counts |
+|---|---|
+| Limit for new mailboxes and imports, and whether another plan fits | People, and shared mailboxes beyond those that the plan in question includes. Deleted ones until they are destroyed |
+| `usage.mailboxes` in the summary, usage history and its files | The same (`mail.counted_mailboxes`). `usage.shared_mailboxes` shows all shared ones |
+| Storage: used, allotted, booked | Every mailbox, also shared ones; each may be as large as the plan says |
+| Mailboxes of a domain, of a reseller or of the platform in the summary | Every mailbox |
+| Mailboxes of a mail server | Every account that it has |
+
+Nothing is charged by itself: extra mailboxes are ordered as before. A customer whose plan includes fewer shared ones after a change needs room for the rest among its mailboxes.
+
 ## Subscriptions
 
 ```mermaid

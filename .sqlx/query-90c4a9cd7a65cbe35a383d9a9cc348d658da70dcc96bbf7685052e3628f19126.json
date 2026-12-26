@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part || '@' || d.name AS \"address!\", m.display_name,\n                  m.state AS \"state!\"\n           FROM mail.mailboxes m JOIN mail.domains d ON d.id = m.domain_id\n           WHERE m.domain_id = $1 AND m.customer_id = $2\n             AND m.status IN ('provisioning', 'active')\n             AND CASE WHEN $3 THEN m.kind = 'person' AND m.state = 'active'\n                      ELSE m.id IN (SELECT mailbox_id FROM mail.list_members\n                                    WHERE forwarder_id = $4) END\n           ORDER BY 2 LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      false
+    ]
+  },
+  "hash": "90c4a9cd7a65cbe35a383d9a9cc348d658da70dcc96bbf7685052e3628f19126"
+}

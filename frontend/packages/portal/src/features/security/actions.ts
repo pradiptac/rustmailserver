@@ -62,6 +62,8 @@ const ACTIONS = {
     "domain.added": "Added a domain",
     "domain.verified": "Domain ownership proven",
     "domain.claim_expired": "Domain removed, never proven",
+    "domain.main_changed": "Changed whether a domain is a second name of another",
+    "domain.catch_all_changed": "Changed who gets mail to unknown names",
     "domain.suspended": "Suspended a domain",
     "domain.restored": "Restored a domain",
     "domain.deletion_requested": "Asked to delete a domain",
@@ -85,10 +87,37 @@ const ACTIONS = {
     "mailbox.sending_blocked": "Blocked a mailbox from sending",
     "mailbox.sending_allowed": "Allowed a mailbox to send again",
     "mailbox.imported": "Imported mailboxes",
+    "mailbox.members_changed": "Changed who opens a shared mailbox",
+    "list.created": "Created a list",
+    "list.changed": "Changed a list",
+    "list.members_changed": "Changed the members of a list",
+    "list.deletion_requested": "Deleted a list",
+    "list.deleted": "List removed",
     "forwarder.created": "Created a forwarding address",
     "forwarder.changed": "Changed a forwarding address",
     "forwarder.deletion_requested": "Deleted a forwarding address",
     "forwarder.deleted": "Forwarding address removed",
+  },
+  "Old mail": {
+    "mail_import.created": "Set up an import of old mail",
+    "mail_import.mailboxes_added": "Added mailboxes to an import",
+    "mail_import.mailbox_changed": "Changed the sign-in of an old mailbox",
+    "mail_import.mailbox_removed": "Stopped the import of a mailbox",
+    "mail_import.started": "Started an import of old mail",
+    "mail_import.finish_requested": "Asked to finish an import",
+    "mail_import.stopped": "Stopped an import of old mail",
+    "mail_import.ended": "The import of old mail has ended",
+    "microsoft_consent.given": "Connected Microsoft 365",
+    "microsoft_consent.removed": "Disconnected Microsoft 365",
+    "mail_imports.halted": "Stopped the imports of all customers",
+    "mail_imports.resumed": "Let the imports of all customers go on",
+  },
+  "Reports and files": {
+    "mail_log.searched": "Searched for an email",
+    "mail_log.sign_ins_viewed": "Looked at the sign-ins of a mailbox",
+    "mailbox.list_exported": "Downloaded the list of mailboxes",
+    "audit_log.exported": "Downloaded the audit log",
+    "customer.list_exported": "Downloaded the list of customers",
   },
   Billing: {
     "plan.created": "Created a plan",
@@ -162,9 +191,9 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Abuse", "Brand", "Mail servers", "Mail queue", "After a restore"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage."],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports."],
   },
-  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
+  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports."] },
 };
 
 /** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */

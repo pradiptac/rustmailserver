@@ -6,6 +6,7 @@ import { useNotice } from "@resellermail/portal/components/notice";
 import { useMe } from "@resellermail/portal/components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded, Screen } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
+import { ImportsOfNode } from "@resellermail/portal/features/imports/platform";
 import { inGigabytes } from "@resellermail/portal/features/mail/parts";
 import { DomainBadge } from "@resellermail/portal/features/mail/states";
 import { api } from "@resellermail/portal/lib/api";
@@ -147,6 +148,7 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
 
       {tenants && may(me, "domains:read") && <DomainsOn node={node} />}
 
+      {tenants && <ImportsOfNode node={node.id} />}
       {tenants && (
         <Screen title="Moves from and to this server" section>
           <MovesTable list={moves} empty="No domain was moved from or to this server yet." />

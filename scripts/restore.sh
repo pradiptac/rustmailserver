@@ -36,7 +36,7 @@ done
 utc() { date -u -d "@$1" +'%F %T'; }
 again="scripts/restore.sh $server $([[ -n "$newest" ]] && echo --newest || echo "--to \"$(utc "$moment")\"")"
 case "$server" in
-  platform) database=postgres users=(api provisioning-worker billing-worker move-worker monitoring-worker
+  platform) database=postgres users=(api provisioning-worker billing-worker move-worker monitoring-worker import-worker
     usage-worker notification-worker mail-dns-records) ;;
   node[0-9][0-9]) database="$(mail_database "$server")" users=("$(mail_service "$server")") ;;
   *) usage ;;

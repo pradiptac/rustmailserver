@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT mail.end_mirror($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "end_mirror",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2075e7ea0ac3c0279a47d2336eddbfc0607fd49e5cde5a7b893c1b8605e8c6b0"
+}

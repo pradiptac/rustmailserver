@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.mailboxes SET engine_id = NULL, status = 'provisioning',\n                     password_hash = CASE WHEN kind = 'person'\n                         THEN coalesce(password_hash, $2) END, missing_since = NULL,\n                     credentials = '[]', two_step = NULL, used_bytes = NULL\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5be19a20c0b8a895f4f6dd50c02ec21fac10c5f02736573c0150d9ad8ad8e4d4"
+}

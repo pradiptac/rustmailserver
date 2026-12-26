@@ -15,7 +15,9 @@ mod customers;
 mod domains;
 mod files;
 mod forwarders;
+mod imports;
 mod invoices;
+mod lists;
 mod mail_log;
 mod mail_moves;
 mod mail_names;
@@ -39,7 +41,13 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::app::AppState;
 
+/// In parts: without optimisation each route keeps its place on the stack until the end of
+/// the function, and all in one needed half of what a thread has.
 pub fn router() -> OpenApiRouter<AppState> {
+    people().merge(tenants()).merge(mail()).merge(others())
+}
+
+fn people() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth::login))
         .routes(routes!(auth::verify_mfa))
@@ -73,6 +81,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(users::invite_again))
         .routes(routes!(users::reset_mfa))
         .routes(routes!(users::end_sessions))
+}
+
+fn tenants() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(resellers::list, resellers::create))
         .routes(routes!(resellers::get, resellers::change))
         .routes(routes!(resellers::suspend))
@@ -85,12 +97,18 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::close))
         .routes(routes!(customers::erase))
         .routes(routes!(customers::move_to))
+}
+
+fn mail() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(domains::list, domains::add))
         .routes(routes!(domains::get, domains::delete))
         .routes(routes!(domains::check))
         .routes(routes!(domains::suspend))
         .routes(routes!(domains::restore))
         .routes(routes!(domains::choose_mail_node))
+        .routes(routes!(domains::set_main, domains::end_main))
+        .routes(routes!(domains::set_catch_all, domains::end_catch_all))
         .routes(routes!(domains::cloudflare_preview))
         .routes(routes!(domains::cloudflare_apply))
         .routes(routes!(mailboxes::list, mailboxes::create))
@@ -108,6 +126,8 @@ pub fn router() -> OpenApiRouter<AppState> {
             mailboxes::app_passwords,
             mailboxes::revoke_app_passwords
         ))
+        .routes(routes!(mailboxes::members, mailboxes::set_members))
+        .routes(routes!(mailboxes::memberships))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
         .routes(routes!(aliases::list))
@@ -117,6 +137,13 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(lists::list, lists::create))
+        .routes(routes!(lists::get, lists::change, lists::delete))
+        .routes(routes!(lists::members, lists::set_members))
+}
+
+fn others() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(payments::list))
         .routes(routes!(payments::get))
         .routes(routes!(payments::refund))
@@ -127,6 +154,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(mail_log::router())
         .merge(webhooks::router())
         .merge(brands::router())
+        .merge(imports::router())
         .routes(routes!(plans::list, plans::create))
         .routes(routes!(plans::get, plans::change))
         .routes(routes!(prices::list, prices::set))

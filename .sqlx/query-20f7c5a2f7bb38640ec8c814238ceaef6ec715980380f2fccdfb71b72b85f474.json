@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs SET state = 'finishing', finish_requested_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "20f7c5a2f7bb38640ec8c814238ceaef6ec715980380f2fccdfb71b72b85f474"
+}

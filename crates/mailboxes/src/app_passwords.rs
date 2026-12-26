@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Mailbox, MailboxError, Mailboxes,
-    manage::{find, not_deleted, target, touch},
+    manage::{find, not_deleted, of_a_person, target, touch},
 };
 
 /// A list older than this is worth another look at the mail server.
@@ -82,7 +82,7 @@ impl Mailboxes {
         id: MailboxId,
     ) -> Result<AppPasswords, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
-        find(&mut tx, id.as_uuid()).await?;
+        of_a_person(&find(&mut tx, id.as_uuid()).await?)?;
         // Failing work keeps its pause. Nothing waits for the mail server here.
         sqlx::query!(
             "UPDATE mail.mailboxes SET next_run_at = now()
@@ -122,6 +122,7 @@ impl Mailboxes {
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let (before, _) = target(&mut tx, id).await?;
+        of_a_person(&before)?;
         not_deleted(&before)?;
         refuse_while_moving(tx.conn(), before.domain).await?;
         sqlx::query!(

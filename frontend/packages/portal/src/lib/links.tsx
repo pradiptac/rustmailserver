@@ -16,15 +16,21 @@ type Details =
   | "mailNode"
   | "mailMove"
   | "abuseCase"
+  /** An import of old mail. */
+  | "import"
+  | "sharedMailbox"
+  | "list"
   /** The ID is that of the reseller. */
   | "wallet";
-type Lists = "abuseCases" | "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";
+type Lists = "imports" | "sharedMailboxes" | "lists" | "abuseCases" | "domains" | "mailboxes" | "aliases" | "forwarders" | "importMailboxes" | "resellers" | "customers" | "users" | "subscriptions" | "invoices" | "wallets";
 
 /** Addresses of the pages of a portal. What it has no page for is left out. */
 export type PortalLinks = Partial<Record<Details, (id: string) => string>> &
   Partial<Record<Lists, string>> & {
     /** Page to order a subscription, with the customer already chosen if one is given. */
     order?: (customer?: string) => string;
+    /** Page to bring old mail along, with the domain already chosen if one is given. */
+    newImport?: (domain?: string) => string;
     /** One's own wallet, and the page with one's own billing address. */
     ownWallet?: string;
     ownAddress?: string;

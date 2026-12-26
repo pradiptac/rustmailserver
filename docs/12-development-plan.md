@@ -36,6 +36,17 @@ Each phase starts with a plan and ends with a report of changes, test results an
 
 **Phase 11:** `behaviour.mjs` was written against the old portals and passes with the new ones; every page was compared with version 0.10.0. **Still unproven:** real phones and other browsers than Chromium.
 
+## Checks on GitHub
+
+They no longer run for every push, because that used too many minutes. Whoever changes something runs the checks of `CLAUDE.md` on their own machine. On GitHub:
+
+| Workflow | Runs |
+|---|---|
+| `ci.yml` | By hand when a piece of work is finished, for pull requests, and before every release |
+| `environment.yml` | By hand before a phase is handed over, and once a month |
+
+By hand: "Actions", choose the workflow, "Run workflow".
+
 ## Notes for later phases
 
 | Phase | Note |

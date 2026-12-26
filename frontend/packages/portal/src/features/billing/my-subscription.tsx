@@ -4,12 +4,14 @@ import { useState } from "react";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Badge, Card, Loaded, LoadError, Loading, PageHeader, Screen } from "../../components/ui";
-import type { PaymentPurpose, Subscription, Usage as Used } from "../../lib/api-types";
+import type { PaymentPurpose, Subscription } from "../../lib/api-types";
 import { ago, bytes, date, number } from "../../lib/format";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Progress } from "../../ui/progress";
+import { beyond } from "../mail/choosing";
+import type { Usage as Used } from "../../lib/api-types";
 import { BillingProfile } from "./billing-profile";
 import { useFocusHeading } from "./focus";
 import { OrderForm } from "./order";
@@ -18,14 +20,16 @@ import { awaiting, missedText, PayBox, Preparing, useOwnRequests } from "./pay";
 import { Payments } from "./payments";
 import { SubscriptionActions, SubscriptionFacts } from "./subscriptions";
 
-function Bar({ label, used, limit, show = number, note }: {
+function Bar({ label, used, limit, show = number, note, more }: {
   label: string;
   used: number;
   limit: number;
   show?: (value: number) => string;
   note?: string;
+  /** More than the limit is possible, so nothing is full. */
+  more?: boolean;
 }) {
-  const full = used >= limit;
+  const full = used >= limit && !more;
   return (
     <div className="space-y-1.5 text-sm">
       <p className="flex flex-wrap justify-between gap-x-4">
@@ -43,7 +47,10 @@ function Bar({ label, used, limit, show = number, note }: {
 
 const Bars = ({ usage }: { usage: Used }) => (
   <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-    <Bar label="Mailboxes" used={usage.mailboxes} limit={usage.mailboxes_included} note="Deleted mailboxes count for as long as they can be restored." />
+    <Bar label="Mailboxes" used={usage.mailboxes} limit={usage.mailboxes_included} note={`Deleted mailboxes count for as long as they can be restored.${beyond(usage) > 0 ? ` With ${number(beyond(usage))} of your shared mailboxes.` : ""}`} />
+    {usage.shared_mailboxes_included !== undefined && (
+      <Bar label="Shared mailboxes" used={usage.shared_mailboxes ?? 0} limit={usage.shared_mailboxes_included} more note={`Included in your plan. Each further one counts as a mailbox.`} />
+    )}
     <Bar
       label="Storage"
       used={usage.storage_used_bytes}
@@ -52,7 +59,7 @@ const Bars = ({ usage }: { usage: Used }) => (
       note={`Of what your mailboxes may use together.${usage.storage_checked_at ? ` Measured ${ago(usage.storage_checked_at)}.` : ""}`}
     />
     <Bar label="Aliases" used={usage.aliases} limit={usage.aliases_included} note={`Up to ${number(usage.aliases_per_mailbox)} for each mailbox.`} />
-    <Bar label="Forwarding addresses" used={usage.forwarders} limit={usage.forwarders_included} note={`Up to ${number(usage.forwarders_per_domain)} for each domain.`} />
+    <Bar label="Forwarding addresses and lists" used={usage.forwarders} limit={usage.forwarders_included} note={`Up to ${number(usage.forwarders_per_domain)} for each domain.`} />
   </div>
 );
 

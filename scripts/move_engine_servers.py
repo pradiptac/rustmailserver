@@ -69,6 +69,8 @@ def setup(name, address):
         key, secret = line.split("=", 1)
         key = key.rsplit("__", 1)[1].replace("API_KEY", "KEY")
         print(f"MOVE_{name.upper()}_{key}={secret}")
+    secret = run("create-import-keys", network).split("=", 1)[1].strip()
+    print(f"MOVE_{name.upper()}_IMPORT_KEY={secret}")
 
 
 if __name__ == "__main__":

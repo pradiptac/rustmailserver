@@ -294,7 +294,8 @@ pub async fn covers(
     Ok(sqlx::query_scalar!(
         r#"SELECT n.mailboxes + $4 >= o.mailboxes + $3 AND n.storage_bytes >= o.storage_bytes
                   AND n.domains >= o.domains AND n.forwarders >= o.forwarders
-                  AND n.aliases >= o.aliases AND n.api_access >= o.api_access AS "covers!"
+                  AND n.aliases >= o.aliases AND n.api_access >= o.api_access
+                  AND n.shared_mailboxes >= o.shared_mailboxes AS "covers!"
            FROM billing.plans o, billing.plans n WHERE o.id = $1 AND n.id = $2"#,
         old.plan,
         new.plan,

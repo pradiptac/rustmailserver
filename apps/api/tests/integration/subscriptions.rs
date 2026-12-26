@@ -1579,6 +1579,36 @@ async fn the_use_has_to_fit() {
     assert_eq!(limits(&s.w, s.t.customer).await, ("paid".to_owned(), 6));
 }
 
+/// Five shared mailboxes are in the plan, and each further one needs the room of a mailbox.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn shared_mailboxes_have_to_fit_as_well() {
+    let m = Mail::new().await;
+    let s = &m.s;
+    s.order(&s.reseller, s.choice(s.big, 0)).await.expect(201);
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM billing.subscriptions")
+        .fetch_one(&s.w.root)
+        .await
+        .unwrap();
+    let too_much = async || {
+        let quote = s.quote(&s.reseller, id, s.choice(s.small, 0)).await;
+        let quote = quote.expect(200);
+        quote.data()["too_much"].as_str().map(str::to_owned)
+    };
+    let small = json!({"quota_bytes": 10 * 1024 * 1024});
+    for n in 0..3 {
+        let made = m.mailbox(&format!("n{n}"), small.clone()).await;
+        made.expect(202);
+    }
+    for n in 0..6 {
+        assert_eq!(too_much().await, None, "{n}");
+        let body = json!({"address": format!("s{n}@{}", m.name), "kind": "shared",
+                          "members": [], "quota_bytes": 10 * 1024 * 1024});
+        m.post("/mailboxes", body).await.expect(202);
+    }
+    assert!(too_much().await.unwrap().contains("more mailboxes"));
+}
+
 /// Without the row policies, which would otherwise hide a missing condition.
 #[tokio::test]
 #[ignore = "needs services"]

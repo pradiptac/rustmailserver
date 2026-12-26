@@ -18,16 +18,21 @@ use crate::{
     invalid,
     limits::{Limits, wrong_aliases, wrong_quota},
     password_told,
+    shared::{add_members, people},
 };
 
 pub struct NewMailbox {
     pub address: String,
     pub display_name: Option<String>,
-    pub password: SecretString,
+    pub kind: MailboxKind,
+    /// Of a person, and only there.
+    pub password: Option<SecretString>,
     /// 1 GiB if absent, or less if the subscription allows only that.
     pub quota_bytes: Option<i64>,
     pub aliases: Vec<String>,
     pub allowed: ChangeUses,
+    /// Who can open the shared mailbox.
+    pub members: Vec<Uuid>,
 }
 
 /// Fields to change; `None` leaves one as it is and an empty name removes it.
@@ -87,12 +92,16 @@ struct Row {
     password_lost_at: Option<OffsetDateTime>,
     customer_sending_blocked_at: Option<OffsetDateTime>,
     kind: String,
+    members: Option<i64>,
 }
 
 impl Row {
     fn into_mailbox(self, platform: bool) -> Result<Mailbox, MailboxError> {
+        let kind = MailboxKind::parse(&self.kind)?;
         Ok(Mailbox {
             id: self.id,
+            kind,
+            members: self.members,
             customer: self.customer_id,
             customer_name: self.customer_name,
             domain: self.domain_id,
@@ -109,10 +118,10 @@ impl Row {
             },
             sending_block: self
                 .sending_blocked_at
-                .map(|since| SendingBlock::new(since, self.block_password_changed)),
+                .map(|since| SendingBlock::new(since, self.block_password_changed, kind)),
             password_lost_at: self.password_lost_at,
             customer_sending_blocked_at: self.customer_sending_blocked_at,
-            two_step: self.two_step,
+            two_step: self.two_step.filter(|_| kind == MailboxKind::Person),
             domain_suspended: self.domain_suspended,
             moving: self.moving,
             pending: self.server_work,
@@ -145,13 +154,11 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
-               block_password_changed AS "block_password_changed!",
+               block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!",
-               (SELECT b.kind FROM mail.mailboxes b
-                WHERE b.id = mailbox_details.id) AS "kind!"
+                WHERE c.id = customer_id) AS "customer_name!"
            FROM mail.mailbox_details
            WHERE id = $4 AND ($1 OR customer_id = $3 OR customer_id IN (
                SELECT c.id FROM customer.customers c
@@ -232,29 +239,24 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
-               block_password_changed AS "block_password_changed!",
+               block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!",
-               (SELECT b.kind FROM mail.mailboxes b
-                WHERE b.id = mailbox_details.id) AS "kind!"
+                WHERE c.id = customer_id) AS "customer_name!"
                FROM mail.mailbox_details
                WHERE ($1::text IS NULL OR state = $1)
                  AND ($2::uuid IS NULL OR domain_id = $2)
                  AND ($3::uuid IS NULL OR import_id = $3)
                  AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
                  AND ($5::uuid IS NULL OR id < $5)
-                 AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes b
-                      WHERE b.id = mailbox_details.id AND b.kind = $9))
-                 AND (NOT $7 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
-                 AND ($8::date IS NULL OR state = 'active'
-                      AND created_at < $8::timestamp AT TIME ZONE 'Asia/Kolkata'
-                      AND EXISTS (SELECT 1 FROM mail.mailboxes b
-                                  WHERE b.id = mailbox_details.id AND b.kind = 'person')
+                 AND ($7::text IS NULL OR kind = $7)
+                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                 AND ($9::date IS NULL OR state = 'active' AND kind = 'person'
+                      AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'
                       AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
                                       WHERE l.mailbox_id = mailbox_details.id
-                                        AND l.at >= $8::timestamp AT TIME ZONE 'Asia/Kolkata'))
+                                        AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -262,9 +264,9 @@ async fn select(
             filter.search.as_deref(),
             page.before,
             page.limit + 1,
+            kind,
             filter.nearly_full,
             filter.unused_since,
-            kind,
         )
         .fetch_all(tx.conn())
         .await;
@@ -289,13 +291,11 @@ async fn select(
                allow_imap AS "allow_imap!", allow_pop3 AS "allow_pop3!",
                allow_manage_sieve AS "allow_manage_sieve!", allow_sending AS "allow_sending!",
                two_step, sending_blocked_at, password_lost_at, customer_sending_blocked_at,
-               block_password_changed AS "block_password_changed!",
+               block_password_changed AS "block_password_changed!", kind AS "kind!", members,
                (SELECT d.moving_since IS NOT NULL FROM mail.domains d
                 WHERE d.id = domain_id) AS "moving!",
                (SELECT c.name FROM customer.customers c
-                WHERE c.id = customer_id) AS "customer_name!",
-               (SELECT b.kind FROM mail.mailboxes b
-                WHERE b.id = found.id) AS "kind!"
+                WHERE c.id = customer_id) AS "customer_name!"
         FROM (SELECT m.* FROM customers t CROSS JOIN LATERAL (
                   SELECT * FROM mail.mailbox_details
                   WHERE customer_id = t.id
@@ -304,16 +304,13 @@ async fn select(
                     AND ($7::uuid IS NULL OR import_id = $7)
                     AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
                     AND ($9::uuid IS NULL OR id < $9)
-                    AND ($14::text IS NULL OR EXISTS (SELECT 1 FROM mail.mailboxes b
-                         WHERE b.id = mailbox_details.id AND b.kind = $14))
-                    AND (NOT $12 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
-                    AND ($13::date IS NULL OR state = 'active'
-                         AND created_at < $13::timestamp AT TIME ZONE 'Asia/Kolkata'
-                         AND EXISTS (SELECT 1 FROM mail.mailboxes b
-                                     WHERE b.id = mailbox_details.id AND b.kind = 'person')
+                    AND ($12::text IS NULL OR kind = $12)
+                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                    AND ($14::date IS NULL OR state = 'active' AND kind = 'person'
+                         AND created_at < $14::timestamp AT TIME ZONE 'Asia/Kolkata'
                          AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
                                          WHERE l.mailbox_id = mailbox_details.id
-                                           AND l.at >= $13::timestamp AT TIME ZONE 'Asia/Kolkata'))
+                                           AND l.at >= $14::timestamp AT TIME ZONE 'Asia/Kolkata'))
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -328,9 +325,9 @@ async fn select(
         page.before,
         page.limit + 1,
         filter.reseller,
+        kind,
         filter.nearly_full,
         filter.unused_since,
-        kind,
     )
     .fetch_all(tx.conn())
     .await
@@ -373,6 +370,22 @@ pub(crate) fn not_deleted(mailbox: &Mailbox) -> Result<(), MailboxError> {
     }
 }
 
+/// What a shared mailbox does not have.
+pub(crate) fn of_a_person(mailbox: &Mailbox) -> Result<(), MailboxError> {
+    if mailbox.kind == MailboxKind::Shared {
+        return Err(MailboxError::Conflict(
+            "A shared mailbox has no password and no sign-in of its own. Its members open it \
+             with theirs.",
+        ));
+    }
+    Ok(())
+}
+
+const ONLY_SENDING: MailboxError = invalid(
+    "allowed",
+    "Members use their own mail programs. For a shared mailbox, only sending can be changed.",
+);
+
 fn has_alias(mailbox: &Mailbox, name: &str) -> bool {
     let known = |alias: &String| {
         alias
@@ -406,6 +419,7 @@ pub(crate) fn valid_quota(bytes: i64) -> Result<i64, MailboxError> {
 
 /// A mailbox that passed all checks which need no database.
 pub(crate) struct Spec {
+    pub kind: MailboxKind,
     pub address: Address,
     pub display_name: Option<String>,
     /// `None`: as [`Limits::quota`] says.
@@ -423,6 +437,7 @@ impl Spec {
     ) -> Result<Self, MailboxError> {
         let address = Address::parse(address)?;
         Ok(Self {
+            kind: MailboxKind::Person,
             display_name: valid_name(display_name.unwrap_or_default())?,
             quota_bytes: quota_bytes.map(valid_quota).transpose()?,
             aliases: parse_aliases(aliases, &address)?,
@@ -454,16 +469,16 @@ pub(crate) async fn insert(
     place: Place,
     spec: &Spec,
     quota_bytes: i64,
-    password_hash: &str,
+    password_hash: Option<&str>,
     source: &Source<'_>,
 ) -> Result<Option<MailboxId>, MailboxError> {
     let id = MailboxId::new();
     sqlx::query!(
         "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, display_name,
              quota_bytes, password_hash, import_id, request_key, next_run_at,
-             allow_imap, allow_pop3, allow_manage_sieve, allow_sending)
+             allow_imap, allow_pop3, allow_manage_sieve, allow_sending, kind)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10),
-             $11, $12, $13, $14)",
+             $11, $12, $13, $14, $15)",
         id.as_uuid(),
         place.customer,
         place.domain,
@@ -477,7 +492,8 @@ pub(crate) async fn insert(
         spec.allowed.imap,
         spec.allowed.pop3,
         spec.allowed.manage_sieve,
-        spec.allowed.sending
+        spec.allowed.sending,
+        spec.kind.as_str()
     )
     .execute(tx.conn())
     .await?;
@@ -663,15 +679,41 @@ impl Mailboxes {
             new.quota_bytes,
             &new.aliases,
         )?;
+        spec.kind = new.kind;
+        let password = match (new.kind, new.password) {
+            (MailboxKind::Person, None) => {
+                return Err(invalid("password", "Enter a password."));
+            }
+            (MailboxKind::Person, Some(_)) if !new.members.is_empty() => {
+                return Err(invalid("members", "Only a shared mailbox has members."));
+            }
+            (MailboxKind::Shared, Some(_)) => {
+                return Err(invalid(
+                    "password",
+                    "A shared mailbox has no password. Its members open it with their own.",
+                ));
+            }
+            (MailboxKind::Shared, None) if !new.allowed.only_sending() => {
+                return Err(ONLY_SENDING);
+            }
+            (MailboxKind::Shared, None) => {
+                spec.allowed = MailboxUses::SHARED;
+                None
+            }
+            (MailboxKind::Person, password) => password,
+        };
         spec.allowed = spec.allowed.with(new.allowed);
         // Everything once before the expensive hash, and again afterwards.
         if let Some(mailbox) = self.admit(actor, &spec, key).await?.2 {
             return Ok(mailbox);
         }
-        self.auth
-            .check_password(&new.password, spec.context())
-            .await?;
-        let hash = self.auth.hash_password(&new.password).await?;
+        let hash = match &password {
+            Some(password) => {
+                self.auth.check_password(password, spec.context()).await?;
+                Some(self.auth.hash_password(password).await?)
+            }
+            None => None,
+        };
         let (mut tx, place, existing) = self.admit(actor, &spec, key).await?;
         if let Some(mailbox) = existing {
             return Ok(mailbox);
@@ -685,16 +727,22 @@ impl Mailboxes {
             .await?
             .quota(spec.quota_bytes)
             .map_err(wrong_quota)?;
-        let id = insert(&mut tx, place, &spec, quota, &hash, &source)
+        let members = people(&mut tx, place, &new.members).await?;
+        let id = insert(&mut tx, place, &spec, quota, hash.as_deref(), &source)
             .await?
             .ok_or(TAKEN)?;
+        add_members(&mut tx, place, id, &new.members).await?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
-        let detail = json!({
+        let mut detail = json!({
             "address": mailbox.address,
             "aliases": mailbox.aliases,
             "quota_bytes": mailbox.quota_bytes,
             "allowed": mailbox.allowed,
         });
+        if mailbox.kind == MailboxKind::Shared {
+            detail["kind"] = json!(mailbox.kind);
+            detail["members"] = json!(members);
+        }
         self.finish(tx, actor, &mailbox, client, Action::MailboxCreated, detail)
             .await
     }
@@ -709,7 +757,7 @@ impl Mailboxes {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let place = place(&mut tx, &spec.address.domain).await?;
         let known = sqlx::query!(
-            "SELECT id, domain_id, local_part, status FROM mail.mailboxes
+            "SELECT id, domain_id, local_part, status, kind FROM mail.mailboxes
              WHERE customer_id = $1 AND request_key = $2",
             place.customer,
             key
@@ -719,6 +767,7 @@ impl Mailboxes {
         if let Some(known) = known {
             let same = known.domain_id == place.domain
                 && known.local_part == spec.address.local_part
+                && known.kind == spec.kind.as_str()
                 && known.status != "deleted";
             if !same {
                 return Err(KEY_USED);
@@ -727,7 +776,9 @@ impl Mailboxes {
             return Ok((tx, place, Some(mailbox)));
         }
         let limits = Limits::of(&mut tx, place.customer).await?;
-        limits.mailboxes(&mut tx, place.customer, 1).await?;
+        limits
+            .mailboxes(&mut tx, place.customer, spec.kind, 1)
+            .await?;
         limits.quota(spec.quota_bytes).map_err(wrong_quota)?;
         limits.aliases(spec.aliases.len()).map_err(wrong_aliases)?;
         let mut names = spec.aliases.clone();
@@ -781,6 +832,9 @@ impl Mailboxes {
                 "quota_bytes",
                 "The mailbox already holds more than that.",
             ));
+        }
+        if before.kind == MailboxKind::Shared && !changes.allowed.only_sending() {
+            return Err(ONLY_SENDING);
         }
         let allowed = before.allowed.with(changes.allowed);
         let same = name == before.display_name && quota == before.quota_bytes;
@@ -882,6 +936,7 @@ impl Mailboxes {
     ) -> Result<Mailbox, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
         let mailbox = find(&mut tx, id.as_uuid()).await?;
+        of_a_person(&mailbox)?;
         refuse_while_moving(tx.conn(), mailbox.domain).await?;
         tx.commit().await?;
         not_deleted(&mailbox)?;

@@ -161,4 +161,4 @@ scripts/test-mail-log-load.sh        # the mail log: 45 messages a day, 12 GB of
 scripts/test-load.sh restore 1500    # a mail server with 1,500 MB of mail goes back
 ```
 
-It is a system of its own and removes itself. Nothing else should run at the same time. It ends with an error if a target is missed. GitHub runs the small one each week. **Run the large one** after changes to lists, to regular jobs or to PostgreSQL.
+It is a system of its own and removes itself. Nothing else should run at the same time. It ends with an error if a target is missed. GitHub runs the small one once a month. **Run the large one** after changes to lists, to regular jobs or to PostgreSQL.

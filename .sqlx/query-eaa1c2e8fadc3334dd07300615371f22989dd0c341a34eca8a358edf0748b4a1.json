@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET leased_until = NULL, lease_id = NULL\n         WHERE id = $1 AND lease_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eaa1c2e8fadc3334dd07300615371f22989dd0c341a34eca8a358edf0748b4a1"
+}

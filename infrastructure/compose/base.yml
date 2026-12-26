@@ -126,7 +126,7 @@ x-postgres: &postgres
     # workers and the API write slow queries to their own logs, without values as well.
     - -c
     - log_error_verbosity=terse
-    # At most 82 for the API and the six workers, the rest for backups, charts and people.
+    # At most 94 for the API and the seven workers, the rest for backups, charts and people.
     - -c
     - max_connections=150
   # Enough time to hand over the last piece of the log.
@@ -360,6 +360,9 @@ services:
       RM__RAZORPAY__WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:-}
       RM__MONITORING__PROMETHEUS_URL: ${PROMETHEUS_URL:-}
+      # Seals the passwords of old mailboxes. It never opens a connection to one.
+      RM__IMPORTS__ENCRYPTION_KEYS: ${IMPORTS_ENCRYPTION_KEYS:-}
+      RM__IMPORTS__MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
     networks: [data, mail-admin, edge, way-out, monitoring]
     depends_on:
       <<: *data-ready
@@ -403,6 +406,23 @@ services:
     # other process gets this file.
     env_file:
       - { path: ../../.env.move, required: false }
+  # Brings old mail along from other providers: the only process that connects to servers
+  # which customers have named. So it is alone in the network with that way out. It refuses
+  # addresses that are not public, and those of our own servers.
+  import-worker:
+    <<: *rust
+    command: ["resellermail-import-worker"]
+    networks: [data, mail-admin, import-out, monitoring]
+    environment:
+      <<: [*rust-env, *emails-env]
+      RM__IMPORTS__ENCRYPTION_KEYS: ${IMPORTS_ENCRYPTION_KEYS:-}
+      RM__IMPORTS__MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      # Reads all mail of a company that has accepted the app, so no other process gets it.
+      RM__IMPORTS__MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+    # Addresses and keys of the mail servers. They can add mail to every mailbox, but not
+    # open, change or delete it.
+    env_file:
+      - { path: ../../.env.import, required: false }
   monitoring-worker:
     <<: *rust
     command: ["resellermail-monitoring-worker"]
@@ -818,7 +838,7 @@ services:
       # With 1 day until the next run and 4 days in the storage: gone after 21.
       KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-16}
       PLATFORM_FILES: >-
-        platform/.env platform/.env.move platform/.mail-nodes platform/.certificates
+        platform/.env platform/.env.move platform/.env.import platform/.mail-nodes platform/.certificates
         webmail stalwart stalwart2 gone
     configs: [{ source: storage-files, target: /etc/storage-key.curl, mode: 0400 }]
     volumes:
@@ -866,6 +886,8 @@ networks:
   edge:
   # For programs that ask others: DNS over HTTPS, Cloudflare, Razorpay, the email provider.
   way-out:
+  # Of the import worker, to old mail servers of customers. Nobody else is here.
+  import-out:
   data: { internal: true }
   # A mail server and its own PostgreSQL.
   mail-data: { internal: true }
@@ -890,7 +912,6 @@ networks:
   web:
     ipam: { config: [{ subnet: "${DOCKER_SUBNET:-10.213}.3.0/24", gateway: "${DOCKER_SUBNET:-10.213}.3.1" }] }
   webmail: { internal: true }
-  # From the webmail to the mail servers, for the gateway only.
   # The gateway of the webmail and the mail servers. Until 0.11 it was `mail-web`, without
   # fixed addresses. The new name spares a change of a network that is in use.
   mail-visitors:

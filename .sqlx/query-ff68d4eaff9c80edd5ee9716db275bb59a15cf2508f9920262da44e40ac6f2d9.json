@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n               EXISTS (\n                   SELECT FROM mail.addresses a\n                   JOIN mail.mail_forwarders f ON f.id = a.forwarder_id\n                   JOIN mail.domains d ON d.id = a.domain_id\n                   WHERE a.customer_id = $1 AND f.status = 'active'\n                     AND a.local_part || '@' || d.name = ANY($4)) AS \"onward!\",\n               EXISTS (\n                   SELECT FROM mail.mail_forwarders f\n                   CROSS JOIN unnest(f.destinations) destination\n                   JOIN mail.domains d ON d.id = $2 OR d.main_domain_id = $2\n                   WHERE f.customer_id = $1 AND f.status = 'active' AND NOT f.automatic\n                     AND regexp_replace(destination, '\\+[^@]*@', '@') = $3 || '@' || d.name)\n                   AS \"from_other!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "onward!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "from_other!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ff68d4eaff9c80edd5ee9716db275bb59a15cf2508f9920262da44e40ac6f2d9"
+}

@@ -257,6 +257,27 @@ A reviewer who had never seen the system got only [16](16-production-runbook.md)
 
 The way to the first customer was then written from the code of the portals. Nobody has clicked through it in one go.
 
+## Phase 12: domains
+
+| Risk | Answer |
+|---|---|
+| Somebody sends mail of a domain away by a wrong or failed answer of DNS | Only two agreeing answers change the way; a failed lookup changes nothing (tested) |
+| The rule that sends mail on makes the server an open relay | It holds for people who signed in here and for domains in the list. Strangers are still refused (`scripts/test-delivery.py`) |
+| A customer takes over the names of another one by a second domain or a catch-all | Both must belong to the same customer, checked in the query and by foreign keys. Every call to the mail server compares the owner of the domain first (tested) |
+| Whoever receives mail for unknown names writes as anybody in the domain | Receiving gives no right to send: the whole table of allowed and refused senders is in `scripts/test-delivery.py` |
+| A second domain gets around a suspension | It is suspended with its main domain and cannot be restored or detached into activity alone (tested) |
+
+## Review of Phase 12: old mailboxes
+
+Customers name a server, and we connect to it with a password. What could go wrong:
+
+- **Reaching our own networks.** Only the import worker connects, only to ports 993, 143, 995 and 110, and only to names, not numbers. It looks the name up once, refuses every address that is not public or is one of ours, and connects to exactly that address. Production refuses to start with exceptions.
+- **Stealing the old password.** It is sent only over a connection with a valid certificate for that name; what a server says before the encryption is thrown away. Whoever chooses a provider can use only its servers. The password is sealed for its own row, with a key that the API and the import worker have, and deleted at the end, 7 days after a refusal, and after 60 days in any case.
+- **Guessing passwords through us.** Five failed sign-ins an hour for one old mailbox, 20 for one customer.
+- **The mail of another company at Microsoft.** The app of the platform can read the mailboxes that a company opens to it, and the number of the company comes back through the browser, where it can be changed. So the number proves nothing: an import reads only addresses in domains that this customer has proven here. The link to Microsoft carries a random value that we store only as a hash, works once and for 15 minutes.
+- **A server that attacks us.** Limits for lines, answers, folders, messages and time. Nothing that it says reaches a log or a person; its refusals become words of our own.
+- **Mail that is lost silently.** The reader compares what comes with what the server announced, and a refusal is always an error. What cannot be copied is listed for the customer.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).
@@ -267,6 +288,10 @@ With a wrong clock everything would look old. So nothing goes because of its age
 |---|---|---|
 | Audit log | Who did what, from which address | 3 years |
 | History of sign-ins | Network address, browser | 1 year |
+| Passwords of old mailboxes, while mail is brought along | The password, sealed with a key of its own | Until the import ends or is stopped. 7 days after the old provider refused it, 60 days at the latest |
+| Notes of an import: folders, and time, size and fingerprint of each message | No subject, no sender | 30 days after its end |
+| Which old mailbox was imported | Address or name there, server | As long as the mailbox here |
+| Failed sign-ins at old providers | A hash | 1 day |
 | Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
 | Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |
 | API keys | Name, networks | 1 year after they ended |
@@ -318,7 +343,8 @@ It shows with whom somebody writes, so an employer or a reseller could use it to
 | Delivery from and to the internet is unproven | It needs a server with port 25. Until then, limits, SPF and DKIM are tested with simulated servers | Operator, before the first customer, with `scripts/doctor.sh` and [10](10-docker-deployment.md) |
 | Razorpay and Cloudflare are only simulated | They need real accounts, see [12](12-development-plan.md) | Operator, before the first payment |
 | Forwarded mail fails SPF at outside servers | Stalwart cannot rewrite the sender, see [08](08-stalwart-integration.md#forwarding) | Developer, with each new version of Stalwart |
-| Before a new customer changes the MX, mail from other customers of the same server already goes to the mailbox here, or is refused if there is none | An active domain is local for the mail server, see [08](08-stalwart-integration.md) | Developer, next phase. A rule for the way of such mail works on a trial server |
+| Before a new customer changes the MX, mail of strangers who write directly to our server already goes to the mailbox here | Mail between customers follows the MX, see [08](08-stalwart-integration.md#where-mail-between-customers-goes). Honest strangers ask DNS and do not come here | Nobody; tell customers to change the MX soon |
+| The webmail shows a message as sent although every recipient was refused | It does not read `deliveryStatus` of the submission, for example for a list that takes mail of its own people only | Developer, with the next change of the webmail |
 | Two known faults in `quick-xml` 0.38 (RUSTSEC-2026-0194 and 0195), excepted in `.cargo/audit.toml` and `deny.toml` | They need XML from an attacker. Only Typst uses it, to read bibliography styles. Our documents have none, and nothing that people enter is read as XML. The latest `citationberg`, 0.7.0, still asks for 0.38 (seen on 25 December 2026) | Developer, with each release: remove the exception as soon as `cargo update` brings 0.41 |
 | A domain expires and gets a new owner | The old customer keeps it here, and the check of DNS only shows that the records are gone | Operator, when the new owner asks |
 | Many claims of domains can delay the proof of others | A limit for each reseller would also stop honest ones that bring many domains | Developer, if it happens; the limits today are 50 for each customer and 200 an hour for each user |

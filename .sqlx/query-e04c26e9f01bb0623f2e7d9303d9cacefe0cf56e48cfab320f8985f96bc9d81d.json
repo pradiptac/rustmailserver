@@ -1,0 +1,98 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, i.mailbox_id, m.local_part || '@' || d.name AS \"address!\", o.path,\n                   f.sent_at, f.bytes, f.kind\n               FROM imports.failures f\n               JOIN imports.mailboxes i ON i.id = f.import_mailbox_id\n               JOIN imports.folders o ON o.id = f.folder_id\n               JOIN mail.mailboxes m ON m.id = i.mailbox_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               WHERE i.job_id = $1 AND ($2::uuid IS NULL OR i.mailbox_id = $2)\n                 AND ($3::uuid IS NULL OR f.id < $3)\n               ORDER BY f.id DESC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.failures",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "path",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "imports.folders",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.failures",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "imports.failures",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.failures",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e04c26e9f01bb0623f2e7d9303d9cacefe0cf56e48cfab320f8985f96bc9d81d"
+}

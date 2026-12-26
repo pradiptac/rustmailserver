@@ -35,11 +35,14 @@ resellermail-payments = { path = "crates/payments" }
 resellermail-notification-worker = { path = "apps/notification-worker" }
 resellermail-nodes = { path = "crates/nodes" }
 resellermail-mail-moves = { path = "crates/mail-moves" }
+resellermail-mail-source = { path = "crates/mail-source" }
+resellermail-mail-imports = { path = "crates/mail-imports" }
 resellermail-abuse = { path = "crates/abuse" }
 resellermail-recovery = { path = "crates/recovery" }
 resellermail-mail-log = { path = "crates/mail-log" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
+resellermail-import-worker = { path = "apps/import-worker" }
 resellermail-move-worker = { path = "apps/move-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
 
@@ -89,6 +92,8 @@ typst-pdf = "=0.15.1"
 utoipa = { version = "6", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+# The authorities that browsers trust, for servers of others. sqlx has it already.
+webpki-roots = "1"
 # Only reads when a certificate ends.
 x509-parser = { version = "0.18", default-features = false }
 zxcvbn = "3.1"

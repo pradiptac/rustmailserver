@@ -3732,6 +3732,210 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/catch-all": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Choose who gets the mail to names that nobody has.",
+        "description": "That is mostly junk, and it counts towards the size of the mailbox. While the mailbox is\nsuspended or deleted, unknown names are refused (`catch_all.works`).",
+        "operationId": "put_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCatchAll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Refuse mail to names that nobody has.",
+        "operationId": "delete_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/check": {
       "post": {
         "tags": [
@@ -4175,6 +4379,211 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/main": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Make a domain a second name of another one.",
+        "description": "Every mailbox, alias, list and forwarding address of the main domain then exists here as\nwell, also each that is made later. Names that are in use here already stay as they are.\nUntil SPF and DKIM of this domain are right, nobody can send with its addresses.",
+        "operationId": "put_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMainDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "End that a domain is a second name.",
+        "description": "The names of the main domain no longer exist here. Mail that has arrived stays.",
+        "operationId": "delete_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/restore": {
       "post": {
         "tags": [
@@ -4407,7 +4816,7 @@
         "tags": [
           "forwarders"
         ],
-        "summary": "Forwarding addresses in your scope, newest first.",
+        "summary": "Forwarding addresses and lists in your scope, newest first.",
         "operationId": "get_forwarders",
         "parameters": [
           {
@@ -4454,6 +4863,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Lists have a page of their own, but `/lists` shows their members.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ForwarderKind"
             }
           },
           {
@@ -4665,6 +5083,15 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4680,7 +5107,7 @@
         "tags": [
           "forwarders"
         ],
-        "summary": "Change where a forwarding address sends mail.",
+        "summary": "Change where a forwarding address sends mail. A list is changed under `/lists`.",
         "operationId": "patch_forwarders_id",
         "parameters": [
           {
@@ -4756,6 +5183,855 @@
           },
           {
             "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/import-providers": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Providers that old mail can come from, and what has to be done there first.",
+        "operationId": "get_import_providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ImportProvider"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/import-switch": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Whether the platform has paused all imports, and whether the import worker runs.",
+        "operationId": "get_import_switch",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportSwitch"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Pause all imports of the platform, or let them go on.",
+        "operationId": "put_import_switch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetImportSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportSwitch"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Imports of old mail in your scope, newest first.",
+        "operationId": "get_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailImportState"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailImport"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Prepare an import of old mail.",
+        "description": "The import worker checks each old mailbox in the background; ask for the import again\nwhile something is `checking`. Nothing is copied before the start. The old mailboxes are\nonly read. With the same `Idempotency-Key`, a repeated request returns the import of the\nfirst. 422 names rows as `2.password`.",
+        "operationId": "post_imports",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "One import with its mailboxes.",
+        "operationId": "get_imports_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/check": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Try all mailboxes again that have a problem.",
+        "operationId": "post_imports_id_check",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/failures": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Messages that did not come along. Without their subjects.",
+        "operationId": "get_imports_id_failures",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mailbox",
+            "in": "query",
+            "description": "ID of the mailbox that the mail goes to.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailImportFailure"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/finish": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "One last round now, also for mail of the last days, and then the end.",
+        "operationId": "post_imports_id_finish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/mailboxes": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Add mailboxes to an import.",
+        "operationId": "post_imports_id_mailboxes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OldMailboxes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/mailboxes/{mailbox}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Take a mailbox out of an import. Mail that came already stays.",
+        "operationId": "delete_imports_id_mailboxes_mailbox",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mailbox",
+            "in": "path",
+            "description": "`id` of the entry",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportMailbox"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Correct the name or password of an old mailbox. It is checked again.",
+        "operationId": "patch_imports_id_mailboxes_mailbox",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mailbox",
+            "in": "path",
+            "description": "`id` of the entry",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOldMailbox"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImportMailbox"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/start": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Start copying.",
+        "description": "409 while something is still being checked, or if no mailbox can be read. If somebody\nstarts it for a customer, the administrators of the customer receive an email.",
+        "operationId": "post_imports_id_start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/stop": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "End an import at once and delete its passwords. Mail that came already stays.",
+        "operationId": "post_imports_id_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailImport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
           }
         ]
       }
@@ -5020,6 +6296,513 @@
           },
           "503": {
             "description": "Not written yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Lists in your scope, newest first.",
+        "operationId": "get_lists",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Create a list: one address whose mail every member gets.",
+        "description": "It counts as a forwarding address of its domain. `Idempotency-Key` works as for mailboxes.",
+        "operationId": "post_lists",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "get_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Delete a list. No mailbox is touched.",
+        "description": "It is `deleting` until the mail server has removed it.",
+        "operationId": "delete_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Change the settings of a list. What is absent stays as it is.",
+        "operationId": "patch_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeListSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{id}/members": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Mailboxes that get the mail of a list, by address.",
+        "operationId": "get_lists_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingListMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Choose the mailboxes that get the mail of a list. Not while everybody does.",
+        "operationId": "put_lists_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingListMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -6016,6 +7799,78 @@
         ]
       }
     },
+    "/api/v1/mail-nodes/{id}/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Open imports into domains of a mail server, newest first.",
+        "operationId": "get_mail_nodes_id_imports",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailImport"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/mail-nodes/{id}/queue": {
       "get": {
         "tags": [
@@ -6292,11 +8147,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "enum": [
-                "person",
-                "shared"
-              ]
+              "$ref": "#/components/schemas/MailboxKind"
             }
           },
           {
@@ -7103,6 +8954,15 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7185,7 +9045,7 @@
         "tags": [
           "mailboxes"
         ],
-        "summary": "What the owner of a mailbox enters in a mail program, and their webmail.",
+        "summary": "What the owner of a mailbox enters in a mail program, and their webmail. A shared mailbox\nhas no sign-in of its own: its members find it in theirs.",
         "operationId": "get_mailboxes_id_connection",
         "parameters": [
           {
@@ -7204,6 +9064,222 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_Connection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/members": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Who can open a shared mailbox.",
+        "operationId": "get_mailboxes_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedMailboxMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Choose who can open a shared mailbox.",
+        "description": "Every member can read, answer and delete all of its mail. Whoever is no longer a member\nloses it within seconds, also in programs that are open.",
+        "operationId": "put_mailboxes_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedMailboxMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/memberships": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "What a mailbox belongs to: read this before you delete one.",
+        "operationId": "get_mailboxes_id_memberships",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Memberships"
                 }
               }
             }
@@ -8670,6 +10746,280 @@
             "access_token": []
           }
         ]
+      }
+    },
+    "/api/v1/microsoft-tenants": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Companies at Microsoft whose administrator accepted our app, newest first.",
+        "operationId": "get_microsoft_tenants",
+        "parameters": [
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_MicrosoftTenant"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/microsoft-tenants/consent": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get a link to Microsoft where an administrator of the company accepts our app.",
+        "operationId": "post_microsoft_tenants_consent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskMicrosoft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MicrosoftConsentLink"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/microsoft-tenants/{id}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Forget a company at Microsoft. An administrator there can also remove the app itself.",
+        "operationId": "delete_microsoft_tenants_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/microsoft-tenants/{id}/commands": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "What the administrator runs at Microsoft, so that our app can read these mailboxes.",
+        "operationId": "get_microsoft_tenants_id_commands",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "import",
+            "in": "query",
+            "description": "Names its mailboxes. Absent: with an example.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MicrosoftCommands"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/microsoft/consented": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Microsoft sends the browser here. Leads on to the portal, without a sign-in.",
+        "operationId": "get_microsoft_consented",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "admin_consent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the imports in the portal"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/monitoring/figures": {
@@ -14308,7 +16658,8 @@
                 "type": "object",
                 "required": [
                   "records",
-                  "recommended"
+                  "recommended",
+                  "second_domains"
                 ],
                 "properties": {
                   "recommended": {
@@ -14324,6 +16675,13 @@
                       "$ref": "#/components/schemas/DomainRecord"
                     },
                     "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+                  },
+                  "second_domains": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/DomainLink"
+                    },
+                    "description": "Domains in which every address of this one exists as well."
                   }
                 }
               }
@@ -14446,6 +16804,7 @@
             "description": "An address without a mailbox. Mail to it goes to all destinations.",
             "required": [
               "id",
+              "kind",
               "customer",
               "customer_name",
               "domain",
@@ -14488,7 +16847,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Of a list, only those that are not its members."
               },
               "domain": {
                 "type": "string",
@@ -14497,6 +16857,9 @@
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ForwarderKind"
               },
               "last_error": {
                 "type": [
@@ -14591,6 +16954,343 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "ApiResponse_MailImport": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "customer",
+              "customer_name",
+              "domain",
+              "domain_name",
+              "provider",
+              "protocol",
+              "host",
+              "port",
+              "recent_mail",
+              "include_junk",
+              "include_trash",
+              "pop3_read",
+              "state",
+              "created_at",
+              "platform_stopped",
+              "counts"
+            ],
+            "properties": {
+              "counts": {
+                "$ref": "#/components/schemas/MailImportCounts"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "domain_name": {
+                "type": "string"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "ends_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "It ends then by itself. Known once the MX record was seen."
+              },
+              "host": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "include_junk": {
+                "type": "boolean"
+              },
+              "include_trash": {
+                "type": "boolean"
+              },
+              "microsoft_tenant": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "ID of the company at Microsoft in `GET /microsoft-tenants`."
+              },
+              "platform_stopped": {
+                "type": "boolean",
+                "description": "The platform paused all imports. They go on by themselves."
+              },
+              "pop3_read": {
+                "type": "boolean",
+                "description": "Mail that comes by POP3 counts as read."
+              },
+              "port": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "protocol": {
+                "type": "string",
+                "description": "`imap` or `pop3`."
+              },
+              "provider": {
+                "type": "string",
+                "description": "As in `GET /import-providers`."
+              },
+              "recent_mail": {
+                "$ref": "#/components/schemas/MailImportRecentMail",
+                "description": "Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`)."
+              },
+              "started_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "state": {
+                "$ref": "#/components/schemas/MailImportState"
+              },
+              "switched_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When our MX record was seen."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailImportDetail": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailImport"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "mailboxes"
+                ],
+                "properties": {
+                  "mailboxes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailImportMailbox"
+                    },
+                    "description": "By address."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_MailImportMailbox": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "mailbox",
+              "address",
+              "source_user",
+              "state",
+              "certificate_names",
+              "has_password",
+              "copied_messages",
+              "copied_bytes",
+              "known_messages",
+              "held_messages",
+              "failed_messages"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "certificate_names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Of `certificate`: the names that the old server showed instead."
+              },
+              "checked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "copied_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "copied_messages": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "ended_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "failed_messages": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "fits": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "What was found has room in the mailbox. Absent before the check."
+              },
+              "found_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "found_messages": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "has_password": {
+                "type": "boolean",
+                "description": "We still have the password. Never true for Microsoft 365, which needs none."
+              },
+              "held_messages": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Too young: wait for the MX record."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "known_messages": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Were here already."
+              },
+              "last_round_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "mailbox": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "problem": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What is in the way, in one word."
+              },
+              "source_user": {
+                "type": "string",
+                "description": "The name at the old provider."
+              },
+              "state": {
+                "$ref": "#/components/schemas/MailImportMailboxState"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailImportSwitch": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The switch of the platform for all imports.",
+            "required": [
+              "stopped",
+              "worker_runs"
+            ],
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "stopped_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "worker_runs": {
+                "type": "boolean"
+              },
+              "worker_seen_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "The last sign of life of the import worker. Without a recent one nothing is imported."
+              }
+            }
           }
         }
       },
@@ -14850,6 +17550,7 @@
             "type": "object",
             "required": [
               "id",
+              "kind",
               "customer",
               "customer_name",
               "domain",
@@ -14932,12 +17633,23 @@
                 ],
                 "format": "uuid"
               },
+              "kind": {
+                "$ref": "#/components/schemas/MailboxKind"
+              },
               "last_error": {
                 "type": [
                   "string",
                   "null"
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "members": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
               },
               "missing_since": {
                 "type": [
@@ -15057,6 +17769,138 @@
           }
         }
       },
+      "ApiResponse_MailingList": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "An address without a mailbox. Mail to it goes to all members.",
+            "required": [
+              "id",
+              "customer",
+              "customer_name",
+              "domain",
+              "address",
+              "everyone",
+              "internal_only",
+              "destinations",
+              "members",
+              "status",
+              "pending",
+              "moving",
+              "created_at"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "customer_sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+              },
+              "destinations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Members elsewhere."
+              },
+              "domain": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "everyone": {
+                "type": "boolean",
+                "description": "All people of the domain are members, also those who come later."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "internal_only": {
+                "type": "boolean",
+                "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "members": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Those who were chosen, or with `everyone` all who can get mail now."
+              },
+              "moving": {
+                "type": "boolean",
+                "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "The mail server does not have the latest change yet."
+              },
+              "status": {
+                "$ref": "#/components/schemas/ForwarderStatus"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailingListMembers": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "everyone",
+              "members",
+              "most"
+            ],
+            "properties": {
+              "everyone": {
+                "type": "boolean"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupMember"
+                },
+                "description": "By address. With `everyone`, those who can get mail now, at most `most` of them."
+              },
+              "most": {
+                "type": "integer",
+                "description": "So many can be chosen.",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Me": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -15128,6 +17972,46 @@
           }
         }
       },
+      "ApiResponse_Memberships": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What stops working for others when the mailbox goes.",
+            "required": [
+              "shared",
+              "lists"
+            ],
+            "properties": {
+              "catch_all": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Name of the domain whose mail to unknown names it gets."
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Membership"
+                },
+                "description": "Lists for which it was chosen. Those for everyone are not here."
+              },
+              "shared": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Membership"
+                },
+                "description": "Shared mailboxes that it can open."
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_MfaConfirmed": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -15184,6 +18068,58 @@
               "secret": {
                 "type": "string",
                 "description": "For typing into the app by hand."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MicrosoftCommands": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "commands"
+            ],
+            "properties": {
+              "commands": {
+                "type": "string"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MicrosoftConsentLink": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "url": {
+                "type": "string",
+                "description": "An administrator of the company signs in there. Works once."
               }
             }
           }
@@ -16104,6 +19040,36 @@
           }
         }
       },
+      "ApiResponse_SharedMailboxMembers": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "members",
+              "most"
+            ],
+            "properties": {
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupMember"
+                },
+                "description": "By address."
+              },
+              "most": {
+                "type": "integer",
+                "description": "So many are possible.",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_SignIn": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -16713,6 +19679,125 @@
           }
         }
       },
+      "ApiResponse_Vec_ImportProvider": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "servers",
+                "enter_server",
+                "sign_in",
+                "steps",
+                "available"
+              ],
+              "properties": {
+                "available": {
+                  "type": "boolean",
+                  "description": "False: the platform has not set it up."
+                },
+                "daily_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The provider hands out no more than this on one day, for each mailbox.",
+                  "minimum": 0
+                },
+                "enter_server": {
+                  "type": "boolean",
+                  "description": "People enter the host themselves."
+                },
+                "help_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "servers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImportServer"
+                  },
+                  "description": "The recommended one first."
+                },
+                "sign_in": {
+                  "$ref": "#/components/schemas/OldMailSignIn"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What has to be done at the provider first."
+                }
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Vec_MicrosoftTenant": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A company whose administrator accepted the app of the platform at Microsoft.",
+              "required": [
+                "id",
+                "customer",
+                "tenant",
+                "consented_at"
+              ],
+              "properties": {
+                "consented_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "tenant": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Its number at Microsoft."
+                }
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Vec_SessionInfo": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -16959,6 +20044,19 @@
               "null"
             ],
             "description": "Signing in with the password also needs a code from an app. App\npasswords work without the code. Absent before the first check."
+          }
+        }
+      },
+      "AskMicrosoft": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Customers leave this out."
           }
         }
       },
@@ -17534,6 +20632,27 @@
           }
         }
       },
+      "CatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox",
+          "address",
+          "works"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "works": {
+            "type": "boolean",
+            "description": "False while the mailbox is suspended or deleted: then unknown names are refused."
+          }
+        }
+      },
       "Change": {
         "allOf": [
           {
@@ -17620,6 +20739,45 @@
               "type": "string"
             },
             "description": "Replaces all destinations."
+          }
+        }
+      },
+      "ChangeListSettings": {
+        "type": "object",
+        "properties": {
+          "destinations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces all addresses elsewhere."
+          },
+          "everyone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "While it is on, the chosen members are kept, and they come back with `false`."
+          },
+          "internal_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "members": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Replaces all chosen members. Not while `everyone` is on or switched on."
           }
         }
       },
@@ -17765,6 +20923,40 @@
           }
         },
         "additionalProperties": false
+      },
+      "ChangeMembers": {
+        "type": "object",
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Replaces all of them. A shared mailbox may have none: then nobody can open it, and it\nstill gets mail."
+          }
+        }
+      },
+      "ChangeOldMailbox": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "password"
+          },
+          "source_user": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ChangePassword": {
         "type": "object",
@@ -18075,6 +21267,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "shared_mailboxes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Shared mailboxes that come with it. Each further one counts as a mailbox."
+          },
           "storage_bytes": {
             "type": "integer",
             "format": "int64",
@@ -18178,11 +21375,107 @@
           }
         }
       },
+      "CreateImport": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OldMailboxes"
+          },
+          {
+            "type": "object",
+            "required": [
+              "domain",
+              "provider"
+            ],
+            "properties": {
+              "domain": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "include_junk": {
+                "type": "boolean"
+              },
+              "include_trash": {
+                "type": "boolean"
+              },
+              "microsoft_tenant": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "ID in `GET /microsoft-tenants`. Absent: the only one there is."
+              },
+              "pop3_read": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "POP3 does not say what was read. True if absent: everything counts as read."
+              },
+              "provider": {
+                "type": "string",
+                "description": "As in `GET /import-providers`."
+              },
+              "recent_mail": {
+                "$ref": "#/components/schemas/MailImportRecentMail"
+              },
+              "server": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OldMailServer",
+                    "description": "One of the provider's servers. Absent: its first."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "CreateList": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Complete address in an active domain. It has no mailbox of its own."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five complete addresses elsewhere. None may be a list or a forwarding address\nof the same customer."
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Every mailbox of a person in the domain is a member, also those made later."
+          },
+          "internal_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only people of this customer may write to it. If absent: on with `everyone`, else off."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Up to 500 mailboxes of the same domain. Not together with `everyone`."
+          }
+        }
+      },
       "CreateMailbox": {
         "type": "object",
         "required": [
-          "address",
-          "password"
+          "address"
         ],
         "properties": {
           "address": {
@@ -18200,7 +21493,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChangeMailboxUses",
-                "description": "Everything except POP3 is on if absent."
+                "description": "Everything except POP3 is on if absent. Of a shared mailbox only `sending` can be chosen."
               },
               {
                 "type": "null"
@@ -18213,10 +21506,25 @@
               "null"
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/MailboxKind",
+            "description": "A `shared` mailbox belongs to nobody: its members open it with their own sign-in."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who can open the shared mailbox: at most 20 mailboxes of people in the same domain."
+          },
           "password": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "password",
-            "description": "Stored only as a hash."
+            "description": "Stored only as a hash. Needed for a person; a shared mailbox has none."
           },
           "quota_bytes": {
             "type": [
@@ -18814,6 +22122,17 @@
             "type": "boolean",
             "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
           },
+          "catch_all": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatchAll",
+                "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -18851,6 +22170,17 @@
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
           },
+          "mail_arrives": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailArrives",
+                "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mail_node": {
             "type": [
               "string",
@@ -18863,6 +22193,17 @@
             "type": "integer",
             "format": "int64",
             "description": "How many mailboxes it has, also deleted ones that still have their mail."
+          },
+          "main_domain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DomainLink",
+                "description": "Set for a second name of another domain: every address of that one exists here too."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "moving": {
             "type": "boolean",
@@ -18976,7 +22317,8 @@
             "type": "object",
             "required": [
               "records",
-              "recommended"
+              "recommended",
+              "second_domains"
             ],
             "properties": {
               "recommended": {
@@ -18992,6 +22334,13 @@
                   "$ref": "#/components/schemas/DomainRecord"
                 },
                 "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+              },
+              "second_domains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DomainLink"
+                },
+                "description": "Domains in which every address of this one exists as well."
               }
             }
           }
@@ -19013,6 +22362,22 @@
           "customer_name": {
             "type": "string"
           },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DomainLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
@@ -19361,6 +22726,7 @@
         "description": "An address without a mailbox. Mail to it goes to all destinations.",
         "required": [
           "id",
+          "kind",
           "customer",
           "customer_name",
           "domain",
@@ -19403,7 +22769,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Of a list, only those that are not its members."
           },
           "domain": {
             "type": "string",
@@ -19412,6 +22779,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ForwarderKind"
           },
           "last_error": {
             "type": [
@@ -19432,6 +22802,13 @@
             "$ref": "#/components/schemas/ForwarderStatus"
           }
         }
+      },
+      "ForwarderKind": {
+        "type": "string",
+        "enum": [
+          "forwarder",
+          "list"
+        ]
       },
       "ForwarderStatus": {
         "type": "string",
@@ -19456,6 +22833,38 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "GroupMember": {
+        "type": "object",
+        "description": "A mailbox that belongs to a shared mailbox or a list.",
+        "required": [
+          "id",
+          "address",
+          "status",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Not while it is suspended or deleted. Back by itself when it is restored."
+          },
+          "address": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MailboxStatus"
           }
         }
       },
@@ -19532,6 +22941,72 @@
           }
         }
       },
+      "ImportProvider": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "servers",
+          "enter_server",
+          "sign_in",
+          "steps",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False: the platform has not set it up."
+          },
+          "daily_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The provider hands out no more than this on one day, for each mailbox.",
+            "minimum": 0
+          },
+          "enter_server": {
+            "type": "boolean",
+            "description": "People enter the host themselves."
+          },
+          "help_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportServer"
+            },
+            "description": "The recommended one first."
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/OldMailSignIn"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What has to be done at the provider first."
+          }
+        }
+      },
       "ImportResult": {
         "allOf": [
           {
@@ -19553,6 +23028,35 @@
             }
           }
         ]
+      },
+      "ImportServer": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "port",
+          "label"
+        ],
+        "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null if people enter it."
+          },
+          "label": {
+            "type": "string",
+            "description": "For whom it is, or what it can do."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/OldMailProtocol"
+          }
+        }
       },
       "ImportedMailbox": {
         "type": "object",
@@ -20617,6 +24121,17 @@
                   "type": "boolean",
                   "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
                 },
+                "catch_all": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CatchAll",
+                      "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
@@ -20654,6 +24169,17 @@
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
                 },
+                "mail_arrives": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MailArrives",
+                      "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mail_node": {
                   "type": [
                     "string",
@@ -20666,6 +24192,17 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "How many mailboxes it has, also deleted ones that still have their mail."
+                },
+                "main_domain": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DomainLink",
+                      "description": "Set for a second name of another domain: every address of that one exists here too."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "moving": {
                   "type": "boolean",
@@ -20746,6 +24283,7 @@
               "description": "An address without a mailbox. Mail to it goes to all destinations.",
               "required": [
                 "id",
+                "kind",
                 "customer",
                 "customer_name",
                 "domain",
@@ -20788,7 +24326,8 @@
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
+                  },
+                  "description": "Of a list, only those that are not its members."
                 },
                 "domain": {
                   "type": "string",
@@ -20797,6 +24336,9 @@
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/ForwarderKind"
                 },
                 "last_error": {
                   "type": [
@@ -20860,6 +24402,208 @@
                 },
                 "user_agent": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_MailImport": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "customer",
+                "customer_name",
+                "domain",
+                "domain_name",
+                "provider",
+                "protocol",
+                "host",
+                "port",
+                "recent_mail",
+                "include_junk",
+                "include_trash",
+                "pop3_read",
+                "state",
+                "created_at",
+                "platform_stopped",
+                "counts"
+              ],
+              "properties": {
+                "counts": {
+                  "$ref": "#/components/schemas/MailImportCounts"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "domain_name": {
+                  "type": "string"
+                },
+                "ended_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "It ends then by itself. Known once the MX record was seen."
+                },
+                "host": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "include_junk": {
+                  "type": "boolean"
+                },
+                "include_trash": {
+                  "type": "boolean"
+                },
+                "microsoft_tenant": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "ID of the company at Microsoft in `GET /microsoft-tenants`."
+                },
+                "platform_stopped": {
+                  "type": "boolean",
+                  "description": "The platform paused all imports. They go on by themselves."
+                },
+                "pop3_read": {
+                  "type": "boolean",
+                  "description": "Mail that comes by POP3 counts as read."
+                },
+                "port": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "protocol": {
+                  "type": "string",
+                  "description": "`imap` or `pop3`."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "As in `GET /import-providers`."
+                },
+                "recent_mail": {
+                  "$ref": "#/components/schemas/MailImportRecentMail",
+                  "description": "Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`)."
+                },
+                "started_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/MailImportState"
+                },
+                "switched_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When our MX record was seen."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_MailImportFailure": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message that did not come along. Without its subject: only its owner should read that.",
+              "required": [
+                "id",
+                "mailbox",
+                "address",
+                "folder",
+                "bytes",
+                "kind"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "date": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "folder": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Where it is in the old mailbox."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/MailImportFailureKind"
+                },
+                "mailbox": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "ID of the mailbox."
                 }
               }
             }
@@ -21183,6 +24927,7 @@
               "type": "object",
               "required": [
                 "id",
+                "kind",
                 "customer",
                 "customer_name",
                 "domain",
@@ -21265,12 +25010,23 @@
                   ],
                   "format": "uuid"
                 },
+                "kind": {
+                  "$ref": "#/components/schemas/MailboxKind"
+                },
                 "last_error": {
                   "type": [
                     "string",
                     "null"
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "members": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
                 },
                 "missing_since": {
                   "type": [
@@ -21346,6 +25102,111 @@
                   ],
                   "format": "int64",
                   "description": "At the last check. Absent before the first."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_MailingList": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An address without a mailbox. Mail to it goes to all members.",
+              "required": [
+                "id",
+                "customer",
+                "customer_name",
+                "domain",
+                "address",
+                "everyone",
+                "internal_only",
+                "destinations",
+                "members",
+                "status",
+                "pending",
+                "moving",
+                "created_at"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "customer_sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+                },
+                "destinations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Members elsewhere."
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "everyone": {
+                  "type": "boolean",
+                  "description": "All people of the domain are members, also those who come later."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "internal_only": {
+                  "type": "boolean",
+                  "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "members": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Those who were chosen, or with `everyone` all who can get mail now."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+                },
+                "pending": {
+                  "type": "boolean",
+                  "description": "The mail server does not have the latest change yet."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ForwarderStatus"
                 }
               }
             }
@@ -22672,6 +26533,14 @@
           }
         }
       },
+      "MailArrives": {
+        "type": "string",
+        "enum": [
+          "here",
+          "elsewhere",
+          "split"
+        ]
+      },
       "MailDirection": {
         "type": "string",
         "enum": [
@@ -22686,6 +26555,477 @@
           "tls",
           "starttls"
         ]
+      },
+      "MailImport": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer",
+          "customer_name",
+          "domain",
+          "domain_name",
+          "provider",
+          "protocol",
+          "host",
+          "port",
+          "recent_mail",
+          "include_junk",
+          "include_trash",
+          "pop3_read",
+          "state",
+          "created_at",
+          "platform_stopped",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/MailImportCounts"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "domain_name": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "It ends then by itself. Known once the MX record was seen."
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "include_junk": {
+            "type": "boolean"
+          },
+          "include_trash": {
+            "type": "boolean"
+          },
+          "microsoft_tenant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "ID of the company at Microsoft in `GET /microsoft-tenants`."
+          },
+          "platform_stopped": {
+            "type": "boolean",
+            "description": "The platform paused all imports. They go on by themselves."
+          },
+          "pop3_read": {
+            "type": "boolean",
+            "description": "Mail that comes by POP3 counts as read."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "`imap` or `pop3`."
+          },
+          "provider": {
+            "type": "string",
+            "description": "As in `GET /import-providers`."
+          },
+          "recent_mail": {
+            "$ref": "#/components/schemas/MailImportRecentMail",
+            "description": "Mail of the last days waits for the MX record (`after_switch`) or comes at once (`now`)."
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MailImportState"
+          },
+          "switched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When our MX record was seen."
+          }
+        }
+      },
+      "MailImportCounts": {
+        "type": "object",
+        "description": "Of all mailboxes of an import together.",
+        "required": [
+          "mailboxes",
+          "checking",
+          "ready",
+          "running",
+          "ended",
+          "stopped",
+          "problems",
+          "found_messages",
+          "found_bytes",
+          "copied_messages",
+          "copied_bytes",
+          "known_messages",
+          "held_messages",
+          "failed_messages"
+        ],
+        "properties": {
+          "checking": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "copied_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "copied_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ended": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "found_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "found_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "held_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "known_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "problems": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open ones with a `problem`."
+          },
+          "ready": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "running": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stopped": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MailImportDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailImport"
+          },
+          {
+            "type": "object",
+            "required": [
+              "mailboxes"
+            ],
+            "properties": {
+              "mailboxes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailImportMailbox"
+                },
+                "description": "By address."
+              }
+            }
+          }
+        ]
+      },
+      "MailImportFailure": {
+        "type": "object",
+        "description": "A message that did not come along. Without its subject: only its owner should read that.",
+        "required": [
+          "id",
+          "mailbox",
+          "address",
+          "folder",
+          "bytes",
+          "kind"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "folder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where it is in the old mailbox."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MailImportFailureKind"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of the mailbox."
+          }
+        }
+      },
+      "MailImportFailureKind": {
+        "type": "string",
+        "enum": [
+          "too_big",
+          "refused"
+        ]
+      },
+      "MailImportMailbox": {
+        "type": "object",
+        "required": [
+          "id",
+          "mailbox",
+          "address",
+          "source_user",
+          "state",
+          "certificate_names",
+          "has_password",
+          "copied_messages",
+          "copied_bytes",
+          "known_messages",
+          "held_messages",
+          "failed_messages"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "certificate_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Of `certificate`: the names that the old server showed instead."
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "copied_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "copied_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "failed_messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fits": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "What was found has room in the mailbox. Absent before the check."
+          },
+          "found_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "found_messages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "We still have the password. Never true for Microsoft 365, which needs none."
+          },
+          "held_messages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Too young: wait for the MX record."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "known_messages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Were here already."
+          },
+          "last_round_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is in the way, in one word."
+          },
+          "source_user": {
+            "type": "string",
+            "description": "The name at the old provider."
+          },
+          "state": {
+            "$ref": "#/components/schemas/MailImportMailboxState"
+          }
+        }
+      },
+      "MailImportMailboxState": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "ready",
+          "running",
+          "ended",
+          "stopped"
+        ]
+      },
+      "MailImportRecentMail": {
+        "type": "string",
+        "description": "What happens with mail that arrived in the last days.",
+        "enum": [
+          "after_switch",
+          "now"
+        ]
+      },
+      "MailImportStartWith": {
+        "type": "string",
+        "description": "Which mailboxes a start is for.",
+        "enum": [
+          "ready",
+          "all"
+        ]
+      },
+      "MailImportState": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "running",
+          "waiting_for_mx",
+          "finishing",
+          "ended",
+          "stopped"
+        ]
+      },
+      "MailImportSwitch": {
+        "type": "object",
+        "description": "The switch of the platform for all imports.",
+        "required": [
+          "stopped",
+          "worker_runs"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "stopped_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "worker_runs": {
+            "type": "boolean"
+          },
+          "worker_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last sign of life of the import worker. Without a recent one nothing is imported."
+          }
+        }
       },
       "MailLogGap": {
         "type": "object",
@@ -23832,6 +28172,7 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "customer",
           "customer_name",
           "domain",
@@ -23914,12 +28255,23 @@
             ],
             "format": "uuid"
           },
+          "kind": {
+            "$ref": "#/components/schemas/MailboxKind"
+          },
           "last_error": {
             "type": [
               "string",
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "members": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
           },
           "missing_since": {
             "type": [
@@ -24061,6 +28413,13 @@
             "format": "uuid"
           }
         }
+      },
+      "MailboxKind": {
+        "type": "string",
+        "enum": [
+          "person",
+          "shared"
+        ]
       },
       "MailboxLastSignIn": {
         "type": "object",
@@ -24216,6 +28575,120 @@
           }
         }
       },
+      "MailingList": {
+        "type": "object",
+        "description": "An address without a mailbox. Mail to it goes to all members.",
+        "required": [
+          "id",
+          "customer",
+          "customer_name",
+          "domain",
+          "address",
+          "everyone",
+          "internal_only",
+          "destinations",
+          "members",
+          "status",
+          "pending",
+          "moving",
+          "created_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "customer_sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Members elsewhere."
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "All people of the domain are members, also those who come later."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "internal_only": {
+            "type": "boolean",
+            "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those who were chosen, or with `everyone` all who can get mail now."
+          },
+          "moving": {
+            "type": "boolean",
+            "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "The mail server does not have the latest change yet."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ForwarderStatus"
+          }
+        }
+      },
+      "MailingListMembers": {
+        "type": "object",
+        "required": [
+          "everyone",
+          "members",
+          "most"
+        ],
+        "properties": {
+          "everyone": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "description": "By address. With `everyone`, those who can get mail now, at most `most` of them."
+          },
+          "most": {
+            "type": "integer",
+            "description": "So many can be chosen.",
+            "minimum": 0
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "required": [
@@ -24278,6 +28751,53 @@
           }
         }
       },
+      "Membership": {
+        "type": "object",
+        "required": [
+          "id",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Memberships": {
+        "type": "object",
+        "description": "What stops working for others when the mailbox goes.",
+        "required": [
+          "shared",
+          "lists"
+        ],
+        "properties": {
+          "catch_all": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the domain whose mail to unknown names it gets."
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Membership"
+            },
+            "description": "Lists for which it was chosen. Those for everyone are not here."
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Membership"
+            },
+            "description": "Shared mailboxes that it can open."
+          }
+        }
+      },
       "MfaConfirmed": {
         "type": "object",
         "required": [
@@ -24318,6 +28838,69 @@
           "secret": {
             "type": "string",
             "description": "For typing into the app by hand."
+          }
+        }
+      },
+      "MicrosoftCommands": {
+        "type": "object",
+        "required": [
+          "commands"
+        ],
+        "properties": {
+          "commands": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MicrosoftConsentLink": {
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url": {
+            "type": "string",
+            "description": "An administrator of the company signs in there. Works once."
+          }
+        }
+      },
+      "MicrosoftTenant": {
+        "type": "object",
+        "description": "A company whose administrator accepted the app of the platform at Microsoft.",
+        "required": [
+          "id",
+          "customer",
+          "tenant",
+          "consented_at"
+        ],
+        "properties": {
+          "consented_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its number at Microsoft."
           }
         }
       },
@@ -24470,6 +29053,94 @@
           },
           "interval": {
             "$ref": "#/components/schemas/Interval"
+          }
+        }
+      },
+      "OldMailProtocol": {
+        "type": "string",
+        "description": "`imap` or `pop3`.",
+        "enum": [
+          "imap",
+          "pop3"
+        ]
+      },
+      "OldMailServer": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "host",
+          "port"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "993 or 143 for IMAP, 995 or 110 for POP3. The connection is always encrypted.",
+            "minimum": 0
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/OldMailProtocol"
+          }
+        }
+      },
+      "OldMailSignIn": {
+        "type": "string",
+        "description": "What people need at the old provider.",
+        "enum": [
+          "password",
+          "app_password",
+          "microsoft"
+        ]
+      },
+      "OldMailbox": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where the mail goes: a mailbox that is here already."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "password",
+            "description": "Kept encrypted, and only until the import ends. Leave it out for Microsoft 365."
+          },
+          "source_user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name at the old provider. Absent: the address."
+          }
+        }
+      },
+      "OldMailboxes": {
+        "type": "object",
+        "description": "Either `mailboxes` or `csv`, at most 200 at once.",
+        "properties": {
+          "csv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first row names the columns: `address`, `password` and, if needed, `user`."
+          },
+          "mailboxes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OldMailbox"
+            }
           }
         }
       },
@@ -25655,7 +30326,7 @@
           },
           "password_changed": {
             "type": "boolean",
-            "description": "It has a new password since then. Without one the block cannot be ended."
+            "description": "It has a new password since then. Without one the block cannot be ended. Always true\nfor a shared mailbox, which has none."
           },
           "since": {
             "type": "string",
@@ -25863,6 +30534,19 @@
           }
         }
       },
+      "SetCatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox"
+        ],
+        "properties": {
+          "mailbox": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active mailbox of this domain."
+          }
+        }
+      },
       "SetCreditLimit": {
         "type": "object",
         "required": [
@@ -25873,6 +30557,37 @@
             "type": "integer",
             "format": "int64",
             "description": "In paise. 0 for none."
+          }
+        }
+      },
+      "SetImportSwitch": {
+        "type": "object",
+        "required": [
+          "stopped"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed to pause. Only the platform sees it."
+          },
+          "stopped": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SetMainDomain": {
+        "type": "object",
+        "required": [
+          "main"
+        ],
+        "properties": {
+          "main": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active domain of the same customer."
           }
         }
       },
@@ -25955,6 +30670,27 @@
           }
         }
       },
+      "SharedMailboxMembers": {
+        "type": "object",
+        "required": [
+          "members",
+          "most"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "description": "By address."
+          },
+          "most": {
+            "type": "integer",
+            "description": "So many are possible.",
+            "minimum": 0
+          }
+        }
+      },
       "Side": {
         "type": "string",
         "enum": [
@@ -25992,6 +30728,14 @@
           "mfa_setup",
           "active"
         ]
+      },
+      "StartImport": {
+        "type": "object",
+        "properties": {
+          "mailboxes": {
+            "$ref": "#/components/schemas/MailImportStartWith"
+          }
+        }
       },
       "Statement": {
         "type": "object",
@@ -26881,6 +31625,8 @@
         "required": [
           "mailboxes",
           "mailboxes_included",
+          "shared_mailboxes",
+          "shared_mailboxes_included",
           "storage_used_bytes",
           "storage_allotted_bytes",
           "aliases",
@@ -26906,7 +31652,8 @@
           },
           "forwarders": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Lists are among them."
           },
           "forwarders_included": {
             "type": "integer",
@@ -26920,11 +31667,21 @@
           "mailboxes": {
             "type": "integer",
             "format": "int64",
-            "description": "All that count towards the limit, so also deleted ones that can be restored."
+            "description": "All that count towards the limit, so also deleted ones that can be restored, and\nshared ones beyond those that the plan includes."
           },
           "mailboxes_included": {
             "type": "integer",
             "format": "int64"
+          },
+          "shared_mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Also deleted ones that can be restored."
+          },
+          "shared_mailboxes_included": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Each further one counts as a mailbox."
           },
           "storage_allotted_bytes": {
             "type": "integer",
@@ -26967,7 +31724,8 @@
           },
           "mailboxes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "As the limit of the plan counts them: without the shared ones that it includes."
           },
           "messages_sent": {
             "type": [

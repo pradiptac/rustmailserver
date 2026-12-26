@@ -65,7 +65,7 @@ async function menus() {
   }
   const all = await walkMenu(page, PORTAL);
   assert.deepEqual([...all].sort(), [
-    "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Plans",
+    "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Plans",
     "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail servers",
     "Moves", "DNS entries", "Mail queue", "Monitoring", "Alarms", "Backups", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact", "Support access", "Abuse", "Usage",
   ].sort());
@@ -143,7 +143,7 @@ async function support() {
     await fits(on);
   }
   const names = inside.map(([name]) => name);
-  for (const name of ["Open customer", "Domains", "Mailboxes", "Aliases", "Forwarding", "Subscriptions", "Audit log"]) assert(names.includes(name), `${name} is missing`);
+  for (const name of ["Open customer", "Domains", "Mailboxes", "Aliases", "Forwarding", "Bring old mail", "Subscriptions", "Audit log"]) assert(names.includes(name), `${name} is missing`);
   for (const name of ["Resellers", "Customers", "Prices", "Wallets", "Moves", "Mail queue", "Abuse", "Usage", "API keys"]) assert(!names.includes(name), `${name} is there`);
   step(`support: ${names.length} entries while a customer is open, all without a refusal, an error or a button that cannot work`);
 

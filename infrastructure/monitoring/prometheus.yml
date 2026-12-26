@@ -24,6 +24,7 @@ scrape_configs:
       - targets:
           - api:9000
           - billing-worker:9000
+          - import-worker:9000
           - monitoring-worker:9000
           - notification-worker:9000
           - provisioning-worker:9000

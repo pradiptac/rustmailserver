@@ -3466,9 +3466,12 @@ dependencies = [
  "resellermail-database",
  "resellermail-dns",
  "resellermail-domains",
+ "resellermail-import-worker",
  "resellermail-mail-engine",
+ "resellermail-mail-imports",
  "resellermail-mail-log",
  "resellermail-mail-moves",
+ "resellermail-mail-source",
  "resellermail-mailboxes",
  "resellermail-metrics",
  "resellermail-monitoring",
@@ -3632,6 +3635,7 @@ name = "resellermail-config"
 version = "0.11.0"
 dependencies = [
  "config",
+ "ipnet",
  "secrecy",
  "serde",
  "thiserror",
@@ -3729,6 +3733,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-import-worker"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "resellermail-config",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-mail-imports",
+ "resellermail-mail-source",
+ "resellermail-rbac",
+ "resellermail-runtime",
+ "rustls",
+ "secrecy",
+ "sqlx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "resellermail-mail-engine"
 version = "0.11.0"
 dependencies = [
@@ -3748,6 +3771,33 @@ dependencies = [
  "tracing",
  "uuid",
  "wiremock",
+]
+
+[[package]]
+name = "resellermail-mail-imports"
+version = "0.11.0"
+dependencies = [
+ "csv",
+ "resellermail-audit",
+ "resellermail-auth",
+ "resellermail-config",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-mail-source",
+ "resellermail-notifications",
+ "resellermail-rbac",
+ "resellermail-tenants",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -3796,6 +3846,29 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+]
+
+[[package]]
+name = "resellermail-mail-source"
+version = "0.11.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "ipnet",
+ "proptest",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET round_started_at =\n                     greatest(now(), round_done_at + interval '1 millisecond') WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ef1a1e77fbaf615ea94af79e186d405fb795bfe5491f8d50646eb58832bdf6e"
+}

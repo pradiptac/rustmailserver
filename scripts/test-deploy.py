@@ -199,7 +199,7 @@ def override(folder):
     """Files for Compose: the containers know the authority of the test, and the resolver its DNS."""
     bundle = "/etc/resellermail/test/bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro"
     services = {name: {"volumes": [bundle]} for name in (
-        "api", "provisioning-worker", "billing-worker", "move-worker", "monitoring-worker", "usage-worker",
+        "api", "provisioning-worker", "billing-worker", "move-worker", "import-worker", "monitoring-worker", "usage-worker",
         "notification-worker", "stalwart", "proxy", "prometheus", "alertmanager", "webmail")}
     services["webmail"]["environment"] = {"NODE_EXTRA_CA_CERTS": "/etc/ssl/certs/ca-certificates.crt"}
     services["resolver"] = {"volumes": ["/etc/resellermail/test/unbound.conf:/etc/unbound/local.d/test.conf:ro"]}
@@ -603,7 +603,7 @@ def scan(*more):
 def secrets(pid):
     """No secret of .env is where others can see it."""
     known = {}
-    for line in on_server("cat", ".env").splitlines() + on_server("cat", ".env.move").splitlines():
+    for line in on_server("cat", ".env").splitlines() + on_server("cat", ".env.move").splitlines() + on_server("cat", ".env.import").splitlines():
         name, _, value = line.partition("=")
         if re.search("PASSWORD|SECRET|TOKEN|KEY|CIPHER", name) and "KEY_ID" not in name and len(value) >= 8:
             for part in value.split(","):
@@ -616,7 +616,7 @@ def secrets(pid):
     for place, text in places.items():
         shown = [name for value, name in known.items() if value in text]
         expect(f"secrets in {place}", shown, [])
-    for path, mode in ((".", "700"), (".env", "600"), (".env.move", "600"), (".secrets", "700"), (".mail-nodes", "600")):
+    for path, mode in ((".", "700"), (".env", "600"), (".env.move", "600"), (".env.import", "600"), (".secrets", "700"), (".mail-nodes", "600")):
         expect(f"rights of {path}", on_server("stat", "-c", "%a %U", path), f"{mode} root")
     names = {one["Config"]["Labels"].get("com.docker.compose.service") for one in json.loads(running)}
     expect("things for development", names & {"mailpit", "backup-storage", "mail-dns", "stalwart2"}, set())

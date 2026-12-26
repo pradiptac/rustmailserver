@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET leased_until = now() + make_interval(secs => $3)\n             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL\n             RETURNING imports.stopped() AS \"halted!\", imports.hindrance(mailbox_id) AS hindrance",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "halted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "hindrance",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c1a0afc187781b2e40bb2ec891f4402df4f9c2d14f0d0c2bafdf8775b0484ac6"
+}

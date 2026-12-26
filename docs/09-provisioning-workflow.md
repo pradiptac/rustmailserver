@@ -27,6 +27,29 @@ The API only writes what is wanted. `provisioning-worker` claims a due domain (`
 
 - **A result belongs to one server.** Every result is stored only if the domain is still on the same mail server with the same ID there. After a move, a late answer of the old server changes nothing; this also holds for mailboxes and forwarding addresses.
 
+### Mail before the MX changes
+
+- **The worker looks at the MX** with the other records and stores whether it is ours in `mx_elsewhere`. What the mail server was told last is in `sent_elsewhere`, empty while its answer is missing.
+- **Ours** is an MX that names one of our servers or our permanent names, also with others beside it. No MX, or one that refuses all mail, counts as ours too: nobody else would take the mail.
+- **A lookup that failed, or resolvers that differ, change nothing.** A new domain counts as elsewhere until its first lookup.
+- **`mail_arrives`** tells people: `here`, `elsewhere`, or `split` as a warning, when the mail server cannot send such mail on yet.
+
+### Second domains
+
+A domain can be a second name of another one of the same customer: every address of the main domain works there too.
+
+- **Mirrored addresses** are rows in `mail.addresses` with `mirrored`. Triggers write them in the same transaction as the address itself, so no way of adding one can forget them. A name that is in use in the second domain already stays with its owner; when it becomes free, the main domain gets it.
+- **One level only,** both domains on the same mail server. The second has its own DKIM keys and its own proof, and counts as a domain of the plan. New addresses are made in the main domain only.
+- **Sending** from it waits for its own SPF and DKIM records. Receiving does not.
+- **Suspension:** the main domain takes its second names with it, and brings back those that it took (`suspended_with_main`). Ending the connection does not lift a suspension.
+- **Deletion:** the main domain only without second names. A second name goes after its addresses have left the mailboxes on the mail server.
+
+### Mail to unknown names
+
+One active mailbox of the domain can take it (`catch_all_mailbox_id`). While that mailbox is suspended or waits for its deletion, unknown names are refused as usual; when it is destroyed, the choice ends. Second domains follow the main domain.
+
+**Planning a move** of a domain with any of these is refused for now (`not_yet_movable` in `crates/mail-moves/src/plan.rs`), and they cannot be set up while a move is planned.
+
 ### Choosing a mail server
 
 When the ownership is proven, any worker chooses the server in the same transaction that makes the domain `verified`. The worker of that server creates it there. The rows of all servers are locked meanwhile, so limits are exact with several workers.
@@ -131,15 +154,31 @@ Deleting is always a person's request. The mailbox gets `refused` at once and `p
 
 Not done: mail that waits in the queue for a deleted mailbox is not cancelled, see [08](08-stalwart-integration.md#queue).
 
+## Shared mailboxes
+
+Same steps as for a mailbox, without a password, and then the members (`step_shared` in `crates/mailboxes/src/work.rs`): create, store the ID, settings, members. Each can be repeated, so a worker that dies in between is followed by another that finishes. A change of a member raises the revision of the shared mailbox; if somebody leaves, it goes to the urgent loop.
+
+| State of the shared mailbox | Mail to it | Members on the server |
+|---|---|---|
+| Active, also stopped from sending | Stored | Those who are active |
+| Suspended, or its customer is suspended or has not paid | Stored | None |
+| Suspended for abuse, or deleted | Refused | None |
+
+A block of sending is lifted without a new password, because there is none; the email asks to change those of the members.
+
 ## Forwarding addresses
 
 They follow the same rules with `revision`, but have only one state on the mail server: there or not. Before each call the state is stored as unknown, so a lost answer leads to another call. Deleting removes them at once, without 30 days, because they hold no mail. The mail server may refuse a destination, for example with an unknown top-level domain; then `last_error` is `invalid_input`, also for the customer, and the address can be corrected or deleted.
+
+### Lists
+
+A list is worked on like a forwarding address. Its recipients are computed at each step from the mailboxes that are active then. **Whoever is suspended or deleted leaves, and comes back when restored;** with `everyone`, new mailboxes join by themselves. A list whose members are all away is taken off the server, because it would swallow mail; senders get an error until somebody is back.
 
 ### postmaster and abuse
 
 Strangers write to `postmaster@` and `abuse@` when something is wrong with the mail of a domain. Every active domain with a mailbox has both.
 
-- **Made by the platform,** as forwarding addresses to the oldest mailbox of the domain. The provisioning worker looks every 30 seconds for domains where something is missing or wrong (`crates/mailboxes/src/contacts.rs`), so domains from before 0.10 get them too. If that mailbox is deleted or blocked for abuse, the next one takes over. Without a mailbox there is nobody to write to, and they go.
+- **Made by the platform,** as forwarding addresses to the oldest mailbox of the domain; to a shared one only if there is no person, because it may have no members. The provisioning worker looks every 30 seconds for domains where something is missing or wrong (`crates/mailboxes/src/contacts.rs`), so domains from before 0.10 get them too. If that mailbox is deleted or blocked for abuse, the next one takes over. Without a mailbox there is nobody to write to, and they go.
 - **The customer decides.** A mailbox, alias or forwarding address of that name replaces the automatic one at once. Another destination makes it the customer's own, and the platform never touches it again.
 - **An automatic one cannot be deleted,** and deleting the customer's own one brings it back. They go only with the last mailbox or the domain, and do not count towards the limits of the plan, whoever made them.
 - **While a domain moves** nothing is changed; they are copied like all forwarding addresses.
@@ -153,7 +192,9 @@ The worker visits every mailbox and forwarding address at least once a day, and 
 | Mailbox known here, missing on the server | Reported: `missing_since`, and an error in the log. **Never created anew,** because an empty mailbox would hide that mail was lost |
 | Mailbox on the server, unknown here | Counted in `unknown_mailboxes` of the domain, and an error in the log. Not touched |
 | Other name, quota, aliases or access | The platform's value is applied again, with a warning in the log |
-| Forwarding address missing or with other destinations | Created or corrected; it holds no mail that could be lost |
+| Other members of a shared mailbox | Corrected |
+| Rule about who may write to a list that is gone | Removed |
+| Forwarding address or list missing or with other destinations | Created or corrected; it holds no mail that could be lost |
 | Forwarding address on the server, unknown here | Not found: the server cannot list them by domain |
 
 Reports appear in the API for the platform and in the log. Alerts follow in Phase 9.
@@ -185,8 +226,30 @@ The move worker (`apps/move-worker`, `crates/mail-moves`) does this. Copying its
 - **The same name again:** if a domain is deleted after its move and added again at once, and gets its old server, it waits there with `conflict` until the move worker has removed the old copy.
 - **If the move worker dies** while a domain is closed, the billing worker cancels the move after the same 60 minutes, because it always runs. In `redirecting` only the move worker can help: the billing worker writes an error to its log every minute until it runs again.
 - **Cancelling** works until `redirecting`. It takes effect in one transaction; the worker removes the copy later, and until then the domain cannot be planned again. After that point there is only forward: failed steps are repeated with growing pauses, and `failures` and `last_error` show them.
+- **Lists and shared mailboxes do not move yet.** A domain with one cannot be planned (`409`). If one is made after the plan, the copy goes on but the domain is not closed: `last_error` is `shared_mailboxes_or_lists`, and 30 minutes after `close_at` the move cancels itself.
 - **Cancelled by itself:** `not_ready` if the domain could not be closed within 30 minutes after `close_at`, `took_too_long`, `domain_deleted`, or a mailbox that cannot move: checked before anything is closed, and again in the last copy. If the new server refuses a message, repeating does not help, so this cancels as well. The mailbox and the ID of the message are shown to the platform, never its subject or content; the email names the mailbox and what to do. After the redirection the same shows as `last_error` and waits for a person.
 - **Deleting the old copy** needs all of this: seven days have passed, the domain is not suspended (the new server would refuse mail that the old one still passes on), the domain is on the new server according to the database, public DNS shows the new address at its permanent name (`old_address` otherwise), the queue of the old server has nothing for it, and no old mailbox has more messages than were compared (`late_mail` otherwise; a person has to look). The redirection goes last. If the domain is deleted meanwhile, the old copy goes at once.
 - **After a restore of the old server** to before the move, it knows nothing of the redirection. `Movers::pass_on` puts it back before the server is reachable: the domain is on at the new server, that one passes nothing back, the old one passes on, and only then its copy is switched off. `after-restore` waits for it (`crates/recovery/src/pass_on.rs`). Only the move worker has the keys, so its commands `pass-on` and `settle` do it.
 - **A held move goes on** only if its servers still know what it has done: before the redirection neither may have gone back, after the opening the new one not to before it. Otherwise the last copy would make the newer mailboxes like the older ones.
 - **Emails** go to the administrators of the customer when a move is planned, gets another time, is cancelled, and when the domain is open again. They never name servers.
+
+## Old mail from another provider
+
+The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One process works at a time. It holds a mailbox by a lease of three minutes and works on it for about a minute, then the next one has its turn. `scripts/test-imports.sh` brings mail from one running mail server to another one and kills the worker again and again.
+
+| State of the import | What happens |
+|---|---|
+| `checking` | Signs in, counts, copies nothing |
+| `running` | Rounds: every message that is not here yet comes in batches |
+| `waiting_for_mx` | All is here except the mail of the last days, which waits until our own DNS check sees the MX record. Otherwise the old provider might still take mail that then would come before it |
+| `running` again | A round every three hours, from the third day on once a day |
+| `finishing`, `ended` | After 14 days one more round, then the password is deleted |
+
+**Rules**
+
+- **The old mailbox is never changed.** Mail that was deleted or read here stays so: a message comes once.
+- **The same message** is recognised at a new place by its content, so moving mail there or making a folder anew brings nothing twice. Two copies there stay two copies here.
+- **It never fills a mailbox.** At 90 % it waits and goes on by itself when there is room.
+- **Whoever waits:** suspended mailboxes, domains that move, and all while the switch of the platform is off. A move does not begin to close a domain while a batch is under way. Blocked for abuse or deleted: it stops, and the password is gone.
+- **A wrong password is tried once.** After that only the customer can go on. Five failed sign-ins in an hour for one old mailbox, or 20 of one customer, and nobody can try more: otherwise somebody would guess passwords through us.
+- **After a restore** (`crates/recovery/src/imports.rs`) running imports look at every message again and count what the mail server has.

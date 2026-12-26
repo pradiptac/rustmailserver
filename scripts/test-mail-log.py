@@ -413,6 +413,58 @@ def lists():
     check("the sender sees the list and not who is behind it", sent, [("team@one.test", "to_list")])
 
 
+def shared_and_second_names():
+    print("\nShared mailboxes and second domains")
+    one = sql("SELECT engine_id FROM mail.domains WHERE name = 'one.test'")
+    other = call("x:Domain/set", {"create": {"new": {"name": "uno.test"}}})["created"]["new"]["id"]
+    second = lambda name: {"0": {"name": name, "domainId": other, "enable": True}}
+    ids = {name: sql(f"SELECT engine_id FROM mail.mailboxes WHERE local_part = '{name}'") for name in ("anna", "ben")}
+    group = {"@type": "Group", "name": "support", "domainId": one, "aliases": second("support")}
+    group = call("x:Account/set", {"create": {"new": group}})["created"]["new"]["id"]
+    call("x:Account/set", {"update": {ids["ben"]: {f"memberGroupIds/{group}": True}}})
+    call("x:Account/set", {"update": {ids["anna"]: {"aliases": second("anna")}}})
+    team = sql("SELECT engine_id FROM mail.mail_forwarders WHERE local_part = 'team'")
+    call("x:MailingList/set", {"update": {team: {"aliases": second("team")}}})
+    # The triggers of the database add the second names.
+    sql(f"""INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id, applied_revision,
+                next_run_at, kind) SELECT uuidv7(), customer_id, id, 'support', 1000000000, 'active', '{group}', 1, 'infinity', 'shared'
+                FROM mail.domains WHERE name = 'one.test';
+        INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id)
+            SELECT domain_id, customer_id, local_part, id FROM mail.mailboxes WHERE engine_id = '{group}';
+        INSERT INTO mail.mailbox_members (mailbox_id, member_id, customer_id, domain_id)
+            SELECT g.id, m.id, g.customer_id, g.domain_id FROM mail.mailboxes g JOIN mail.mailboxes m USING (domain_id)
+            WHERE g.local_part = 'support' AND m.local_part = 'ben';
+        INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, next_run_at,
+                main_domain_id) SELECT uuidv7(), customer_id, 'uno.test', 'active', now(), mail_node_id, '{other}', true, 'infinity', id
+                FROM mail.domains WHERE name = 'one.test'""")
+    check("the names of the second domain", sql("SELECT count(*) FROM mail.addresses WHERE mirrored"), "5")
+    support, anna = (sql(f"SELECT id FROM mail.mailboxes WHERE local_part = '{name}'") for name in ("support", "anna"))
+    names = ["support@one.test", "support@uno.test", "anna@uno.test", "team@uno.test"]
+    for name in names:
+        from_outside("client@foreign.example", [name])
+    seen = lambda address, direction: {(row["mailbox"], row["to"], row["list"], row["state"])
+                                       for row in log_of(address, direction=direction, other="client@foreign.example")}
+    wanted = {(support, name, None, "delivered") for name in names[:2]}
+    until("the shared mailbox", lambda: seen("support@one.test", "received") == wanted)
+    check("mail to a shared mailbox is its own, by either name", seen("support@one.test", "received"), wanted)
+    check("and by the second name the same is found", seen("support@uno.test", "received"), wanted)
+    until("the second name of a person", lambda: seen("anna@one.test", "received") == {(anna, "anna@uno.test", None, "delivered")})
+    check("the second name of a person", seen("anna@one.test", "received"), {(anna, "anna@uno.test", None, "delivered")})
+    passed = lambda: {(row["to"], row["state"]) for row in log_of("team@uno.test", direction="passed_on") if row["from"] == "client@foreign.example"}
+    wanted = {(to, "delivered") for to in ("ben@one.test", "carla@two.test", "ext@foreign.example")}
+    until("the second name of a list", lambda: passed() == wanted)
+    check("the second name of a list", passed(), wanted)
+    with smtplib.SMTP_SSL(MAIL, 465, context=TLS) as server:
+        server.login("ben@one.test", PASSWORD)
+        server.sendmail("support@one.test", ["fine@foreign.example"], message("support@one.test", ["fine@foreign.example"]))
+    mine = lambda address: [(row["mailbox"], row["from"], row["to"], row["state"]) for row in log_of(address, direction="sent", other="fine@foreign")
+                            if row["from"] == "support@one.test"]
+    wanted = [(support, "support@one.test", "fine@foreign.example", "delivered")]
+    until("what a member writes", lambda: mine("support@one.test") == wanted)
+    check("what a member writes as the shared mailbox stands there", mine("support@one.test"), wanted)
+    check("and not with the member", mine("ben@one.test"), [])
+
+
 def visitors():
     print("\nVisitors of the webmail")
     people = [("ben@one.test", PASSWORD, "203.0.113.20"), ("carla@two.test", PASSWORD, "6.6.6.6, 198.51.100.30"),
@@ -542,7 +594,7 @@ if __name__ == "__main__":
         token = administrator()
         make_people()
         chosen = os.environ.get("ONLY", "").split(",")
-        for part in (ways_of_a_message, forged_and_unknown, lists, visitors, protection, away, bans, private):
+        for part in (ways_of_a_message, forged_and_unknown, lists, shared_and_second_names, visitors, protection, away, bans, private):
             if chosen == [""] or part.__name__ in chosen:
                 part()
     finally:

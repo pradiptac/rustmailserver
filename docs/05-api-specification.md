@@ -18,6 +18,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
+| `/api/v1/lists/...` | Lists: one address for many mailboxes |
 | `/api/v1/mail-names` | Entries the platform needs in its own DNS zone |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
@@ -100,7 +101,11 @@ Paths are below `/api/v1`.
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
 | `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found. `recommended`: optional SRV records with which mail programs find their servers; nothing depends on them |
-| `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
+| `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed. `409` too while it has second names |
+| `PUT /domains/{id}/main` | `{"main": id}`: makes the domain a second name of another one of the same customer. `422` for a domain that is not there for this customer; `409` if either is not active, on another mail server, about to move, or already part of such a pair the other way round |
+| `DELETE /domains/{id}/main` | Ends that. Its names of the main domain go, mail stays, and so does a suspension |
+| `PUT /domains/{id}/catch-all` | `{"mailbox": id}`: mail to unknown names goes to this active mailbox of the domain. `409` for a second name, which follows its main domain |
+| `DELETE /domains/{id}/catch-all` | Unknown names are refused again |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
 | `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` (`existing` then shows an earlier value of ours that goes), `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
@@ -109,16 +114,19 @@ Paths are below `/api/v1`.
 - **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide. It does not expire while the proof is there.
 - **Records:** `missing`, `incorrect` (see `found`, for SPF also `suggestion`), `propagating` (one of two resolvers sees it), `verified`, `provider_failure` (nothing known yet). If lookups fail later, the last state stays and `failing_since` is set. `dns_ok` sums up the records for mail; it turns false when lookups have failed for 24 hours.
 - **Sending:** `sending_since` is when SPF and all DKIM keys were right for the first time. Until then mailboxes of the domain cannot send; later faults do not stop them. `unknown_mailboxes` counts mailboxes that only the mail server knows; only the platform sees it.
+- **`mail_arrives`:** where mail of other customers of the platform goes: `here`, `elsewhere` (to the MX of another provider, like all other mail) or `split`: the MX names another provider, but such mail already comes here. `split` is a warning and ends with the upgrade of the mail server or the change of the MX.
+- **Second names:** `main_domain` (`id`, `name`), and `second_domains` for a single domain. No new addresses in a second name: `409`.
+- **`catch_all`:** `mailbox`, `address` and `works`, which is `false` while the mailbox is suspended or deleted.
 - **Cloudflare token:** used for the one request and never stored or logged. It needs `Zone: Read` and `DNS: Edit` for this zone only.
-- **Audit:** `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
+- **Audit:** `domain.main_changed` and `domain.catch_all_changed` with old and new value. `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
 - **Limits per user:** 60 checks and 20 Cloudflare requests in 10 minutes; adding shares the limit for creating tenants.
 
 ### Mailboxes
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far) |
-| `GET /mailboxes/export` | The same as [a file](#files), also with `kind` (`person`, `shared`) |
+| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far) |
+| `GET /mailboxes/export` | The same as [a file](#files) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
@@ -128,6 +136,8 @@ Paths are below `/api/v1`.
 | `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3 and two for SMTP, each with port and `encryption`: `tls` from the start, or `starttls`), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
+| `GET`, `PUT /mailboxes/{id}/members` | Who can open a shared mailbox, at most 20 people of its domain. `PUT` replaces all; none is allowed. `active: false` is somebody suspended or deleted, who comes back when restored. `409` for the mailbox of a person |
+| `GET /mailboxes/{id}/memberships` | The shared mailboxes and lists that a mailbox belongs to, and in `catch_all` the domain whose mail to unknown names it gets |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
 | `POST /mailboxes/import` | `202`. `{"csv": "..."}`, see below |
@@ -140,22 +150,35 @@ Paths are below `/api/v1`.
 - **App passwords** are created by the owner in the webmail. The list is what the worker saw at `checked_at`. Asking for it starts a new look if that is older than a minute: `checking` is `true` until then, so ask again after a few seconds. `two_step` is `null` until the first look.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
+- **Shared mailboxes** are made with `"kind": "shared"` and `members`, without a `password` (`422` with one). `POST .../password`, both `.../app-passwords` and `.../connection` answer `409`: people open them with their own sign-in. Of `allowed` only `sending` can be chosen; off means that nobody writes as this address. Every member can read, answer and delete everything.
 - **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
-- **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
+- **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` `.members_changed` (with the addresses of who came and who went) and `.imported`. The customer sees who set a password.
 
 ### Forwarding addresses
 
 | Endpoint | Notes |
 |---|---|
-| `GET /forwarders` | Filters `customer`, `reseller`, `domain`, `search` |
+| `GET /forwarders` | Filters `kind` (`forwarder`, `list`), `customer`, `reseller`, `domain`, `search` |
 | `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. How many per domain, the plan says |
 | `GET`, `PATCH /forwarders/{id}` | `PATCH` replaces all destinations |
 | `DELETE /forwarders/{id}` | `204`. `deleting` until the mail server has removed it. Cannot be restored |
 
 `automatic: true` marks `postmaster@` and `abuse@` that the platform keeps, see [09](09-provisioning-workflow.md#postmaster-and-abuse). They cannot be deleted (`409`). `PATCH` makes one the customer's own, and creating a mailbox, alias or forwarding address of that name replaces it.
 
-A destination cannot be a forwarding address of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
+A destination cannot be a forwarding address or a list of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
+
+### Lists
+
+| Endpoint | Notes |
+|---|---|
+| `GET /lists` | Filters `customer`, `reseller`, `domain`, `search`. `members` is how many mailboxes belong to it, also suspended ones; with `everyone`, the people who can get mail now |
+| `POST /lists` | `202`. `address`, then `members` (up to 500 mailboxes of the domain, also shared ones) or `everyone: true`, and up to five `destinations` elsewhere. `internal_only`: only people of the customer may write; if absent it is on with `everyone` and off otherwise. `Idempotency-Key` as for mailboxes |
+| `GET`, `PATCH /lists/{id}` | `PATCH` changes `everyone`, `internal_only`, `destinations` and `members`, whichever is sent. Members that were chosen are kept while `everyone` is on |
+| `GET`, `PUT /lists/{id}/members` | `PUT` replaces all, `409` while `everyone` is on |
+| `DELETE /lists/{id}` | `204`. `deleting` until the mail server has removed it. No mailbox is touched |
+
+A list needs at least one member or destination (`422`). It counts as a forwarding address of the plan, and `/forwarders` shows it with `kind: list`, but `PATCH` and `DELETE` there answer `409`. No list or forwarding address can be a destination, also not as `list+x@`. Audit: `list.created`, `.changed`, `.members_changed`, `.deletion_requested`, `.deleted`.
 
 ### Mail log
 
@@ -228,7 +251,7 @@ What happens and why is in [13](13-billing.md).
 | Endpoint | Notes |
 |---|---|
 | `GET /plans`, `/plans/{id}` | What is offered to you, at your price and under your seller's name. The platform sees all. Filters `status`, `search` (in the name that you see) |
-| `POST /plans`, `PATCH /plans/{id}` | Platform only. `PATCH` changes name, description and `status` (`active`, `retired`) |
+| `POST /plans`, `PATCH /plans/{id}` | Platform only. `shared_mailboxes` is 5 if absent. `PATCH` changes name, description and `status` (`active`, `retired`) |
 | `GET /prices`, `POST /prices`, `DELETE /prices/{id}` | Your own prices. `POST` replaces the current one for the same buyer. Without `reseller` or `customer` it is for everybody directly below you. `plan_display_name` is your own name for the plan, or the one you know it by |
 | `POST /subscriptions/preview`, `/subscriptions/{id}/preview` | What an order or a change costs you, `effect` (`now`, `payment`, `renewal`), and in `too_much` why it does not fit |
 | `POST /subscriptions`, `/subscriptions/{id}/change` | `amount_minor` repeats the preview; `409` if it has changed |
@@ -278,6 +301,34 @@ What happens and why is in [13](13-billing.md).
 | `DELETE /api-keys/{id}` | Works from the next request on |
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
+
+### Old mail from other providers
+
+Not to be mixed up with `POST /mailboxes/import`, which creates mailboxes from a file. Reading needs `mailboxes:read`, also with an API key; changing needs `mailboxes:manage` and a person, because it brings or uses passwords. The API never contacts an old server: the import worker does, seconds later. Ask again while something is `checking` or `running`.
+
+| Request | Notes |
+|---|---|
+| `GET /import-providers` | Servers, steps at the old provider and what kind of password it wants. `host` is `null` where people enter it. `available` is `false` for Microsoft 365 if the platform has no app there |
+| `GET /imports` | Filters `state`, `customer`, `reseller`, `domain` |
+| `POST /imports` | `domain`, `provider`, either `mailboxes` or `csv` (`address,user,password`), at most 200 at once and 500 in one import. Optional `server`, `recent_mail` (`after_switch` or `now`), `include_junk`, `include_trash`, `pop3_read`, `microsoft_tenant`. `422` names all rows with errors, such as `2.password` |
+| `GET /imports/{id}` | With `mailboxes`: numbers, and `problem` in one word |
+| `POST /imports/{id}/mailboxes` | More of them |
+| `PATCH`, `DELETE /imports/{id}/mailboxes/{mailbox}` | New `password` or `source_user`, checked again; or takes it out. Another `source_user` only before mail came from the first |
+| `POST /imports/{id}/check` | Tries again what has a problem |
+| `POST /imports/{id}/start` | `mailboxes`: `ready` or `all`. `409` while something is being checked |
+| `POST /imports/{id}/finish`, `/stop` | One last round and then the end; or the end at once. Both delete the passwords, and what came stays |
+| `GET /imports/{id}/failures` | Messages that did not come along: folder, date, size. No subject |
+| `GET /microsoft-tenants` | Companies at Microsoft that accepted our app |
+| `POST /microsoft-tenants/consent` | A link for an administrator of the company. Works once, for 15 minutes |
+| `GET /microsoft/consented` | Microsoft sends the browser here. `303` to the portal of whoever asked, `?microsoft=connected`, `refused` or `expired` |
+| `DELETE /microsoft-tenants/{id}` | `409` while an import needs it |
+| `GET /microsoft-tenants/{id}/commands` | Lines for PowerShell, for the mailboxes of `import` |
+| `GET /mail-nodes/{id}/imports` | Platform: open imports into domains of this server |
+| `GET`, `PUT /import-switch` | Platform: pauses all imports, with a `reason` that only the platform sees. Says whether the worker runs |
+
+- **Passwords** come back in no answer, no log and no audit entry. `has_password` says whether we still have one.
+- **Audit:** `mail_import.created`, `.mailboxes_added`, `.mailbox_changed`, `.mailbox_removed`, `.started`, `.finish_requested`, `.stopped`, `.ended`; `microsoft_consent.given` and `.removed`; `mail_imports.halted` and `.resumed`. If somebody starts an import for a customer, its administrators receive an email.
+- **Limits:** 20 new imports or links to Microsoft and 300 changes an hour, per user. The worker counts failed sign-ins at old servers, see [10](10-docker-deployment.md).
 
 ### Moves between mail servers
 

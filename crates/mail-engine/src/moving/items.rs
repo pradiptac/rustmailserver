@@ -226,6 +226,7 @@ impl StalwartMover {
                     local_part: local_part(item)?,
                     owner_ref: item.id,
                     destinations: destinations.clone(),
+                    mirrored: Vec::new(),
                 };
                 let id = self.target.engine.provide_forwarder(request).await?;
                 return Ok(id.0);
@@ -454,6 +455,7 @@ impl StalwartMover {
             local_part: local_part(item)?,
             owner_ref: item.id,
             destinations: vec![item.address.clone()],
+            mirrored: Vec::new(),
         };
         match engine.provide_forwarder(request).await {
             Ok(id) => engine.delete_forwarder(&id, item.id).await,
@@ -645,13 +647,6 @@ impl Encryption {
                 .is_none_or(|key| key["key"].as_str().is_none_or(str::is_empty))
     }
 
-    /// Whether the server encrypts what somebody else than a sender puts in. Nobody can
-    /// tell afterwards that two such messages are the same.
-    pub async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
-        let settings = Self::settings(side).await?;
-        Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
-    }
-
     async fn write(&self, target: &Side) -> Result<(), MailError> {
         let there = Self::read(target).await?;
         let same = |a: &Value, b: &Value| PUBLIC_KEY.iter().all(|p| a[*p] == b[*p]);
@@ -688,4 +683,11 @@ impl Encryption {
         let patch = json!({"update": {"singleton": {"encryptionAtRest": settings}}});
         target.change("x:AccountSettings", patch).await.map(drop)
     }
+}
+
+/// Whether the server encrypts what somebody else than a sender puts in. Nobody can
+/// tell afterwards that two such messages are the same.
+pub(crate) async fn changes_what_is_added(side: &Side) -> Result<bool, MailError> {
+    let settings = Encryption::settings(side).await?;
+    Ok(settings["@type"] != "Disabled" && settings["encryptOnAppend"] != false)
 }

@@ -430,6 +430,13 @@ check_mail() {
   else
     WRONG "Outgoing port 25 is closed, so no mail leaves this server. Ask the company where it was rented to open it."
   fi
+  # For customers who bring their old mail along.
+  there="$(lookup A "${DOCTOR_FOREIGN_IMAP:-imap.gmail.com}" | head -1)"
+  if [[ -n "$there" ]] && open_port "$there" 993; then
+    ok "Outgoing port 993 is open"
+  else
+    LOOK "Outgoing port 993 seems closed, so no old mail comes over from other providers. Ask the company where it was rented to open 993 and 995."
+  fi
 }
 
 check_certificates() {

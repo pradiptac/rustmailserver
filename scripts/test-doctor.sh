@@ -266,7 +266,7 @@ EOF
     # Without the optional part, as some websites for DNS store it.
     printf 'node01-rsa-1._domainkey.good.test\tTXT\t%s\n' "${key/h=sha256; /}"
     printf 'app.good.test\tA\t%s\n_spf.zone.test\tTXT\tv=spf1 a:mail.good.test -all\n' "$AT"
-    printf 'foreign.test\tMX\t10 mail.good.test\n'
+    printf 'foreign.test\tMX\t10 mail.good.test\nimap.foreign.test\tA\t%s\n' "$AT"
     printf '2.0.0.127.%s\tA\t127.0.0.2\n' one.list two.list
   } >"$W/zone"
   : >"$W/faults"
@@ -276,7 +276,7 @@ faults() { echo "$*" >"$W/faults"; again; }
 replace() { sed -i "s#$2#$3#" "$1"; }
 
 doctor() {
-  env PATH="$W/bin:$PATH" DOCTOR_DNS=127.0.0.1:53 DOCTOR_FOREIGN=foreign.test DOCTOR_PROC="$W/site/proc" \
+  env PATH="$W/bin:$PATH" DOCTOR_DNS=127.0.0.1:53 DOCTOR_FOREIGN=foreign.test DOCTOR_FOREIGN_IMAP=imap.foreign.test DOCTOR_PROC="$W/site/proc" \
     DOCTOR_SECRETS="$W/site/secrets" DOCTOR_BLOCKLISTS="one.list two.list" MAIL_AUTHORITY="$W/ca.crt" \
     "${PREFIX[@]}" scripts/doctor.sh "$@" 2>&1
 }
@@ -369,6 +369,7 @@ broken "465 without encryption" mail "Port 465 of mail.good.test talks without" 
 broken "4190 without encryption" mail "Port 4190 of mail.good.test takes passwords" faults plain-4190
 broken "no 587" mail "Port 587 of $AT does not answer" faults closed-587
 broken "outgoing port closed" mail "Outgoing port 25 is closed" zone 's/^(foreign.*) mail.*/\1 closed.good.test/; $a closed.good.test\tA\t127.10.0.9'
+broken "no way to old mail" mail "LOOK Outgoing port 993 seems closed" zone 's/^(imap.foreign.*)127.*/\1127.10.0.9/'
 
 broken "old certificate" certificates "ends in 4 days" faults cert-old
 broken "certificate for another name" certificates "mail.good.test" faults cert-name

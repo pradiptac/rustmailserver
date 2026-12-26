@@ -1,0 +1,822 @@
+//! The worker: takes one mailbox at a time for a short while, so that others get their turn.
+//! Whatever a turn stores, it stores under its lease, so somebody who lost it changes nothing
+//! any more.
+
+use std::{sync::Arc, time::Duration};
+
+use resellermail_config::Portals;
+use resellermail_crypto::{Sealer, sha256};
+use resellermail_mail_engine::{ImportPlace, Importer, Importers, MailError};
+use resellermail_mail_source::{
+    Mailbox, MessageId, Protocol, Secret, Server, SignIn, SignInProblem, SourceError, Sources,
+    microsoft::Tokens, presets,
+};
+use resellermail_notifications::QueueError;
+use resellermail_rbac::{Db, SystemTx};
+use secrecy::{ExposeSecret, SecretBox, SecretString};
+use time::OffsetDateTime;
+use tokio::{sync::Semaphore, time::Instant};
+use uuid::Uuid;
+
+use crate::{
+    SILENCE_SECONDS, password_context,
+    place::{Rules, place},
+    turn::Turn,
+};
+
+const CALL_TIMEOUT: Duration = Duration::from_secs(600);
+/// Mailboxes at the same time, besides those of the whole process.
+const PER_CUSTOMER: i64 = 2;
+const PER_HOST: i64 = 3;
+/// Failed sign-ins in an hour.
+const FAILED_PER_SOURCE: i64 = 5;
+const FAILED_PER_CUSTOMER: i64 = 20;
+/// For one of our mail servers: its backups grow as well.
+const NODE_BYTES_A_DAY: i64 = 50_000_000_000;
+/// Messages that are in memory at the same time, in MB.
+pub(crate) const MEMORY: usize = 100;
+
+pub(crate) const MINUTE: Duration = Duration::from_secs(60);
+pub(crate) const HOUR: Duration = Duration::from_secs(3600);
+
+/// How patient the worker is. Tests are not.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// After this time a mailbox makes room for others.
+    pub turn: Duration,
+    pub heartbeat: Duration,
+    /// Longer than any single request to a mail server, so that nobody else copies into a
+    /// mailbox while the last request of a killed process still runs there.
+    pub lease: Duration,
+    /// Until the next round, soon after the change of the MX record and later.
+    pub often: Duration,
+    pub seldom: Duration,
+    /// After an error; twice as long after each further one.
+    pub retry: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            turn: MINUTE,
+            heartbeat: Duration::from_secs(15),
+            lease: Duration::from_secs(180),
+            often: 3 * HOUR,
+            seldom: 24 * HOUR,
+            retry: MINUTE,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum StepError {
+    #[error(transparent)]
+    Mail(#[from] MailError),
+    #[error(transparent)]
+    Source(#[from] SourceError),
+    #[error("no result in time")]
+    Timeout,
+    /// Nothing went wrong: something has to happen first.
+    #[error("waits: {why}")]
+    Wait { why: &'static str, pause: Duration },
+    #[error("needs a person: {0}")]
+    Person(&'static str),
+    /// Blocked because of abuse.
+    #[error("the mailbox is blocked")]
+    Blocked,
+    /// The platform has stopped all imports.
+    #[error("all imports are stopped")]
+    Halted,
+    /// Stopped, or somebody else works on it.
+    #[error("the lease is lost")]
+    Lost,
+    #[error(transparent)]
+    Queue(#[from] QueueError),
+}
+
+impl From<sqlx::Error> for StepError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Queue(error.into())
+    }
+}
+
+/// How a turn ended, for the database.
+#[derive(Debug, Default)]
+struct Ending {
+    problem: Option<&'static str>,
+    names: Option<Vec<String>>,
+    error: Option<&'static str>,
+    pause: Duration,
+    /// The old provider does not accept the password.
+    refused: bool,
+    /// Counts against somebody who guesses passwords or looks for servers.
+    failed_sign_in: bool,
+}
+
+impl Ending {
+    fn of(error: &StepError, claimed: &Claimed, pace: &Pace) -> Self {
+        let later = |first: Duration, longest: Duration| {
+            first
+                .saturating_mul(1 << claimed.failures.clamp(0, 9))
+                .min(longest)
+        };
+        match error {
+            StepError::Source(error) => {
+                let refused = matches!(error, SourceError::SignIn(problem)
+                    if !matches!(problem, SignInProblem::NoWay | SignInProblem::NotPermitted));
+                Self {
+                    problem: Some(error.as_str()),
+                    names: match error {
+                        SourceError::Certificate { names } => Some(names.clone()),
+                        _ => None,
+                    },
+                    error: Some(error.as_str()),
+                    pause: if error.needs_a_person() {
+                        6 * HOUR
+                    } else if matches!(error, SourceError::Throttled) {
+                        later(15 * pace.retry, 6 * HOUR)
+                    } else {
+                        later(pace.retry, 6 * HOUR)
+                    },
+                    refused,
+                    failed_sign_in: refused || claimed.state == "checking",
+                }
+            }
+            StepError::Mail(MailError::Busy) => Self {
+                problem: Some("mail_server"),
+                error: Some("busy"),
+                pause: later(pace.retry / 6, pace.retry),
+                ..Self::default()
+            },
+            StepError::Mail(_) | StepError::Timeout => Self {
+                problem: Some("mail_server"),
+                error: Some("mail_server"),
+                // The request may still run on the server.
+                pause: later(pace.retry, HOUR).max(pace.lease),
+                ..Self::default()
+            },
+            StepError::Wait { why, pause } => Self {
+                problem: Some(why),
+                pause: *pause,
+                ..Self::default()
+            },
+            StepError::Person(why) => Self {
+                problem: Some(why),
+                pause: 6 * HOUR,
+                ..Self::default()
+            },
+            StepError::Halted => Self::default(),
+            StepError::Blocked | StepError::Lost | StepError::Queue(_) => Self {
+                error: Some("internal"),
+                pause: later(pace.retry, HOUR),
+                ..Self::default()
+            },
+        }
+    }
+}
+
+/// One mailbox, and what is known about its import.
+pub(crate) struct Claimed {
+    pub id: Uuid,
+    pub lease: Uuid,
+    pub customer_id: Uuid,
+    pub state: String,
+    pub provider: String,
+    pub protocol: String,
+    pub host: String,
+    pub port: i32,
+    pub microsoft_tenant: Option<Uuid>,
+    pub include_junk: bool,
+    pub include_trash: bool,
+    pub pop3_seen: bool,
+    /// Mail that arrived later waits.
+    pub hold_after: Option<OffsetDateTime>,
+    pub job_created_at: OffsetDateTime,
+    pub source_user: String,
+    pub password_sealed: Option<Vec<u8>>,
+    pub careful: bool,
+    pub rounds: i32,
+    /// A round has begun and is not done.
+    pub round_open: bool,
+    pub failures: i16,
+    pub address: String,
+    pub aliases: Vec<String>,
+    pub engine_id: Option<String>,
+    pub node: Option<String>,
+    pub hindrance: Option<String>,
+    pub day_bytes: i64,
+    pub node_day_bytes: i64,
+    /// Under 20 % of what the mail server is meant to hold are free.
+    pub node_full: bool,
+    pub failed_by_source: i64,
+    pub failed_by_customer: i64,
+}
+
+impl Claimed {
+    fn source(&self) -> Vec<u8> {
+        let text = format!("{}\n{}", self.host, self.source_user.to_lowercase());
+        sha256(text.as_bytes()).to_vec()
+    }
+
+    pub fn is_pop3(&self) -> bool {
+        self.protocol == "pop3"
+    }
+
+    /// Bytes that may still come today.
+    pub fn budget(&self) -> i64 {
+        let node = NODE_BYTES_A_DAY - self.node_day_bytes;
+        // Also if somebody entered the server of Google by hand.
+        let provider = if self.host == "imap.gmail.com" {
+            "google"
+        } else {
+            &*self.provider
+        };
+        let limit = presets::find(provider).and_then(|preset| preset.daily_bytes);
+        limit.map_or(node, |limit| {
+            node.min(i64::try_from(limit).unwrap_or(i64::MAX) - self.day_bytes)
+        })
+    }
+}
+
+/// Until the next day of UTC, by which the limits are counted.
+pub(crate) fn limit_of_the_day() -> StepError {
+    let now = OffsetDateTime::now_utc();
+    let passed = Duration::from_secs(now.unix_timestamp().unsigned_abs() % 86_400);
+    StepError::Wait {
+        why: "provider_limit",
+        pause: 24 * HOUR - passed + MINUTE,
+    }
+}
+
+/// Brings old mail along. Several loops share one.
+#[derive(Clone)]
+pub struct Worker {
+    pub(crate) db: Db,
+    parts: Arc<Parts>,
+    pub(crate) pace: Pace,
+    pub(crate) memory: Arc<Semaphore>,
+    /// This process.
+    instance: Uuid,
+}
+
+/// What a [`Worker`] works with.
+pub struct Parts {
+    pub importers: Arc<dyn Importers>,
+    pub sources: Arc<dyn Sources>,
+    /// Absent: the platform has no app at Microsoft.
+    pub tokens: Option<Arc<Tokens>>,
+    /// Opens the passwords of the old mailboxes.
+    pub passwords: Sealer,
+    /// Seals emails.
+    pub emails: Sealer,
+    pub portals: Portals,
+    /// Mail servers in the settings of this process.
+    pub nodes: Vec<String>,
+}
+
+pub(crate) async fn within<T>(
+    call: impl Future<Output = Result<T, MailError>>,
+) -> Result<T, StepError> {
+    match tokio::time::timeout(CALL_TIMEOUT, call).await {
+        Ok(result) => Ok(result?),
+        Err(_) => Err(StepError::Timeout),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    Done,
+    /// Out of time.
+    More,
+}
+
+impl Worker {
+    pub fn new(db: Db, parts: Parts, pace: Pace) -> Self {
+        Self {
+            db,
+            parts: Arc::new(parts),
+            pace,
+            memory: Arc::new(Semaphore::new(MEMORY)),
+            instance: Uuid::now_v7(),
+        }
+    }
+
+    pub(crate) fn parts(&self) -> &Parts {
+        &self.parts
+    }
+
+    // The process -----------------------------------------------------------
+
+    /// Sign of life, and the right to work: `false` while another process has it.
+    /// Repeat it well within two minutes.
+    pub async fn hold(&self) -> Result<bool, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        let held = sqlx::query!(
+            "INSERT INTO imports.worker (instance, seen_at, nodes) VALUES ($1, now(), $2)
+             ON CONFLICT (single) DO UPDATE
+                 SET instance = excluded.instance, seen_at = now(), nodes = excluded.nodes
+                 WHERE worker.instance IS NULL OR worker.instance = $1
+                    OR worker.seen_at < now() - make_interval(secs => $3)",
+            self.instance,
+            &self.parts.nodes,
+            SILENCE_SECONDS
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(held > 0)
+    }
+
+    /// The process ends by itself.
+    pub async fn leave(&self) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE imports.worker SET instance = NULL WHERE instance = $1",
+            self.instance
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await
+    }
+
+    // One turn --------------------------------------------------------------
+
+    /// `false` if nothing is due. `Err` means that the result could not be stored; the
+    /// mailbox comes back when its lease has ended.
+    pub async fn run_once(&self) -> Result<bool, sqlx::Error> {
+        let Some(claimed) = self.claim().await? else {
+            return Ok(false);
+        };
+        let result = tokio::select! {
+            result = self.step(&claimed) => result,
+            error = self.lose(&claimed) => Err(error),
+        };
+        match result {
+            Ok(()) => {}
+            Err(StepError::Lost) => {
+                tracing::warn!(import_mailbox = %claimed.id, "an import was stopped or taken over");
+            }
+            Err(StepError::Blocked) => self.block(&claimed).await?,
+            Err(error) => {
+                if matches!(error, StepError::Wait { .. } | StepError::Halted) {
+                    tracing::info!(import_mailbox = %claimed.id, %error, "an import waits");
+                } else {
+                    tracing::warn!(import_mailbox = %claimed.id, %error,
+                        failures = claimed.failures + 1, "a turn of an import failed");
+                }
+                let ending = Ending::of(&error, &claimed, &self.pace);
+                self.release(&claimed, ending).await?;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn claim(&self) -> Result<Option<Claimed>, sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        // One at a time, or two claims would not see each other in the limits.
+        sqlx::query!("SELECT pg_advisory_xact_lock(hashtext('imports.claim'))::text AS locked")
+            .fetch_one(tx.conn())
+            .await?;
+        let claimed = sqlx::query_as!(
+            Claimed,
+            r#"
+            WITH busy AS MATERIALIZED (
+                SELECT i.customer_id, j.host FROM imports.mailboxes i
+                JOIN imports.jobs j ON j.id = i.job_id WHERE i.leased_until > now()
+            ), due AS (
+                SELECT i.id FROM imports.mailboxes i
+                JOIN imports.jobs j ON j.id = i.job_id
+                JOIN mail.mailboxes m ON m.id = i.mailbox_id
+                JOIN mail.domains d ON d.id = m.domain_id
+                WHERE NOT imports.stopped() AND i.ended_at IS NULL AND i.next_run_at <= now()
+                  AND (i.leased_until IS NULL OR i.leased_until <= now())
+                  AND i.refused_at IS NULL
+                  AND (i.password_sealed IS NOT NULL OR j.microsoft_tenant IS NOT NULL)
+                  AND (i.state = 'checking'
+                       OR i.state = 'running' AND j.state IN ('running', 'waiting_for_mx', 'finishing'))
+                  AND (SELECT count(*) FROM busy WHERE busy.customer_id = i.customer_id) < $3
+                  AND (SELECT count(*) FROM busy WHERE busy.host = j.host) < $4
+                -- Somebody waits for the answer of a check.
+                ORDER BY i.state = 'checking' DESC, i.next_run_at
+                -- The domain as well: whoever closes it for a move waits for this, or was first,
+                -- and then the statement below sees it.
+                LIMIT 1 FOR UPDATE OF i SKIP LOCKED FOR SHARE OF d SKIP LOCKED
+            )
+            UPDATE imports.mailboxes i
+            SET lease_id = $1, leased_until = now() + make_interval(secs => $2)
+            FROM due, imports.jobs j, mail.mailboxes m, mail.domains d
+            LEFT JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id
+            WHERE i.id = due.id AND j.id = i.job_id AND m.id = i.mailbox_id AND d.id = m.domain_id
+            RETURNING i.id, i.lease_id AS "lease!", i.customer_id, i.state, j.provider,
+                j.protocol, j.host, j.port, j.microsoft_tenant, j.include_junk, j.include_trash,
+                j.pop3_seen,
+                CASE WHEN j.hold_days > 0 AND j.switched_at IS NULL AND j.finish_requested_at IS NULL
+                     THEN now() - make_interval(days => j.hold_days) END AS hold_after,
+                j.created_at AS job_created_at, i.source_user, i.password_sealed, i.careful,
+                i.rounds,
+                coalesce(i.round_started_at > coalesce(i.round_done_at, '-infinity'), false)
+                    AS "round_open!",
+                i.failures, m.local_part || '@' || d.name AS "address!",
+                ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a
+                      WHERE a.mailbox_id = m.id AND a.alias) AS "aliases!",
+                m.engine_id, n.name AS "node?", imports.hindrance(m.id) AS hindrance,
+                CASE WHEN i.day = (now() AT TIME ZONE 'UTC')::date THEN i.day_bytes ELSE 0 END
+                    AS "day_bytes!",
+                (SELECT coalesce(sum(o.day_bytes), 0)::bigint FROM imports.mailboxes o
+                 JOIN mail.mailboxes om ON om.id = o.mailbox_id
+                 JOIN mail.domains od ON od.id = om.domain_id
+                 WHERE o.day = (now() AT TIME ZONE 'UTC')::date
+                   AND od.mail_node_id = d.mail_node_id) AS "node_day_bytes!",
+                coalesce(n.storage_bytes * 0.8 < (
+                    SELECT sum(om.used_bytes) FROM mail.mailboxes om
+                    JOIN mail.domains od ON od.id = om.domain_id
+                    WHERE od.mail_node_id = n.id AND om.status <> 'deleted'), false) AS "node_full!",
+                (SELECT count(*) FROM imports.failed_sign_ins f
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour'
+                   AND f.source = sha256(convert_to(j.host || E'\n' || lower(i.source_user), 'UTF8')))
+                    AS "failed_by_source!",
+                (SELECT count(*) FROM imports.failed_sign_ins f
+                 WHERE f.customer_id = i.customer_id AND f.at > now() - interval '1 hour')
+                    AS "failed_by_customer!"
+            "#,
+            Uuid::new_v4(),
+            self.pace.lease.as_secs_f64(),
+            PER_CUSTOMER,
+            PER_HOST
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    /// Ends when the turn must not go on.
+    async fn lose(&self, claimed: &Claimed) -> StepError {
+        let mut sure_until = Instant::now() + self.pace.lease;
+        loop {
+            tokio::time::sleep(self.pace.heartbeat).await;
+            match self.begin(claimed).await {
+                Ok(tx) => {
+                    if tx.commit().await.is_ok() {
+                        sure_until = Instant::now() + self.pace.lease;
+                    }
+                }
+                Err(StepError::Queue(error)) => {
+                    tracing::warn!(import_mailbox = %claimed.id, %error, "no heartbeat");
+                }
+                Err(error) => return error,
+            }
+            if Instant::now() + self.pace.heartbeat >= sure_until {
+                return StepError::Lost;
+            }
+        }
+    }
+
+    /// Every transaction of a turn begins here: with a longer lease, and only if nothing keeps
+    /// the mail out.
+    pub(crate) async fn begin(&self, claimed: &Claimed) -> Result<SystemTx, StepError> {
+        let mut tx = self.db.begin_system().await?;
+        let ours = sqlx::query!(
+            r#"UPDATE imports.mailboxes SET leased_until = now() + make_interval(secs => $3)
+             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL
+             RETURNING imports.stopped() AS "halted!", imports.hindrance(mailbox_id) AS hindrance"#,
+            claimed.id,
+            claimed.lease,
+            self.pace.lease.as_secs_f64()
+        )
+        .fetch_optional(tx.conn())
+        .await?
+        .ok_or(StepError::Lost)?;
+        if ours.halted {
+            return Err(StepError::Halted);
+        }
+        hindered(ours.hindrance.as_deref())?;
+        Ok(tx)
+    }
+
+    async fn release(&self, claimed: &Claimed, ending: Ending) -> Result<(), sqlx::Error> {
+        // Somebody waits for the answer of a check, so it is tried a few times at once.
+        let checking = claimed.state == "checking";
+        let again = checking
+            && ending.error.is_some()
+            && !ending.refused
+            && ending.pause < 6 * HOUR
+            && claimed.failures < 2;
+        let pause = if again {
+            self.pace.retry / 6
+        } else {
+            ending.pause
+        };
+        let mut tx = self.db.begin_system().await?;
+        // Corrected in the meantime by a person: then this result is of no more interest, and
+        // it is due at once.
+        let released = sqlx::query!(
+            "UPDATE imports.mailboxes SET
+                 leased_until = NULL, lease_id = NULL,
+                 next_run_at = now() + make_interval(secs => $4),
+                 state = CASE WHEN $5 THEN 'ready' ELSE state END,
+                 problem = $6, problem_names = $7,
+                 told_at = CASE WHEN problem IS DISTINCT FROM $6 THEN NULL ELSE told_at END,
+                 checked_at = CASE WHEN $5 THEN now() ELSE checked_at END,
+                 refused_at = CASE WHEN $8 THEN now() ELSE refused_at END,
+                 failures = CASE WHEN $9::text IS NULL THEN failures ELSE least(failures + 1, 1000) END,
+                 last_error = $9
+             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL
+               AND password_sealed IS NOT DISTINCT FROM $3 AND source_user = $10",
+            claimed.id,
+            claimed.lease,
+            claimed.password_sealed,
+            pause.as_secs_f64(),
+            checking && !again && ending.error.is_some() || checking && ending.pause >= 6 * HOUR,
+            ending.problem,
+            ending.names.as_deref(),
+            ending.refused,
+            ending.error,
+            claimed.source_user
+        )
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+        if released == 0 {
+            give_back(&mut tx, claimed).await?;
+        }
+        if ending.failed_sign_in {
+            sqlx::query!(
+                "INSERT INTO imports.failed_sign_ins (customer_id, source) VALUES ($1, $2)",
+                claimed.customer_id,
+                claimed.source()
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        tx.commit().await
+    }
+
+    /// Its password is gone as well.
+    async fn block(&self, claimed: &Claimed) -> Result<(), sqlx::Error> {
+        let mut tx = self.db.begin_system().await?;
+        sqlx::query!(
+            "UPDATE imports.mailboxes SET state = 'stopped', problem = 'blocked', ended_at = now(),
+                 password_sealed = NULL, leased_until = NULL, lease_id = NULL
+             WHERE id = $1 AND lease_id = $2 AND ended_at IS NULL",
+            claimed.id,
+            claimed.lease
+        )
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        tracing::warn!(import_mailbox = %claimed.id, "stopped, because the new mailbox is blocked");
+        Ok(())
+    }
+
+    async fn step(&self, claimed: &Claimed) -> Result<(), StepError> {
+        hindered(claimed.hindrance.as_deref())?;
+        if claimed.failed_by_source >= FAILED_PER_SOURCE
+            || claimed.failed_by_customer >= FAILED_PER_CUSTOMER
+        {
+            return Err(StepError::Wait {
+                why: "too_many_sign_ins",
+                pause: 15 * MINUTE,
+            });
+        }
+        let node = claimed.node.as_ref();
+        let node = node.filter(|node| self.parts.nodes.contains(node));
+        let (Some(node), Some(account)) = (node, &claimed.engine_id) else {
+            return Err(StepError::Wait {
+                why: "mail_server",
+                pause: 10 * MINUTE,
+            });
+        };
+        let mut addresses = claimed.aliases.clone();
+        addresses.push(claimed.address.clone());
+        let place = ImportPlace {
+            node: node.clone(),
+            account: account.clone(),
+            addresses,
+        };
+        let importer = within(self.parts.importers.open(&place)).await?;
+        if within(importer.encrypts()).await? {
+            return Err(StepError::Person("encrypted_mailbox"));
+        }
+        let is_check = claimed.state == "checking";
+        if !is_check {
+            // What was begun comes first: it needs nothing from the old server.
+            self.finish_batch(claimed, &*importer).await?;
+            if claimed.budget() <= 0 {
+                return Err(limit_of_the_day());
+            }
+            if claimed.node_full {
+                return Err(StepError::Wait {
+                    why: "mail_server",
+                    pause: 6 * HOUR,
+                });
+            }
+        }
+        let mut source = self.connect(claimed).await?;
+        if is_check {
+            self.check(claimed, &mut *source).await?;
+        } else {
+            self.copy(claimed, &*importer, &mut *source).await?;
+        }
+        source.close().await;
+        Ok(())
+    }
+
+    async fn connect(&self, claimed: &Claimed) -> Result<Box<dyn Mailbox>, StepError> {
+        let secret = match (claimed.microsoft_tenant, &claimed.password_sealed) {
+            (Some(tenant), _) => {
+                let tokens = self.parts.tokens.as_ref();
+                let tokens = tokens.ok_or(StepError::Person("microsoft_app"))?;
+                let token = tokens.get(tenant).await?;
+                Secret::Token(token)
+            }
+            (None, Some(sealed)) => Secret::Password(self.password(claimed, sealed)?),
+            (None, None) => return Err(StepError::Person("password_gone")),
+        };
+        let server = Server {
+            protocol: if claimed.is_pop3() {
+                Protocol::Pop3
+            } else {
+                Protocol::Imap
+            },
+            host: claimed.host.clone(),
+            port: u16::try_from(claimed.port).unwrap_or_default(),
+        };
+        let sign_in = SignIn {
+            user: claimed.source_user.clone(),
+            secret,
+        };
+        let connected = self.parts.sources.connect(&server, &sign_in).await;
+        if let (Err(SourceError::SignIn(_)), Some(tenant), Some(tokens)) =
+            (&connected, claimed.microsoft_tenant, &self.parts.tokens)
+        {
+            // The rights are inside: one of before does not know those that come now.
+            tokens.forget(tenant);
+        }
+        Ok(connected?)
+    }
+
+    fn password(&self, claimed: &Claimed, sealed: &[u8]) -> Result<SecretString, StepError> {
+        let context = password_context(claimed.id);
+        let opened = self.parts.passwords.open(&context, sealed);
+        // In a box that is overwritten afterwards.
+        let opened = opened.map(|bytes| SecretBox::new(Box::new(bytes)));
+        let text = opened.ok().and_then(|bytes| {
+            let text = std::str::from_utf8(bytes.expose_secret());
+            text.ok().map(SecretString::from)
+        });
+        // Sealed with a key that is gone. The person has to enter it again.
+        text.ok_or_else(|| {
+            tracing::error!(import_mailbox = %claimed.id, "a password cannot be opened");
+            StepError::Person("password_gone")
+        })
+    }
+
+    /// Signs in and counts what is there.
+    async fn check(&self, claimed: &Claimed, source: &mut dyn Mailbox) -> Result<(), StepError> {
+        let rules = rules(claimed);
+        let all = source.folders().await?;
+        let (mut messages, mut bytes) = (0_i64, 0_i64);
+        for folder in all.iter().filter(|f| place(f, &all, rules).is_some()) {
+            source.open(folder).await?;
+            let mut after: Option<MessageId> = None;
+            loop {
+                let page = source.list(after.as_ref(), 1000).await?;
+                let Some(last) = page.last() else { break };
+                after = Some(last.id.clone());
+                for message in page.iter().filter(|message| !message.flags.deleted) {
+                    messages += 1;
+                    bytes = bytes.saturating_add(i64::try_from(message.bytes).unwrap_or(i64::MAX));
+                }
+            }
+        }
+        let mut tx = self.begin(claimed).await?;
+        // Corrected since: then it is checked once more.
+        sqlx::query!(
+            "UPDATE imports.mailboxes i SET
+                 state = CASE WHEN j.state = 'checking' THEN 'ready' ELSE 'running' END,
+                 problem = NULL, problem_names = NULL, told_at = NULL, checked_at = now(),
+                 found_messages = $3, found_bytes = $4, failures = 0, last_error = NULL,
+                 next_run_at = now()
+             FROM imports.jobs j
+             WHERE i.id = $1 AND i.lease_id = $2 AND j.id = i.job_id
+               AND i.password_sealed IS NOT DISTINCT FROM $5 AND i.source_user = $6",
+            claimed.id,
+            claimed.lease,
+            messages,
+            bytes,
+            claimed.password_sealed,
+            claimed.source_user
+        )
+        .execute(tx.conn())
+        .await?;
+        give_back(&mut tx, claimed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn copy(
+        &self,
+        claimed: &Claimed,
+        importer: &dyn Importer,
+        source: &mut dyn Mailbox,
+    ) -> Result<(), StepError> {
+        if !claimed.round_open {
+            let mut tx = self.begin(claimed).await?;
+            // Always later than the end of the round before.
+            sqlx::query!(
+                "UPDATE imports.mailboxes SET round_started_at =
+                     greatest(now(), round_done_at + interval '1 millisecond') WHERE id = $1",
+                claimed.id
+            )
+            .execute(tx.conn())
+            .await?;
+            tx.commit().await?;
+        }
+        let turn = Turn::begin(self, claimed, importer, source).await?;
+        let part = turn.run().await?;
+        let mut tx = self.begin(claimed).await?;
+        if part == Part::Done {
+            self.end_round(&mut tx, claimed).await?;
+        } else {
+            sqlx::query!(
+                "UPDATE imports.mailboxes SET next_run_at = now(), problem = NULL,
+                     problem_names = NULL, told_at = NULL, failures = 0, last_error = NULL
+                 WHERE id = $1",
+                claimed.id
+            )
+            .execute(tx.conn())
+            .await?;
+        }
+        give_back(&mut tx, claimed).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn end_round(&self, tx: &mut SystemTx, claimed: &Claimed) -> Result<(), StepError> {
+        // Ended: this round began after a person, or the time, asked for the last one.
+        let ended = sqlx::query_scalar!(
+            r#"UPDATE imports.mailboxes i SET
+                 rounds = rounds + 1, round_done_at = greatest(now(), round_started_at),
+                 held_messages = held.messages,
+                 -- What waits has not been compared yet.
+                 careful = careful AND held.messages > 0,
+                 problem = NULL, problem_names = NULL, told_at = NULL, failures = 0,
+                 last_error = NULL,
+                 next_run_at = now() + make_interval(secs => CASE
+                     WHEN i.round_started_at < coalesce(j.finish_requested_at, j.switched_at) THEN 0
+                     WHEN j.switched_at > now() - interval '3 days' THEN $2::float8
+                     ELSE $3::float8 END),
+                 state = CASE WHEN last.is_last THEN 'ended' ELSE i.state END,
+                 ended_at = CASE WHEN last.is_last THEN now() END,
+                 password_sealed = CASE WHEN NOT last.is_last THEN password_sealed END
+             FROM imports.jobs j,
+                 LATERAL (SELECT coalesce(sum(f.held), 0)::bigint AS messages
+                          FROM imports.folders f WHERE f.import_mailbox_id = $1) held,
+                 LATERAL (SELECT EXISTS (SELECT 1 FROM imports.mailboxes o WHERE o.id = $1
+                          AND o.round_started_at >= j.finish_requested_at) AS is_last) last
+             WHERE i.id = $1 AND j.id = i.job_id
+             RETURNING i.ended_at IS NOT NULL AS "ended!""#,
+            claimed.id,
+            self.pace.often.as_secs_f64(),
+            self.pace.seldom.as_secs_f64()
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        tracing::info!(import_mailbox = %claimed.id, round = claimed.rounds + 1, ended,
+            "round of an import done");
+        Ok(())
+    }
+}
+
+async fn give_back(tx: &mut SystemTx, claimed: &Claimed) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE imports.mailboxes SET leased_until = NULL, lease_id = NULL
+         WHERE id = $1 AND lease_id = $2",
+        claimed.id,
+        claimed.lease
+    )
+    .execute(tx.conn())
+    .await
+    .map(drop)
+}
+
+pub(crate) fn rules(claimed: &Claimed) -> Rules {
+    Rules {
+        junk: claimed.include_junk,
+        trash: claimed.include_trash,
+    }
+}
+
+/// As `imports.hindrance` says it.
+fn hindered(why: Option<&str>) -> Result<(), StepError> {
+    let (why, pause) = match why {
+        None => return Ok(()),
+        Some("blocked") => return Err(StepError::Blocked),
+        Some("suspended") => ("suspended", 10 * MINUTE),
+        Some("domain_moving") => ("domain_moving", MINUTE),
+        Some(_) => ("mail_server", 5 * MINUTE),
+    };
+    Err(StepError::Wait { why, pause })
+}

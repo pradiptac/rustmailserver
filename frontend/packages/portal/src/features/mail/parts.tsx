@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Checkbox, text } from "../../components/form";
 import { useHome, useMe } from "../../components/shell";
 import { CopyButton } from "../../components/ui";
@@ -8,6 +8,7 @@ import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
 import { Input, NativeSelect, RadioInput } from "../../ui/input";
+import type { Domain } from "../../lib/api-types";
 
 /** What a list of mail is limited to, and whether it stands on the page of something else. */
 export type Within = {
@@ -121,7 +122,10 @@ export function useActiveDomains(customer?: string) {
     "/api/v1/domains",
     allowed ? { status: "active", customer, limit: 200 } : null,
   );
-  return { allowed, loading: allowed && list.loading, rows: list.rows, tooMany: list.more !== null };
+  const all: Domain[] = list.rows;
+  // New addresses are made in the main domain, and exist in its second names by themselves.
+  const rows = all.filter((row) => !row.main_domain);
+  return { allowed, loading: allowed && list.loading, rows, all, tooMany: list.more !== null };
 }
 
 export type ActiveDomains = ReturnType<typeof useActiveDomains>;
@@ -130,12 +134,14 @@ export type ActiveDomains = ReturnType<typeof useActiveDomains>;
  * The part before @, and one of the domains. People who may not see domains, or
  * have too many for a list, type the whole address.
  */
-export function AddressField({ label, domains, fixed, error }: {
+export function AddressField({ label, domains, fixed, error, onDomain }: {
   label: string;
   domains: ActiveDomains;
   /** ID of the only possible domain. */
   fixed?: string;
   error?: string;
+  /** Tells the name of the domain that was chosen or typed. */
+  onDomain?: (name: string) => void;
 }) {
   const rows = fixed ? domains.rows.filter((row) => row.id === fixed) : domains.rows;
   const [first] = rows;
@@ -146,7 +152,7 @@ export function AddressField({ label, domains, fixed, error }: {
     <fieldset className="space-y-1.5">
       <legend className="mb-1.5 text-sm font-medium">{label}</legend>
       {whole ? (
-        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required />
+        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" onChange={(event) => onDomain?.(event.target.value.split("@")[1] ?? "")} required />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -168,7 +174,7 @@ export function AddressField({ label, domains, fixed, error }: {
           ) : (
             <span className="flex min-w-[min(100%,10rem)] flex-1 items-center gap-2">
               <span className="text-sm" aria-hidden>@</span>
-              <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1">
+              <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1" onChange={(event) => onDomain?.(event.target.value)}>
                 {rows.map((row) => (
                   <option key={row.id} value={row.name} disabled={row.moving}>{row.name}{row.moving && " (being moved)"}</option>
                 ))}
@@ -180,6 +186,26 @@ export function AddressField({ label, domains, fixed, error }: {
       {error && <p id={id} className="text-sm text-destructive">{error}</p>}
     </fieldset>
   );
+}
+
+/** The domain of the address in an `AddressField`, for what depends on it. Undefined if it is not known. */
+export function useDomainOf(domains: ActiveDomains, fixed?: string) {
+  const [name, setName] = useState("");
+  const wanted = name.trim().toLowerCase();
+  const [asked, setAsked] = useState("");
+  useEffect(() => {
+    // Waits until people stop typing: searching has a small limit.
+    const timer = setTimeout(() => setAsked(wanted), 400);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  /** Then people type the whole address. */
+  const whole = domains.tooMany || domains.rows.length === 0;
+  const chosen = domains.rows.find((row) => (fixed ? row.id === fixed : row.name === wanted));
+  const search = domains.allowed && whole && !chosen && asked.includes(".");
+  const found = useList("/api/v1/domains", search ? { status: "active", search: asked, limit: 50 } : null);
+  const first = domains.rows.find((row) => !row.moving) ?? domains.rows[0];
+  const domain = chosen ?? (whole ? found.rows.find((row) => row.name === wanted) : first);
+  return { domain, onDomain: setName };
 }
 
 export function typedAddress(data: FormData) {

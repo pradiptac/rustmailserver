@@ -2,8 +2,8 @@ use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
-    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxFilter, MailboxKind,
-    MailboxStatus, NewMailbox,
+    AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError, MailboxFilter,
+    MailboxKind, MailboxStatus, Members, Memberships, NewMailbox,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,6 @@ use crate::{
 pub struct ListParams {
     limit: Option<i64>,
     cursor: Option<Uuid>,
-    #[param(inline)]
     kind: Option<MailboxKind>,
     status: Option<MailboxStatus>,
     customer: Option<Uuid>,
@@ -81,18 +80,24 @@ pub struct CreateMailbox {
     /// Complete address. The domain must be active.
     address: String,
     display_name: Option<String>,
-    /// Stored only as a hash.
-    #[schema(value_type = String, format = Password)]
-    password: SecretString,
+    /// A `shared` mailbox belongs to nobody: its members open it with their own sign-in.
+    #[serde(default)]
+    kind: MailboxKind,
+    /// Stored only as a hash. Needed for a person; a shared mailbox has none.
+    #[schema(value_type = Option<String>, format = Password)]
+    password: Option<SecretString>,
     /// At most what the subscription allows; 1 GiB or that if absent.
     quota_bytes: Option<i64>,
     /// Further names in the same domain, as many as the subscription allows.
     #[serde(default)]
     aliases: Vec<String>,
-    /// Everything except POP3 is on if absent.
+    /// Everything except POP3 is on if absent. Of a shared mailbox only `sending` can be chosen.
     #[serde(default)]
     #[schema(value_type = Option<ChangeUses>)]
     allowed: ChangeUses,
+    /// Who can open the shared mailbox: at most 20 mailboxes of people in the same domain.
+    #[serde(default)]
+    members: Vec<Uuid>,
 }
 
 /// Create a mailbox.
@@ -117,10 +122,12 @@ pub async fn create(
     let new = NewMailbox {
         address: body.address,
         display_name: body.display_name,
+        kind: body.kind,
         password: body.password,
         quota_bytes: body.quota_bytes,
         aliases: body.aliases,
         allowed: body.allowed,
+        members: body.members,
     };
     let data = state
         .mailboxes
@@ -325,12 +332,13 @@ pub struct Connection {
     webmail_url: String,
 }
 
-/// What the owner of a mailbox enters in a mail program, and their webmail.
+/// What the owner of a mailbox enters in a mail program, and their webmail. A shared mailbox
+/// has no sign-in of its own: its members find it in theirs.
 #[utoipa::path(get, path = "/api/v1/mailboxes/{id}/connection", tag = "mailboxes",
     operation_id = "mailbox_connection", params(("id" = Uuid, Path)),
     security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Connection>), (status = 403, body = ApiError),
-              (status = 404, body = ApiError)))]
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn connection(
     State(state): State<AppState>,
     Caller(actor): Caller,
@@ -342,6 +350,13 @@ pub async fn connection(
         .mailboxes
         .get(&actor, MailboxId::from_uuid(id))
         .await?;
+    if mailbox.kind == MailboxKind::Shared {
+        return Err(MailboxError::Conflict(
+            "Nobody signs in to a shared mailbox itself. Its members find it in their own webmail \
+             and mail program.",
+        )
+        .into());
+    }
     let customer = CustomerId::from_uuid(mailbox.customer);
     let all = [
         (MailProtocol::Imap, 993, MailEncryption::Tls),
@@ -379,7 +394,7 @@ pub async fn connection(
     operation_id = "app_passwords", params(("id" = Uuid, Path)),
     security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<AppPasswords>), (status = 403, body = ApiError),
-              (status = 404, body = ApiError)))]
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn app_passwords(
     State(state): State<AppState>,
     Caller(actor): Caller,
@@ -416,6 +431,76 @@ pub async fn revoke_app_passwords(
         .revoke_app_passwords(&actor, id, &client)
         .await?;
     Ok((StatusCode::ACCEPTED, ApiResponse { data }))
+}
+
+/// Who can open a shared mailbox.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/members", tag = "mailboxes",
+    operation_id = "mailbox_members", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<Members>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn members(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<Members>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.members(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+/// What a mailbox belongs to: read this before you delete one.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/memberships", tag = "mailboxes",
+    operation_id = "mailbox_memberships", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<Memberships>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn memberships(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<Memberships>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.memberships(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangeMembers {
+    /// Replaces all of them. A shared mailbox may have none: then nobody can open it, and it
+    /// still gets mail.
+    pub members: Vec<Uuid>,
+}
+
+/// Choose who can open a shared mailbox.
+///
+/// Every member can read, answer and delete all of its mail. Whoever is no longer a member
+/// loses it within seconds, also in programs that are open.
+#[utoipa::path(put, path = "/api/v1/mailboxes/{id}/members", tag = "mailboxes",
+    operation_id = "set_mailbox_members", params(("id" = Uuid, Path)),
+    request_body = ChangeMembers, security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<Members>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError), (status = 409, body = ApiError),
+              (status = 422, body = ApiError)))]
+pub async fn set_members(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    ClientInfo(client): ClientInfo,
+    Id(id): Id,
+    Body(body): Body<ChangeMembers>,
+) -> Result<ApiResponse<Members>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::MAILBOX_CHANGE, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state
+        .mailboxes
+        .set_members(&actor, id, &body.members, &client)
+        .await?;
+    Ok(ApiResponse { data })
 }
 
 /// Suspend a mailbox.

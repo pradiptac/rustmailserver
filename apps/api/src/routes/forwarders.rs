@@ -1,6 +1,6 @@
 use axum::{extract::State, http::StatusCode};
 use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
-use resellermail_mailboxes::{Forwarder, ForwarderFilter, NewForwarder};
+use resellermail_mailboxes::{Forwarder, ForwarderFilter, ForwarderKind, NewForwarder};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -21,11 +21,13 @@ pub struct ListParams {
     /// Its customers and those of all resellers below it.
     reseller: Option<Uuid>,
     domain: Option<Uuid>,
+    /// Lists have a page of their own, but `/lists` shows their members.
+    kind: Option<ForwarderKind>,
     /// Part of the address, in any case.
     search: Option<String>,
 }
 
-/// Forwarding addresses in your scope, newest first.
+/// Forwarding addresses and lists in your scope, newest first.
 #[utoipa::path(get, path = "/api/v1/forwarders", tag = "forwarders", params(ListParams),
     security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ListResponse<Forwarder>), (status = 403, body = ApiError),
@@ -42,6 +44,7 @@ pub async fn list(
         .await?;
     let page = page_request(params.limit, params.cursor)?;
     let filter = ForwarderFilter {
+        kind: params.kind,
         customer: params.customer,
         reseller: params.reseller,
         domain: params.domain,
@@ -111,7 +114,7 @@ pub struct ChangeForwarder {
     destinations: Vec<String>,
 }
 
-/// Change where a forwarding address sends mail.
+/// Change where a forwarding address sends mail. A list is changed under `/lists`.
 #[utoipa::path(patch, path = "/api/v1/forwarders/{id}", tag = "forwarders",
     params(("id" = Uuid, Path)), request_body = ChangeForwarder, security(("access_token" = []), ("api_key" = [])),
     responses((status = 200, body = ApiResponse<Forwarder>), (status = 403, body = ApiError),
@@ -138,7 +141,8 @@ pub async fn change(
 /// It is `deleting` until the mail server has removed it.
 #[utoipa::path(delete, path = "/api/v1/forwarders/{id}", tag = "forwarders",
     params(("id" = Uuid, Path)), security(("access_token" = []), ("api_key" = [])),
-    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError),
+              (status = 409, body = ApiError)))]
 pub async fn delete(
     State(state): State<AppState>,
     Caller(actor): Caller,

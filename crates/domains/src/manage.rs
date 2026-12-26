@@ -12,8 +12,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    CLAIM_DAYS, Domain, DomainDetail, DomainError, DomainStatus, Domains, Entry, NO_SERVER, Record,
-    name::normalize, parse_purpose, programs,
+    CLAIM_DAYS, CatchAll, Domain, DomainDetail, DomainError, DomainLink, DomainStatus, Domains,
+    Entry, MailArrives, NO_SERVER, Record, name::normalize, parse_purpose, programs, second,
 };
 
 /// Claims without proof that a customer may have at the same time.
@@ -59,6 +59,13 @@ struct Row {
     sending_since: Option<OffsetDateTime>,
     unknown_mailboxes: i32,
     moving: bool,
+    main_domain_id: Option<Uuid>,
+    main_name: Option<String>,
+    mx_elsewhere: bool,
+    sent_elsewhere: Option<bool>,
+    catch_all_mailbox_id: Option<Uuid>,
+    catch_all_address: Option<String>,
+    catch_all_works: bool,
 }
 
 impl Row {
@@ -70,7 +77,23 @@ impl Row {
         // Only a claim that waits for its owner ends.
         let ends = status == DomainStatus::Pending && !self.name_taken && !being_prepared;
         let expires = self.created_at + time::Duration::days(CLAIM_DAYS.into());
+        let on_server = matches!(status, DomainStatus::Active | DomainStatus::Suspended)
+            && self.mail_node_id.is_some();
+        let arrives = match (self.mx_elsewhere, self.sent_elsewhere) {
+            (false, _) => MailArrives::Here,
+            (true, Some(true)) => MailArrives::Elsewhere,
+            (true, _) => MailArrives::Split,
+        };
+        let main_domain = self.main_domain_id.zip(self.main_name);
+        let catch_all = self.catch_all_mailbox_id.zip(self.catch_all_address);
         Ok(Domain {
+            main_domain: main_domain.map(|(id, name)| DomainLink { id, name }),
+            mail_arrives: on_server.then_some(arrives),
+            catch_all: catch_all.map(|(mailbox, address)| CatchAll {
+                mailbox,
+                address,
+                works: self.catch_all_works,
+            }),
             id: self.id,
             customer: self.customer_id,
             customer_name: self.customer_name,
@@ -112,6 +135,12 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
                   d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   d.moving_since IS NOT NULL AS "moving!",
+                  d.main_domain_id, d.mx_elsewhere AS "mx_elsewhere!", d.sent_elsewhere,
+                  (SELECT o.name FROM mail.domains o WHERE o.id = d.main_domain_id) AS main_name,
+                  d.catch_all_mailbox_id,
+                  (SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+                   WHERE m.id = d.catch_all_mailbox_id) AS catch_all_address,
+                  mail.catch_all_address(d.id) IS NOT NULL AS "catch_all_works!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -156,11 +185,20 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: DomainId) -> Result<DomainDetail
         })
     })
     .collect::<Result<Vec<_>, DomainError>>()?;
+    let second_domains = sqlx::query_as!(
+        DomainLink,
+        "SELECT id, name FROM mail.domains WHERE main_domain_id = $1 AND status <> 'deleted'
+         ORDER BY name",
+        id
+    )
+    .fetch_all(tx.conn())
+    .await?;
     let recommended = programs::recommended(tx, id, &domain.name, &records).await?;
     Ok(DomainDetail {
         domain,
         records,
         recommended,
+        second_domains,
     })
 }
 
@@ -185,6 +223,12 @@ async fn select(
                       d.created_at, d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   d.moving_since IS NOT NULL AS "moving!",
+                  d.main_domain_id, d.mx_elsewhere AS "mx_elsewhere!", d.sent_elsewhere,
+                  (SELECT o.name FROM mail.domains o WHERE o.id = d.main_domain_id) AS main_name,
+                  d.catch_all_mailbox_id,
+                  (SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+                   WHERE m.id = d.catch_all_mailbox_id) AS catch_all_address,
+                  mail.catch_all_address(d.id) IS NOT NULL AS "catch_all_works!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -250,6 +294,12 @@ async fn select(
                d.created_at AS "created_at!", d.verified_at, d.mail_node_id, d.wanted_node_id, d.last_error,
                   d.sending_since, d.unknown_mailboxes AS "unknown_mailboxes!",
                   d.moving_since IS NOT NULL AS "moving!",
+                  d.main_domain_id, d.mx_elsewhere AS "mx_elsewhere!", d.sent_elsewhere,
+                  (SELECT o.name FROM mail.domains o WHERE o.id = d.main_domain_id) AS main_name,
+                  d.catch_all_mailbox_id,
+                  (SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+                   WHERE m.id = d.catch_all_mailbox_id) AS catch_all_address,
+                  mail.catch_all_address(d.id) IS NOT NULL AS "catch_all_works!",
                   (SELECT c.name FROM customer.customers c WHERE c.id = d.customer_id) AS "customer_name!",
                   (SELECT count(*) FROM mail.mailboxes m
                    WHERE m.domain_id = d.id AND m.status <> 'deleted') AS "mailboxes!"
@@ -274,7 +324,7 @@ async fn select(
 
 /// Finds and locks a domain. The second value is the authority of whoever
 /// suspended it.
-async fn target(
+pub(crate) async fn target(
     tx: &mut ScopedTx,
     id: DomainId,
 ) -> Result<(DomainDetail, Option<i16>), DomainError> {
@@ -504,7 +554,8 @@ impl Domains {
         may_lift(actor, rank)?;
         sqlx::query!(
             "UPDATE mail.domains
-             SET suspension_reason = $2, suspension_rank = $3, next_run_at = now()
+             SET suspension_reason = $2, suspension_rank = $3, suspended_with_main = false,
+                 next_run_at = now()
              WHERE id = $1",
             id.as_uuid(),
             reason.as_str(),
@@ -531,6 +582,7 @@ impl Domains {
         }
         may_lift(actor, rank)?;
         refuse_while_moving(tx.conn(), id.as_uuid()).await?;
+        second::refuse_with_main(&mut tx, id).await?;
         sqlx::query!(
             "UPDATE mail.domains
              SET suspension_reason = NULL, suspension_rank = NULL, next_run_at = now()
@@ -599,7 +651,7 @@ impl Domains {
         Ok(domain)
     }
 
-    async fn finish(
+    pub(crate) async fn finish(
         &self,
         mut tx: ScopedTx,
         actor: &Identity,
@@ -654,6 +706,7 @@ impl Domains {
             .await?;
             Action::DomainDeleted
         } else {
+            second::let_go(&mut tx, id, &domain.name).await?;
             // New addresses need a lock on the domain, so none can slip in. Those that the
             // platform keeps go with the domain, because nobody can delete them.
             sqlx::query!(

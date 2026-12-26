@@ -10,16 +10,17 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
-    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineAccount,
-    EngineDomain, EngineDomainId, EngineForwarder, EngineForwarderId, ForwarderRequest, MailEngine,
-    MailError, Provisioned, QueuedMessageId, TwoStep,
+    AccountAccess, AccountCredential, AccountKind, AccountRef, AccountSettings, AccountState,
+    AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
+    DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
+    EngineForwarderId, ForwarderRequest, ListWriters, Lookups, MailEngine, MailError, MirroredName,
+    Provisioned, QueuedMessageId, RULES, TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
     queue::BATCH,
 };
 
-const ACCOUNT_PROPERTIES: [&str; 8] = [
+pub(crate) const ACCOUNT_PROPERTIES: [&str; 10] = [
     "emailAddress",
     "description",
     "quotas",
@@ -28,10 +29,30 @@ const ACCOUNT_PROPERTIES: [&str; 8] = [
     "permissions",
     "credentials",
     "domainId",
+    "@type",
+    "memberGroupIds",
 ];
-const FORWARDER_PROPERTIES: [&str; 3] = ["emailAddress", "description", "recipients"];
+const FORWARDER_PROPERTIES: [&str; 5] = [
+    "emailAddress",
+    "description",
+    "recipients",
+    "aliases",
+    "domainId",
+];
+const DOMAIN_PROPERTIES: [&str; 4] = ["name", "enable", "description", "catchAllAddress"];
+
+/// Lists that the rules of `scripts/stalwart_bootstrap.py` read. Each has an entry `-`, so
+/// that it exists also while it is empty.
+const ELSEWHERE: &str = "elsewhere";
+const QUIET: &str = "quiet-domains";
+const LISTS: &str = "lists";
+/// Instead of domains: everybody can write to the list.
+const EVERYBODY: &str = "*";
+const EMPTY: &str = "-";
+/// First line of each rule, before its number.
+const RULES_MARKER: &str = "# ResellerMail rules ";
 /// The server returns at most this many objects at a time.
-const PAGE: usize = 200;
+pub(crate) const PAGE: usize = 200;
 
 const AUTHENTICATE: &str = "authenticate";
 const EMAIL_SEND: &str = "emailSend";
@@ -68,6 +89,17 @@ pub(crate) struct RawDomain {
     pub name: String,
     pub enable: bool,
     pub description: Option<String>,
+    #[serde(default, rename = "catchAllAddress")]
+    pub catch_all: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Lookup {
+    #[serde(default)]
+    id: String,
+    namespace: String,
+    key: String,
+    value: String,
 }
 
 #[derive(Deserialize)]
@@ -75,7 +107,7 @@ pub(crate) struct RawDomain {
 pub(crate) struct RawAccount {
     pub id: String,
     pub email_address: String,
-    domain_id: String,
+    pub domain_id: String,
     description: Option<String>,
     #[serde(default)]
     pub quotas: BTreeMap<String, u64>,
@@ -87,6 +119,17 @@ pub(crate) struct RawAccount {
     permissions: Permissions,
     #[serde(default)]
     credentials: BTreeMap<String, RawCredential>,
+    #[serde(default, rename = "@type")]
+    pub kind: String,
+    /// The value of a former one is false or missing.
+    #[serde(default)]
+    pub member_group_ids: BTreeMap<String, bool>,
+}
+
+impl RawAccount {
+    pub fn is_group(&self) -> bool {
+        self.kind == "Group"
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -135,8 +178,11 @@ impl RawCredential {
 struct RawForwarder {
     id: String,
     email_address: String,
+    domain_id: String,
     description: Option<String>,
     recipients: BTreeMap<String, bool>,
+    #[serde(default)]
+    aliases: BTreeMap<String, RawAlias>,
 }
 
 type PermissionSet = BTreeMap<String, bool>;
@@ -261,24 +307,59 @@ impl From<RawDomain> for EngineDomain {
             id: EngineDomainId(raw.id),
             name: raw.name,
             enabled: raw.enable,
+            catch_all: raw.catch_all,
         }
     }
 }
 
-impl From<RawAccount> for EngineAccount {
-    fn from(raw: RawAccount) -> Self {
+/// Domains of names that are not in the domain of their object, by ID.
+type Homes = BTreeMap<String, DomainRef>;
+
+/// Names in the own domain, and those in others.
+fn split_names(
+    aliases: &BTreeMap<String, RawAlias>,
+    domain_id: &str,
+    homes: &Homes,
+) -> (Vec<String>, Vec<MirroredName>) {
+    let (own, others): (Vec<&RawAlias>, Vec<&RawAlias>) = aliases
+        .values()
+        .partition(|alias| alias.domain_id == domain_id);
+    let mirrored = others.into_iter().filter_map(|alias| {
+        Some(MirroredName {
+            local_part: alias.name.clone(),
+            domain: homes.get(&alias.domain_id)?.clone(),
+        })
+    });
+    let own = own.into_iter().map(|alias| alias.name.clone());
+    (own.collect(), mirrored.collect())
+}
+
+impl EngineAccount {
+    fn read(raw: RawAccount, homes: &Homes) -> Self {
         let owner_ref = read_marker(raw.description.as_deref());
         let (access, allowed) = raw.permissions.access();
-        let names = raw.aliases.values().map(|alias| alias.name.clone());
+        let (names, mirrored) = split_names(&raw.aliases, &raw.domain_id, homes);
         Self {
             settings: AccountSettings {
                 display_name: raw.description.clone().filter(|_| owner_ref.is_none()),
                 quota_bytes: raw.quotas.get("maxDiskQuota").copied().unwrap_or_default(),
-                aliases: names.filter(|name| !is_masked(name)).collect(),
+                aliases: names.into_iter().filter(|name| !is_masked(name)).collect(),
+                mirrored,
                 access,
                 allowed,
             },
             owner_ref,
+            kind: if raw.is_group() {
+                AccountKind::Shared
+            } else {
+                AccountKind::Person
+            },
+            member_of: raw
+                .member_group_ids
+                .iter()
+                .filter(|(_, member)| **member)
+                .map(|(id, _)| id.clone())
+                .collect(),
             account: raw.into(),
         }
     }
@@ -320,7 +401,16 @@ pub(crate) fn normalize_local_part(name: &str) -> Result<String, MailError> {
     Ok(name)
 }
 
-fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
+/// Stalwart encodes lists as objects keyed by position. Names, each with its domain.
+fn alias_list(names: &BTreeSet<(String, String)>) -> Value {
+    let aliases = names.iter().enumerate().map(|(index, (name, domain_id))| {
+        let alias = json!({"name": name, "domainId": domain_id, "enable": true});
+        (index.to_string(), alias)
+    });
+    Value::Object(aliases.collect())
+}
+
+pub(crate) fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
     // Whether the server reads 0 as "unlimited" is not documented; refuse it.
     if quota_bytes == 0 {
         return Err(invalid("quotas", "quota must be positive"));
@@ -380,7 +470,7 @@ fn destination_set(destinations: &[String]) -> Result<BTreeMap<String, bool>, Ma
 impl StalwartEngine {
     /// What was asked for exists, although the answer was this error. Without an answer
     /// the server may still think that it does not.
-    async fn after(&self, error: &MailError) -> Result<(), MailError> {
+    pub(crate) async fn after(&self, error: &MailError) -> Result<(), MailError> {
         match error {
             MailError::Unavailable(_) => self.refresh().await,
             _ => Ok(()),
@@ -406,7 +496,7 @@ impl StalwartEngine {
         match ids.first() {
             Some(id) => self
                 .client
-                .get("Domain", id, &["name", "enable", "description"])
+                .get("Domain", id, &DOMAIN_PROPERTIES)
                 .await
                 .map(Some),
             None => Ok(None),
@@ -441,13 +531,145 @@ impl StalwartEngine {
         }
     }
 
+    /// Whose the domains of these names are, except the own one of each object.
+    async fn homes<'a>(
+        &self,
+        objects: impl Iterator<Item = (&'a BTreeMap<String, RawAlias>, &'a String)> + Send,
+    ) -> Result<Homes, MailError> {
+        let ids: BTreeSet<String> = objects
+            .flat_map(|(aliases, own)| {
+                let ids = aliases.values().map(|alias| &alias.domain_id);
+                ids.filter(move |id| *id != own)
+            })
+            .cloned()
+            .collect();
+        let ids: Vec<String> = ids.into_iter().collect();
+        let mut homes = Homes::new();
+        for ids in ids.chunks(PAGE) {
+            let found: Vec<RawDomain> = self
+                .client
+                .get_many("Domain", ids, &DOMAIN_PROPERTIES)
+                .await?;
+            homes.extend(found.into_iter().map(|raw| {
+                let domain = DomainRef {
+                    id: EngineDomainId(raw.id.clone()),
+                    owner_ref: read_marker(raw.description.as_deref()).unwrap_or_default(),
+                };
+                (raw.id, domain)
+            }));
+        }
+        Ok(homes)
+    }
+
+    /// Name and ID of the domain of each name, after a look at whose domain it is. Those
+    /// that are there already need none, so nothing about them delays that a mailbox is
+    /// closed.
+    async fn checked_names(
+        &self,
+        names: &[MirroredName],
+        there: &BTreeSet<(String, String)>,
+    ) -> Result<BTreeSet<(String, String)>, MailError> {
+        let mut checked: Vec<&DomainRef> = Vec::new();
+        let mut found = BTreeSet::new();
+        for name in names {
+            let local_part = normalize_local_part(&name.local_part)?;
+            let name_there = (local_part, name.domain.id.0.clone());
+            if !there.contains(&name_there) && !checked.contains(&&name.domain) {
+                self.own_domain(&name.domain).await?;
+                checked.push(&name.domain);
+            }
+            found.insert(name_there);
+        }
+        Ok(found)
+    }
+
+    /// The name of the domain, after a look at whose it is.
+    async fn name_of(&self, domain: &DomainRef) -> Result<RawDomain, MailError> {
+        let found: RawDomain = self
+            .client
+            .get("Domain", &domain.id.0, &DOMAIN_PROPERTIES)
+            .await?;
+        if read_marker(found.description.as_deref()) == Some(domain.owner_ref) {
+            return Ok(found);
+        }
+        Err(MailError::Conflict(format!(
+            "domain {} of the mail server belongs to somebody else",
+            domain.id.0
+        )))
+    }
+
+    async fn entries(&self, namespace: &str) -> Result<Vec<Lookup>, MailError> {
+        let filter = json!({"namespace": namespace});
+        let ids = self
+            .client
+            .query_all("MemoryLookupKeyValue", filter, PAGE)
+            .await?;
+        let mut entries: Vec<Lookup> = Vec::with_capacity(ids.len());
+        for ids in ids.chunks(PAGE) {
+            let properties = ["id", "namespace", "key", "value"];
+            entries.extend(
+                self.client
+                    .get_many::<Lookup>("MemoryLookupKeyValue", ids, &properties)
+                    .await?,
+            );
+        }
+        entries.retain(|entry| entry.namespace == namespace && entry.key != EMPTY);
+        Ok(entries)
+    }
+
+    /// Writes or removes an entry of a list. It counts when this returns, also if it was
+    /// there already: perhaps an attempt before was cut off.
+    async fn set_entry(
+        &self,
+        namespace: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), MailError> {
+        let object = "MemoryLookupKeyValue";
+        if let Some(value) = value {
+            let entry = json!({
+                "namespace": namespace, "key": key, "value": value, "isGlobPattern": false,
+            });
+            if let Err(refused) = self.client.try_create(object, entry).await? {
+                let id = match &refused.object_id {
+                    Some(existing)
+                        if refused.kind == "primaryKeyViolation" && existing.object == object =>
+                    {
+                        existing.id.clone()
+                    }
+                    _ => return Err((*refused).into()),
+                };
+                self.client
+                    .update(object, &id, json!({"value": value}))
+                    .await?;
+            }
+        } else {
+            for entry in self.entries(namespace).await? {
+                if entry.key == key {
+                    ignore_missing(self.client.destroy(object, &entry.id).await)?;
+                }
+            }
+        }
+        let action = json!({"@type": "ReloadLookupStores"});
+        self.client.create("Action", action).await.map(drop)
+    }
+
+    async fn needs_rules(&self) -> Result<(), MailError> {
+        if self.rules().await? >= RULES {
+            return Ok(());
+        }
+        Err(MailError::Conflict(
+            "the mail server does not have the rules for this yet".into(),
+        ))
+    }
+
     async fn raw_forwarder(&self, id: &str) -> Result<RawForwarder, MailError> {
         self.client
             .get("MailingList", id, &FORWARDER_PROPERTIES)
             .await
     }
 
-    async fn raw_account(&self, id: &str) -> Result<RawAccount, MailError> {
+    pub(crate) async fn raw_account(&self, id: &str) -> Result<RawAccount, MailError> {
         self.client.get("Account", id, &ACCOUNT_PROPERTIES).await
     }
 
@@ -469,7 +691,7 @@ const KEY_PAUSE: Duration = Duration::from_millis(500);
 
 /// Whether a failed create may still have happened: either no answer came
 /// back, or an object of that name turned up in the meantime.
-fn may_exist(error: &MailError) -> bool {
+pub(crate) fn may_exist(error: &MailError) -> bool {
     matches!(error, MailError::Unavailable(_) | MailError::Conflict(_))
 }
 
@@ -486,7 +708,10 @@ fn adopt_domain(existing: RawDomain, marker: &str) -> Result<Provisioned<EngineD
     })
 }
 
-fn adopt_account(existing: RawAccount, marker: &str) -> Result<Provisioned<AccountRef>, MailError> {
+pub(crate) fn adopt_account(
+    existing: RawAccount,
+    marker: &str,
+) -> Result<Provisioned<AccountRef>, MailError> {
     if existing.description.as_deref() != Some(marker) {
         return Err(MailError::Conflict(format!(
             "account {} belongs to another owner",
@@ -529,6 +754,7 @@ impl MailEngine for StalwartEngine {
                     name,
                     enabled: true,
                     owner_ref: Some(request.owner_ref),
+                    catch_all: None,
                 },
                 created: true,
             }),
@@ -555,7 +781,7 @@ impl MailEngine for StalwartEngine {
         for ids in ids.chunks(PAGE) {
             let found: Vec<RawDomain> = self
                 .client
-                .get_many("Domain", ids, &["name", "enable", "description"])
+                .get_many("Domain", ids, &DOMAIN_PROPERTIES)
                 .await?;
             domains.extend(found.into_iter().map(EngineDomain::from));
         }
@@ -626,6 +852,137 @@ impl MailEngine for StalwartEngine {
             }
             attempts += 1;
         }
+    }
+
+    async fn rules(&self) -> Result<u32, MailError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            list: Vec<Script>,
+        }
+        #[derive(Deserialize)]
+        struct Script {
+            name: String,
+            contents: String,
+        }
+        let found = async {
+            let scripts: Listed = self
+                .client
+                .call("x:SieveSystemScript/get", json!({"ids": null}))
+                .await?;
+            let ways: Value = self
+                .client
+                .get("MtaOutboundStrategy", "singleton", &["route"])
+                .await?;
+            Ok::<_, MailError>((scripts.list, ways))
+        };
+        let (scripts, ways) = match found.await {
+            Ok(found) => found,
+            // A key from before these rules.
+            Err(MailError::Forbidden(_)) => return Ok(0),
+            Err(error) => return Err(error),
+        };
+        let numbers = ["resellermail-sender", "resellermail-recipient"].map(|name| {
+            let script = scripts.iter().find(|script| script.name == name)?;
+            let first = script.contents.lines().next()?;
+            first.strip_prefix(RULES_MARKER)?.trim().parse::<u32>().ok()
+        });
+        let known = numbers.into_iter().map(Option::unwrap_or_default).min();
+        let sends = ways["route"]
+            .to_string()
+            .contains(&format!("key_exists('{ELSEWHERE}'"));
+        Ok(known.filter(|_| sends).unwrap_or_default())
+    }
+
+    async fn set_catch_all(
+        &self,
+        domain: &DomainRef,
+        address: Option<&str>,
+    ) -> Result<(), MailError> {
+        let found = self.name_of(domain).await?;
+        let address = address.map(str::to_lowercase);
+        if let Some(address) = &address {
+            let at_home = address
+                .rsplit_once('@')
+                .is_some_and(|(name, at)| !name.is_empty() && at == found.name);
+            if !at_home {
+                return Err(invalid(
+                    "catchAllAddress",
+                    "expected an address of the domain",
+                ));
+            }
+            self.needs_rules().await?;
+        }
+        if found.catch_all != address {
+            let patch = json!({"catchAllAddress": address});
+            self.client.update("Domain", &found.id, patch).await?;
+        }
+        Ok(())
+    }
+
+    async fn set_elsewhere(&self, domain: &DomainRef, elsewhere: bool) -> Result<(), MailError> {
+        let found = self.name_of(domain).await?;
+        // For names that have no mailbox. The rule that refuses them to strangers looks
+        // at the list, so it has to be there first, and to stay last.
+        let relaying = json!({"allowRelaying": elsewhere});
+        if elsewhere {
+            self.needs_rules().await?;
+            self.set_entry(ELSEWHERE, &found.name, Some("1")).await?;
+            self.client.update("Domain", &found.id, relaying).await
+        } else {
+            self.client.update("Domain", &found.id, relaying).await?;
+            self.set_entry(ELSEWHERE, &found.name, None).await
+        }
+    }
+
+    async fn set_quiet(&self, domain: &DomainRef, quiet: bool) -> Result<(), MailError> {
+        let found = self.name_of(domain).await?;
+        if quiet {
+            self.needs_rules().await?;
+        }
+        let value = quiet.then_some("1");
+        self.set_entry(QUIET, &found.name, value).await
+    }
+
+    async fn set_list(
+        &self,
+        address: &str,
+        writers: Option<&ListWriters>,
+    ) -> Result<(), MailError> {
+        let address = address.trim().to_lowercase();
+        let value = match writers {
+            None => return self.set_entry(LISTS, &address, None).await,
+            Some(ListWriters::Everybody) => EVERYBODY.to_owned(),
+            Some(ListWriters::Only(domains)) => {
+                let mut value = String::from("|");
+                for domain in domains {
+                    value.push_str(&normalize_domain(domain)?);
+                    value.push('|');
+                }
+                value
+            }
+        };
+        self.needs_rules().await?;
+        self.set_entry(LISTS, &address, Some(&value)).await
+    }
+
+    async fn lookups(&self) -> Result<Lookups, MailError> {
+        let keys = |entries: Vec<Lookup>| entries.into_iter().map(|entry| entry.key).collect();
+        let lists = self.entries(LISTS).await?;
+        let writers = |value: &str| {
+            if value == EVERYBODY {
+                return ListWriters::Everybody;
+            }
+            let names = value.split('|').filter(|name| !name.is_empty());
+            ListWriters::Only(names.map(str::to_owned).collect())
+        };
+        Ok(Lookups {
+            elsewhere: keys(self.entries(ELSEWHERE).await?),
+            quiet: keys(self.entries(QUIET).await?),
+            lists: lists
+                .into_iter()
+                .map(|entry| (entry.key, writers(&entry.value)))
+                .collect(),
+        })
     }
 
     async fn create_account(
@@ -724,36 +1081,18 @@ impl MailEngine for StalwartEngine {
         if current.quotas.get("maxDiskQuota") != Some(&quota) {
             patch.insert("quotas/maxDiskQuota".into(), quota.into());
         }
-        let mut wanted: BTreeSet<String> = settings
-            .aliases
-            .iter()
-            .map(|name| normalize_local_part(name))
-            .collect::<Result<_, _>>()?;
-        let names = current.aliases.values().map(|alias| alias.name.clone());
-        wanted.extend(names.filter(|name| is_masked(name)));
-        let same_domain = |alias: &RawAlias| alias.enable && alias.domain_id == current.domain_id;
-        let existing: BTreeSet<String> = current
-            .aliases
-            .values()
-            .map(|alias| alias.name.clone())
+        // Name and domain.
+        let names = current.aliases.values();
+        let existing: BTreeSet<(String, String)> = names
+            .map(|alias| (alias.name.clone(), alias.domain_id.clone()))
             .collect();
-        let list = |names: Vec<&String>| {
-            let aliases: BTreeMap<String, RawAlias> = names
-                .into_iter()
-                .enumerate()
-                .map(|(index, name)| {
-                    let alias = RawAlias {
-                        name: name.clone(),
-                        domain_id: current.domain_id.clone(),
-                        enable: true,
-                    };
-                    (index.to_string(), alias)
-                })
-                .collect();
-            json!(aliases)
-        };
-        if existing != wanted || !current.aliases.values().all(same_domain) {
-            patch.insert("aliases".into(), list(wanted.iter().collect()));
+        let mut wanted = self.checked_names(&settings.mirrored, &existing).await?;
+        for name in &settings.aliases {
+            wanted.insert((normalize_local_part(name)?, current.domain_id.clone()));
+        }
+        wanted.extend(existing.iter().filter(|(name, _)| is_masked(name)).cloned());
+        if existing != wanted || !current.aliases.values().all(|alias| alias.enable) {
+            patch.insert("aliases".into(), alias_list(&wanted));
         }
         if !patch.is_empty() {
             let patch = Value::Object(patch);
@@ -761,8 +1100,8 @@ impl MailEngine for StalwartEngine {
             if matches!(result, Err(MailError::Conflict(_))) && !existing.is_subset(&wanted) {
                 // Another account still has a new alias, and perhaps waits for
                 // one of the old ones here.
-                let kept = existing.intersection(&wanted).collect();
-                let patch = json!({"aliases": list(kept)});
+                let kept = existing.intersection(&wanted).cloned().collect();
+                let patch = json!({"aliases": alias_list(&kept)});
                 self.client.update("Account", &account.id, patch).await?;
             }
             result?;
@@ -864,7 +1203,13 @@ impl MailEngine for StalwartEngine {
         account: &AccountRef,
     ) -> Result<(), MailError> {
         match self.own_account(account).await {
-            Ok(_) => return ignore_missing(self.client.destroy("Account", &account.id).await),
+            Ok(found) => {
+                // The server keeps what somebody can still open.
+                if found.is_group() {
+                    self.replace_members(account, &[]).await?;
+                }
+                return ignore_missing(self.client.destroy("Account", &account.id).await);
+            }
             Err(MailError::NotFound) => {}
             Err(error) => return Err(error),
         }
@@ -913,9 +1258,31 @@ impl MailEngine for StalwartEngine {
                 .client
                 .get_many("Account", ids, &ACCOUNT_PROPERTIES)
                 .await?;
-            accounts.extend(found.into_iter().map(EngineAccount::from));
+            let homes = self
+                .homes(found.iter().map(|raw| (&raw.aliases, &raw.domain_id)))
+                .await?;
+            accounts.extend(
+                found
+                    .into_iter()
+                    .map(|raw| EngineAccount::read(raw, &homes)),
+            );
         }
         Ok(accounts)
+    }
+
+    async fn create_group(
+        &self,
+        request: CreateGroupRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError> {
+        self.provide_group(request).await
+    }
+
+    async fn set_members(
+        &self,
+        group: &AccountRef,
+        members: &[AccountRef],
+    ) -> Result<bool, MailError> {
+        self.replace_members(group, members).await
     }
 
     async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError> {
@@ -929,7 +1296,11 @@ impl MailEngine for StalwartEngine {
                 .client
                 .get_many("MailingList", ids, &FORWARDER_PROPERTIES)
                 .await?;
+            let homes = self
+                .homes(found.iter().map(|raw| (&raw.aliases, &raw.domain_id)))
+                .await?;
             forwarders.extend(found.into_iter().map(|raw| EngineForwarder {
+                mirrored: split_names(&raw.aliases, &raw.domain_id, &homes).1,
                 id: EngineForwarderId(raw.id),
                 address: raw.email_address,
                 owner_ref: read_marker(raw.description.as_deref()),
@@ -946,14 +1317,18 @@ impl MailEngine for StalwartEngine {
         let marker = owner_marker(request.owner_ref);
         let recipients = destination_set(&request.destinations)?;
         self.own_domain(&request.domain).await?;
+        let mirrored = self
+            .checked_names(&request.mirrored, &BTreeSet::new())
+            .await?;
         let value = json!({
             "name": normalize_local_part(&request.local_part)?,
             "domainId": request.domain.id.0,
             "description": marker,
             "recipients": recipients,
+            "aliases": alias_list(&mirrored),
         });
         // Addresses cannot be searched for exactly, but a refusal names the
-        // object that has the address.
+        // object that has the address. That can also be the holder of a mirrored name.
         let refused = match self.client.try_create("MailingList", value).await? {
             Ok(id) => return Ok(EngineForwarderId(id)),
             Err(refused) => refused,
@@ -973,8 +1348,13 @@ impl MailEngine for StalwartEngine {
                 existing.email_address
             )));
         }
-        if existing.recipients != recipients {
-            let patch = json!({"recipients": recipients});
+        let names: BTreeSet<(String, String)> = existing
+            .aliases
+            .values()
+            .map(|alias| (alias.name.clone(), alias.domain_id.clone()))
+            .collect();
+        if existing.recipients != recipients || names != mirrored {
+            let patch = json!({"recipients": recipients, "aliases": alias_list(&mirrored)});
             self.client.update("MailingList", &id, patch).await?;
         }
         Ok(EngineForwarderId(id))

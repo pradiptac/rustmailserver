@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET next_run_at = now(), problem = NULL,\n                     problem_names = NULL, told_at = NULL, failures = 0, last_error = NULL\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d1ddfb4711f1904878430c486488526b85f00b07c07badcd28857a490c6bf50b"
+}

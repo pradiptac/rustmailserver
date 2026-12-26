@@ -11,7 +11,7 @@ Prometheus collects figures from every process, and the Alertmanager tells peopl
 | A move is stuck after the redirection | A mailbox is missing on the mail server |
 | A mail server shows password hashes | Emails of the platform fail or the provider refuses all of them, a job fails repeatedly |
 | No good backup for 26 hours, log older than 15 minutes, gap in the log, failed test restore | No test restore for more than eight days, backup storage above 80% |
-| A database went back in time | Moves wait for a decision after a restore |
+| A database went back in time | Moves wait for a decision after a restore, imports of old mail stand still |
 | The clock jumped, or everything was off for more than a day | |
 | One of our addresses is on a blocklist, a mail server reports no events | Mailbox blocked for sending, spam complaint |
 | The proxy does not answer, or shows a certificate that browsers refuse | A certificate of a mail server or of the portals ends within 14 days |
@@ -400,11 +400,15 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Mailbox made after the moment, mail server went back | Made again, empty |
 | Password or app password that was replaced after the moment, mail server went back | Works no longer, because it may be stolen. A mailbox with a new password since then is closed for signing in until somebody sets another one. Mail still arrives, the portal says why, and the customer gets an email |
 | Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
+| Members of a shared mailbox or list changed after the moment, platform went back | Taken over from the mail server. Those who are suspended are not there and stay members |
+| The same, mail server went back | Who is no longer a member is out before the server can be reached; the worker brings the others in |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
 | Mail of an erased customer, mail server went back | Closed, destroyed after 7 days, and then the names are erased once more |
 | Domain on two servers, or in a move | Held until you decide |
 | Domain that moved away from a mail server less than a week ago, or whose old copy is still there, and this server went back to before the move | Its old copy is switched off, and the server passes the mail on to the new one again. Until then the server is closed, so whoever sends mail tries again later. Nothing for you to do, except to say that the move goes on |
+| Import of old mail that is not finished | What a mail server lost comes once more from the old provider. After the platform went back, the worker looks at every message again, and date and size say what is here. Nothing comes twice |
+| Import that has ended, mail server went back | `check`: which mailboxes. Ask the customer to import them once more |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
 | Sessions, links for a new password, support access | Ended. Everybody signs in again |
@@ -445,6 +449,7 @@ Keep the report. After a restore of the **platform**:
 - **Invoice numbers** that are left out: tell the accountant. Customers may hold documents that we no longer have; ask them for a copy.
 - **Refunds and disputes** at Razorpay: compare with their dashboard.
 - **Customers who were erased or closed** after the time that the report names: erase or close them again.
+- **Imports of old mail** that were started after the moment are not known any more: the customers start them again. One that was stopped after the moment goes on, with the password that was deleted then. The report names all that are open: stop them again.
 - **Users who were blocked** and passwords for the portals that were changed after the moment are as before. Block them again.
 - **Domains that only the mail server knows:** say whose they are.
 

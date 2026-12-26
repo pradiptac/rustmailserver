@@ -26,6 +26,7 @@ const CONTENT: &[&str] = &[
     "urn:ietf:params:jmap:calendars",
     "urn:ietf:params:jmap:filenode",
     "urn:ietf:params:jmap:blob",
+    "urn:ietf:params:jmap:quota",
 ];
 
 pub(crate) struct JmapClient {
@@ -165,34 +166,61 @@ impl JmapClient {
         method: &str,
         arguments: Value,
     ) -> Result<T, MailError> {
+        self.call_all(method, vec![arguments])
+            .await?
+            .pop()
+            .ok_or_else(|| MailError::Protocol("empty methodResponses".into()))
+    }
+
+    /// The same method several times in one request, which the server answers in this order.
+    pub async fn call_all<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        arguments: Vec<Value>,
+    ) -> Result<Vec<T>, MailError> {
+        let number = arguments.len();
+        let calls: Vec<Value> = arguments
+            .into_iter()
+            .enumerate()
+            .map(|(id, arguments)| json!([method, arguments, id.to_string()]))
+            .collect();
         let response = self
             .http
             .post(format!("{}/jmap/", self.base_url))
             .bearer_auth(self.api_key.expose_secret())
             .header(header::ACCEPT, "application/json")
-            .json(&json!({"using": self.using, "methodCalls": [[method, arguments, "0"]]}))
+            .json(&json!({"using": self.using, "methodCalls": calls}))
             .send()
             .await
             .map_err(transport)?;
 
         check_status(response.status())?;
         let envelope: Envelope = response.json().await.map_err(transport)?;
-        let (name, result, _) = envelope
+        // An effect that was asked for on success can be answered as well.
+        if envelope.method_responses.len() < number {
+            return Err(MailError::Protocol("not one answer for each call".into()));
+        }
+        let mut results = Vec::with_capacity(number);
+        for (id, (name, result, of)) in envelope
             .method_responses
             .into_iter()
-            .next()
-            .ok_or_else(|| MailError::Protocol("empty methodResponses".into()))?;
-        tracing::debug!(method, response = %name, "jmap call");
-        if name == "error" {
-            return Err(method_error(result));
+            .take(number)
+            .enumerate()
+        {
+            tracing::debug!(method, response = %name, "jmap call");
+            if name == "error" {
+                return Err(method_error(result));
+            }
+            if name != method || of != id.to_string() {
+                return Err(MailError::Protocol(format!(
+                    "{method} answered with {name}"
+                )));
+            }
+            let result = serde_json::from_value(result)
+                .map_err(|e| MailError::Protocol(format!("{method} response: {e}")))?;
+            results.push(result);
         }
-        if name != method {
-            return Err(MailError::Protocol(format!(
-                "{method} answered with {name}"
-            )));
-        }
-        serde_json::from_value(result)
-            .map_err(|e| MailError::Protocol(format!("{method} response: {e}")))
+        Ok(results)
     }
 
     /// Creates, updates or destroys objects of one mailbox. `arguments` must be

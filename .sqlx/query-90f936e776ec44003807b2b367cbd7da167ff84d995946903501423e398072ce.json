@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.switch SET stopped_at = CASE WHEN $1 THEN now() END,\n                 stopped_by = CASE WHEN $1 THEN $2::uuid END, reason = CASE WHEN $1 THEN $3 END\n             WHERE (stopped_at IS NOT NULL) <> $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90f936e776ec44003807b2b367cbd7da167ff84d995946903501423e398072ce"
+}

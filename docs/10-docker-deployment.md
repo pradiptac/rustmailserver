@@ -36,6 +36,28 @@ It ends by itself when no move needs it within the next ten minutes. With `--wai
 
 In development the first four are in `.env.move`. It also needs `RM__EMAILS__ENCRYPTION_KEYS` and the addresses of the portals, for its emails.
 
+**Import worker.** It brings old mail along from other providers and always runs. It is the only process that connects to servers that customers name, so it is alone in the network `import-out`. There is nothing to set up: `dev-up.sh` and `deploy.sh`, also as part of an upgrade, make `IMPORTS_ENCRYPTION_KEYS` and the keys in `.env.import`.
+
+| Setting in `.env` | Meaning |
+|---|---|
+| `IMPORTS_ENCRYPTION_KEYS` | Seals the passwords of old mailboxes. Only the API and the import worker have it |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Optional: the app of the platform at Microsoft, for mailboxes at Microsoft 365. See [below](#the-app-at-microsoft). The API has the number only. **The secret ends**, after two years at most: put the day into your calendar. If it has ended, the alarm `ImportStandsStill` says so |
+| `DEV_IMPORT_NETWORKS` | Development only: networks that are not public and may be contacted. Production refuses to start with it |
+
+To stop all imports, for example because a provider has blocked our address, use the switch of the platform; running ones wait and go on later. `docker compose stop import-worker` does no harm either.
+
+#### The app at Microsoft
+
+Microsoft 365 accepts no passwords for IMAP any more. Each customer who comes from there allows one app of yours to read mailboxes. You register it once, at no cost:
+
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<customer portal>/api/v1/microsoft/consented`, the portal being the one of `RM__PORTALS__CUSTOMER_URL`, never the address of a brand.
+2. **API permissions**, **Add a permission**, **APIs my organization uses**, **Office 365 Exchange Online**, **Application permissions**: `IMAP.AccessAsApp`. Remove all others.
+3. **Certificates & secrets**: a new client secret. Copy its **value**, which is shown once, into `MICROSOFT_CLIENT_SECRET`, and the **Application (client) ID** from the overview into `MICROSOFT_CLIENT_ID`. Then `scripts/deploy.sh apply`.
+
+A customer then does two things, and the portal shows both: an administrator of the company accepts the app, and runs a few lines of PowerShell that open the chosen mailboxes to it. Without the second step Microsoft gives us nothing. An import reads only addresses in domains that the customer has proven here, so nobody reaches the mail of another company by naming its number.
+
+Personal mailboxes at outlook.com and hotmail.com cannot be reached in this way.
+
 If `10.213.1.0` to `10.213.7.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
 
 **A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DOCKER_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `IMAGE_TAG` if it needs other images.
@@ -66,7 +88,7 @@ The HTTP port of Stalwart believes the `X-Forwarded-For` header, so whoever reac
 
 [Mailpit](https://mailpit.axllent.org) catches every email of the platform in development, and all mail that the mail node sends to outside addresses, so none reaches a real person. In production the mail node delivers directly.
 
-The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`, the billing worker `api.razorpay.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
+The provisioning worker asks `cloudflare-dns.com` and `dns.google` over HTTPS, the API `api.cloudflare.com`, the billing worker `api.razorpay.com`. The import worker connects to old mail servers on the ports 143, 993, 110 and 995, and to `login.microsoftonline.com`. Without a way out, domains stay `pending` with `provider_failure`. `RM__DNS__RESOLVERS` names two other resolvers with the same JSON format, `RM__DNS__RESERVED_NAMES` further names that no customer may add.
 
 **Permanent names** are optional: `MAIL_NAMES_ZONE` and `MAIL_NAMES_CLOUDFLARE_TOKEN` in `.env`, see [below](#zone-for-the-permanent-names).
 
@@ -119,7 +141,7 @@ Without these lines in `.env`, everything is set for 4 cores and 16 GB. How much
 
 - **Change the first three together.** With a limit below 2 GB and the usual buffers, PostgreSQL is ended when many work at the same time.
 - `scripts/deploy.sh apply` puts them into effect. The databases start again, which takes some seconds.
-- The other settings are in `infrastructure/compose/base.yml` with their reasons: 16 MB for each step that sorts, solid state disks, cleaning up large tables earlier, 150 connections. The platform uses 82 at most: 10 for the API, 12 for each of six workers.
+- The other settings are in `infrastructure/compose/base.yml` with their reasons: 16 MB for each step that sorts, solid state disks, cleaning up large tables earlier, 150 connections. The platform uses 94 at most: 10 for the API, 12 for each of seven workers.
 - **Slow queries** are in the log of the program that asked, from one second on: `slow statement`, with the text of the query and without the values in it. PostgreSQL's own log says which rule a refused row broke, but not the values of the row.
 
 ### Stopping
@@ -592,6 +614,7 @@ A new copy of the settings goes to the backup storage at once. If it says that t
 | `SMTP_PASSWORD`, **and the same into `ALERT_EMAIL_PASSWORD`** if the alarms use this account. The installation puts it into both | Notification worker, Alertmanager | `apply` | An email arrives after "Forgot your password?" on the sign-in page | Emails of the platform come later. None is lost within a day | No |
 | `ALERT_TELEGRAM_TOKEN`, `ALERT_WATCHDOG_URL` | Alertmanager | `apply` | [A test alarm](15-monitoring-and-recovery.md#checking) arrives | Nothing | No |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Billing worker | `apply` | The next payment is entered, and no alarm `PaymentKeyRefused` comes | Nothing | No |
+| `MICROSOFT_CLIENT_SECRET` | Import worker | Make a second one at Microsoft, `apply`, then delete the first one there | An import from Microsoft 365 shows no problem | Nothing | No |
 | `RAZORPAY_WEBHOOK_SECRET` | API | The old one becomes `RAZORPAY_PREVIOUS_WEBHOOK_SECRET`. `apply`. Then change it at Razorpay. After a day empty the previous one, and `apply` again | The dashboard of Razorpay shows that notifications are accepted | Nothing | In the integration tests |
 | `WEB_DNS_TOKEN` | Proxy | `scripts/deploy.sh install`. It asks Cloudflare whether the tokens are right | It ends without an error | Portals and webmail are away for some seconds | No |
 | `MAIL_DNS_TOKEN` | Mail server | The same. If a certificate could not be renewed: `scripts/deploy.sh certificate` | It ends without an error | Mail programs connect again | No |
@@ -642,8 +665,9 @@ The database has to learn the password too. `\password` asks for it twice and sh
 | Secret | Who holds it | How to replace it | Users notice | Tried |
 |---|---|---|---|---|
 | `AUTH_SIGNING_KEY` | API | [Below](#the-key-that-signs-sessions) | Nothing | Yes |
-| `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring and move worker | [Below](#encryption-keys) | Nothing | Yes |
-| `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
+| `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` | API; the second also the notification, billing, monitoring, move and import worker | [Below](#encryption-keys) | Nothing | Yes |
+| `IMPORTS_ENCRYPTION_KEYS` | API, import worker | [Below](#encryption-keys). **After a leak** ask the customers to change the passwords of their old mailboxes | Nothing | In the integration tests |
+| `STALWART_API_KEY`, `STALWART_QUEUE_KEY`, `STALWART_MONITOR_KEY`, `STALWART_REPORTS_KEY`, and the keys in `.env.move` and `.env.import` | One process each | `scripts/deploy.sh mail`. It makes new ones for all and puts them into `.env`; the old ones stop at once | Mail server and portals are away for about a minute. Work that waits goes on | Not in Phase 10 |
 | `STALWART_EVENT_SECRET`, `STALWART_METRICS_PASSWORD` | Mail server and monitoring worker; mail server and Prometheus | Remove the line from `.env`, then `scripts/deploy.sh mail` | The same | No |
 | `STALWART_DB_PASSWORD` | Mail server and its database | Put the new one into `.env`, then `scripts/deploy.sh mail`. It also gives it to the database | The same | No |
 | `GRAFANA_PASSWORD` | Grafana. It keeps the first one, so `.env` alone changes nothing | `docker compose exec grafana grafana cli admin reset-admin-password --password-from-stdin`. It shows what you type. Put the same into `.env` | Nothing | The command alone, on an empty Grafana |
@@ -655,9 +679,9 @@ The database has to learn the password too. `\password` asks for it twice and sh
 
 ### Encryption keys
 
-For `AUTH_ENCRYPTION_KEYS` and `EMAILS_ENCRYPTION_KEYS`, one after the other. Each key has the form `ID:KEY`:
+For `AUTH_ENCRYPTION_KEYS`, `EMAILS_ENCRYPTION_KEYS` and `IMPORTS_ENCRYPTION_KEYS`, one after the other. Each key has the form `ID:KEY`:
 
-1. Make a key: `openssl rand -base64 32`. This one may have other characters than letters and digits. Give it an ID that was never used **in either of the two settings**, such as `k202712` for the first and `e202712` for the second. `deploy.sh` refuses the same ID twice.
+1. Make a key: `openssl rand -base64 32`. This one may have other characters than letters and digits. Give it an ID that was never used **in any of the three settings**, such as `k202712` for the first, `e202712` for the second and `i202712` for the third. `deploy.sh` refuses the same ID twice.
 2. Put it **in front**, with a comma: `EMAILS_ENCRYPTION_KEYS=e202712:<new>,e202612:<old>`. Run `scripts/deploy.sh apply`.
 3. `docker compose exec api resellermail-api renew-encryption`. The last line must say that nothing uses an older key. The number before it can be 0: then nothing was there that still had the old key. If it ends with an error, **remove no key:** one is missing.
 4. Remove the old key from the setting, and run `scripts/deploy.sh apply` again.

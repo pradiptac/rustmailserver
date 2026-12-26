@@ -419,7 +419,9 @@ async fn find(tx: &mut SystemTx, node: Uuid, events: &[Event]) -> Result<Found, 
         .collect();
     let domains: Vec<String> = domains.into_iter().collect();
     let ours = sqlx::query_scalar!(
-        "SELECT name FROM mail.domains WHERE name = ANY($1) AND status = 'active'",
+        // Mail for one whose MX is not ours yet leaves the platform.
+        "SELECT name FROM mail.domains
+         WHERE name = ANY($1) AND status = 'active' AND sent_elsewhere IS NOT TRUE",
         &domains
     )
     .fetch_all(tx.conn())

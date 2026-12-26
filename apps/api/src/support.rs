@@ -66,10 +66,15 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             | "/mailboxes/{id}/sending"
             | "/mailboxes/{id}/sign-ins"
             | "/mailboxes/{id}/connection"
+            | "/mailboxes/{id}/members"
+            | "/mailboxes/{id}/memberships"
             | "/mailboxes/imports/{id}"
             | "/aliases"
             | "/forwarders"
             | "/forwarders/{id}"
+            | "/lists"
+            | "/lists/{id}"
+            | "/lists/{id}/members"
             | "/subscriptions"
             | "/subscriptions/{id}"
             | "/plans"
@@ -81,7 +86,13 @@ fn route(method: &Method, path: &str) -> Option<Route> {
             | "/invoices"
             | "/invoices/{id}"
             | "/invoices/{id}/pdf"
-            | "/billing-profiles/{id}" => Route::Customer,
+            | "/billing-profiles/{id}"
+            | "/import-providers"
+            | "/imports"
+            | "/imports/{id}"
+            | "/imports/{id}/failures"
+            | "/microsoft-tenants"
+            | "/microsoft-tenants/{id}/commands" => Route::Customer,
             _ => return None,
         });
     }
