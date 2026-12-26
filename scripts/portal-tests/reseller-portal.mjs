@@ -13,7 +13,7 @@ const PORTAL = process.env.PORTAL ?? "http://localhost:3001";
 const { SHOTS } = process.env;
 const browser = await open(PORTAL);
 
-const EVERYBODY = ["Dashboard", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Support", "Usage"];
+const EVERYBODY = ["Dashboard", "Customers", "Staff", "Domains", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail", "Support", "Usage"];
 const SELLER = ["Plans", "My prices", "Subscriptions", "Wallet", "Statement", "Brand", "Company", "Support contact", "API keys", "Audit log", "Abuse"];
 const MENUS = {
   master: [...EVERYBODY, ...SELLER, "Resellers", "Invoices"],

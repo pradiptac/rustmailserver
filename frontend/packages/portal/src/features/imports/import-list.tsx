@@ -15,12 +15,13 @@ import { Alert } from "../../ui/alert";
 import { buttonLook } from "../../ui/button";
 import { useIsCustomer } from "../mail/parts";
 import { Copied, ImportBadge, STATE_OPTIONS } from "./parts";
+import { tryingNow } from "./words";
 import type { MailImport } from "./types";
 
 const MOVING: readonly MailImport["state"][] = ["checking", "running", "finishing"];
 /** Faster while somebody waits for the check. */
 export const refreshOf = (rows: readonly Pick<MailImport, "state" | "counts">[]) =>
-  rows.some((row) => row.counts.checking > 0) ? 3000 : rows.some((row) => MOVING.includes(row.state) && row.state !== "checking") ? 15_000 : null;
+  rows.some((row) => tryingNow(row) > 0) ? 3000 : rows.some((row) => MOVING.includes(row.state) && row.state !== "checking") ? 15_000 : null;
 
 /** All imports in reach, or only those of one customer as a part of its page. */
 export function ImportList({ customer, section, above }: {

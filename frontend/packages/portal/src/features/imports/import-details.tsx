@@ -33,7 +33,7 @@ type Open = "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remov
 export function ImportDetails({ id }: { id: string }) {
   const links = useLinks();
   const item = useApi("/api/v1/imports/{id}", { path: { id } }, (data) =>
-    data.ended_at ? null : data.counts.checking > 0 ? 2500 : data.state === "checking" ? 30_000 : 10_000);
+    data.ended_at ? null : data.mailboxes.some(trying) ? 2500 : data.state === "checking" ? 30_000 : 10_000);
   return (
     <DetailPage kind="Import" back={links.imports ? { href: links.imports, label: "Bring old mail" } : undefined} from={item}>
       {(data) => (
@@ -85,7 +85,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
         )}
       </DetailHeader>
 
-      <Steps label="Steps of the import" names={STEPS} current={next.step} />
+      {state !== "stopped" && <Steps label="Steps of the import" names={STEPS} current={next.step} />}
 
       {item.platform_stopped && !over && (
         <Alert role="status" tone="warning">All imports are paused by the operator at the moment. This one goes on by itself afterwards.</Alert>
@@ -94,7 +94,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
         role="status"
         tone={next.tone}
         action={
-          manage && state === "checking" && counts.ready > 0 && counts.checking === 0 ? (
+          manage && state === "checking" && counts.ready > 0 && !item.mailboxes.some(trying) ? (
             <Button aria-disabled={busy !== null} onClick={() => void start()}>
               {busy === "start" ? <Spinner /> : <Play aria-hidden />}
               {counts.ready === counts.mailboxes - counts.stopped ? "Start the import" : `Start with ${number(counts.ready)}`}
@@ -122,7 +122,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
       <Screen
         title="Mailboxes"
         section
-        actions={manage && !over && counts.problems > 0 && counts.checking === 0 && (
+        actions={manage && !over && counts.problems > 0 && !item.mailboxes.some(trying) && (
           <Button variant="outline" aria-disabled={busy !== null} onClick={() => void check()}>
             {busy === "check" ? <Spinner /> : <RefreshCw aria-hidden />}
             Check again
@@ -223,7 +223,7 @@ function Progressed({ item }: { item: MailImportDetail }) {
       <Figures>
         <Stat label="Copied" icon={Download} value={number(counts.copied_messages)} detail="messages" />
         <Stat label="Here already" icon={CopyCheck} value={number(counts.known_messages)} detail="not copied again" />
-        <Stat label="Waiting" icon={Clock} value={number(counts.held_messages)} detail={counts.held_messages > 0 ? "until the MX record points here" : "for the MX record"} />
+        <Stat label="Waiting" icon={Clock} value={number(counts.held_messages)} detail={item.switched_at ? "come with the next look" : "until the MX record points here"} />
         <Stat label="Not copied" icon={CircleAlert} value={number(counts.failed_messages)} detail={counts.failed_messages > 0 ? "listed below" : "messages"} />
       </Figures>
     </div>
@@ -231,6 +231,9 @@ function Progressed({ item }: { item: MailImportDetail }) {
 }
 
 const steady = <T,>(rows: T[], reload: () => unknown = () => undefined) => ({ rows, error: null, loading: false, more: null, loadingMore: false, reload });
+
+/** Its sign-in is being tried at the moment. */
+const trying = (box: MailImportMailbox) => box.state === "checking" && box.problem === null;
 
 /** Somebody has to do something before this one can go on. */
 const needsYou = (box: MailImportMailbox) =>
@@ -248,12 +251,12 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
           header: "Mailbox",
           cell: (box) => (
             <>
-              <LinkTo to="mailbox" id={box.state === "stopped" && box.problem === "mailbox_deleted" ? null : box.mailbox}>{box.address}</LinkTo>
+              <span className="block min-w-36 break-all"><LinkTo to="mailbox" id={box.problem === "mailbox_deleted" ? null : box.mailbox}>{box.address}</LinkTo></span>
               {box.source_user !== box.address && <span className="block font-normal break-all text-muted-foreground">from {box.source_user}</span>}
             </>
           ),
         },
-        { header: "Progress", cell: (box) => <Situation box={box} /> },
+        { header: "Progress", cell: (box) => <Situation box={box} switched={item.switched_at !== null} /> },
         { header: "Status", cell: (box) => <MailboxState state={box.state} needs={needsYou(box)} /> },
         manage && {
           header: "Actions",
@@ -277,15 +280,15 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
 }
 
 /** What is known about one mailbox, and what helps if something is in the way. */
-function Situation({ box }: { box: MailImportMailbox }) {
+function Situation({ box, switched }: { box: MailImportMailbox; switched: boolean }) {
   const problem = box.problem ? problemOf(box.problem) : null;
   const progress = progressOf(box);
   const lines: ReactNode[] = [];
-  if (box.state === "checking") lines.push("We are signing in to the old mailbox.");
+  if (trying(box)) lines.push("We are signing in to the old mailbox.");
   else if (progress && box.state === "ready") lines.push(`${mailFound(progress.total, box.found_bytes ?? 0)} found`);
   else if (progress && (progress.here > 0 || !problem)) lines.push(<Copied here={progress.here} total={progress.total} label={`Copied messages of ${box.address}`} />);
   if (box.state === "ready" && box.fits === false) lines.push(<span className="text-warning-foreground">This does not fit. Make the new mailbox larger first.</span>);
-  if (box.held_messages > 0 && box.state === "running") lines.push(`${number(box.held_messages)} of the last days wait for the MX record`);
+  if (box.held_messages > 0 && box.state === "running") lines.push(`${number(box.held_messages)} ${switched ? "newer ones come with the next look" : "of the last days wait for the MX record"}`);
   return (
     <span className="block max-w-md space-y-1">
       {lines.map((line, index) => <span key={index} className="block">{line}</span>)}

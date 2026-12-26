@@ -65,6 +65,13 @@ export type Next = {
 };
 
 /** "Do not close the old accounts" is a part of every one of them until the end. */
+/**
+ * How many sign-ins are being tried before the start. The API counts one that was refused
+ * as `checking` as well, until somebody corrects it.
+ */
+export const tryingNow = ({ state, counts }: Pick<MailImport, "state" | "counts">) =>
+  state === "checking" ? Math.max(0, counts.checking - counts.problems) : 0;
+
 export function nextOf(item: MailImport): Next {
   const { counts, state } = item;
   if (state === "stopped") {
@@ -86,12 +93,12 @@ export function nextOf(item: MailImport): Next {
     };
   }
   if (state === "checking") {
-    return counts.checking > 0
+    return tryingNow(item) > 0
       ? { tone: "info", step: 1, title: "We are signing in to the old mailboxes.", text: "This usually takes less than a minute. Nothing is copied yet." }
       : counts.ready > 0
         ? {
             tone: "info", step: 1,
-            title: counts.problems === 0 ? "All sign-ins work. You can start." : `${number(counts.ready)} of ${number(counts.mailboxes)} sign-ins work.`,
+            title: counts.problems === 0 ? "All sign-ins work. You can start." : `${number(counts.ready)} of ${number(counts.mailboxes - counts.stopped)} sign-ins work.`,
             text: counts.problems === 0
               ? "Nothing is copied before you start. The old mailboxes stay as they are."
               : "Correct the others below, or start with those that work. The others join as soon as they work.",

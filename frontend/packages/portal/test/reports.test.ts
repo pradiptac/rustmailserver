@@ -5,22 +5,28 @@ import { grantFor } from "../src/lib/support.ts";
 
 const message = { state: "delivered", reason: null, direction: "sent", other_server: false, next_try: null } as const;
 
-test("each email ends in one plain sentence", () => {
-  const says = (changes: object, text: RegExp) => assert.match(outcome({ ...message, ...changes }).text, text);
-  says({ state: "waiting" }, /^On its way\.$/);
-  says({ other_server: true }, /^Accepted by the other server\.$/);
-  says({}, /^Delivered\.$/);
-  says({ direction: "received" }, /^In the mailbox\.$/);
-  says({ direction: "received", reason: "folder" }, /another folder/);
-  says({ direction: "received", reason: "duplicate" }, /already/);
-  says({ state: "junk" }, /junk folder/);
-  says({ state: "to_list" }, /list or forwarding address/);
-  says({ state: "refused", reason: "no_such_address" }, /^Not delivered: nobody has this address there\.$/);
-  says({ state: "expired", reason: "unreachable" }, /^Given up after many tries: .*\.$/);
-  says({ state: "delayed", reason: "try_later", next_try: "2026-12-26T10:00:00Z" }, /^Delayed: .*\. Next try .*2026.*\.$/);
+test("each email has a word and one plain sentence", () => {
+  const says = (changes: object, word: string, text: RegExp) => {
+    const found = outcome({ ...message, ...changes });
+    assert.equal(found.word, word);
+    assert.match(found.text, text);
+    assert.match(found.text, /^[A-Z].*\.$/);
+  };
+  says({ state: "waiting" }, "On its way", /handing it over/);
+  // The other server says that it took it, not where it put it.
+  says({ other_server: true }, "Accepted", /other server took it/);
+  says({}, "Arrived", /in the mailbox/);
+  says({ direction: "received", reason: "folder" }, "Arrived", /another folder/);
+  says({ direction: "received", reason: "duplicate" }, "Arrived", /already/);
+  says({ state: "junk" }, "Junk", /junk folder/);
+  says({ state: "sorted" }, "Accepted", /rule/);
+  says({ state: "to_list" }, "Accepted", /list or forwarding address/);
+  says({ state: "refused", reason: "no_such_address" }, "Not delivered", /^Nobody has this address there\.$/);
+  says({ state: "expired", reason: "unreachable" }, "Given up", /many tries.*does not answer/);
+  says({ state: "delayed", reason: "try_later", next_try: "2026-12-26T10:00:00Z" }, "Delayed", /later\. Next try .*2026/);
   // A word of a newer API must not show "undefined" or claim that all is well.
-  says({ state: "refused", reason: "something_new" }, /^Not delivered: the reason is not known\.$/);
-  assert.equal(outcome({ ...message, state: "something_new" as "waiting" }).tone, "neutral");
+  says({ state: "refused", reason: "something_new" }, "Not delivered", /^The reason is not known\.$/);
+  says({ state: "something_new" }, "Not known", /not known/);
 });
 
 test("a gap names its day once, or both days", () => {

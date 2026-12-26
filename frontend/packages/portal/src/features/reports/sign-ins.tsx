@@ -53,7 +53,7 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
         </NativeSelect>
       </div>
       <Loaded from={found}>
-        {(data) => (
+        {(data) => data.since === null ? <WhatIsMissing known={data} what="Sign-ins" /> : (
           <>
             <Card title="Last sign-in" hint="Also if it was longer ago than the log is kept.">
               {data.last.length > 0 ? (
@@ -69,7 +69,7 @@ export function SignInsOf({ mailbox }: { mailbox: string }) {
                 error: null, loading: false, more: null, loadingMore: false, reload: found.reload,
               }}
               label="Sign-ins of the mailbox"
-              empty="Nobody signed in during this time, and nobody tried."
+              empty="No sign-in is known for this time, and no attempt."
               columns={[
                 { header: "Day", cell: (row) => <span className="whitespace-nowrap">{date(row.day)}</span> },
                 { header: "How", cell: (row) => <>{WAYS[row.way]}{row.app_password && <span className="block text-muted-foreground">with an app password</span>}</> },

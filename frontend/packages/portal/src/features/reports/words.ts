@@ -13,47 +13,49 @@ export function gapText({ from, to }: LogGap) {
   return `${time} the log has a gap.`;
 }
 
-/** Why the other side did not take it, as the end of a sentence. */
+/** Why the other side did not take it. */
 const REASONS: Record<string, string> = {
-  try_later: "the other server asks to try again later",
-  unreachable: "the other server does not answer",
-  no_server: "this domain has no mail server, so check the spelling",
-  no_such_address: "nobody has this address there",
-  mailbox_full: "the mailbox is full",
-  too_large: "the message is too large",
-  not_wanted: "the other server does not want this message",
-  insecure: "no safe connection was possible",
-  other: "the other server gave another reason, see the details",
+  try_later: "The other server asks to try again later.",
+  unreachable: "The other server does not answer.",
+  no_server: "This domain has no mail server. Check the spelling.",
+  no_such_address: "Nobody has this address there.",
+  mailbox_full: "The mailbox is full.",
+  too_large: "The message is too large.",
+  not_wanted: "The other server does not want this message.",
+  insecure: "No safe connection was possible.",
+  other: "The other server gave another reason, see the details.",
 };
-const why = (reason: string | null) => (reason && REASONS[reason]) || "the reason is not known";
+const why = (reason: string | null) => (reason && REASONS[reason]) || "The reason is not known.";
 
 export type Tone = "success" | "info" | "warning" | "error" | "neutral";
+export type Outcome = { tone: Tone; word: string; text: string };
 
-/** What became of a message for one recipient, in one plain sentence. */
-export function outcome(message: Pick<LogMessage, "state" | "reason" | "direction" | "other_server" | "next_try">): { tone: Tone; text: string } {
+/** What became of a message for one recipient: a word, and one plain sentence. */
+export function outcome(message: Pick<LogMessage, "state" | "reason" | "direction" | "other_server" | "next_try">): Outcome {
+  const arrived = (text: string): Outcome => ({ tone: "success", word: "Arrived", text });
   switch (message.state) {
     case "waiting":
-      return { tone: "info", text: "On its way." };
+      return { tone: "info", word: "On its way", text: "Our mail server is handing it over." };
     case "delayed":
-      return { tone: "warning", text: `Delayed: ${why(message.reason)}.${message.next_try ? ` Next try ${at(message.next_try)}.` : ""}` };
+      return { tone: "warning", word: "Delayed", text: `${why(message.reason)}${message.next_try ? ` Next try ${at(message.next_try)}.` : ""}` };
     case "refused":
-      return { tone: "error", text: `Not delivered: ${why(message.reason)}.` };
+      return { tone: "error", word: "Not delivered", text: why(message.reason) };
     case "expired":
-      return { tone: "error", text: `Given up after many tries: ${why(message.reason)}.` };
+      return { tone: "error", word: "Given up", text: `Not delivered after many tries. ${why(message.reason)}` };
     case "junk":
-      return { tone: "warning", text: "In the junk folder." };
+      return { tone: "warning", word: "Junk", text: "It is in the junk folder." };
     case "sorted":
-      return { tone: "success", text: "Accepted, then moved or removed by a rule of the mailbox." };
+      return { tone: "success", word: "Accepted", text: "A rule of the mailbox then moved or removed it." };
     case "to_list":
-      return { tone: "success", text: "Handed to the list or forwarding address." };
+      return { tone: "success", word: "Accepted", text: "It went on to the list or forwarding address." };
     case "delivered":
-      if (message.other_server) return { tone: "success", text: "Accepted by the other server." };
-      if (message.direction !== "received") return { tone: "success", text: "Delivered." };
-      if (message.reason === "folder") return { tone: "success", text: "In the mailbox. A rule put it into another folder." };
-      if (message.reason === "duplicate") return { tone: "success", text: "The same message was in the mailbox already." };
-      return { tone: "success", text: "In the mailbox." };
+      // Whether it is in the inbox or in the junk folder there, nobody tells us.
+      if (message.other_server) return { tone: "success", word: "Accepted", text: "The other server took it." };
+      if (message.reason === "folder") return arrived("It is in the mailbox. A rule put it into another folder.");
+      if (message.reason === "duplicate") return arrived("The same message was in the mailbox already.");
+      return arrived("It is in the mailbox.");
     default:
-      return { tone: "neutral", text: "What happened to it is not known." };
+      return { tone: "neutral", word: "Not known", text: "What happened to it is not known." };
   }
 }
 

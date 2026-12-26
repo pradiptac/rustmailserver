@@ -101,7 +101,7 @@ export function MailLog({ addresses }: {
             {list.loading ? <Spinner /> : <Search aria-hidden />}
             Search
           </Button>
-          <p className="text-sm text-muted-foreground">Each search is recorded in the audit log, with your name and the address.</p>
+          <p className="text-sm text-muted-foreground">Each search is recorded in the audit log: who searched, in which mailbox, for which days.</p>
         </div>
       </form>
       {asked && list.loading && <Loading />}
@@ -116,7 +116,7 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
     <section className="space-y-4">
       <h2 className="text-lg font-semibold tracking-tight">Result</h2>
       {list.whole && <WhatIsMissing known={list.whole} from={from} what="Mail" />}
-      <DataTable<LogMessage>
+      {list.whole?.since !== null && <DataTable<LogMessage>
         list={list}
         label="Emails that were found"
         empty="No email was found. Check the spelling of the addresses, or choose a longer time."
@@ -143,18 +143,14 @@ function Found({ list, from }: { list: ReturnType<typeof useList<"/api/v1/mail-l
             ),
           },
         ]}
-      />
+      />}
       {shown && <Message message={shown} close={() => setShown(null)} />}
     </section>
   );
 }
 
-const SHORT = { success: "Arrived", info: "On its way", warning: "Look here", error: "Not delivered", neutral: "Not known" } as const;
-
 function Outcome({ message }: { message: LogMessage }) {
-  const { tone, text } = outcome(message);
-  // The colour has a word of its own, the sentence says the rest.
-  const word = message.state === "delayed" ? "Delayed" : message.state === "junk" ? "Junk" : SHORT[tone];
+  const { tone, word, text } = outcome(message);
   return (
     <span className="block space-y-1 sm:min-w-52">
       <StatusBadge value="state" map={{ state: [tone, word] }} />
@@ -166,7 +162,7 @@ function Outcome({ message }: { message: LogMessage }) {
 function Message({ message, close }: { message: LogMessage; close: () => void }) {
   return (
     <Dialog title="Details of the email" close={close}>
-      <p>{outcome(message).text}</p>
+      <Outcome message={message} />
       <Facts items={[
         ["From", message.from ?? "The mail server, as an automatic notice"],
         ["To", message.to],

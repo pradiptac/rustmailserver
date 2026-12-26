@@ -23,15 +23,15 @@ function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailb
       label="Mailboxes"
       empty={empty}
       columns={[
-        { header: "Address", cell: (row) => <LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo> },
-        { header: "Name", cell: (row) => row.display_name || "–" },
+        { header: "Address", cell: (row) => <span className="block min-w-44 break-all"><LinkTo to="mailbox" id={row.id}>{row.address}</LinkTo></span> },
+        { header: "Name", cell: (row) => <span className="block break-words">{row.display_name || "–"}</span> },
         {
           header: "Storage",
           cell: (row) => {
             if (typeof row.used_bytes !== "number") return <>{bytes(row.quota_bytes)}, not measured yet</>;
             const share = row.used_bytes / row.quota_bytes;
             return (
-              <span className="block min-w-36 tabular-nums">
+              <span className="block min-w-36 whitespace-nowrap tabular-nums">
                 {bytes(row.used_bytes)} of {bytes(row.quota_bytes)} ({Math.floor(share * 100)} %)
                 <Progress className="mt-1.5 h-1.5" tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
               </span>
@@ -75,7 +75,7 @@ export function UnusedMailboxes() {
   const query: MailboxFilters = { unused_since: since };
   const list = useList("/api/v1/mailboxes", query);
   // The log began only when this version was installed.
-  const tooEarly = list.error instanceof ApiFailure ? list.error.fields.unused_since : undefined;
+  const tooEarly = list.error instanceof ApiFailure && Boolean(list.error.fields.unused_since);
   return (
     <>
       <PageHeader title="Unused mailboxes" hint="Active mailboxes that nobody has opened for a while. Each counts in the subscription.">
@@ -89,7 +89,7 @@ export function UnusedMailboxes() {
       {tooEarly ? (
         <Alert role="status" tone="info">
           <p className="font-medium">This is not known yet for such a long time.</p>
-          <p>{tooEarly} We have not recorded sign-ins for that long. Come back later, or choose a shorter time.</p>
+          <p>We have not recorded sign-ins for that long. Come back later, or choose a shorter time.</p>
         </Alert>
       ) : (
         <Table list={list} empty={`Every mailbox was opened since ${date(since)}.`} />

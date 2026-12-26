@@ -232,7 +232,9 @@ export async function walkMenu(page, portal) {
   for (const [name, address] of entries) {
     const refused = [];
     const listen = (response) => {
-      if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response)) {
+      // A new system cannot know yet who signed in 30 days ago. The page says so, and says it without an error.
+      const notKnownYet = response.status() === 422 && response.url().includes("unused_since=");
+      if (response.url().includes("/api/") && response.status() >= 400 && !tooOften(response) && !notKnownYet) {
         refused.push(`${response.status()} ${response.url()}`);
       }
     };

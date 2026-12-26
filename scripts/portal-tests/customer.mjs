@@ -84,7 +84,7 @@ async function savePassword() {
 
 // --- menus ---
 const menu = await walkMenu(page, BRANDED);
-for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Import", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Audit log", "Support"]) {
+for (const wanted of ["Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Import mailboxes", "Find an email", "Sign-ins", "Nearly full", "Unused mailboxes", "Domains", "Subscription", "Usage", "Company", "Staff", "API keys", "Audit log", "Support"]) {
   assert(menu.includes(wanted), `${wanted} is missing in the menu`);
 }
 assert(!menu.includes("Invoices"), "a customer of a reseller has no invoices here");
@@ -338,7 +338,7 @@ await button("Turn on", staff).click();
 await staff.getByRole("checkbox").check();
 await button("Continue", staff).click();
 await settled(staff);
-assert.deepEqual(await walkMenu(staff, BRANDED), ["Dashboard", "Mailboxes", "Aliases", "Forwarding", "Usage", "Support"]);
+assert.deepEqual(await walkMenu(staff, BRANDED), ["Dashboard", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail", "Nearly full", "Unused mailboxes", "Usage", "Support"]);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);
 assert.equal(await button("Create mailbox", staff).count(), 0, "who only sees mailboxes cannot create one");

@@ -18,8 +18,10 @@ const item = (changes: Partial<MailImport> = {}, counts: Partial<MailImport["cou
 test("every state of an import says what comes next", () => {
   assert.match(nextOf(item({ state: "checking" }, { checking: 2 })).title, /signing in/);
   assert.match(nextOf(item({ state: "checking" }, { ready: 3 })).title, /You can start/);
-  assert.match(nextOf(item({ state: "checking" }, { ready: 1, problems: 2 })).title, /1 of 3/);
-  assert.equal(nextOf(item({ state: "checking" }, { problems: 3 })).tone, "warning");
+  assert.match(nextOf(item({ state: "checking" }, { ready: 1, checking: 2, problems: 2 })).title, /1 of 3/);
+  assert.equal(nextOf(item({ state: "checking" }, { checking: 3, problems: 3 })).tone, "warning");
+  // Refused ones count as `checking` too, and must not hide the start.
+  assert.match(nextOf(item({ state: "checking" }, { checking: 2, ready: 1, problems: 1 })).title, /signing in/);
   assert.match(nextOf(item({ state: "ended" })).title, /ended/);
   assert.match(nextOf(item({ state: "stopped" })).title, /stopped/);
 });
