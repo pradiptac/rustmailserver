@@ -64,7 +64,7 @@ export function MissingAddress({ of, platform }: { of: NonNullable<Payer["noAddr
 function ToWallet({ payer }: { payer: Payer }) {
   const { ownWallet, wallet } = useLinks();
   const page = payer.platform ? payer.wallet && wallet?.(payer.wallet.id) : ownWallet;
-  return page ? <Link href={page} className="link">{payer.platform ? "Open the wallet" : "Add money"}</Link> : null;
+  return page ? <Link href={page} className="link whitespace-nowrap">{payer.platform ? "Open the wallet" : "Add money"}</Link> : null;
 }
 
 /** What can be spent. With `amount`, only if that is too little for it. */
