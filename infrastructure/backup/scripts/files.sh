@@ -50,6 +50,9 @@ now() {
 }
 run() {
   local started stored=0; started="$(date +%s)" problem=""
+  # The daily one and one that scripts/deploy.sh wants would write the same file.
+  exec 8>"$state/lock"
+  flock 8
   now || true
   job_report files files "$started" "$problem" "\"stored_bytes\":$stored"
   [[ -z "$problem" || "$problem" == old_list ]]
