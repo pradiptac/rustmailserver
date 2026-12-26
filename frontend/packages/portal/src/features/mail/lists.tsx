@@ -120,6 +120,10 @@ export function WhoGetsIt({ domain, everyone, setEveryone, chosen, choose, most,
   most: number;
   error?: string;
 }) {
+  // An error belongs to the choice it was given for.
+  const [refused, setRefused] = useState({ error, everyone });
+  if (refused.error !== error) setRefused({ error, everyone });
+  const shown = refused.everyone === everyone ? error : undefined;
   return (
     <>
       <fieldset className="space-y-2">
@@ -127,8 +131,8 @@ export function WhoGetsIt({ domain, everyone, setEveryone, chosen, choose, most,
         <Choice name="who" label="Chosen people" hint={`Up to ${most} mailboxes of ${domain.name}, also shared ones.`} checked={!everyone} onChange={() => setEveryone(false)} />
         <Choice name="who" label="Everybody" hint={`Every mailbox of ${domain.name}, also those that are created later.`} checked={everyone} onChange={() => setEveryone(true)} />
       </fieldset>
-      {!everyone && <PeoplePicker key={domain.id} domain={domain} most={most} chosen={chosen} choose={choose} error={error} />}
-      {everyone && error && <p className="text-destructive" role="alert">{error}</p>}
+      {!everyone && <PeoplePicker key={domain.id} domain={domain} most={most} chosen={chosen} choose={choose} error={shown} />}
+      {everyone && shown && <p className="text-destructive" role="alert">{shown}</p>}
     </>
   );
 }
