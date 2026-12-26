@@ -604,7 +604,7 @@ part_machine() {
   rm "$folder/server/etc/backup.key"
   ! person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || fail "install made empty databases where there are backups"
   grep -q 'scripts/restore.sh platform --newest' "$folder/log/machine" || { tail "$folder/log/machine"; fail "install does not say how to go on"; }
-  [[ "$(grep -A4 'Now bring back the data' "$folder/log/machine" | tail -4 | awk '{ print $1, $2 }' | paste -sd,)" == \
+  [[ "$(grep -A4 'Now bring back the data' "$folder/log/machine" | tail -4 | awk '{ print $1 ($2 ? " " $2 : "") }' | paste -sd,)" == \
     'scripts/restore.sh platform,scripts/restore.sh node01,scripts/after-restore.sh,scripts/deploy.sh install' ]] ||
     { cat "$folder/log/machine"; fail "install does not name all steps in their order"; }
   for what in platform node01; do
