@@ -425,7 +425,6 @@ def shared_and_second_names():
     call("x:Account/set", {"update": {ids["anna"]: {"aliases": second("anna")}}})
     team = sql("SELECT engine_id FROM mail.mail_forwarders WHERE local_part = 'team'")
     call("x:MailingList/set", {"update": {team: {"aliases": second("team")}}})
-    # The triggers of the database add the second names.
     sql(f"""INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status, engine_id, applied_revision,
                 next_run_at, kind) SELECT uuidv7(), customer_id, id, 'support', 1000000000, 'active', '{group}', 1, 'infinity', 'shared'
                 FROM mail.domains WHERE name = 'one.test';
@@ -437,6 +436,7 @@ def shared_and_second_names():
         INSERT INTO mail.domains (id, customer_id, name, status, verified_at, mail_node_id, engine_id, engine_enabled, next_run_at,
                 main_domain_id) SELECT uuidv7(), customer_id, 'uno.test', 'active', now(), mail_node_id, '{other}', true, 'infinity', id
                 FROM mail.domains WHERE name = 'one.test'""")
+    sql("SELECT mail.mirror_domain(id) FROM mail.domains WHERE name = 'uno.test'")
     check("the names of the second domain", sql("SELECT count(*) FROM mail.addresses WHERE mirrored"), "5")
     support, anna = (sql(f"SELECT id FROM mail.mailboxes WHERE local_part = '{name}'") for name in ("support", "anna"))
     names = ["support@one.test", "support@uno.test", "anna@uno.test", "team@uno.test"]
