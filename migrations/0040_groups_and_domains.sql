@@ -137,3 +137,133 @@ BEGIN
     END LOOP;
 END
 $$;
+
+-- Lists and shared mailboxes ------------------------------------------------------------
+
+-- What a customer has of its mailboxes for the limit of the plan. Shared ones are free up to
+-- a number. Everywhere else a shared mailbox is a mailbox like others.
+CREATE FUNCTION mail.counted_mailboxes(customer uuid, free bigint) RETURNS bigint
+LANGUAGE sql STABLE AS $$
+    SELECT count(*) FILTER (WHERE kind = 'person')
+         + greatest(count(*) FILTER (WHERE kind = 'shared') - free, 0)
+    FROM mail.mailboxes WHERE customer_id = customer AND status <> 'deleted'
+$$;
+
+-- Who is suspended or deleted leaves every list and shared mailbox at once, and comes back
+-- when restored. Whatever changes a mailbox cannot forget that. The worker reads who belongs
+-- to them now.
+CREATE FUNCTION mail.groups_follow() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    -- Always in the same order, so that two changes never wait for each other.
+    PERFORM 1 FROM mail.mailboxes
+    WHERE id IN (SELECT mailbox_id FROM mail.mailbox_members WHERE member_id = NEW.id)
+    ORDER BY id FOR NO KEY UPDATE;
+    UPDATE mail.mailboxes
+    SET revision = revision + 1, urgent = urgent OR NEW.state <> 'active', next_run_at = now()
+    WHERE id IN (SELECT mailbox_id FROM mail.mailbox_members WHERE member_id = NEW.id)
+        AND status IN ('provisioning', 'active');
+    PERFORM 1 FROM mail.mail_forwarders
+    WHERE kind = 'list' AND domain_id = NEW.domain_id AND (everyone AND NEW.kind = 'person'
+        OR id IN (SELECT forwarder_id FROM mail.list_members WHERE mailbox_id = NEW.id))
+    ORDER BY id FOR NO KEY UPDATE;
+    UPDATE mail.mail_forwarders SET revision = revision + 1, next_run_at = now()
+    WHERE kind = 'list' AND status = 'active' AND domain_id = NEW.domain_id
+        AND (everyone AND NEW.kind = 'person'
+             OR id IN (SELECT forwarder_id FROM mail.list_members WHERE mailbox_id = NEW.id));
+    IF NEW.status = 'deleted' THEN
+        DELETE FROM mail.mailbox_members WHERE NEW.id IN (member_id, mailbox_id);
+        DELETE FROM mail.list_members WHERE mailbox_id = NEW.id;
+    END IF;
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it has no lists and no members, so nothing happens there.
+CREATE TRIGGER groups_follow AFTER UPDATE ON mail.mailboxes
+    FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state
+        OR (OLD.engine_id IS DISTINCT FROM NEW.engine_id AND NEW.state = 'active'))
+    EXECUTE FUNCTION mail.groups_follow();
+-- The version before goes on: it makes mailboxes that are not active yet.
+CREATE TRIGGER groups_follow_new AFTER INSERT ON mail.mailboxes
+    FOR EACH ROW WHEN (NEW.state = 'active') EXECUTE FUNCTION mail.groups_follow();
+
+CREATE FUNCTION mail.list_ends() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM mail.list_members WHERE forwarder_id = NEW.id;
+    RETURN NULL;
+END
+$$;
+-- The version before goes on: it has no lists.
+CREATE TRIGGER list_ends AFTER UPDATE OF status ON mail.mail_forwarders
+    FOR EACH ROW WHEN (NEW.kind = 'list' AND NEW.status = 'deleted' AND OLD.status <> 'deleted')
+    EXECUTE FUNCTION mail.list_ends();
+
+-- As in 0012 and 0010, but persons before shared mailboxes: whoever suspends a person holds
+-- that row and then waits for the shared ones.
+CREATE OR REPLACE FUNCTION mail.apply_customer_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM mail.mailboxes WHERE customer_id = NEW.id ORDER BY kind, id FOR NO KEY UPDATE;
+    UPDATE mail.mailboxes
+    SET revision = revision + 1, urgent = true, next_run_at = now()
+    WHERE customer_id = NEW.id AND status IN ('provisioning', 'active');
+    PERFORM 1 FROM mail.mail_forwarders WHERE customer_id = NEW.id ORDER BY id FOR NO KEY UPDATE;
+    UPDATE mail.mail_forwarders SET revision = revision + 1, next_run_at = now()
+    WHERE customer_id = NEW.id AND status = 'active';
+    RETURN NULL;
+END
+$$;
+CREATE OR REPLACE FUNCTION mail.open_sending() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM mail.mailboxes WHERE domain_id = NEW.id ORDER BY kind, id FOR NO KEY UPDATE;
+    UPDATE mail.mailboxes SET revision = revision + 1, next_run_at = now()
+    WHERE domain_id = NEW.id AND status IN ('provisioning', 'active');
+    RETURN NULL;
+END
+$$;
+
+-- As in 0033, with the kind and the number of members.
+CREATE OR REPLACE VIEW mail.mailbox_details WITH (security_invoker = true) AS
+SELECT m.id, m.customer_id, m.domain_id, m.local_part || '@' || d.name AS address,
+       m.display_name, m.state, m.suspension_reason, m.purge_at, m.quota_bytes, m.used_bytes,
+       m.checked_at, m.missing_since, m.import_id, m.created_at, m.server_work, m.last_error,
+       d.suspension_reason IS NOT NULL AS domain_suspended,
+       mail.mailbox_access(m.suspension_reason, m.purge_at IS NOT NULL, c.status,
+                           c.suspension_reason, c.billing_blocked_at IS NOT NULL,
+                           d.sending_since IS NOT NULL AND m.sending_blocked_at IS NULL
+                               AND c.sending_blocked_at IS NULL) AS access,
+       ARRAY(SELECT a.local_part || '@' || d.name FROM mail.addresses a
+             WHERE a.mailbox_id = m.id AND a.alias ORDER BY a.local_part) AS aliases,
+       m.allow_imap, m.allow_pop3, m.allow_manage_sieve, m.allow_sending, m.two_step,
+       m.sending_blocked_at,
+       coalesce(m.password_changed_at > m.sending_blocked_at, false) AS block_password_changed,
+       CASE WHEN m.password_changed_at > m.password_lost_at THEN NULL
+            ELSE m.password_lost_at END AS password_lost_at,
+       c.sending_blocked_at AS customer_sending_blocked_at, m.kind,
+       CASE WHEN m.kind = 'shared' THEN (SELECT count(*) FROM mail.mailbox_members s
+                                         WHERE s.mailbox_id = m.id) END AS members
+FROM mail.mailboxes m
+JOIN mail.domains d ON d.id = m.domain_id
+JOIN customer.customers c ON c.id = m.customer_id
+WHERE m.status <> 'deleted';
+
+-- As in 0030, but a person gets the mail to postmaster@ if there is one: a shared mailbox may
+-- have no members.
+CREATE OR REPLACE FUNCTION mail.wrong_contacts(only_domain uuid)
+RETURNS TABLE (customer_id uuid, domain_id uuid, local_part text, address text,
+               forwarder uuid, destination text)
+LANGUAGE sql STABLE AS $$
+    SELECT d.customer_id, d.id, contact.name, contact.name || '@' || d.name, f.id, m.address
+    FROM mail.domains d
+    CROSS JOIN (VALUES ('postmaster'), ('abuse')) contact (name)
+    LEFT JOIN mail.addresses a ON a.domain_id = d.id AND a.local_part = contact.name
+    LEFT JOIN mail.mail_forwarders f ON f.id = a.forwarder_id
+    LEFT JOIN LATERAL (
+        SELECT m.local_part || '@' || d.name AS address FROM mail.mailboxes m
+        WHERE m.domain_id = d.id AND m.status IN ('provisioning', 'active')
+          AND m.purge_at IS NULL AND m.suspension_reason IS DISTINCT FROM 'abuse'
+        ORDER BY m.kind, m.id LIMIT 1) m ON true
+    WHERE d.status = 'active' AND d.moving_since IS NULL
+      AND (only_domain IS NULL OR d.id = only_domain)
+      AND CASE WHEN a.domain_id IS NULL THEN m.address IS NOT NULL
+               ELSE f.automatic AND f.status = 'active'
+                    AND f.destinations IS DISTINCT FROM ARRAY[m.address] END
+$$;

@@ -301,6 +301,8 @@ pub struct Account {
     /// Made by the owner of the mailbox.
     pub credentials: Vec<AccountCredential>,
     pub two_step: bool,
+    /// Addresses of those who can open it, if it is a shared mailbox.
+    pub members: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -374,6 +376,11 @@ impl FakeEngine {
 
     pub fn access(&self, address: &str) -> Option<AccountAccess> {
         self.account(address).map(|account| account.settings.access)
+    }
+
+    /// Who can open a shared mailbox.
+    pub fn members(&self, address: &str) -> Option<Vec<String>> {
+        self.account(address)?.members
     }
 
     /// Destinations of a forwarding address.
@@ -532,6 +539,7 @@ impl MailEngine for FakeEngine {
                 used_bytes: 0,
                 credentials: Vec::new(),
                 two_step: false,
+                members: None,
             });
             if account.new_for == Some(request.owner_ref) {
                 let id = account.id.clone();
@@ -633,10 +641,12 @@ impl MailEngine for FakeEngine {
                 return Err(MailError::Conflict("has another ID".into()));
             }
         }
-        self.accounts
-            .lock()
-            .unwrap()
-            .retain(|_, found| found.id != account.id);
+        let mut accounts = self.accounts.lock().unwrap().clone();
+        accounts.retain(|_, found| found.id != account.id);
+        for found in accounts.values_mut().filter_map(|a| a.members.as_mut()) {
+            found.retain(|member| *member != account.address);
+        }
+        *self.accounts.lock().unwrap() = accounts;
         self.answer().await;
         Ok(())
     }
@@ -669,9 +679,78 @@ impl MailEngine for FakeEngine {
                     },
                     owner_ref: found.new_for,
                     settings,
+                    kind: if found.members.is_some() {
+                        AccountKind::Shared
+                    } else {
+                        AccountKind::Person
+                    },
+                    member_of: accounts
+                        .values()
+                        .filter(|group| group.members.iter().flatten().any(|m| m == address))
+                        .map(|group| group.id.clone())
+                        .collect(),
                 }
             })
             .collect())
+    }
+    async fn create_group(
+        &self,
+        request: CreateGroupRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError> {
+        let address = self.address(&request.domain, &request.local_part)?;
+        self.called(format!("group {address}"))?;
+        let created = self.accounts.lock().unwrap().get(&address).is_none();
+        let made = {
+            let mut accounts = self.accounts.lock().unwrap();
+            let account = accounts.entry(address.clone()).or_insert_with(|| Account {
+                id: Uuid::new_v4().to_string(),
+                new_for: Some(request.owner_ref),
+                password: String::new(),
+                settings: AccountSettings {
+                    display_name: None,
+                    quota_bytes: request.quota_bytes,
+                    aliases: Vec::new(),
+                    access: AccountAccess::Refused,
+                    allowed: AccountUses::ALL,
+                },
+                used_bytes: 0,
+                credentials: Vec::new(),
+                two_step: false,
+                members: Some(Vec::new()),
+            });
+            if account.new_for != Some(request.owner_ref) || account.members.is_none() {
+                return Err(MailError::Conflict("belongs to another owner".into()));
+            }
+            AccountRef {
+                id: account.id.clone(),
+                address,
+            }
+        };
+        self.answer().await;
+        Ok(Provisioned {
+            value: made,
+            created,
+        })
+    }
+    async fn set_members(
+        &self,
+        group: &AccountRef,
+        members: &[AccountRef],
+    ) -> Result<bool, MailError> {
+        let mut wanted: Vec<String> = members.iter().map(|m| m.address.clone()).collect();
+        wanted.sort();
+        self.called(format!("members {} {}", group.address, wanted.join(",")))?;
+        for member in members {
+            if self.with_account(member, |_| ()).is_err() {
+                return Err(MailError::Conflict("a member is missing".into()));
+            }
+        }
+        let changed = self.with_account(group, |found| {
+            let before = found.members.replace(wanted.clone());
+            before.map(|before| before != wanted)
+        })?;
+        self.answer().await;
+        changed.ok_or(MailError::Conflict("not a shared mailbox".into()))
     }
     async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError> {
         self.called("forwarders".into())?;

@@ -216,6 +216,20 @@ fn pace() {
 
 /// `to` may be several addresses, separated by commas.
 fn send(from: &str, password: &str, to: &str, body: String) -> Result<(), String> {
+    send_mail((from, password), from, to, body)
+}
+
+/// With another address than that of the sign-in.
+fn send_from(user: &str, from: &str, to: &str) -> Result<(), String> {
+    send_mail((user, PASSWORD), from, to, "as another".into())
+}
+
+fn send_mail(
+    (user, password): (&str, &str),
+    from: &str,
+    to: &str,
+    body: String,
+) -> Result<(), String> {
     pace();
     let tls = TlsParameters::builder("localhost".into())
         .dangerous_accept_invalid_certs(true)
@@ -232,7 +246,7 @@ fn send(from: &str, password: &str, to: &str, body: String) -> Result<(), String
     SmtpTransport::builder_dangerous("127.0.0.1")
         .port(port("LIVE_SMTPS_PORT"))
         .tls(Tls::Wrapper(tls))
-        .credentials(Credentials::new(from.into(), password.into()))
+        .credentials(Credentials::new(user.into(), password.into()))
         .timeout(Some(Duration::from_secs(15)))
         .build()
         .send(&message)
@@ -471,6 +485,8 @@ async fn domain_and_mailbox_lifecycle() {
             account: alice_account.clone(),
             owner_ref: None,
             settings: settings.clone(),
+            kind: AccountKind::Person,
+            member_of: Vec::new(),
         };
         assert_eq!(*first, expected);
         let mut found = second.clone();
@@ -674,6 +690,229 @@ async fn domain_and_mailbox_lifecycle() {
 /// Outside mail ends in Mailpit, which can also refuse it for a while. Tests
 /// that need either take turns.
 static OUTSIDE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Messages that `user` finds in an account that is not the own one, or none if it is
+/// closed to them.
+async fn shared_mail(user: &str, account: &str) -> Option<usize> {
+    let found = jmap(user, "Email/query", json!({"accountId": account})).await;
+    found["ids"].as_array().map(Vec::len)
+}
+
+/// Whether the folders of a shared mailbox are there in a mail program. The connection
+/// stays open between the calls.
+struct Folders(BufReader<native_tls::TlsStream<TcpStream>>);
+
+impl Folders {
+    fn of(user: &str) -> Self {
+        pace();
+        let tls = native_tls::TlsConnector::builder()
+            .danger_accept_invalid_certs(true)
+            .danger_accept_invalid_hostnames(true)
+            .build()
+            .unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port("LIVE_IMAP_PORT"))).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+        let mut found = Self(BufReader::new(tls.connect("localhost", tcp).unwrap()));
+        found
+            .ask(&format!("LOGIN \"{user}\" \"{PASSWORD}\""))
+            .unwrap();
+        found
+    }
+
+    fn ask(&mut self, command: &str) -> Option<String> {
+        write!(self.0.get_mut(), "a1 {command}\r\n").ok()?;
+        let mut answer = String::new();
+        loop {
+            let start = answer.len();
+            if self.0.read_line(&mut answer).ok()? == 0 {
+                return None;
+            }
+            if answer[start..].starts_with("a1 ") {
+                return answer[start..].starts_with("a1 OK").then_some(answer);
+            }
+        }
+    }
+
+    fn reads(&mut self, address: &str) -> bool {
+        self.ask(&format!("SELECT \"Shared Folders/{address}/INBOX\""))
+            .is_some()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart"]
+async fn shared_mailbox_lifecycle() {
+    let engine =
+        StalwartEngine::new(&env("LIVE_MAIL_URL"), env("LIVE_MAIL_API_KEY").into(), None).unwrap();
+    let name = format!("t{}.example.test", Uuid::new_v4().simple());
+    let owner_ref = Uuid::new_v4();
+    let request = CreateDomainRequest {
+        name: name.clone(),
+        owner_ref,
+    };
+    let domain = domain_ref(&engine.create_domain(request).await.unwrap().value);
+    let open = AccountSettings {
+        display_name: Some("Support".into()),
+        quota_bytes: 50 * MIB,
+        aliases: Vec::new(),
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+    };
+    let mut people = Vec::new();
+    for person in ["anna", "ben", "eve"] {
+        let request = CreateAccountRequest {
+            domain: domain.clone(),
+            local_part: person.into(),
+            owner_ref: Uuid::new_v4(),
+            password: argon2id(PASSWORD).into(),
+            quota_bytes: 50 * MIB,
+        };
+        let account = engine.create_account(request).await.unwrap().value;
+        engine.configure_account(&account, &open).await.unwrap();
+        people.push(account);
+    }
+    let [anna, ben, eve] = people.as_slice() else {
+        panic!("{people:?}");
+    };
+
+    let request = CreateGroupRequest {
+        domain: domain.clone(),
+        local_part: "Support".into(),
+        owner_ref: Uuid::new_v4(),
+        quota_bytes: 50 * MIB,
+    };
+    let made = engine.create_group(request.clone()).await.unwrap();
+    assert!(made.created);
+    let support = made.value;
+    assert_eq!(support.address, format!("support@{name}"));
+    let again = engine.create_group(request.clone()).await.unwrap();
+    assert!(!again.created && again.value == support);
+    let foreign = CreateGroupRequest {
+        owner_ref: Uuid::new_v4(),
+        ..request
+    };
+    let refused = engine.create_group(foreign).await;
+    assert!(
+        matches!(refused, Err(MailError::Conflict(_))),
+        "{refused:?}"
+    );
+
+    // Closed until it has settings.
+    assert!(send(&eve.address, PASSWORD, &support.address, "early".into()).is_err());
+    let with_alias = AccountSettings {
+        aliases: vec!["help".into()],
+        ..open.clone()
+    };
+    assert!(
+        engine
+            .configure_account(&support, &with_alias)
+            .await
+            .unwrap()
+            .changed
+    );
+    assert!(
+        !engine
+            .configure_account(&support, &with_alias)
+            .await
+            .unwrap()
+            .changed
+    );
+    let both = [anna.clone(), ben.clone()];
+    assert_eq!(engine.set_members(&support, &both).await, Ok(true));
+    assert_eq!(engine.set_members(&support, &both).await, Ok(false));
+    let known = engine.list_accounts(&domain).await.unwrap();
+    assert!(known.contains(&support.address));
+    for found in engine.describe_accounts(&domain).await.unwrap() {
+        let member = both.contains(&found.account);
+        let kind = if found.account == support {
+            assert_eq!(found.settings, with_alias);
+            AccountKind::Shared
+        } else {
+            AccountKind::Person
+        };
+        assert_eq!(found.kind, kind);
+        let groups: &[String] = if member {
+            std::slice::from_ref(&support.id)
+        } else {
+            &[]
+        };
+        assert_eq!(found.member_of, groups);
+    }
+
+    let outsider = eve.address.as_str();
+    send(outsider, PASSWORD, &support.address, "one".into()).unwrap();
+    send(outsider, PASSWORD, &format!("help@{name}"), "two".into()).unwrap();
+    let mut mail = None;
+    for _ in 0..40 {
+        mail = shared_mail(&anna.address, &support.id).await;
+        if mail == Some(2) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert_eq!(mail, Some(2));
+    assert_eq!(shared_mail(outsider, &support.id).await, None);
+    let mut in_program = Folders::of(&ben.address);
+    assert!(in_program.reads(&support.address));
+    assert!(!Folders::of(outsider).reads(&support.address));
+
+    // Members write as it, others do not.
+    let send_as = |user: &str| send_from(user, &support.address, outsider);
+    send_as(&anna.address).unwrap();
+    assert!(send_as(outsider).is_err());
+    let silent = AccountSettings {
+        allowed: AccountUses {
+            sending: false,
+            ..AccountUses::ALL
+        },
+        ..with_alias.clone()
+    };
+    engine.configure_account(&support, &silent).await.unwrap();
+    assert!(send_as(&anna.address).is_err(), "sending is off");
+    assert_eq!(shared_mail(&anna.address, &support.id).await, Some(2));
+    engine
+        .configure_account(&support, &with_alias)
+        .await
+        .unwrap();
+
+    // Ben leaves. The next look finds nothing, also in the program that stays open.
+    assert_eq!(shared_mail(&ben.address, &support.id).await, Some(2));
+    assert_eq!(engine.set_members(&support, &both[..1]).await, Ok(true));
+    assert_eq!(shared_mail(&ben.address, &support.id).await, None);
+    assert!(!in_program.reads(&support.address));
+    assert!(send_as(&ben.address).is_err());
+    assert_eq!(shared_mail(&anna.address, &support.id).await, Some(2));
+
+    // One who is not there does not keep the others out.
+    let nobody = AccountRef {
+        address: format!("carol@{name}"),
+        ..eve.clone()
+    };
+    let result = engine.set_members(&support, &[nobody, ben.clone()]).await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+    assert_eq!(shared_mail(&ben.address, &support.id).await, Some(2));
+    assert_eq!(shared_mail(&anna.address, &support.id).await, None);
+    assert_eq!(shared_mail(outsider, &support.id).await, None);
+
+    // Refused.
+    let closed = AccountSettings {
+        access: AccountAccess::Refused,
+        ..with_alias
+    };
+    engine.configure_account(&support, &closed).await.unwrap();
+    let refused = send(outsider, PASSWORD, &support.address, "no".into()).unwrap_err();
+    assert!(refused.contains("5.2.1"), "{refused}");
+
+    // With a member, and once more. Ben keeps his own mailbox.
+    for _ in 0..2 {
+        engine.delete_account(&domain, &support).await.unwrap();
+    }
+    assert!(inbox(&ben.address, PASSWORD).is_ok());
+    for person in people {
+        engine.delete_account(&domain, &person).await.unwrap();
+    }
+    engine.delete_domain(&domain.id).await.unwrap();
+}
 
 async fn mailpit(method: &str, path: &str, body: Option<Value>) -> Value {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();

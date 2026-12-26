@@ -250,6 +250,189 @@ async fn deleting_with_a_wrong_number_is_an_error() {
     }
 }
 
+fn accounts(list: Value) -> ResponseTemplate {
+    reply("x:Account/get", json!({"list": list}))
+}
+
+fn person(id: &str, name: &str) -> Value {
+    json!({"id": id, "@type": "User", "emailAddress": format!("{name}@example.test"),
+        "domainId": "c", "description": null, "permissions": {"@type": "Inherit"}})
+}
+
+fn group() -> Value {
+    json!({"id": "g", "@type": "Group", "emailAddress": "support@example.test",
+        "domainId": "c", "description": null, "permissions": {"@type": "Inherit"}})
+}
+
+fn ids(ids: Value) -> ResponseTemplate {
+    reply(
+        "x:Account/query",
+        json!({"ids": ids, "total": ids.as_array().unwrap().len()}),
+    )
+}
+
+fn updated(ids: &[&str]) -> ResponseTemplate {
+    let ids: serde_json::Map<_, _> = ids.iter().map(|id| ((*id).into(), Value::Null)).collect();
+    reply("x:Account/set", json!({"updated": ids}))
+}
+
+fn named(id: &str, name: &str) -> AccountRef {
+    AccountRef {
+        id: id.into(),
+        address: format!("{name}@example.test"),
+    }
+}
+
+/// Bodies of the calls that change something.
+async fn changes(server: &MockServer) -> Vec<Value> {
+    let requests = server.received_requests().await.unwrap();
+    let bodies = requests.iter().map(|r| r.body_json::<Value>().unwrap());
+    bodies
+        .filter(|body| body["methodCalls"][0][0] == "x:Account/set")
+        .map(|body| body["methodCalls"][0][1].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn members_leave_before_others_come() {
+    let server = server(vec![
+        ("x:Account/get", accounts(json!([group()]))),
+        ("x:Account/query", ids(json!(["a", "b"]))),
+        ("x:Account/query", ids(json!([]))),
+        ("x:Account/set", updated(&["b"])),
+        (
+            "x:Account/get",
+            accounts(json!([person("a", "anna"), person("d", "dora")])),
+        ),
+        ("x:Account/set", updated(&["d"])),
+        ("x:Account/query", ids(json!(["a", "d"]))),
+        ("x:Account/query", ids(json!([]))),
+    ])
+    .await;
+    let members = [named("a", "anna"), named("d", "dora")];
+    let support = named("g", "support");
+    assert_eq!(
+        engine(&server).set_members(&support, &members).await,
+        Ok(true)
+    );
+    assert_eq!(
+        changes(&server).await,
+        [
+            json!({"update": {"b": {"memberGroupIds/g": null}}}),
+            json!({"update": {"d": {"memberGroupIds/g": true}}}),
+        ]
+    );
+}
+
+/// The number of a deleted mailbox goes to a new one: that person must not get in, and
+/// has to leave if already there. The others still get what they should.
+#[tokio::test]
+async fn a_wrong_number_lets_nobody_in() {
+    let server = server(vec![
+        ("x:Account/get", accounts(json!([group()]))),
+        ("x:Account/query", ids(json!(["a"]))),
+        ("x:Account/query", ids(json!([]))),
+        (
+            "x:Account/get",
+            accounts(json!([person("a", "mallory"), person("d", "dora")])),
+        ),
+        ("x:Account/set", updated(&["a"])),
+        ("x:Account/set", updated(&["d"])),
+        ("x:Account/query", ids(json!(["d"]))),
+        ("x:Account/query", ids(json!([]))),
+    ])
+    .await;
+    let members = [named("a", "anna"), named("d", "dora")];
+    let result = engine(&server)
+        .set_members(&named("g", "support"), &members)
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+    assert_eq!(
+        changes(&server).await,
+        [
+            json!({"update": {"a": {"memberGroupIds/g": null}}}),
+            json!({"update": {"d": {"memberGroupIds/g": true}}}),
+        ]
+    );
+}
+
+/// Neither the mailbox of a person nor a member who is a shared mailbox is touched.
+#[tokio::test]
+async fn only_people_open_only_shared_mailboxes() {
+    let server_of_person = server(vec![(
+        "x:Account/get",
+        accounts(json!([person("a", "anna")])),
+    )])
+    .await;
+    let result = engine(&server_of_person)
+        .set_members(&named("a", "anna"), &[])
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+
+    let server_of_group = server(vec![
+        ("x:Account/get", accounts(json!([group()]))),
+        ("x:Account/query", ids(json!([]))),
+        ("x:Account/get", accounts(json!([group()]))),
+    ])
+    .await;
+    let support = named("g", "support");
+    let result = engine(&server_of_group)
+        .set_members(&support, std::slice::from_ref(&support))
+        .await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+}
+
+/// The server refuses to destroy what somebody can still open.
+#[tokio::test]
+async fn members_leave_before_a_shared_mailbox_is_destroyed() {
+    let server = server(vec![
+        ("x:Account/get", accounts(json!([group()]))),
+        ("x:Account/get", accounts(json!([group()]))),
+        ("x:Account/query", ids(json!(["a"]))),
+        ("x:Account/query", ids(json!([]))),
+        // Gone in the meantime.
+        (
+            "x:Account/set",
+            reply(
+                "x:Account/set",
+                json!({"notUpdated": {"a": {"type": "notFound"}}}),
+            ),
+        ),
+        ("x:Account/query", ids(json!([]))),
+        (
+            "x:Account/set",
+            reply("x:Account/set", json!({"destroyed": ["g"]})),
+        ),
+    ])
+    .await;
+    let owner = uuid::Uuid::new_v4();
+    engine(&server)
+        .delete_account(&domain_of(owner), &named("g", "support"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_mailbox_of_a_person_never_becomes_a_shared_one() {
+    let owner = uuid::Uuid::new_v4();
+    let mut existing = person("a", "support");
+    existing["description"] = format!("resellermail:{owner}").into();
+    let server = server(vec![
+        ("x:Domain/get", found(owner)),
+        ("x:Account/query", ids(json!(["a"]))),
+        ("x:Account/get", accounts(json!([existing]))),
+    ])
+    .await;
+    let request = CreateGroupRequest {
+        domain: domain_of(owner),
+        local_part: "support".into(),
+        owner_ref: owner,
+        quota_bytes: 1,
+    };
+    let result = engine(&server).create_group(request).await;
+    assert!(matches!(result, Err(MailError::Conflict(_))), "{result:?}");
+}
+
 /// The server has no further answers: any change would fail the test.
 #[tokio::test]
 async fn nothing_happens_in_the_domain_of_someone_else() {

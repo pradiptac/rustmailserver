@@ -23,6 +23,7 @@ mod client;
 mod dns;
 mod engine;
 mod error;
+mod groups;
 mod lost;
 mod mover;
 mod moving;

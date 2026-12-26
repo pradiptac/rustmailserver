@@ -65,6 +65,16 @@ pub struct CreateAccountRequest {
     pub quota_bytes: u64,
 }
 
+/// A shared mailbox. Nobody signs in to it: its members open it with their own sign-in.
+#[derive(Clone, Debug)]
+pub struct CreateGroupRequest {
+    pub domain: DomainRef,
+    pub local_part: String,
+    /// As in [`CreateAccountRequest`].
+    pub owner_ref: Uuid,
+    pub quota_bytes: u64,
+}
+
 /// Everything the platform decides about an account, except the password.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountSettings {
@@ -158,6 +168,13 @@ pub struct ForwarderRequest {
     pub destinations: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountKind {
+    Person,
+    /// Made by [`MailEngine::create_group`].
+    Shared,
+}
+
 /// An account as the server has it. Only for the comparison after a restore.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineAccount {
@@ -168,6 +185,9 @@ pub struct EngineAccount {
     /// forbidden [`AccountUses::sending`]. While the access is closed, `sending` is
     /// always off. Masked addresses are left out of the aliases.
     pub settings: AccountSettings,
+    pub kind: AccountKind,
+    /// IDs of the shared mailboxes that it can open.
+    pub member_of: Vec<String>,
 }
 
 /// A forwarding address as the server has it.
@@ -269,6 +289,23 @@ pub trait MailEngine: Send + Sync {
     async fn list_accounts(&self, domain: &DomainRef) -> Result<Vec<String>, MailError>;
     /// The same with everything that the platform decides about.
     async fn describe_accounts(&self, domain: &DomainRef) -> Result<Vec<EngineAccount>, MailError>;
+
+    /// A shared mailbox without members, closed ([`AccountAccess::Refused`]). All calls for
+    /// accounts work for it too, except those about passwords.
+    async fn create_group(
+        &self,
+        request: CreateGroupRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError>;
+    /// Exactly these people can open the shared mailbox and send as it. Who is not named
+    /// any more is locked out at once, also when signed in, before anybody is added.
+    /// `true` if the server had others. All must be in the domain of the shared mailbox;
+    /// if one is not on the server, the others are set and the answer is
+    /// [`MailError::Conflict`].
+    async fn set_members(
+        &self,
+        group: &AccountRef,
+        members: &[AccountRef],
+    ) -> Result<bool, MailError>;
 
     /// Creates the address, or gives the existing one these destinations.
     /// The sender of forwarded mail is not rewritten, so SPF fails at outside

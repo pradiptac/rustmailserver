@@ -10,16 +10,17 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    AccountAccess, AccountCredential, AccountRef, AccountSettings, AccountState, AccountUses,
-    CreateAccountRequest, CreateDomainRequest, CredentialKind, DnsRecord, DomainRef, EngineAccount,
-    EngineDomain, EngineDomainId, EngineForwarder, EngineForwarderId, ForwarderRequest, MailEngine,
-    MailError, Provisioned, QueuedMessageId, TwoStep,
+    AccountAccess, AccountCredential, AccountKind, AccountRef, AccountSettings, AccountState,
+    AccountUses, CreateAccountRequest, CreateDomainRequest, CreateGroupRequest, CredentialKind,
+    DnsRecord, DomainRef, EngineAccount, EngineDomain, EngineDomainId, EngineForwarder,
+    EngineForwarderId, ForwarderRequest, MailEngine, MailError, Provisioned, QueuedMessageId,
+    TwoStep,
     client::{JmapClient, SetResponse, ignore_missing},
     dns,
     queue::BATCH,
 };
 
-const ACCOUNT_PROPERTIES: [&str; 8] = [
+pub(crate) const ACCOUNT_PROPERTIES: [&str; 10] = [
     "emailAddress",
     "description",
     "quotas",
@@ -28,10 +29,12 @@ const ACCOUNT_PROPERTIES: [&str; 8] = [
     "permissions",
     "credentials",
     "domainId",
+    "@type",
+    "memberGroupIds",
 ];
 const FORWARDER_PROPERTIES: [&str; 3] = ["emailAddress", "description", "recipients"];
 /// The server returns at most this many objects at a time.
-const PAGE: usize = 200;
+pub(crate) const PAGE: usize = 200;
 
 const AUTHENTICATE: &str = "authenticate";
 const EMAIL_SEND: &str = "emailSend";
@@ -75,7 +78,7 @@ pub(crate) struct RawDomain {
 pub(crate) struct RawAccount {
     pub id: String,
     pub email_address: String,
-    domain_id: String,
+    pub domain_id: String,
     description: Option<String>,
     #[serde(default)]
     pub quotas: BTreeMap<String, u64>,
@@ -87,6 +90,17 @@ pub(crate) struct RawAccount {
     permissions: Permissions,
     #[serde(default)]
     credentials: BTreeMap<String, RawCredential>,
+    #[serde(default, rename = "@type")]
+    pub kind: String,
+    /// The value of a former one is false or missing.
+    #[serde(default)]
+    pub member_group_ids: BTreeMap<String, bool>,
+}
+
+impl RawAccount {
+    pub fn is_group(&self) -> bool {
+        self.kind == "Group"
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -279,6 +293,16 @@ impl From<RawAccount> for EngineAccount {
                 allowed,
             },
             owner_ref,
+            kind: if raw.is_group() {
+                AccountKind::Shared
+            } else {
+                AccountKind::Person
+            },
+            member_of: raw
+                .member_group_ids
+                .iter()
+                .filter_map(|(id, member)| member.then(|| id.clone()))
+                .collect(),
             account: raw.into(),
         }
     }
@@ -320,7 +344,7 @@ pub(crate) fn normalize_local_part(name: &str) -> Result<String, MailError> {
     Ok(name)
 }
 
-fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
+pub(crate) fn check_quota(quota_bytes: u64) -> Result<u64, MailError> {
     // Whether the server reads 0 as "unlimited" is not documented; refuse it.
     if quota_bytes == 0 {
         return Err(invalid("quotas", "quota must be positive"));
@@ -380,7 +404,7 @@ fn destination_set(destinations: &[String]) -> Result<BTreeMap<String, bool>, Ma
 impl StalwartEngine {
     /// What was asked for exists, although the answer was this error. Without an answer
     /// the server may still think that it does not.
-    async fn after(&self, error: &MailError) -> Result<(), MailError> {
+    pub(crate) async fn after(&self, error: &MailError) -> Result<(), MailError> {
         match error {
             MailError::Unavailable(_) => self.refresh().await,
             _ => Ok(()),
@@ -447,7 +471,7 @@ impl StalwartEngine {
             .await
     }
 
-    async fn raw_account(&self, id: &str) -> Result<RawAccount, MailError> {
+    pub(crate) async fn raw_account(&self, id: &str) -> Result<RawAccount, MailError> {
         self.client.get("Account", id, &ACCOUNT_PROPERTIES).await
     }
 
@@ -469,7 +493,7 @@ const KEY_PAUSE: Duration = Duration::from_millis(500);
 
 /// Whether a failed create may still have happened: either no answer came
 /// back, or an object of that name turned up in the meantime.
-fn may_exist(error: &MailError) -> bool {
+pub(crate) fn may_exist(error: &MailError) -> bool {
     matches!(error, MailError::Unavailable(_) | MailError::Conflict(_))
 }
 
@@ -486,7 +510,10 @@ fn adopt_domain(existing: RawDomain, marker: &str) -> Result<Provisioned<EngineD
     })
 }
 
-fn adopt_account(existing: RawAccount, marker: &str) -> Result<Provisioned<AccountRef>, MailError> {
+pub(crate) fn adopt_account(
+    existing: RawAccount,
+    marker: &str,
+) -> Result<Provisioned<AccountRef>, MailError> {
     if existing.description.as_deref() != Some(marker) {
         return Err(MailError::Conflict(format!(
             "account {} belongs to another owner",
@@ -864,7 +891,13 @@ impl MailEngine for StalwartEngine {
         account: &AccountRef,
     ) -> Result<(), MailError> {
         match self.own_account(account).await {
-            Ok(_) => return ignore_missing(self.client.destroy("Account", &account.id).await),
+            Ok(found) => {
+                // The server keeps what somebody can still open.
+                if found.is_group() {
+                    self.replace_members(account, &[]).await?;
+                }
+                return ignore_missing(self.client.destroy("Account", &account.id).await);
+            }
             Err(MailError::NotFound) => {}
             Err(error) => return Err(error),
         }
@@ -916,6 +949,21 @@ impl MailEngine for StalwartEngine {
             accounts.extend(found.into_iter().map(EngineAccount::from));
         }
         Ok(accounts)
+    }
+
+    async fn create_group(
+        &self,
+        request: CreateGroupRequest,
+    ) -> Result<Provisioned<AccountRef>, MailError> {
+        self.provide_group(request).await
+    }
+
+    async fn set_members(
+        &self,
+        group: &AccountRef,
+        members: &[AccountRef],
+    ) -> Result<bool, MailError> {
+        self.replace_members(group, members).await
     }
 
     async fn list_forwarders(&self) -> Result<Vec<EngineForwarder>, MailError> {
