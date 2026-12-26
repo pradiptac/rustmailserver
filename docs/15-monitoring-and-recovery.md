@@ -555,7 +555,7 @@ starts environments of its own, destroys their databases with the volumes, bring
 
 `scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
-Last complete run: 25 December 2026, version 0.9.0, all five parts passed in 69 minutes. The part `faults` ran again on that day with the damaged files, and passed in 39 minutes on a busy machine. With databases of about 30 MB, a restore took 18 to 30 seconds with old data and 130 to 180 without, and `after-restore` 19 to 56. The part `moved` is newer and takes about 12 minutes. The storage was a simulated one on the same machine.
+Last complete run: 25 and 26 December 2026, version 0.10.0, all six parts passed. `platform` and `both` needed a second run: the test had destroyed the database before the list of erased customers was written, which happens once a minute. With databases of about 30 MB, a restore took 18 to 20 seconds with old data and 130 to 180 without, `after-restore` 15 to 60, and a new machine nine minutes. The storage was a simulated one on the same machine.
 
 #### Practise
 
