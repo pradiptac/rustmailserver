@@ -118,8 +118,8 @@ async fn take_over(
     seen: &Seen,
 ) -> Result<(), RecoveryError> {
     // Those that ended first, because each can be the second name of one domain only.
-    for index in 0..rows.len() {
-        let (id, Some(main)) = (rows[index].id, rows[index].main) else {
+    for row in &mut rows {
+        let (id, Some(main)) = (row.id, row.main) else {
             continue;
         };
         if seen.seconds.get(&main).is_some_and(|all| all.contains(&id)) {
@@ -141,7 +141,7 @@ async fn take_over(
         )
         .fetch_one(step.conn())
         .await?;
-        if !missing || rows[index].status != "active" {
+        if !missing || row.status != "active" {
             continue;
         }
         // The names first, as long as it is known whose they were.
@@ -156,8 +156,8 @@ async fn take_over(
         )
         .fetch_one(step.conn())
         .await?;
-        rows[index].main = None;
-        let name = &rows[index].name;
+        row.main = None;
+        let name = &row.name;
         let text = format!(
             "{name}: no longer a second name of {of} on {node}, so that was ended after the \
              platform's last backup. Taken over."

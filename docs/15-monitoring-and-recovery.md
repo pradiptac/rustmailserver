@@ -398,14 +398,16 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Mailbox made after the moment, mail server went back | Made again, empty |
 | Password or app password that was replaced after the moment, mail server went back | Works no longer, because it may be stolen. A mailbox with a new password since then is closed for signing in until somebody sets another one. Mail still arrives, the portal says why, and the customer gets an email |
 | Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
-| Members of a shared mailbox or list changed after the moment, platform went back | Taken over from the mail server. Those who are suspended are not there and stay members |
-| The same, mail server went back | Who is no longer a member is out before the server can be reached; the worker brings the others in |
+| Members of a shared mailbox or list changed after the moment, platform went back | Taken over from the mail server. So is who may write to a list, and whether every mailbox is in it. If a shared mailbox or a member is closed on the server, it does not say who was in: they stay members, and a `check` names them. Look before you open them |
+| Members, who may write to a list, catch-all, alias or second name of a domain, taken away after the moment, mail server went back | Taken away there before the server can be reached. What was added comes from the worker a little later. The same for an old copy that `settle` opens |
+| Second name of a domain or catch-all, set or ended after the moment, platform went back | Taken over from the mail server, which has the names of every address. If the platform does not know the other domain, a `check` says of which one it was the second name |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
 | Mail of an erased customer, mail server went back | Closed, destroyed after 7 days, and then the names are erased once more |
 | Domain on two servers, or in a move | Held until you decide |
 | Domain that moved away from a mail server less than a week ago, or whose old copy is still there, and this server went back to before the move | Its old copy is switched off, and the server passes the mail on to the new one again. Until then the server is closed, so whoever sends mail tries again later. Nothing for you to do, except to say that the move goes on |
-| Import of old mail that is not finished | What a mail server lost comes once more from the old provider. After the platform went back, the worker looks at every message again, and date and size say what is here. Nothing comes twice |
+| Import of old mail that is not finished, mail server went back | What the server lost comes once more from the old provider |
+| The same, platform went back | **Its password is deleted**, because it may have been deleted already after the moment, and we said so. The customer gets an email, enters it again within a week, and the import goes on. It looks at every message again: date and size say what is here, so nothing comes twice. Imports from Microsoft 365 have no password and go on by themselves |
 | Import that has ended, mail server went back | `check`: which mailboxes. Ask the customer to import them once more |
 | Payment that Razorpay has and we do not | Entered, if the platform had asked for it |
 | Numbers of invoices | 1000 left out in each series, so that none is given twice. 2000 after the second restore of the platform, 3000 after the third |
@@ -447,7 +449,7 @@ Keep the report. After a restore of the **platform**:
 - **Invoice numbers** that are left out: tell the accountant. Customers may hold documents that we no longer have; ask them for a copy.
 - **Refunds and disputes** at Razorpay: compare with their dashboard.
 - **Customers who were erased or closed** after the time that the report names: erase or close them again.
-- **Imports of old mail** that were started after the moment are not known any more: the customers start them again. One that was stopped after the moment goes on, with the password that was deleted then. The report names all that are open: stop them again.
+- **Imports of old mail** that were started after the moment are not known any more: the customers start them again. Those that are open wait for their password, also if they were stopped after the moment: the report names them. Imports from Microsoft 365 go on, so stop them again if they were stopped.
 - **Users who were blocked** and passwords for the portals that were changed after the moment are as before. Block them again.
 - **Domains that only the mail server knows:** say whose they are.
 
@@ -562,7 +564,7 @@ scripts/test-recovery.sh                 # everything, one after another
 scripts/test-recovery.sh platform node   # only these parts
 ```
 
-starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine), `again` (one restore after another) and `moved` (a domain has moved to another mail server, then one side or both go back). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
+starts environments of its own, destroys their databases with the volumes, brings them back and looks at mail, money and mail programs. The parts are `platform`, `node`, `both`, `faults` (wrong passphrase, storage away, a gap, damaged files, killed in the middle, a new machine), `again` (one restore after another) `moved` (a domain has moved to another mail server, then one side or both go back) and `groups` (a customer with a shared mailbox, lists, second domains, a catch-all and imports; four restores, while strangers try all the time what was taken away). It needs about 3 GB of memory and touches nothing else. Razorpay is simulated.
 
 `scripts/test-failover.sh` breaks one part after the other in the same way, see [above](#what-users-notice-when-a-single-part-fails). Its parts run alone too, for example `scripts/test-failover.sh redis mail`. `restore-room` fills the disk in the middle of a restore. All of them take about two hours. `KEEP=1` leaves the environment for the next run.
 
@@ -595,7 +597,8 @@ The time is UTC and must be before the mistake. The customer can read the reason
 - **If it fails, start it again.** It adds nothing twice.
 - **How it works:** the mail server of that moment runs a second time beside the real one, on data of its own. It has no way out, so it cannot send old mail again. It is removed at the end. If the machine stops in between, this copy with everybody's mail stays until the next start of the command: so start it again, even if you no longer need the mail.
 - **It needs** Docker 28 or newer, the keys of the move worker (`.env.move`), and disk space for the backup of the whole mail server plus a fifth plus 2 GB. The time depends on the size of the server, not of the mailbox.
-- **It refuses** aliases, blocked mailboxes, mailboxes that encrypt their mail, mail of an earlier owner of the address, and a mailbox without enough room. While a move is planned or running, it waits for the end of the move.
+- **A shared mailbox** gets its mail back in the same way. Only its members of today see it.
+- **It refuses** a shared mailbox where a person had one at that moment, or the other way round, because others would read that mail. It also refuses aliases, blocked mailboxes, mailboxes that encrypt their mail, mail of an earlier owner of the address, and a mailbox without enough room. While a move is planned or running, it waits for the end of the move.
 - **Not brought back:** contacts, calendars and files.
 
 `scripts/test-restore-mailbox.sh` tests it with real mail on a system of its own.

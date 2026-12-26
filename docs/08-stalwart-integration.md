@@ -20,7 +20,7 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `revoke_app_passwords` | patch the slots of type `AppPassword` and `ApiKey` to `null` |
 | `delete_account` | `x:Account/set` destroy. Success also if the mailbox is gone, but only on the server that has its domain; a wrong ID is an error |
 | `set_catch_all` | patch `catchAllAddress` of the domain, read first |
-| `set_elsewhere`, `set_quiet`, `set_list`, `lookups`, `rules` | `x:MemoryLookupKeyValue/query`, `/get`, `/set` for the lists `elsewhere`, `quiet-domains` and `lists`, then `x:Action/set` with `ReloadLookupStores`. `rules` reads the version of our rules from the rules themselves: `x:SieveSystemScript/get`, `x:MtaOutboundStrategy/get` |
+| `set_elsewhere`, `set_quiet`, `set_list`, `set_everyone`, `lookups`, `rules` | `x:MemoryLookupKeyValue/query`, `/get`, `/set` for the lists `elsewhere`, `quiet-domains`, `lists` and `everyone`, then `x:Action/set` with `ReloadLookupStores`. `rules` reads the version of our rules from the rules themselves: `x:SieveSystemScript/get`, `x:MtaOutboundStrategy/get` |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
 | `create_group` | `x:Account/set` create, `@type: Group`: a shared mailbox, closed until the first settings arrive |
@@ -83,7 +83,7 @@ A shared mailbox is an account of the type `Group`: it has no credential, so nob
 - **Closing it means taking the members out:** the permissions of the group do not stop people who signed in as themselves. So a suspended or deleted one has none, and the worker puts them back afterwards.
 - **A group with members cannot be destroyed** (`objectIsLinked`), so `delete_account` removes them first. Destroying a person takes them out of every group.
 
-A list is an `x:MailingList` like a forwarding address, with the members as `recipients`. The server does not know that they are mailboxes, so the worker computes them. Without a recipient it would refuse with a permanent error; the worker takes the list off the server then. **Who may write** is not in the list: for each one the engine keeps an entry in a lookup list (`set_list`), before the list appears and until it is gone.
+A list is an `x:MailingList` like a forwarding address, with the members as `recipients`. The server does not know that they are mailboxes, so the worker computes them. Without a recipient it would refuse with a permanent error; the worker takes the list off the server then. **Who may write** is not in the list: for each one the engine keeps an entry in a lookup list (`set_list`), before the list appears and until it is gone. A second one, `everyone` (`set_everyone`), names the lists of which every mailbox is a member. No rule reads it: without it, a platform that was restored could not tell such a list from one with chosen members.
 
 ## Sending limits
 

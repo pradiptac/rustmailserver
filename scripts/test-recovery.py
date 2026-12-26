@@ -1408,7 +1408,9 @@ def restore_while_strangers_write(*servers):
     print(f"              {dict(said)}", flush=True)
     expect("what a stranger got through", [a for a in answers if a[1] == "taken"], [])
     enter()
-    expect("what works after the restore", behaves(), RIGHT)
+    expect("what must not work after the restore", behaves()[:5], RIGHT[:5])
+    # What was added comes back a little later, from the worker.
+    until("everything that is right", lambda: behaves() == RIGHT, 90)
     return report
 
 
@@ -1448,7 +1450,7 @@ def begins_import(address, user):
         "server": {"protocol": "imap", "host": "mail.old.test", "port": 993},
         "mailboxes": [{"address": address, "source_user": user, "password": PASSWORD}]}, 202)["id"]
     state = f"SELECT state || ' ' || coalesce(problem, last_error, '') FROM imports.mailboxes WHERE job_id = '{made}'"
-    until("the check", lambda: sql(state) == "ready ", 90, lambda: sql(state))
+    until("the check", lambda: sql(state) == "ready", 90, lambda: sql(state))
     call("POST", f"/imports/{made}/start", {}, 202)
     return made
 
@@ -1470,7 +1472,8 @@ def old_mail_is_here(count, address="anna", again=True):
 
 
 def passwords():
-    return sql("SELECT count(*) FROM imports.mailboxes WHERE password_sealed IS NOT NULL")
+    return sql(f"""SELECT count(*) FROM imports.mailboxes
+        WHERE password_sealed IS NOT NULL AND customer_id = '{world["customer"]}'""")
 
 
 def groups_part():
@@ -1480,7 +1483,8 @@ def groups_part():
     chief = {"email": CHIEF, "display_name": "Chief", "role": "CUSTOMER_ADMIN",
              "tenant": {"kind": "customer", "id": customer}}
     call("POST", "/users", chief, 201)
-    sql(f"UPDATE identity.users SET status = 'active' WHERE email = '{CHIEF}'")
+    sql(f"""UPDATE identity.users SET status = 'active', password_hash = (
+        SELECT password_hash FROM identity.users WHERE email = '{ADMIN}') WHERE email = '{CHIEF}'""")
     sql(f"UPDATE customer.customers SET billing_exempt = true WHERE id = '{customer}'")
     world.update(customer=customer, a=make_domain(customer, A), one=make_domain(customer, ONE),
                  two=make_domain(customer, TWO), b=make_domain(customer, B, "node02"))
