@@ -659,7 +659,7 @@ async function several({ nodes, domains, moves }) {
   assert.match(await fact("Health").innerText(), /Shows password hashes/);
   await go("/");
   const alarm = page.getByRole("link", { name: "1 mail server shows password hashes" });
-  assert.equal(await alarm.locator("svg.text-destructive").count(), 1);
+  assert.equal(await alarm.locator(".text-destructive > svg").count(), 1);
   await alarm.click();
   await secret.waitFor();
   step("a server that shows password hashes is critical on the dashboard, in the list and on its page");
