@@ -33,6 +33,8 @@ const SMALL: u64 = 256 * 1024;
 const PER_MESSAGE: u64 = 4 * 1024;
 /// Messages in one question, so that the question stays shorter than servers accept.
 const AT_ONCE: usize = 200;
+/// Messages in one question for numbers only.
+const PART: usize = 5000;
 const KEYWORDS: usize = 20;
 const LABELS: usize = 100;
 /// After so many messages in a row that the server does not hand out, it is the server.
@@ -427,25 +429,24 @@ impl Imap {
     async fn still_there(&mut self, numbers: &[u32]) -> Result<BTreeSet<u32>> {
         let mut found = BTreeSet::new();
         for part in numbers.chunks(AT_ONCE) {
-            found.extend(self.numbers(&ranges(part), part.len()).await?);
+            let command = format!("UID FETCH {} (UID)", ranges(part));
+            found.extend(self.numbers(&command, part.len()).await?);
         }
         found.retain(|number| numbers.contains(number));
         Ok(found)
     }
 
-    /// `count`: how many there are at most, for the size of the answer.
-    async fn numbers(&mut self, set: &str, count: usize) -> Result<BTreeSet<u32>> {
-        let most = self.limits.messages;
+    /// `count`: how many are asked for. Of others, a few can come by themselves.
+    async fn numbers(&mut self, command: &str, count: usize) -> Result<BTreeSet<u32>> {
         let bytes = SMALL + 200 * count as u64;
         let mut found = BTreeSet::new();
-        let command = format!("UID FETCH {set} (UID)");
         self.run(&[command.as_bytes()], bytes, 0, |answer| {
             if numbered(answer.head()).is_some_and(|(_, word)| word == "FETCH")
                 && let Some((number, _)) = attributes_of(answer)?
             {
                 found.insert(number);
-                if found.len() > most {
-                    return Err(SourceError::TooMuch(Limit::Messages));
+                if found.len() > 2 * count + 1000 {
+                    return Err(SourceError::Protocol);
                 }
             }
             Ok(())
@@ -489,7 +490,15 @@ impl Imap {
             if exists == 0 {
                 return Ok((generation, BTreeSet::new()));
             }
-            let found = self.numbers("1:*", exists).await?;
+            let mut found = BTreeSet::new();
+            let mut from = 1;
+            // In parts: some servers end a long answer early (RFC 9738).
+            while from <= exists && found.len() + 1 >= from {
+                let to = exists.min(from + PART - 1);
+                let command = format!("FETCH {from}:{to} (UID)");
+                found.extend(self.numbers(&command, PART).await?);
+                from = to + 1;
+            }
             if found.len() >= exists {
                 return Ok((generation, found));
             }
@@ -990,10 +999,11 @@ impl Mailbox for Imap {
                 }
             }
             for number in part {
-                if !done.contains_key(&number) {
-                    let content = self.single(number).await?;
-                    done.insert(number, content);
+                if done.contains_key(&number) {
+                    continue;
                 }
+                let content = self.single(number).await?;
+                done.insert(number, content);
             }
         }
         ids.iter()

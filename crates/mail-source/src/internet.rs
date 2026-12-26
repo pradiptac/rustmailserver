@@ -32,7 +32,7 @@ const EXCHANGE: &str = "outlook.office365.com";
 
 #[async_trait]
 trait LooksUp: Send + Sync {
-    async fn look_up(&self, host: &str, port: u16) -> std::io::Result<Vec<IpAddr>>;
+    async fn look_up(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>>;
 }
 
 /// The resolver of the machine.
@@ -40,9 +40,8 @@ struct System;
 
 #[async_trait]
 impl LooksUp for System {
-    async fn look_up(&self, host: &str, port: u16) -> std::io::Result<Vec<IpAddr>> {
-        let found = tokio::net::lookup_host((host, port)).await?;
-        Ok(found.map(|address| address.ip()).collect())
+    async fn look_up(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+        Ok(tokio::net::lookup_host((host, port)).await?.collect())
     }
 }
 
@@ -111,17 +110,15 @@ impl Internet {
         };
         {
             let own = self.own.read().unwrap_or_else(PoisonError::into_inner);
-            address::check(&found, &own, &self.settings.allowed_networks)
+            let addresses: Vec<IpAddr> = found.iter().map(SocketAddr::ip).collect();
+            address::check(&addresses, &own, &self.settings.allowed_networks)
                 .map_err(SourceError::Address)?;
         }
         // Not every machine has IPv6.
-        found.sort_by_key(IpAddr::is_ipv6);
+        found.sort_by_key(SocketAddr::is_ipv6);
         found.dedup();
-        Ok(found
-            .into_iter()
-            .take(ADDRESSES)
-            .map(|address| SocketAddr::new(address, port))
-            .collect())
+        found.truncate(ADDRESSES);
+        Ok(found)
     }
 
     async fn reach(&self, host: &str, port: u16) -> Result<Box<dyn Stream>, SourceError> {
@@ -222,3 +219,6 @@ impl Sources for Internet {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
