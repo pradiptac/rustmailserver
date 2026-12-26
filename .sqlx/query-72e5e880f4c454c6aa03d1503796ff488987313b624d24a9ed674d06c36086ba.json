@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.job_id, i.ended_at IS NULL AS \"open!\", m.local_part || '@' || d.name AS \"address!\",\n                  EXISTS (SELECT 1 FROM imports.batches b\n                          WHERE b.import_mailbox_id = i.id AND (b.done_at IS NULL OR b.done_at > $2))\n                      AS \"lost!\"\n           FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id\n           JOIN mail.domains d ON d.id = m.domain_id\n           JOIN infrastructure.mail_nodes n ON n.id = d.mail_node_id\n           WHERE n.name = $1 AND m.status <> 'deleted' AND (i.ended_at IS NULL OR i.ended_at > $2)\n           ORDER BY 3, i.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "lost!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "72e5e880f4c454c6aa03d1503796ff488987313b624d24a9ed674d06c36086ba"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO imports.microsoft_tenants (customer_id, tenant, consented_by)\n                     VALUES ($1, $2, $3) ON CONFLICT (customer_id, tenant)\n                     DO UPDATE SET consented_at = now(), consented_by = excluded.consented_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cbe5a48eed7359d032a9bfef0d35b7073ff5d35abc869b0b0b5fc0dbe224e4a9"
+}

@@ -232,3 +232,24 @@ The move worker (`apps/move-worker`, `crates/mail-moves`) does this. Copying its
 - **After a restore of the old server** to before the move, it knows nothing of the redirection. `Movers::pass_on` puts it back before the server is reachable: the domain is on at the new server, that one passes nothing back, the old one passes on, and only then its copy is switched off. `after-restore` waits for it (`crates/recovery/src/pass_on.rs`). Only the move worker has the keys, so its commands `pass-on` and `settle` do it.
 - **A held move goes on** only if its servers still know what it has done: before the redirection neither may have gone back, after the opening the new one not to before it. Otherwise the last copy would make the newer mailboxes like the older ones.
 - **Emails** go to the administrators of the customer when a move is planned, gets another time, is cancelled, and when the domain is open again. They never name servers.
+
+## Old mail from another provider
+
+The import worker (`apps/import-worker`, `crates/mail-imports`) does this. One process works at a time. It holds a mailbox by a lease of three minutes and works on it for about a minute, then the next one has its turn. `scripts/test-imports.sh` brings mail from one running mail server to another one and kills the worker again and again.
+
+| State of the import | What happens |
+|---|---|
+| `checking` | Signs in, counts, copies nothing |
+| `running` | Rounds: every message that is not here yet comes in batches |
+| `waiting_for_mx` | All is here except the mail of the last days, which waits until our own DNS check sees the MX record. Otherwise the old provider might still take mail that then would come before it |
+| `running` again | A round every three hours, from the third day on once a day |
+| `finishing`, `ended` | After 14 days one more round, then the password is deleted |
+
+**Rules**
+
+- **The old mailbox is never changed.** Mail that was deleted or read here stays so: a message comes once.
+- **The same message** is recognised at a new place by its content, so moving mail there or making a folder anew brings nothing twice. Two copies there stay two copies here.
+- **It never fills a mailbox.** At 90 % it waits and goes on by itself when there is room.
+- **Whoever waits:** suspended mailboxes, domains that move, and all while the switch of the platform is off. A move does not begin to close a domain while a batch is under way. Blocked for abuse or deleted: it stops, and the password is gone.
+- **A wrong password is tried once.** After that only the customer can go on. Five failed sign-ins in an hour for one old mailbox, or 20 of one customer, and nobody can try more: otherwise somebody would guess passwords through us.
+- **After a restore** (`crates/recovery/src/imports.rs`) running imports look at every message again and count what the mail server has.

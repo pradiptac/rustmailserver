@@ -45,6 +45,9 @@ create-keys creates the control-plane service account and its API keys, and
 create-move-keys creates the two accounts of the move worker, each with one key, the
             same way. They work only from the given addresses and networks
             and open every mailbox
+create-import-keys creates the account of the import worker with its key, the same way. The
+            key works only from the given addresses and networks. It adds and searches
+            mail in every mailbox, and can neither open, change nor delete it
 new-imap-numbers only after the database of this server was restored, and before
             anybody signs in: mail programs would take new messages for lost
             ones with the same number. They load all mailboxes anew. Restart
@@ -1031,6 +1034,24 @@ def create_move_keys(*addresses):
     replace_keys(account, keys, prefix, addresses)
 
 
+# What crates/mail-engine/src/importing needs: to add mail, to count what is there with the
+# same time and size, and to see whose mailbox it is, how full, and whether it encrypts.
+IMPORT_KEY = """
+authenticate impersonate unlimitedRequests unlimitedUploads
+jmapMailboxGet jmapMailboxCreate jmapEmailImport jmapEmailQuery
+jmapIdentityGet jmapQuotaGet sysAccountSettingsGet
+""".split()
+
+
+def create_import_keys(*addresses):
+    if not addresses:
+        sys.exit("create-import-keys needs the addresses of the import worker")
+    account = service_account("svc-import", "ResellerMail import worker")
+    rights = dict.fromkeys(IMPORT_KEY, True)
+    keys = {"API_KEY": ("ResellerMail imports", rights)}
+    replace_keys(account, keys, f"RM__IMPORT_NODES__{NODE.upper()}__", addresses)
+
+
 def every(kind):
     """The IDs of all objects."""
     ids = []
@@ -1094,6 +1115,7 @@ if __name__ == "__main__":
         "metrics": (metrics, 0),
         "create-keys": (create_keys, 0),
         "create-move-keys": (create_move_keys, None),
+        "create-import-keys": (create_import_keys, None),
         "new-imap-numbers": (new_imap_numbers, 0),
     }
     command, count = commands.get("".join(sys.argv[1:2]), (None, 0))

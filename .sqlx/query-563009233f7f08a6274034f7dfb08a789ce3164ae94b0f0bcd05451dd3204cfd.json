@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN infrastructure.time_is_sure() THEN imports.forget($1)\n                           ELSE false END AS \"more!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "more!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "563009233f7f08a6274034f7dfb08a789ce3164ae94b0f0bcd05451dd3204cfd"
+}

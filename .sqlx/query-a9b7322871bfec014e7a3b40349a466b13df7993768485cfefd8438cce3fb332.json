@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder_id, generation, ids, times, sizes, digests, results\n             FROM imports.batches WHERE import_mailbox_id = $1 AND done_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ids",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "ids"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "times",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "times"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sizes",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "sizes"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "digests",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "digests"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "results",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "results"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a9b7322871bfec014e7a3b40349a466b13df7993768485cfefd8438cce3fb332"
+}

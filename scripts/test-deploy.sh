@@ -396,7 +396,7 @@ part_settings() {
   ! deploy apply >"$folder/log/apply" 2>&1 || fail "apply does not notice a wrong password"
   ! deploy status >"$folder/log/status-wrong" 2>&1 || fail "status is content with a wrong password"
   # Everybody who uses it is named, and why.
-  for name_of in api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker; do
+  for name_of in api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker import-worker; do
     grep -qE "^  $name_of .*password authentication failed" "$folder/log/status-wrong" ||
       { cat "$folder/log/status-wrong"; fail "status does not say what is wrong with $name_of"; }
   done

@@ -100,7 +100,7 @@ save_settings() {
   production && [[ "$(setting BACKUP_LOG)" == on ]] || return 0
   local now
   # `store` puts what it writes at the end, so the order says nothing.
-  now="$({ sort .env; find .env.move .mail-nodes .certificates -type f -exec sha256sum {} + 2>/dev/null | sort; } | sha256sum || true)"
+  now="$({ sort .env; find .env.move .env.import .mail-nodes .certificates -type f -exec sha256sum {} + 2>/dev/null | sort; } | sha256sum || true)"
   [[ "$(cat .deploy.saved 2>/dev/null)" != "$now" ]] || return 0
   # A storage that never answers must not hold up the rest. In the foreground: from a terminal,
   # docker would else be stopped.

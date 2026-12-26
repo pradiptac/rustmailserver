@@ -6,6 +6,7 @@ mod backups;
 mod billing;
 mod clock;
 mod emails;
+mod imports;
 mod mailboxes;
 mod moves;
 mod servers;
@@ -45,6 +46,7 @@ pub fn all() -> Vec<Box<dyn Conditions>> {
         Box::new(servers::Servers),
         Box::new(mailboxes::Mailboxes),
         Box::new(moves::Moves),
+        Box::new(imports::Imports),
         Box::new(billing::Billing),
         Box::new(work::Work),
         Box::new(clock::Clock),

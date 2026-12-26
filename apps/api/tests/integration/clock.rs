@@ -573,6 +573,7 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("identity.support_grants", "expires_at"),
     ("identity.user_sessions", "expires_at"),
     ("identity.user_tokens", "expires_at"),
+    ("imports.microsoft_consents", "expires_at"),
     // Until when something is remembered. Longer does no harm.
     ("abuse.connections", "forget_at"),
     ("abuse.queued", "forget_at"),
@@ -602,7 +603,18 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     // Written again when that day comes.
     ("mail.mailbox_usage_snapshots", "day"),
     ("tenant.usage_daily", "day"),
+    // Compared with today, so another day begins a new count.
+    ("imports.mailboxes", "day"),
     // Only shown, or only asked whether there is one.
+    ("imports.failures", "sent_at created_at"),
+    ("imports.jobs", "created_at ended_at told_switch_at"),
+    (
+        "imports.mailboxes",
+        "told_at checked_at created_at ended_at",
+    ),
+    ("imports.microsoft_consents", "created_at"),
+    ("imports.microsoft_tenants", "consented_at"),
+    ("imports.switch", "stopped_at"),
     ("billing.document_file_work", "done_at"),
     ("billing.payment_requests", "created_at paid_at"),
     ("billing.payment_webhooks", "received_at"),

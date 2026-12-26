@@ -545,6 +545,26 @@ tests:
             exp_annotations:
               summary: "Domains cannot be used (1), because their move to another mail server does not end."
               action: "Read the errors in the log of the move worker."
+  - name: imports of old mail that stand still
+    interval: 15s
+    input_series:
+      - { series: 'resellermail_imports_standing{reason="idle"}', values: "3x200" }
+      - { series: 'resellermail_imports_standing{reason="microsoft"}', values: "1x200" }
+      # Not for long enough.
+      - { series: 'resellermail_imports_standing{reason="mail_server"}', values: "2x100 0x100" }
+    alert_rule_test:
+      - { eval_time: 29m, alertname: ImportStandsStill, exp_alerts: [] }
+      - eval_time: 31m
+        alertname: ImportStandsStill
+        exp_alerts:
+          - exp_labels: { severity: important, hidden_by: database mail_server recovery, reason: idle }
+            exp_annotations:
+              summary: "Old mail does not come over from other providers (idle: 3 mailboxes)."
+              action: "Read the errors in the log of the container import-worker."
+          - exp_labels: { severity: important, hidden_by: database mail_server recovery, reason: microsoft }
+            exp_annotations:
+              summary: "Old mail does not come over from other providers (microsoft: 1 mailboxes)."
+              action: "Microsoft refuses the app of the platform. Often its secret has ended: make a new one there and put it into MICROSOFT_CLIENT_SECRET."
   - name: money
     interval: 15s
     input_series:

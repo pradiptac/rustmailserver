@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tenant FROM imports.microsoft_tenants\n             WHERE customer_id = $1 AND ($2::uuid IS NULL OR id = $2) LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.microsoft_tenants",
+            "name": "tenant"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f51f2cdd8548303aef9091684d4e5bc1bc734b6deab9964358741ad76dddd817"
+}

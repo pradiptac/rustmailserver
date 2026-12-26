@@ -18,6 +18,7 @@ use resellermail_auth::Auth;
 use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
 use resellermail_brands::{Brands, Reserved};
 use resellermail_domains::Domains;
+use resellermail_mail_imports::{Imports, Setup};
 use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_monitoring::Monitoring;
@@ -52,6 +53,7 @@ pub struct AppState {
     pub domains: Domains,
     pub mailboxes: Mailboxes,
     pub nodes: Nodes,
+    pub imports: Imports,
     pub moves: Moves,
     pub monitoring: Monitoring,
     pub payments: Payments,
@@ -81,6 +83,7 @@ impl AppState {
             users: Users::new(Arc::clone(&auth)),
             tenants: Tenants::new(Arc::clone(&auth), Arc::new(Subscriptions)),
             mailboxes: Mailboxes::new(Arc::clone(&auth)),
+            imports: Imports::new(Arc::clone(&auth), None),
             moves: Moves::new(Arc::clone(&auth)),
             monitoring: Monitoring::new(auth.db().clone(), None),
             payments: Payments::new(Arc::clone(&auth), None),
@@ -109,6 +112,13 @@ impl AppState {
     #[must_use]
     pub fn with_monitoring(mut self, monitoring: Monitoring) -> Self {
         self.monitoring = monitoring;
+        self
+    }
+
+    /// Lets people bring their old mail along.
+    #[must_use]
+    pub fn with_mail_imports(mut self, setup: Setup) -> Self {
+        self.imports = Imports::new(Arc::clone(&self.auth), Some(setup));
         self
     }
 

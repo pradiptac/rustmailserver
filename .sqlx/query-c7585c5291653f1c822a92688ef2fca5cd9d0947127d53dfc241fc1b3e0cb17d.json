@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH told AS (\n                     UPDATE imports.mailboxes SET told_at = now()\n                     WHERE job_id = $1 AND ended_at IS NULL AND told_at IS NULL\n                       AND state <> 'checking' AND problem = ANY($2)\n                     RETURNING mailbox_id, problem)\n                 SELECT m.local_part || '@' || d.name AS \"address!\", t.problem AS \"problem!\"\n                 FROM told t JOIN mail.mailboxes m ON m.id = t.mailbox_id\n                 JOIN mail.domains d ON d.id = m.domain_id ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "problem!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.mailboxes",
+            "name": "problem"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "c7585c5291653f1c822a92688ef2fca5cd9d0947127d53dfc241fc1b3e0cb17d"
+}

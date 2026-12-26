@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes i SET\n                 rounds = rounds + 1, round_done_at = greatest(now(), round_started_at),\n                 held_messages = held.messages,\n                 -- What waits has not been compared yet.\n                 careful = careful AND held.messages > 0,\n                 problem = NULL, problem_names = NULL, told_at = NULL, failures = 0,\n                 last_error = NULL,\n                 next_run_at = now() + make_interval(secs => CASE\n                     WHEN i.round_started_at < coalesce(j.finish_requested_at, j.switched_at) THEN 0\n                     WHEN j.switched_at > now() - interval '3 days' THEN $2::float8\n                     ELSE $3::float8 END),\n                 state = CASE WHEN last.is_last THEN 'ended' ELSE i.state END,\n                 ended_at = CASE WHEN last.is_last THEN now() END,\n                 password_sealed = CASE WHEN NOT last.is_last THEN password_sealed END\n             FROM imports.jobs j,\n                 LATERAL (SELECT coalesce(sum(f.held), 0)::bigint AS messages\n                          FROM imports.folders f WHERE f.import_mailbox_id = $1) held,\n                 LATERAL (SELECT EXISTS (SELECT 1 FROM imports.mailboxes o WHERE o.id = $1\n                          AND o.round_started_at >= j.finish_requested_at) AS is_last) last\n             WHERE i.id = $1 AND j.id = i.job_id\n             RETURNING i.ended_at IS NOT NULL AS \"ended!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b0012e68ce37c8a0ae11e6f7daac0ae7f27455d4bb559c38c3de5a8a7dae0a8c"
+}

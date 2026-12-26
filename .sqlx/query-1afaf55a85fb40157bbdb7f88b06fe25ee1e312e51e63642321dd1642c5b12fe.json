@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.batches SET results = $2, before = NULL, done_at = now()\n         WHERE id = $1 AND done_at IS NULL RETURNING folder_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.batches",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1afaf55a85fb40157bbdb7f88b06fe25ee1e312e51e63642321dd1642c5b12fe"
+}

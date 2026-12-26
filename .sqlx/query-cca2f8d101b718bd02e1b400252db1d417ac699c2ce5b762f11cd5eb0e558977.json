@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes m\n         -- One that was never checked is looked at first, also after the start.\n         SET state = CASE WHEN j.started_at IS NULL OR m.checked_at IS NULL THEN 'checking'\n                          ELSE 'running' END,\n             problem = NULL, problem_names = NULL, refused_at = NULL, told_at = NULL,\n             failures = 0, last_error = NULL, next_run_at = now()\n         FROM imports.jobs j\n         WHERE j.id = $1 AND m.job_id = j.id AND m.ended_at IS NULL\n           AND (m.id = $2 OR ($2::uuid IS NULL AND m.problem IS NOT NULL\n                -- Only a person can bring a password back.\n                AND (m.password_sealed IS NOT NULL OR j.microsoft_tenant IS NOT NULL)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cca2f8d101b718bd02e1b400252db1d417ac699c2ce5b762f11cd5eb0e558977"
+}

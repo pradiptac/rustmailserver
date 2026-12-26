@@ -6,6 +6,7 @@ use resellermail_brands::{BrandError, LogoError};
 use resellermail_dns::CloudflareError;
 use resellermail_domains::DomainError;
 use resellermail_mail_engine::MailError;
+use resellermail_mail_imports::ImportError;
 use resellermail_mail_moves::MoveError;
 use resellermail_mailboxes::MailboxError;
 use resellermail_monitoring::MonitoringError;
@@ -253,6 +254,21 @@ impl From<MoveError> for Failure {
             MoveError::Conflict(message) => ApiError::new(ErrorCode::Conflict, message),
             MoveError::Invalid { field, message } => ApiError::invalid(field, message),
             MoveError::Rbac(error) => return error.into(),
+            other => ApiError::internal(other),
+        })
+    }
+}
+
+impl From<ImportError> for Failure {
+    fn from(error: ImportError) -> Self {
+        Self(match error {
+            ImportError::NotFound => not_found(),
+            ImportError::Conflict(message) | ImportError::Off(message) => {
+                ApiError::new(ErrorCode::Conflict, message)
+            }
+            ImportError::Invalid { field, message } => ApiError::invalid(field, message),
+            ImportError::Rows(rows) => ApiError::invalid_fields(rows),
+            ImportError::Rbac(error) => return error.into(),
             other => ApiError::internal(other),
         })
     }

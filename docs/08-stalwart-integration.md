@@ -261,6 +261,8 @@ Each server has its own keys, `STALWART_NODE02_API_KEY` and so on.
 
 **The move worker** has two accounts of its own, `svc-move` and `svc-move-accounts`, each with one key: only then do the short-lived keys that it makes inherit the restriction to addresses. `create-move-keys` issues both, limited to given networks (`allowedIps`). The first reads every mailbox and switches `includeSecrets`, the second is for provisioning. They are in `.env.move` and in no other process. Whoever has the first one can read all mail: rights cannot prevent that, because a key can only pass on what it holds.
 
+**The import worker** has an account of its own, `svc-import`, with one key, see [below](#importing-old-mail).
+
 **Whoever may read queue entries may also download the waiting messages.** Stalwart has one permission for both (`BlobClass::Queued` in `crates/jmap/src/blob/download.rs`, confirmed on a running server). That is why the queue has a key of its own, which only the API holds. The engine never asks for the content or its ID.
 
 **The provisioning key can change every lookup list,** also `moved`: Stalwart has one permission for all. Whoever holds it could send mail of a domain to another of our servers, but not out of the platform. It could set new passwords before as well, so nothing worse is possible than before.
@@ -317,6 +319,18 @@ The domain, the mailboxes and the forwarding addresses are made with the provisi
 - **Not copied:** app passwords, passkeys, booking pages, polls, and what others have set for folders shared with them. A share with a mailbox outside the domain is lost, and the log says so.
 - **Conversations** are formed by each server itself. A difference is only a warning in the log.
 - **Changing only `isSubscribed` of a folder** with a key that acts for others changes the account of the key. Together with another property it is right.
+
+## Importing old mail
+
+`StalwartImporters` (`crates/mail-engine/src/importing/`) adds old mail to mailboxes. The workflow is in crate `resellermail-mail-imports`, the reading of other servers in `resellermail-mail-source`. The trait `Importer` can do five things: how much room there is, whether the mailbox encrypts, make a folder, count messages of a given time and size, add messages.
+
+**The key can neither open, change nor delete mail.** `create-import-keys` in `scripts/stalwart_bootstrap.py` makes it for an account of its own, limited to our network. `IMPORT_KEY` lists its rights: upload, `Email/import`, `Email/query`, reading and making folders, quota. It is in `.env.import` and with no other process. `crates/mail-engine/tests/importing.rs` proves on a running server that `Email/get`, `Email/set`, `Mailbox/set` with a change and signing in to IMAP are refused.
+
+**What it can do nevertheless:** find out whether a mailbox has a message with a given text, because Stalwart has one permission for every search. And it can download a message by HTTP **if it knows the full ID of its content**, which is a fingerprint of the content itself. It never learns such an ID: a search gives other numbers. So whoever can name it has the message already. Whoever takes over the worker can also add forged mail to every mailbox. That is why it alone has this key, and nothing else.
+
+**Exactly one copy of each message.** Nothing is written to the message, as a move does it, because the key cannot remove a mark. Before a batch is sent, the platform stores its messages and how many of the same second and size are at the server. After a crash the difference says how much of the batch arrived: the server takes messages in the order of the request. For that nobody else may add one of the same second and size meanwhile, which only a move does; both exclude each other.
+
+**Differences to the original:** the server adds the keywords `$hasattachment` and `$hasnoattachment` itself. `$junk` and `$notjunk` are left out, or the spam filter would learn from them. Folders more than 10 levels deep are joined. A message above 75 MB does not come.
 
 ## Licence
 

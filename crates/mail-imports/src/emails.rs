@@ -1,0 +1,244 @@
+//! What the administrators of a customer are told. Never a password, and nothing that the old
+//! mail server said.
+
+use resellermail_config::Portals;
+use resellermail_core::UserId;
+use resellermail_crypto::Sealer;
+use resellermail_notifications::{Envelope, Job, QueueError};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+/// A mailbox that did not come along as a whole, and the word for why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unhappy {
+    pub address: String,
+    pub problem: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// Somebody of the seller has set it up. The customer's own people know.
+    StartedForYou { mailboxes: i64 },
+    /// Everything old is here, and the rest waits for the MX record.
+    ReadyToSwitch { hold_days: i16 },
+    /// Goes on only if a person does something.
+    NeedsYou(Vec<Unhappy>),
+    Ended {
+        messages: i64,
+        failed: i64,
+        unhappy: Vec<Unhappy>,
+    },
+}
+
+const NO_LOSS: &str =
+    "The old mailboxes stay as they are: an import only reads them and deletes nothing.";
+
+/// The first ones are enough: the portal shows them all.
+const NAMED: usize = 20;
+
+impl Notice {
+    fn text(&self, domain: &str) -> (String, String) {
+        match self {
+            Self::StartedForYou { mailboxes } => (
+                format!("Old mail for {domain} is being brought along"),
+                format!(
+                    "Your provider has started to copy the mail of {} from your old provider to \
+                     your new mailboxes in {domain}.\n\n{NO_LOSS}\n\nIn the portal you see how far \
+                     it is, and there you can also stop it.",
+                    counted(*mailboxes, "old mailbox", "old mailboxes")
+                ),
+            ),
+            Self::ReadyToSwitch { hold_days } => (
+                format!("{domain}: you can change the MX record now"),
+                format!(
+                    "The old mail for {domain} is in your new mailboxes{}.\n\nPlease do this next: \
+                     set the MX record of {domain} to us. The portal shows what to enter on the \
+                     page of the domain. As soon as we see it, the rest of the mail follows by \
+                     itself, and for {} days also what still arrives in the old \
+                     mailboxes.\n\nPlease keep the old mailboxes until the import has ended. We \
+                     will tell you.",
+                    match hold_days {
+                        0 => String::new(),
+                        1 => ", except for that of the last day".to_owned(),
+                        days => format!(", except for that of the last {days} days"),
+                    },
+                    crate::DAYS_AFTER_SWITCH
+                ),
+            ),
+            Self::NeedsYou(unhappy) => (
+                format!("The import of old mail for {domain} needs your help"),
+                format!(
+                    "Some mailboxes cannot go on by themselves:{}\n\nAfterwards the import goes on \
+                     where it was. Nothing is copied twice, and nothing was lost.",
+                    list(unhappy)
+                ),
+            ),
+            Self::Ended {
+                messages,
+                failed,
+                unhappy,
+            } => {
+                let mut text = format!(
+                    "The import of old mail for {domain} has ended. {} came along. We have deleted \
+                     the passwords of the old mailboxes.",
+                    counted(*messages, "message", "messages")
+                );
+                if *failed > 0 {
+                    text += &format!(
+                        "\n\n{} could not be copied, because of the size or because our mail \
+                         server does not accept them. The portal lists them with folder, date and \
+                         size, so you can find them in the old mailbox.",
+                        counted(*failed, "message", "messages")
+                    );
+                }
+                if !unhappy.is_empty() {
+                    text += &format!("\n\nThese mailboxes are not complete:{}", list(unhappy));
+                }
+                text += "\n\nBefore you cancel anything at your old provider, please look at a few \
+                         of the new mailboxes. Contacts and calendars are not part of an import.";
+                (
+                    format!("The import of old mail for {domain} has ended"),
+                    text,
+                )
+            }
+        }
+    }
+}
+
+fn counted(number: i64, one: &str, more: &str) -> String {
+    format!("{number} {}", if number == 1 { one } else { more })
+}
+
+fn list(unhappy: &[Unhappy]) -> String {
+    let mut lines: String = unhappy
+        .iter()
+        .take(NAMED)
+        .map(|one| format!("\n- {}: {}", one.address, what_to_do(&one.problem)))
+        .collect();
+    if unhappy.len() > NAMED {
+        lines += &format!("\n- and {} more, see the portal", unhappy.len() - NAMED);
+    }
+    lines
+}
+
+/// What is the matter, and what helps.
+fn what_to_do(problem: &str) -> &'static str {
+    match problem {
+        "sign_in_refused" => {
+            "The old provider does not accept the user name or the password. Please enter them \
+             again in the portal."
+        }
+        "app_password_needed" => {
+            "The old provider wants an app password instead of the normal one. Please create one \
+             there and enter it in the portal."
+        }
+        "switched_off" => {
+            "Access by mail programs is switched off in the old mailbox. Please switch it on there \
+             and enter the password again in the portal."
+        }
+        "password_gone" => {
+            "We have deleted the password, because we keep it only for a short time. Please enter \
+             it again in the portal."
+        }
+        "all_mail_hidden" => {
+            "Google hides the folder All Mail from mail programs. Please open the settings of \
+             Gmail, then Labels, and tick Show in IMAP for All Mail."
+        }
+        "mailbox_full" => {
+            "The new mailbox is nearly full. Please make it larger; then the import goes on by \
+             itself."
+        }
+        "encrypted_mailbox" => {
+            "The new mailbox encrypts what arrives with a key of its owner, so we cannot see what \
+             is there already. Please switch that off until the import has ended."
+        }
+        "certificate" | "no_encryption" | "no_sign_in_method" => {
+            "The old mail server offers no connection that is safe enough for a password. Please \
+             ask the old provider for the right server name."
+        }
+        "address_invalid" | "address_unknown" | "address_refused" => {
+            "We cannot use the address of the old mail server. Please ask the old provider for the \
+             right server name."
+        }
+        "too_much" => {
+            "The old mailbox has more folders or messages than we can copy. Please ask us about it."
+        }
+        "microsoft_consent" => {
+            "Nobody has allowed us to read the mailboxes of your company at Microsoft, or not any \
+             more. Please connect Microsoft 365 in the portal once more."
+        }
+        "microsoft_permission" => {
+            "Microsoft does not let us into this mailbox yet. Please run the commands for Exchange \
+             Online that the portal shows. It can take an hour until Microsoft knows them."
+        }
+        "unreachable" | "timeout" | "connection_lost" | "throttled" | "protocol"
+        | "folder_gone" => {
+            "The old mail server did not answer as it should. You can start another import for it; \
+             nothing comes twice."
+        }
+        "suspended" => "The new mailbox is suspended, so nothing was copied into it any more.",
+        _ => "Something kept it from being complete. Please ask us about it.",
+    }
+}
+
+/// Queues the message to all administrators of the customer, in the transaction of what it is
+/// about.
+pub async fn tell(
+    conn: &mut PgConnection,
+    sealer: &Sealer,
+    portals: &Portals,
+    customer: Uuid,
+    domain: &str,
+    notice: &Notice,
+) -> Result<(), QueueError> {
+    let admins = sqlx::query!(
+        "SELECT u.id, u.email FROM identity.users u
+         JOIN identity.user_roles r ON r.user_id = u.id
+         WHERE u.customer_id = $1 AND u.status = 'active' AND r.role = 'CUSTOMER_ADMIN'
+         ORDER BY u.id",
+        customer
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let (subject, text) = notice.text(domain);
+    for admin in admins {
+        let user = UserId::from_uuid(admin.id);
+        let envelope = Envelope::of(conn, portals, user).await?;
+        let text = format!("{text}\n\n{}\n", envelope.portal);
+        let job = Job::Message(envelope.message(&admin.email, &subject, text));
+        resellermail_notifications::enqueue(conn, sealer, Some(user), &job).await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_is_cut() {
+        let one = |n: usize| Unhappy {
+            address: format!("a{n}@example.com"),
+            problem: "mailbox_full".into(),
+        };
+        let (_, text) = Notice::NeedsYou((0..25).map(one).collect()).text("example.com");
+        assert!(text.contains("a19@example.com") && !text.contains("a20@example.com"));
+        assert!(text.contains("and 5 more"));
+    }
+
+    #[test]
+    fn the_end_names_what_is_missing_only_if_something_is() {
+        let ended = |failed, unhappy| {
+            let notice = Notice::Ended {
+                messages: 1,
+                failed,
+                unhappy,
+            };
+            notice.text("example.com").1
+        };
+        let good = ended(0, Vec::new());
+        assert!(good.contains("1 message came along") && !good.contains("not complete"));
+        assert!(!good.contains("could not be copied"));
+        assert!(ended(2, Vec::new()).contains("2 messages could not be copied"));
+    }
+}

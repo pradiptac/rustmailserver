@@ -230,6 +230,16 @@ groups:
           summary: "Domains cannot be used ({{ $value }}), because their move to another mail server does not end."
           action: "{{ if eq $labels.reason \"no_worker\" }}Start the move worker, it ends the moves by itself.{{ else }}Read the errors in the log of the move worker.{{ end }}"
 
+      # Nothing is lost by it: the old mail is still at the old provider. A switch that stops
+      # all imports, and what only the customer can repair, is no alarm.
+      - alert: ImportStandsStill
+        expr: resellermail_imports_standing > 0
+        for: 30m
+        labels: { severity: important, hidden_by: database mail_server recovery }
+        annotations:
+          summary: "Old mail does not come over from other providers ({{ $labels.reason }}: {{ $value }} mailboxes)."
+          action: "{{ if eq $labels.reason \"microsoft\" }}Microsoft refuses the app of the platform. Often its secret has ended: make a new one there and put it into MICROSOFT_CLIENT_SECRET.{{ else }}Read the errors in the log of the container import-worker.{{ end }}"
+
   - name: money
     rules:
       - alert: WalletBooksDiffer

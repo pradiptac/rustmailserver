@@ -33,6 +33,8 @@ use crate::{
 
 #[path = "recovery_gone.rs"]
 mod recovery_gone;
+#[path = "recovery_imports.rs"]
+mod recovery_imports;
 #[path = "recovery_moves.rs"]
 mod recovery_moves;
 #[path = "recovery_review.rs"]
@@ -1363,7 +1365,7 @@ async fn killed_in_the_middle_it_goes_on() {
     let open: i64 = lab
         .one("SELECT count(*) FROM infrastructure.recoveries WHERE finished_at IS NULL")
         .await;
-    assert_eq!((steps, open), (5, 0));
+    assert_eq!((steps, open), (6, 0));
 }
 
 /// A mail server that does not answer: nothing is known, so nothing is finished.

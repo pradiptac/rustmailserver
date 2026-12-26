@@ -21,7 +21,7 @@ pub enum ExportError {
 
 /// Each names its columns, so that a new secret does not get in by itself. `$1` is the
 /// customer. Not here: hashes and secrets, and what the platform notes about abuse for itself.
-const PARTS: [(&str, &str); 25] = [
+const PARTS: [(&str, &str); 29] = [
     (
         "customer",
         "SELECT id, name, contact_email, contact_phone, status, suspension_reason,
@@ -177,6 +177,33 @@ const PARTS: [(&str, &str); 25] = [
                 CASE WHEN u.customer_id = $1 THEN a.ip END AS ip
          FROM audit.audit_logs a LEFT JOIN identity.users u ON u.id = a.actor_user_id
          WHERE a.customer_id = $1 ORDER BY a.id",
+    ),
+    // Without the passwords and what the worker notes about single messages.
+    (
+        "mail_imports",
+        "SELECT j.id, d.name AS domain, j.provider, j.protocol, j.host, j.port, j.microsoft_tenant,
+                j.hold_days, j.include_junk, j.include_trash, j.state, j.created_by, j.created_at,
+                j.started_at, j.switched_at, j.ended_at
+         FROM imports.jobs j JOIN mail.domains d ON d.id = j.domain_id
+         WHERE j.customer_id = $1 ORDER BY j.id",
+    ),
+    (
+        "mail_import_mailboxes",
+        "SELECT i.id, i.job_id, i.mailbox_id, i.source_user, i.state, i.problem, i.found_messages,
+                i.found_bytes, i.copied_messages, i.copied_bytes, i.known_messages,
+                i.failed_messages, i.held_messages, i.created_at, i.ended_at
+         FROM imports.mailboxes i WHERE i.customer_id = $1 ORDER BY i.id",
+    ),
+    (
+        "mail_import_failures",
+        "SELECT f.import_mailbox_id, o.path AS folder, f.sent_at, f.bytes, f.kind, f.created_at
+         FROM imports.failures f JOIN imports.folders o ON o.id = f.folder_id
+         WHERE f.customer_id = $1 ORDER BY f.created_at, f.id",
+    ),
+    (
+        "microsoft_tenants",
+        "SELECT tenant, consented_at, consented_by FROM imports.microsoft_tenants
+         WHERE customer_id = $1 ORDER BY consented_at",
     ),
 ];
 

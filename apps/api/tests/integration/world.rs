@@ -19,12 +19,13 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use resellermail_api::{AppState, Limits, router};
 use resellermail_auth::{Auth, code_for_tests};
 use resellermail_config::{AuthSettings, EmailSettings, PortalSettings, Portals};
-use resellermail_crypto::OpaqueToken;
+use resellermail_crypto::{OpaqueToken, Sealer};
 use resellermail_dns::{Cloudflare, DnsSettings, Resolver};
 use resellermail_domains::{Domains, Names, Pace, ReservedNames, Worker};
 use resellermail_mail_engine::{
     MailEngine, MailError, MailQueue, QueuePage, QueuedMessage, QueuedMessageId,
 };
+use resellermail_mail_imports::Setup;
 use resellermail_mailboxes::Lane;
 use resellermail_monitoring::Monitoring;
 use resellermail_nodes::{Node, Nodes, check};
@@ -367,6 +368,12 @@ pub fn two_step_keys() -> SecretString {
     format!("two1:{}", STANDARD.encode([8; 32])).into()
 }
 
+/// Of passwords of old mailboxes.
+pub fn import_sealer() -> Sealer {
+    let key = format!("i:{}", STANDARD.encode([5; 32]));
+    Sealer::new(&key.into()).unwrap()
+}
+
 /// As the API starts with these keys.
 pub fn auth_with(
     app: &PgPool,
@@ -472,7 +479,14 @@ impl World {
         );
         // One proxy network, for the tests of forwarded addresses.
         let proxies = vec!["192.0.2.0/24".parse().unwrap()];
-        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"]);
+        let offline = AppState::new(auth, domains, nodes, limits, proxies, ["mx1.brands.test"])
+            .with_mail_imports(Setup {
+                sealer: import_sealer(),
+                microsoft: Some((
+                    "11111111-2222-3333-4444-555555555555".into(),
+                    "https://login.microsoftonline.com".into(),
+                )),
+            });
         let state = offline.clone().with_online_payment(WebhookSecrets {
             current: WEBHOOK_SECRET.into(),
             previous: Some(OLD_WEBHOOK_SECRET.into()),
@@ -506,6 +520,8 @@ impl World {
             "search",
             "mailbox",
             "mailbox-change",
+            "mail-import",
+            "mail-import-change",
             "create",
             "check",
             "cloudflare",

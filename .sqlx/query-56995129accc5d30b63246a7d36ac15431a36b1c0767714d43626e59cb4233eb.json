@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs j SET state = 'stopped', ended_at = now()\n             WHERE id = $1 AND ended_at IS NULL AND NOT EXISTS (\n                 SELECT 1 FROM imports.mailboxes m WHERE m.job_id = j.id AND m.ended_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56995129accc5d30b63246a7d36ac15431a36b1c0767714d43626e59cb4233eb"
+}
