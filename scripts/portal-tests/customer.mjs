@@ -349,7 +349,7 @@ assert.equal(await button("Set new password", staff).count(), 0);
 
 await page.reload();
 await settled(page);
-await allow("Create, change and delete mailboxes, aliases and forwarding, set passwords", true);
+await allow("Create, change and delete mailboxes, lists, aliases and forwarding, set passwords", true);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);
 await button("Create mailbox", staff).click();

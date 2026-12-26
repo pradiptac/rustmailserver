@@ -8,7 +8,7 @@ import { FormDialog } from "../../components/dialog";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, DetailHeader, DetailPage, Facts } from "../../components/ui";
-import { api, type Data } from "../../lib/api";
+import { api } from "../../lib/api";
 import { ago, date, number, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -23,10 +23,12 @@ import { DmarcFigures } from "../abuse/dmarc";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord, RecommendedRecords } from "./dns-records";
 import { useIsCustomer } from "./parts";
+import { MailArrives, SecondNames, UnknownNames } from "./second-names";
 import { DomainBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
+import type { DomainDetail } from "./types-new";
 
-export type DomainDetail = Data<"/api/v1/domains/{id}">;
+export type { DomainDetail };
 /** What only the portal of the platform shows: the mail server of the domain. */
 type Place = (domain: DomainDetail, changed: (domain: DomainDetail) => void) => ReactNode;
 
@@ -127,6 +129,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
   const proof = domain.records.filter((record) => record.purpose === "ownership");
   const mail = domain.records.filter((record) => record.purpose !== "ownership");
   const pending = domain.status === "pending";
+  const seconds = (domain.second_domains ?? []).map(({ name }) => name);
   const inUse = domain.status === "active" || domain.status === "suspended";
   const tools = manage && (
     <Tools domain={domain} checking={checking} checkStarted={checkStarted} cloudflare={() => setOpen("cloudflare")} />
@@ -155,6 +158,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
         />
       )}
       <Situation domain={domain} />
+      <MailArrives domain={domain} />
 
       {pending && !domain.name_taken && !domain.being_prepared && (
         <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"} flush>
@@ -194,6 +198,9 @@ function Details({ domain, place, checking, changed, checkStarted }: {
         </Card>
       )}
 
+      {inUse && <SecondNames domain={domain} changed={changed} />}
+      {inUse && <UnknownNames domain={domain} changed={changed} />}
+
       {inUse && <DmarcFigures domain={domain.id} />}
 
       {place?.(domain, changed)}
@@ -203,6 +210,13 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           items={[
             !own && ["Customer", <LinkTo key="customer" to="customer" id={domain.customer}>{domain.customer_name}</LinkTo>],
             ["Mailboxes", links.mailboxes ? <Link key="boxes" className="link" href={`${links.mailboxes}?domain=${domain.id}`}>{number(domain.mailboxes)}</Link> : number(domain.mailboxes)],
+            !domain.main_domain && Boolean(links.sharedMailboxes && links.lists) && [
+              "Also in this domain",
+              <span key="also" className="flex flex-wrap gap-x-4">
+                <Link className="link" href={`${links.sharedMailboxes}?domain=${domain.id}`}>Shared mailboxes</Link>
+                <Link className="link" href={`${links.lists}?domain=${domain.id}`}>Lists</Link>
+              </span>,
+            ],
             ["Added", date(domain.created_at)],
             Boolean(domain.verified_at) && ["Ownership proven", date(domain.verified_at ?? "")],
             ["Sending", domain.sending_since ? `Possible since ${date(domain.sending_since)}` : "Not possible yet"],
@@ -230,6 +244,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
             Nobody can sign in to its mailboxes ({number(domain.mailboxes)}) or send, and mail to all its addresses is refused: senders get
             an error. Mail that is there is kept. This is the same for every reason.
           </p>
+          {seconds.length > 0 && <p>Its second names are suspended with it: {seconds.join(", ")}.</p>}
         </SuspendDialog>
       )}
       {open === "restore" && (
@@ -240,6 +255,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
           action={async () => changed(await api("post", "/api/v1/domains/{id}/restore", { path: { id: domain.id } }))}
         >
           <p>Its mailboxes work again, except those that are suspended themselves. Mail that was refused meanwhile does not come back.</p>
+          {seconds.length > 0 && <p>Second names that were suspended with it work again too: {seconds.join(", ")}.</p>}
         </FormDialog>
       )}
     </>
@@ -373,6 +389,7 @@ function DeleteDomain({ domain, close }: { domain: DomainDetail; close: () => vo
   const links = useLinks();
   const router = useRouter();
   const notify = useNotice();
+  const seconds = (domain.second_domains ?? []).map(({ name }) => name);
   return (
     <FormDialog
       title={`Delete ${domain.name}?`}
@@ -385,10 +402,12 @@ function DeleteDomain({ domain, close }: { domain: DomainDetail; close: () => vo
         if (links.domains) router.push(links.domains);
       }}
     >
+      {seconds.length > 0 && <p>It has second names: {seconds.join(", ")}. First end them on their pages, or delete them.</p>}
+      {domain.main_domain && <p>Its addresses from {domain.main_domain.name} end. Those of {domain.main_domain.name} itself, and all mail, stay.</p>}
       {domain.mailboxes > 0 ? (
         <p>
-          This is only possible without mailboxes, and this domain has {number(domain.mailboxes)}. Delete them first, and its forwarding
-          addresses too. Deleted mailboxes count until they are destroyed: choose “Destroy now” if you do not need their mail.
+          This is only possible without mailboxes, and this domain has {number(domain.mailboxes)}. Delete them first, and its lists and
+          forwarding addresses too. Deleted mailboxes count until they are destroyed: choose “Destroy now” if you do not need their mail.
         </p>
       ) : (
         <p>Mail to it is no longer accepted here. You can add it again later, with a new proof of ownership.</p>

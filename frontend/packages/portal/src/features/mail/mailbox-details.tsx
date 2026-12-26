@@ -8,7 +8,6 @@ import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
-import type { Mailbox } from "../../lib/api-types";
 import { bytes, date, dateTime, words } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -24,17 +23,26 @@ import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
 import { Choice, CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
 import { PasswordShown } from "./password-shown";
+import { BelongsTo, Members, MembersWrite, WhatEnds, WhereToFind } from "./shared-details";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
+import type { Mailbox } from "./types-new";
 
 type Open = "edit" | "password" | "suspend" | "restore" | "block" | "delete" | null;
 
-/** Everything about one mailbox. */
+/** Where the page leads back to: shared mailboxes have a list of their own. */
+function useBack(shared: boolean) {
+  const links = useLinks();
+  if (shared && links.sharedMailboxes) return { href: links.sharedMailboxes, label: "Shared mailboxes" };
+  return links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined;
+}
+
+/** Everything about one mailbox, of a person or shared. */
 export function MailboxDetails({ id }: { id: string }) {
   const box = useApi("/api/v1/mailboxes/{id}", { path: { id } }, (data) => (data.moving ? 15_000 : data.pending ? 2000 : null));
-  const links = useLinks();
+  const back = useBack((box.data as Mailbox | undefined)?.kind === "shared");
   return (
-    <DetailPage kind="Mailbox" back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined} from={box}>
+    <DetailPage kind="Mailbox" back={back} from={box}>
       {(data) => <Details box={data} changed={box.set} reload={box.reload} />}
     </DetailPage>
   );
@@ -44,7 +52,8 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
   const own = useIsCustomer();
   const me = useMe();
   const manage = may(me, "mailboxes:manage");
-  const links = useLinks();
+  const shared = box.kind === "shared";
+  const back = useBack(shared);
   const [open, setOpen] = useState<Open>(null);
   const [password, setPassword] = useState<string | null>(null);
   const close = () => setOpen(null);
@@ -61,9 +70,9 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
     <>
       <DetailHeader
         name={box.address}
-        hint={box.display_name}
+        hint={shared ? `Shared mailbox${box.display_name ? `, ${box.display_name}` : ""}` : box.display_name}
         status={<MailboxBadge box={box} />}
-        back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
+        back={back}
       >
         {may(me, "abuse:manage") && !deleted && !box.sending_block && (
           <Button variant="outline" onClick={() => setOpen("block")}><Ban aria-hidden />Block sending</Button>
@@ -71,7 +80,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
         {manage && box.status !== "purging" && (
           <>
             {!deleted && button("edit", "Edit", Pencil)}
-            {!deleted && button("password", "Set new password", KeyRound)}
+            {!deleted && !shared && button("password", "Set new password", KeyRound)}
             {deleted || box.suspension_reason ? button("restore", "Restore", CirclePlay) : button("suspend", "Suspend", CirclePause)}
             {button("delete", deleted ? "Destroy now" : "Delete", Trash2, true)}
           </>
@@ -82,7 +91,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {!deleted && <CustomerSendingBlocked since={box.customer_sending_blocked_at} />}
       {!deleted && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
       <Situation box={box} />
-      {!deleted && box.password_lost_at && (
+      {!deleted && !shared && box.password_lost_at && (
         <Alert tone="error">
           <p className="font-medium">Nobody can sign in until this mailbox has a new password.</p>
           <p>
@@ -108,7 +117,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
               items={[
                 ["Name", box.display_name],
                 !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
-                ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
+                !shared && ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
                 ["Created", date(box.created_at)],
                 Boolean(box.last_error) && ["Last error on the mail server", `${words(box.last_error ?? "")}. It is tried again.`],
                 Boolean(box.missing_since) && [
@@ -120,20 +129,28 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
           </div>
         </Card>
 
-        {!deleted && (
+        {!deleted && shared && (
+          <>
+            <Members box={box} changed={reload} readOnly={fixed} />
+            <MembersWrite key={String(box.allowed.sending)} box={box} changed={changed} readOnly={fixed} />
+          </>
+        )}
+        {!deleted && !shared && (
           <>
             <Connection box={box} />
             <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
-            <Sent box={box} />
           </>
         )}
+        {!deleted && <Sent box={box} />}
         </div>
         {!deleted && (
           <div className="min-w-0 space-y-6">
+            {shared && <WhereToFind box={box} />}
             <Aliases box={box} changed={changed} readOnly={fixed} />
+            <BelongsTo box={box} />
             {/* Read again once a new password or a revocation has reached the mail server. */}
-            {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
-            <OwnerSets />
+            {manage && !shared && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+            {!shared && <OwnerSets />}
           </div>
         )}
       </div>
@@ -152,15 +169,17 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
 /** Why the mailbox cannot do something at the moment, and what helps. */
 function Situation({ box }: { box: Mailbox }) {
   const own = useIsCustomer();
+  const shared = box.kind === "shared";
+  const closed = shared ? "its members cannot open it or write as this address" : "nobody can sign in or send";
   const note = (tone: "error" | "warning", text: ReactNode) => <Alert tone={tone}>{text}</Alert>;
   if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone.");
   if (box.status === "deleting") {
     return note(
       "error",
       <>
-        This mailbox is deleted: nobody can sign in, and mail to it is refused. It can be restored with all its mail
-        {box.purge_at && ` until ${date(box.purge_at)}`}; then it is destroyed for good. Until then it counts as one of the mailboxes of the
-        subscription.
+        This mailbox is deleted: {shared ? "its members cannot open it" : "nobody can sign in"}, and mail to it is refused. It can be restored with all its mail
+        {box.purge_at && ` until ${date(box.purge_at)}`}; then it is destroyed for good. Until then it counts as one of the {shared && "shared "}mailboxes
+        of the subscription.
       </>,
     );
   }
@@ -168,7 +187,7 @@ function Situation({ box }: { box: Mailbox }) {
     return note(
       "error",
       <>
-        This mailbox is suspended{box.suspension_reason && ` (${REASONS[box.suspension_reason].toLowerCase()})`}: nobody can sign in or send.{" "}
+        This mailbox is suspended{box.suspension_reason && ` (${REASONS[box.suspension_reason].toLowerCase()})`}: {closed}.{" "}
         {box.access === "refused" ? "New mail is refused." : "New mail still arrives and is kept."}
       </>,
     );
@@ -324,7 +343,7 @@ function Aliases({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   const put = async (aliases: string[]) =>
     changed(await api("put", "/api/v1/mailboxes/{id}/aliases", { path: { id: box.id }, body: { aliases } }));
   return (
-    <Card title="Aliases" hint="Further addresses of this mailbox. Mail to them arrives here, and the owner can send from them.">
+    <Card title="Aliases" hint={`Further addresses of this mailbox. Mail to them arrives here, and ${box.kind === "shared" ? "members" : "the owner"} can send from them.`}>
       <div className="space-y-4 text-sm">
         {box.aliases.length === 0 ? (
           <p>There is no alias yet.</p>
@@ -472,8 +491,9 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
 
 function Suspend({ box, changed, close }: Part & { close: () => void }) {
   const own = useIsCustomer();
-  const kept = "Nobody can sign in or send. New mail still arrives and is kept.";
-  const refused = "Nobody can sign in or send, and new mail is refused: senders get an error.";
+  const closed = box.kind === "shared" ? "Its members cannot open it or write as this address" : "Nobody can sign in or send";
+  const kept = `${closed}. New mail still arrives and is kept.`;
+  const refused = `${closed}, and new mail is refused: senders get an error.`;
   return (
     <SuspendDialog
       title={`Suspend ${box.address}?`}
@@ -492,6 +512,7 @@ function Suspend({ box, changed, close }: Part & { close: () => void }) {
 }
 
 function Restore({ box, deleted, changed, close }: Part & { deleted: boolean; close: () => void }) {
+  const shared = box.kind === "shared";
   return (
     <FormDialog
       title={`Restore ${box.address}?`}
@@ -501,8 +522,8 @@ function Restore({ box, deleted, changed, close }: Part & { deleted: boolean; cl
     >
       <p>
         {deleted
-          ? "The mailbox is back with all its mail, its password and its aliases. If it was suspended before, it is suspended again."
-          : "The person can sign in and send again, with the same password."}
+          ? `The mailbox is back with all its mail, its ${shared ? "members" : "password"} and its aliases. If it was suspended before, it is suspended again.`
+          : shared ? "Its members can open it again." : "The person can sign in and send again, with the same password."}
         {(deleted || box.access === "refused") && " Mail that was refused meanwhile does not come back."}
       </p>
     </FormDialog>
@@ -532,7 +553,7 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
               <Choice
                 name="how"
                 label="Delete, with 30 days to take it back"
-                hint="Nobody can sign in, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then."
+                hint={`${box.kind === "shared" ? "No member can open it" : "Nobody can sign in"}, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then.`}
                 checked={!permanent}
                 onChange={() => setPermanent(false)}
               />
@@ -547,6 +568,7 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
           )}
           {deleted && <p>All its mail is gone at once. Nobody can bring it back.</p>}
           {permanent && <Field label={`Type ${box.address} to confirm`} name="confirm" autoComplete="off" autoCapitalize="none" spellCheck={false} error={fields.confirm} required />}
+          <WhatEnds box={box} forGood={permanent} />
           {box.aliases.length > 0 && <p className="text-muted-foreground">This also concerns its aliases: {box.aliases.join(", ")}.</p>}
         </>
       )}

@@ -18,7 +18,9 @@ import { Subscriptions } from "../billing/subscriptions";
 import { AliasList } from "../mail/alias-list";
 import { DomainList } from "../mail/domain-list";
 import { ForwarderList } from "../mail/forwarder-list";
+import { MailLists } from "../mail/lists";
 import { MailboxList } from "../mail/mailbox-list";
+import { SharedMailboxes } from "../mail/shared-mailboxes";
 import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
 import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
@@ -106,6 +108,8 @@ export function CustomerDetails({ id }: { id: string }) {
           content: (
             <>
               <MailboxList customer={id} section />
+              <SharedMailboxes customer={id} section />
+              <MailLists customer={id} section />
               <AliasList customer={id} section />
               <ForwarderList customer={id} section />
             </>

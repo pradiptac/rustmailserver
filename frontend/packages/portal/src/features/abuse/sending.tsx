@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Chart } from "../../components/chart";
 import { useMe } from "../../components/shell";
 import { Card, Facts, Loaded } from "../../components/ui";
-import type { Mailbox } from "../../lib/api-types";
+import type { Mailbox } from "../mail/types-new";
 import { dateTime, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
@@ -24,16 +24,19 @@ export function SendingBlocked({ box }: { box: Mailbox }) {
   const step = (done: boolean, text: React.ReactNode) => (
     <li>{done ? <><strong>Done:</strong> {text}</> : text}</li>
   );
+  const shared = box.kind === "shared";
   const provider = links.support ? <Link href={links.support} className="link">your provider</Link> : "your provider";
   return (
     <Alert tone="error" role="group" aria-label="Sending is blocked">
       <p className="font-medium">This mailbox cannot send mail. It was blocked on {dateTime(block.since)}.</p>
       <p>
-        It looks as if somebody else uses it. Mail still arrives and can be read. Its app passwords no longer work, and mail that waited to be
-        sent was cancelled.
+        It looks as if somebody else uses {shared ? "it with the sign-in of one of its members" : "it"}. Mail still arrives and can be read.
+        {!shared && " Its app passwords no longer work."} Mail that waited to be sent was cancelled.
       </p>
       <ol className="list-decimal space-y-1 pt-1 pl-5">
-        {step(block.password_changed, own ? "Set a new password that is used nowhere else, with “Set new password” above." : "The mailbox gets a new password, from the customer or from you.")}
+        {shared ? (
+          <li>Each of its members gets a new password that is used nowhere else.</li>
+        ) : step(block.password_changed, own ? "Set a new password that is used nowhere else, with “Set new password” above." : "The mailbox gets a new password, from the customer or from you.")}
         <li>Check the computers and phones on which it was used, for example for viruses.</li>
         {own ? (
           <li>Then ask {provider} to allow this mailbox to send again.</li>
