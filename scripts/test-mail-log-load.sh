@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The mail log with 30 days of 10,000 mailboxes with 45 messages a day, 13.5 million rows: how long searches take, and
-# whether 800 reports a second are taken in. In a database of its own, which needs 10 GB for a
+# The mail log with 30 days of 10,000 mailboxes, 45 messages a day each, 13.5 million rows: how long
+# searches take, and whether 800 reports a second are taken in. In a database of its own, which needs 10 GB for a
 # quarter of an hour. Compare with docs/18-load.md.
 #   scripts/test-mail-log-load.sh
 # TEST_NAME and TEST_PG_PORT as for scripts/test-db.sh. LOAD_CPUS (2) and LOAD_MEMORY (2g)

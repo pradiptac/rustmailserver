@@ -150,7 +150,7 @@ Known limits:
 
 - **A ban covers all protocols:** too many wrong passwords in a mail program also close the webmail for that address.
 - **Failures also count per mailbox.** While somebody guesses the password of one mailbox from many addresses, its owner can sign in, but a single typo bans the owner's address for the hour.
-- **Visitors of the webmail** come through our gateway to a port of its own, 8081 (`stalwart_bootstrap.py visitors`, listener `webmail`). There the gateway says at the begin of each connection which address the visitor has (PROXY protocol). The server believes only this one address of the gateway (`overrideProxyTrustedNetworks`). The gateway takes the last entry of `X-Forwarded-For`, which our proxy writes. So bans, events and the mail log know each visitor, also in a two-step sign-in. A banned visitor gets an error of the gateway, and nobody else notices. The gateway itself is never banned: it stands for what the webmail asks for itself.
+- **Visitors of the webmail** come through our gateway to a port of its own, 8081 (`stalwart_bootstrap.py visitors`, listener `webmail`). There the gateway says at the begin of each connection which address the visitor has (PROXY protocol). The server believes only this one address of the gateway (`overrideProxyTrustedNetworks`). The gateway takes the last entry of `X-Forwarded-For`, which our proxy writes. So bans, events and the mail log know each visitor, also in a two-step sign-in. A banned visitor gets error 502 of the gateway, and nobody else notices, not even over the same connection of the proxy. The gateway itself is never banned: it stands for what the webmail asks for itself.
 - **At port 8080** the address of the client is the last one in `X-Forwarded-For` (`clientIpSource: xForwardedFor`, `forwardedHops: 1`). It is only for our own processes now.
 - **Whoever reaches the HTTP port directly can claim any address** and get it banned. The port must therefore be reachable only from the proxy, the webmail and our own processes, see [10](10-docker-deployment.md#networks-of-the-mail-server).
 - **Our own processes** send no such header, so their own address counts. Their network is in `x:AllowedIp` and is never banned.
@@ -187,6 +187,7 @@ What the events of 1.3.2 are like, recorded from a running server (`crates/mail-
 - **`delivery.dsn-success` for a mailbox here means accepted.** The folder comes from `message-ingest.*`. Without that event, a rule of the mailbox has moved or removed the message.
 - **A mailbox that may not sign in** first gives `auth.success`, then `security.unauthorized`.
 - **Events come again and in any order.** Everything about one recipient is joined so that the order does not matter; the tests try them all.
+- **A missing code** of a two-step sign-in is an event of the level `trace`, so this webhook has that level. It names its events one by one, none with content of mail.
 - **HTTP sign-ins** are remembered by the server for about an hour, so in the webmail "last sign-in" is exact to an hour.
 
 **What it cannot know:** mail that is refused at the door as junk, because the event names no recipient. And an address of ours that does not exist, written in the webmail: the server takes it without any event.

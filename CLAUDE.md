@@ -32,6 +32,8 @@ scripts/check-containers.py  # rights and limits of every container
 scripts/dev-up.sh --monitoring --backup # with alarms, charts and backups
 scripts/test-alerts.sh       # every alarm rule, without starting anything
 python3 scripts/test-monitoring.py # breaks the running system, waits for the alarms
+python3 scripts/test-mail-log.py # where is my email, with a foreign server and the webmail, on containers of its own
+scripts/test-mail-log-load.sh # 30 days of 10,000 mailboxes in the mail log, compared with docs/18
 python3 scripts/test-abuse.py # a stolen mailbox is blocked, a busy one is not
 scripts/test-recovery.sh     # destroys and brings back databases, in a system of its own
 scripts/test-failover.sh     # every part killed, stopped and hanging while people work; two hours, parts run alone
