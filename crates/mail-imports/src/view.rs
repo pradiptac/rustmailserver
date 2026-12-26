@@ -1,5 +1,6 @@
 use resellermail_core::{Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
+use resellermail_tenants::{resolve_customer, resolve_reseller};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -451,6 +452,12 @@ impl Imports {
             if !tx.scope().filter().all || !known {
                 return Err(ImportError::NotFound);
             }
+        }
+        if let Some(customer) = filter.customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
         }
         let limit = page.limit;
         let rows = select(&mut tx, None, filter, page).await?;

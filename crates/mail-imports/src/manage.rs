@@ -10,6 +10,7 @@ use resellermail_mail_source::{
 };
 use resellermail_notifications::QueueError;
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
+use resellermail_tenants::TenantError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -45,6 +46,8 @@ pub enum ImportError {
     Off(&'static str),
     #[error(transparent)]
     Rbac(#[from] RbacError),
+    #[error(transparent)]
+    Tenant(TenantError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
@@ -53,6 +56,15 @@ pub enum ImportError {
     Crypto(#[from] CryptoError),
     #[error("unexpected value in the database: {0}")]
     Data(&'static str),
+}
+
+impl From<TenantError> for ImportError {
+    fn from(error: TenantError) -> Self {
+        match error {
+            TenantError::NotFound => Self::NotFound,
+            other => Self::Tenant(other),
+        }
+    }
 }
 
 /// What happens with mail that arrived in the last days.
@@ -190,7 +202,7 @@ async fn target(tx: &mut ScopedTx, domain: Uuid) -> Result<Target, ImportError> 
     let found = sqlx::query!(
         "SELECT d.name, d.customer_id
          FROM mail.domains d JOIN customer.customers c ON c.id = d.customer_id
-         WHERE d.id = $4 AND ($1 OR c.id = $3
+         WHERE d.id = $4 AND d.status <> 'deleted' AND ($1 OR c.id = $3
              OR c.reseller_id IN (SELECT descendant_id FROM reseller.reseller_hierarchy
                                   WHERE ancestor_id = $2))",
         scope.all,
@@ -200,7 +212,7 @@ async fn target(tx: &mut ScopedTx, domain: Uuid) -> Result<Target, ImportError> 
     )
     .fetch_optional(tx.conn())
     .await?
-    .ok_or(invalid("domain", "Choose a domain."))?;
+    .ok_or(ImportError::NotFound)?;
     sqlx::query!(
         "SELECT id FROM customer.customers WHERE id = $1 FOR NO KEY UPDATE",
         found.customer_id
@@ -215,7 +227,7 @@ async fn target(tx: &mut ScopedTx, domain: Uuid) -> Result<Target, ImportError> 
     )
     .fetch_optional(tx.conn())
     .await?
-    .ok_or(invalid("domain", "Choose a domain."))?;
+    .ok_or(ImportError::NotFound)?;
     if !now.active {
         return Err(ImportError::Conflict(
             "This customer is suspended or closed.",
@@ -285,9 +297,12 @@ impl Job {
     /// Something is to be done again for some mailboxes.
     async fn goes_on(&self, tx: &mut ScopedTx, id: Uuid) -> Result<(), sqlx::Error> {
         if self.state == ImportState::WaitingForMx && !self.switched {
-            sqlx::query!("UPDATE imports.jobs SET state = 'running' WHERE id = $1", id)
-                .execute(tx.conn())
-                .await?;
+            sqlx::query!(
+                "UPDATE imports.jobs SET state = 'running' WHERE id = $1",
+                id
+            )
+            .execute(tx.conn())
+            .await?;
         }
         Ok(())
     }
@@ -296,7 +311,8 @@ impl Job {
 struct Entry<'a> {
     actor: &'a Identity,
     client: &'a Client,
-    import: Uuid,
+    /// Of the import.
+    id: Uuid,
     customer: Uuid,
 }
 
@@ -310,7 +326,7 @@ impl Entry<'_> {
         let event = Event {
             action,
             actor: Some(self.actor.user_id),
-            resource: ("mail_import", self.import),
+            resource: ("mail_import", self.id),
             tenant: Tenant::Customer(CustomerId::from_uuid(self.customer)),
             client: Some(self.client),
             detail,
@@ -438,7 +454,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: target.customer,
         };
         let domain = (new.domain, target.name.as_str());
@@ -475,7 +491,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: job.customer,
         };
         let domain = (domain, target.name.as_str());
@@ -546,7 +562,7 @@ impl Imports {
         problems.check()?;
         let there = sqlx::query_scalar!(
             r#"SELECT count(*) AS "count!" FROM imports.mailboxes WHERE job_id = $1"#,
-            entry.import
+            entry.id
         )
         .fetch_one(tx.conn())
         .await?;
@@ -567,7 +583,7 @@ impl Imports {
                      password_sealed, password_at, careful)
                  VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6::bytea IS NOT NULL THEN now() END, $7)",
                 id,
-                entry.import,
+                entry.id,
                 entry.customer,
                 mailbox,
                 row.source_user,
@@ -649,7 +665,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: job.customer,
         };
         let detail = json!({
@@ -683,7 +699,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: job.customer,
         };
         let detail = json!({"address": before.address});
@@ -779,7 +795,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: job.customer,
         };
         let detail = json!({"mailboxes": now.ready});
@@ -839,7 +855,7 @@ impl Imports {
         let entry = Entry {
             actor,
             client,
-            import: id,
+            id,
             customer: job.customer,
         };
         entry
@@ -870,7 +886,7 @@ impl Imports {
             let entry = Entry {
                 actor,
                 client,
-                import: id,
+                id,
                 customer: job.customer,
             };
             entry

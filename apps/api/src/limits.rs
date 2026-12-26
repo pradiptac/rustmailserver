@@ -79,6 +79,11 @@ pub const ABUSE: Limit = limit("abuse", 300, 3600);
 pub const MAILBOX_PASSWORD: Limit = limit("mailbox-password", 60, 3600);
 /// Each hashes up to 200 passwords.
 pub const IMPORT: Limit = limit("import", 10, 3600);
+/// New imports of old mail, and ways to Microsoft, per user. Each brings up to 200 passwords
+/// that the worker tries at foreign servers.
+pub const MAIL_IMPORT: Limit = limit("mail-import", 20, 3600);
+/// Changes of these imports per user. The worker counts what fails at the old servers.
+pub const MAIL_IMPORT_CHANGE: Limit = limit("mail-import-change", 300, 3600);
 /// Asking for a check of a domain, per user.
 pub const CHECK: Limit = limit("check", 60, 600);
 /// Calls to Cloudflare per user. Each brings a token, so this also keeps the

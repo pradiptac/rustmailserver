@@ -4,9 +4,11 @@ use anyhow::{Context, bail};
 use resellermail_api::{AppState, Limits, contract, router};
 use resellermail_auth::Auth;
 use resellermail_config::{Environment, Settings};
+use resellermail_crypto::Sealer;
 use resellermail_dns::Cloudflare;
 use resellermail_domains::{Domains, ReservedNames};
 use resellermail_mail_engine::StalwartQueue;
+use resellermail_mail_imports::{Imports, Setup};
 use resellermail_monitoring::{Monitoring, Prometheus};
 use resellermail_nodes::{Nodes, Queues};
 use resellermail_payments::WebhookSecrets;
@@ -17,9 +19,10 @@ use secrecy::ExposeSecret;
 /// replaced.
 const RENEW_ENCRYPTION_EVERY: Duration = Duration::from_secs(60);
 /// The secrets that this process needs. It faces the internet.
-const SECRETS: [&str; 4] = [
+const SECRETS: [&str; 5] = [
     "auth",
     "emails.encryption_keys",
+    "imports.encryption_keys",
     "mail_nodes.api_key",
     "razorpay.webhook_secret",
 ];
@@ -97,8 +100,16 @@ async fn main() -> anyhow::Result<()> {
             resellermail_tenants::export_customer(&db, id, &mut out).await?;
             Ok(())
         }
-        Some("renew-encryption") => renew_encryption(&auth(&settings)?).await,
-        Some("check-encryption") => check_encryption(&auth(&settings)?).await,
+        Some("renew-encryption") => {
+            let auth = Arc::new(auth(&settings)?);
+            let imports = Imports::new(Arc::clone(&auth), import_setup(&settings)?);
+            renew_encryption(&auth, &imports).await
+        }
+        Some("check-encryption") => {
+            let auth = Arc::new(auth(&settings)?);
+            let imports = Imports::new(Arc::clone(&auth), import_setup(&settings)?);
+            check_encryption(&auth, &imports).await
+        }
         Some(other) => bail!(
             "unknown command `{other}`; expected `serve`, `migrate`, `openapi`, \
              `create-admin`, `reset-admin-mfa`, `mfa-setup-code`, \
@@ -109,7 +120,7 @@ async fn main() -> anyhow::Result<()> {
 
 /// For `scripts/after-restore.sh`: says which keys the database needs and the settings do not
 /// have, by their names only. Ends with an error if people could not sign in.
-async fn check_encryption(auth: &Auth) -> anyhow::Result<()> {
+async fn check_encryption(auth: &Auth, imports: &Imports) -> anyhow::Result<()> {
     let mut out = std::io::stdout();
     let missing = auth.missing_keys().await?;
     for (setting, what, keys) in [
@@ -138,6 +149,17 @@ async fn check_encryption(auth: &Auth) -> anyhow::Result<()> {
             }
         }
     }
+    for (id, count) in imports.missing_keys().await? {
+        let id = id.as_deref().map(str::escape_debug);
+        match id {
+            Some(id) => writeln!(
+                out,
+                "IMPORTS_ENCRYPTION_KEYS has no right key named {id}. Passwords of old mailboxes: \
+                 {count} need it. Without it, customers have to enter them again."
+            )?,
+            None => writeln!(out, "Passwords of old mailboxes: {count} are damaged.")?,
+        }
+    }
     if !missing.two_step.is_empty() {
         bail!("nobody whose secret cannot be opened could sign in with a code");
     }
@@ -146,29 +168,42 @@ async fn check_encryption(auth: &Auth) -> anyhow::Result<()> {
 
 /// After a new key was put in front. When it ends without an error, nothing in the database
 /// needs an older one.
-async fn renew_encryption(auth: &Auth) -> anyhow::Result<()> {
+async fn renew_encryption(auth: &Auth, imports: &Imports) -> anyhow::Result<()> {
     let mut out = std::io::stdout();
     let first = auth.renew_encryption().await?;
+    let first_imports = imports.renew_encryption().await?;
     // A process with the former settings may have written meanwhile.
     let second = auth.renew_encryption().await?;
+    let second_imports = imports.renew_encryption().await?;
     let (mut renewed, mut unreadable) = (0, 0);
-    for (what, first, second) in [
-        ("Two-step sign-in", first.two_step, second.two_step),
-        ("Waiting emails", first.emails, second.emails),
+    for (what, again, lost) in [
+        (
+            "Two-step sign-in",
+            first.two_step.renewed + second.two_step.renewed,
+            second.two_step.unreadable,
+        ),
+        (
+            "Waiting emails",
+            first.emails.renewed + second.emails.renewed,
+            second.emails.unreadable,
+        ),
+        (
+            "Passwords of old mailboxes",
+            first_imports.renewed + second_imports.renewed,
+            second_imports.unreadable,
+        ),
     ] {
-        unreadable += second.unreadable;
-        renewed += first.renewed + second.renewed;
+        unreadable += lost;
+        renewed += again;
         writeln!(
             out,
-            "{what}: {} still had an older key and were encrypted again, {} cannot be opened by any key",
-            first.renewed + second.renewed,
-            second.unreadable
+            "{what}: {again} still had an older key and were encrypted again, {lost} cannot be opened by any key"
         )?;
     }
     if unreadable > 0 {
         bail!(
-            "keep all keys: one that is still needed is missing in AUTH_ENCRYPTION_KEYS or \
-             EMAILS_ENCRYPTION_KEYS"
+            "keep all keys: one that is still needed is missing in AUTH_ENCRYPTION_KEYS, \
+             EMAILS_ENCRYPTION_KEYS or IMPORTS_ENCRYPTION_KEYS"
         );
     }
     if renewed == 0 {
@@ -200,28 +235,44 @@ fn auth_with(settings: &Settings, db: Db) -> anyhow::Result<Auth> {
     )?)
 }
 
+/// What the API needs for imports of old mail: it seals the passwords, and the worker opens
+/// them.
+fn import_setup(settings: &Settings) -> anyhow::Result<Option<Setup>> {
+    let Some(imports) = &settings.imports else {
+        return Ok(None);
+    };
+    let microsoft = imports.microsoft_client_id.clone();
+    Ok(Some(Setup {
+        sealer: Sealer::new(&imports.encryption_keys).context("imports.encryption_keys")?,
+        microsoft: microsoft.map(|id| (id, imports.microsoft_login_url.clone())),
+    }))
+}
+
 /// Runs beside the API, because no other process has the keys of two-step sign-in.
-async fn keep_renewing(auth: Arc<Auth>) {
+async fn keep_renewing(auth: Arc<Auth>, imports: Imports) {
     let unreadable = std::sync::atomic::AtomicU64::new(0);
     resellermail_runtime::repeat::<_, _, (), _>(
         "encryption_keys",
         RENEW_ENCRYPTION_EVERY,
-        async || -> Result<bool, resellermail_auth::AuthError> {
+        async || -> anyhow::Result<bool> {
             let done = auth.renew_encryption().await?;
-            let renewed = done.two_step.renewed + done.emails.renewed;
+            let old_mail = imports.renew_encryption().await?;
+            let renewed = done.two_step.renewed + done.emails.renewed + old_mail.renewed;
             if renewed > 0 {
                 tracing::info!(
                     two_step = done.two_step.renewed,
                     emails = done.emails.renewed,
+                    imports = old_mail.renewed,
                     "encrypted with the newest key"
                 );
             }
             // Once, not every minute.
-            let now = done.two_step.unreadable + done.emails.unreadable;
+            let now = done.two_step.unreadable + done.emails.unreadable + old_mail.unreadable;
             if unreadable.swap(now, std::sync::atomic::Ordering::Relaxed) != now && now > 0 {
                 tracing::error!(
                     two_step = done.two_step.unreadable,
                     emails = done.emails.unreadable,
+                    imports = old_mail.unreadable,
                     "no key opens these; one is missing in the settings"
                 );
             }
@@ -286,7 +337,15 @@ async fn serve(settings: Settings) -> anyhow::Result<()> {
         None => tracing::info!("no razorpay.webhook_secret: online payment is off"),
     }
 
-    tokio::spawn(keep_renewing(Arc::clone(&state.auth)));
+    match import_setup(&settings)? {
+        Some(setup) => state = state.with_mail_imports(setup),
+        None => tracing::info!("no imports.encryption_keys: old mail cannot be imported"),
+    }
+
+    tokio::spawn(keep_renewing(
+        Arc::clone(&state.auth),
+        state.imports.clone(),
+    ));
     let checks = Arc::new(resellermail_runtime::base_checks(pool, Some(redis)));
     let router = router(state, Arc::clone(&checks));
     resellermail_runtime::serve(&settings, router, checks).await

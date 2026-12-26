@@ -6,10 +6,15 @@
 
 mod emails;
 mod keys;
+mod look_after;
 mod manage;
 mod microsoft;
+mod notes;
+mod place;
 mod rows;
+mod turn;
 mod view;
+mod work;
 
 pub use emails::{Notice, Unhappy, tell};
 pub use keys::Renewed;
@@ -20,6 +25,7 @@ pub use view::{
     Failure, FailureKind, Import, ImportCounts, ImportDetail, ImportFilter, ImportMailbox,
     ImportState, ImportSwitch, MailboxState,
 };
+pub use work::{Pace, Parts, Tokens, Worker};
 
 use uuid::Uuid;
 

@@ -254,7 +254,12 @@ mod tests {
     fn app_passwords_as_google_shows_them() {
         let one = |password: &str, provider| {
             let rows = csv(&format!("address,password\nanna,{password}\n"), provider).unwrap();
-            rows[0].password.as_ref().unwrap().expose_secret().to_owned()
+            rows[0]
+                .password
+                .as_ref()
+                .unwrap()
+                .expose_secret()
+                .to_owned()
         };
         assert_eq!(one("abcd efgh ijkl mnop", "google"), "abcdefghijklmnop");
         assert_eq!(one("abcd efgh ijkl mnop", "imap"), "abcd efgh ijkl mnop");

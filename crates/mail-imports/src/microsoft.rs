@@ -7,6 +7,7 @@ use resellermail_mail_source::{
 };
 use resellermail_notifications::Envelope;
 use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant as Owner};
+use resellermail_tenants::resolve_customer;
 use secrecy::ExposeSecret;
 use serde::Serialize;
 use serde_json::json;
@@ -112,6 +113,9 @@ impl Imports {
         customer: Option<Uuid>,
     ) -> Result<Vec<Tenant>, ImportError> {
         let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        if let Some(customer) = customer {
+            resolve_customer(&mut tx, customer).await?;
+        }
         let scope = tx.scope().filter();
         let found = sqlx::query_as!(
             Tenant,
@@ -145,19 +149,13 @@ impl Imports {
             (Owner::Customer(own), None) => own.as_uuid(),
             (_, None) => return Err(invalid("customer", "Choose a customer.")),
         };
-        let scope = tx.scope().filter();
+        resolve_customer(&mut tx, customer).await?;
         let active = sqlx::query_scalar!(
-            r#"SELECT identity.tenant_active(NULL, id) AS "active!" FROM customer.customers
-               WHERE id = $4 AND ($1 OR id = $3 OR reseller_id IN (
-                   SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $2))"#,
-            scope.all,
-            scope.reseller,
-            scope.customer,
+            r#"SELECT identity.tenant_active(NULL, $1) AS "active!""#,
             customer
         )
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(invalid("customer", "Choose a customer."))?;
+        .fetch_one(tx.conn())
+        .await?;
         if !active {
             return Err(ImportError::Conflict(
                 "This customer is suspended or closed.",

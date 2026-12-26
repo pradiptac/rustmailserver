@@ -200,6 +200,20 @@ impl FromRequestParts<AppState> for Id {
     }
 }
 
+/// Two UUIDs in the path, such as an import and one of its mailboxes.
+pub struct TwoIds(pub uuid::Uuid, pub uuid::Uuid);
+
+impl FromRequestParts<AppState> for TwoIds {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Failure> {
+        match Path::from_request_parts(parts, state).await {
+            Ok(Path((one, other))) => Ok(Self(one, other)),
+            Err(_) => Err(not_found().into()),
+        }
+    }
+}
+
 /// A UUID and the mail server's ID of a message in the path.
 pub struct QueuedId(pub uuid::Uuid, pub String);
 

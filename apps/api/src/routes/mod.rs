@@ -14,6 +14,7 @@ mod credit_notes;
 mod customers;
 mod domains;
 mod forwarders;
+mod imports;
 mod invoices;
 mod mail_moves;
 mod mail_names;
@@ -123,6 +124,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(abuse::router())
         .merge(webhooks::router())
         .merge(brands::router())
+        .merge(imports::router())
         .routes(routes!(plans::list, plans::create))
         .routes(routes!(plans::get, plans::change))
         .routes(routes!(prices::list, prices::set))

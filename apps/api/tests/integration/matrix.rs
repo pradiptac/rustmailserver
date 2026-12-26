@@ -23,6 +23,9 @@ enum Kind {
     Mailbox,
     Forwarder,
     Import,
+    /// Of old mail.
+    MailImport,
+    MicrosoftTenant,
     TopUp,
     PaymentRequest,
     Payment,
@@ -57,9 +60,9 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// `{message}` a message in the mail queue, `{plan}` something the caller can buy.
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
-        AbuseCase, ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode,
-        Mailbox, Payment, PaymentRequest, Plan, Price, Reseller, Subscription, SupportGrant,
-        Tenant, TopUp, User,
+        AbuseCase, ApiKey, Customer, Document, Domain, Forwarder, Import, MailImport, MailMove,
+        MailNode, Mailbox, MicrosoftTenant, Payment, PaymentRequest, Plan, Price, Reseller,
+        Subscription, SupportGrant, Tenant, TopUp, User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -341,6 +344,77 @@ fn routes() -> BTreeMap<&'static str, Access> {
                 "domains:manage",
                 json!({"token": TOKEN, "fingerprint": "x"}),
             ),
+        ),
+        ("GET /api/v1/import-providers", Permission),
+        ("GET /api/v1/import-switch", Permission),
+        ("PUT /api/v1/import-switch", Permission),
+        (
+            "GET /api/v1/mail-nodes/{id}/imports",
+            On(MailNode, "mail-nodes:read", none.clone()),
+        ),
+        ("GET /api/v1/imports", Permission),
+        (
+            "POST /api/v1/imports",
+            On(
+                Domain,
+                "mailboxes:manage",
+                json!({"domain": "{id}", "provider": "google",
+                    "mailboxes": [{"address": "anna", "password": "x"}]}),
+            ),
+        ),
+        (
+            "GET /api/v1/imports/{id}",
+            On(MailImport, "mailboxes:read", none.clone()),
+        ),
+        (
+            "POST /api/v1/imports/{id}/mailboxes",
+            On(
+                MailImport,
+                "mailboxes:manage",
+                json!({"mailboxes": [{"address": "bea", "password": "x"}]}),
+            ),
+        ),
+        (
+            "PATCH /api/v1/imports/{id}/mailboxes/{mailbox}",
+            On(MailImport, "mailboxes:manage", json!({"password": "y"})),
+        ),
+        (
+            "DELETE /api/v1/imports/{id}/mailboxes/{mailbox}",
+            On(MailImport, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/imports/{id}/check",
+            On(MailImport, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/imports/{id}/start",
+            On(MailImport, "mailboxes:manage", json!({})),
+        ),
+        (
+            "POST /api/v1/imports/{id}/finish",
+            On(MailImport, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "POST /api/v1/imports/{id}/stop",
+            On(MailImport, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/imports/{id}/failures",
+            On(MailImport, "mailboxes:read", none.clone()),
+        ),
+        ("GET /api/v1/microsoft-tenants", Permission),
+        (
+            "POST /api/v1/microsoft-tenants/consent",
+            On(Customer, "mailboxes:manage", json!({"customer": "{id}"})),
+        ),
+        ("GET /api/v1/microsoft/consented", Public), // a random value instead
+        (
+            "DELETE /api/v1/microsoft-tenants/{id}",
+            On(MicrosoftTenant, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/microsoft-tenants/{id}/commands",
+            On(MicrosoftTenant, "mailboxes:read", none.clone()),
         ),
         ("GET /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes", Permission),
@@ -701,6 +775,18 @@ fn mentions() -> Vec<(&'static str, Access)> {
             On(Reseller, "mailboxes:read", Value::Null),
         ),
         (
+            "GET /api/v1/imports?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/imports?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/microsoft-tenants?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
             "GET /api/v1/forwarders?reseller={id}",
             On(Reseller, "mailboxes:read", Value::Null),
         ),
@@ -826,6 +912,8 @@ async fn send(w: &World, route: &str, id: Uuid, token: Option<&str>, body: &Valu
     let fill = |text: &str| {
         text.replace("{id}", &id.to_string())
             .replace("{message}", "m1")
+            // The same as its import, see `mail_in`.
+            .replace("{mailbox}", &id.to_string())
             .replace("{new}", &Uuid::now_v7().simple().to_string())
     };
     let (method, path) = route.split_once(' ').unwrap();
@@ -873,6 +961,18 @@ fn any_body(route: &str) -> Value {
     }
     if route.ends_with("/adjustments") {
         body["kind"] = json!("payment");
+    }
+    if route.contains("/imports") {
+        body["domain"] = json!(Uuid::nil());
+        body["provider"] = json!("google");
+        body["mailboxes"] = json!([]);
+        body.as_object_mut().unwrap().remove("csv");
+    }
+    if route.ends_with("/start") {
+        body["mailboxes"] = json!("ready");
+    }
+    if route.ends_with("/import-switch") {
+        body["stopped"] = json!(true);
     }
     // A number here, names elsewhere.
     if route.contains("/plans") {
@@ -981,6 +1081,10 @@ const FOR_API_KEYS: &[&str] = &[
     "POST /api/v1/domains/{id}/restore",
     "POST /api/v1/domains/{id}/cloudflare/preview",
     "POST /api/v1/domains/{id}/cloudflare/apply",
+    "GET /api/v1/import-providers",
+    "GET /api/v1/imports",
+    "GET /api/v1/imports/{id}",
+    "GET /api/v1/imports/{id}/failures",
     "GET /api/v1/mailboxes",
     "POST /api/v1/mailboxes",
     "POST /api/v1/mailboxes/import",
@@ -1113,6 +1217,12 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/domains",
     "GET /api/v1/domains/{id}",
     "GET /api/v1/domains/{id}/dmarc",
+    "GET /api/v1/import-providers",
+    "GET /api/v1/imports",
+    "GET /api/v1/imports/{id}",
+    "GET /api/v1/imports/{id}/failures",
+    "GET /api/v1/microsoft-tenants",
+    "GET /api/v1/microsoft-tenants/{id}/commands",
     "GET /api/v1/mailboxes",
     "GET /api/v1/mailboxes/{id}",
     "GET /api/v1/mailboxes/{id}/sending",
@@ -1215,6 +1325,11 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
+         UNION ALL SELECT 'old mail ' || t::text FROM imports.jobs t
+         UNION ALL SELECT 'old mailbox ' || t::text FROM imports.mailboxes t
+         UNION ALL SELECT 'microsoft ' || t::text FROM imports.microsoft_tenants t
+         UNION ALL SELECT 'consent ' || t::text FROM imports.microsoft_consents t
+         UNION ALL SELECT 'switch ' || t::text FROM imports.switch t
          UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
          UNION ALL SELECT 'entry ' || t::text FROM reseller.wallet_ledger t
          UNION ALL SELECT 'reversal ' || t::text FROM billing.payment_reversals t
@@ -1412,6 +1527,9 @@ pub struct Mail {
     pub forwarder: Uuid,
     pub import: Uuid,
     pub case: Uuid,
+    /// An import of old mail, and its only mailbox.
+    pub old_mail: Uuid,
+    pub microsoft: Uuid,
 }
 
 /// As the worker leaves them, without a mail server.
@@ -1421,6 +1539,8 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
         forwarder: Uuid::now_v7(),
         import: Uuid::now_v7(),
         case: Uuid::now_v7(),
+        old_mail: Uuid::now_v7(),
+        microsoft: Uuid::now_v7(),
     };
     for sql in [
         "INSERT INTO mail.mailbox_imports (id, customer_id, total) VALUES ($5, $1, 1)",
@@ -1442,11 +1562,18 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
          VALUES ($3, $1, '2026-01-01T00:00:00Z')",
         "INSERT INTO abuse.sign_in_networks (mailbox_id, customer_id, day, network, last_at)
          VALUES ($3, $1, '2026-01-01', '10.0.0.0/24', now())",
+        "INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port)
+         VALUES ($7, $1, $2, 'google', 'imap', 'imap.gmail.com', 993)",
+        "INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user,
+             password_sealed, password_at, problem, next_run_at)
+         VALUES ($7, $7, $1, $3, 'anna@old.example', 'x', now(), 'sign_in_refused',
+             now() + interval '1 day')",
+        "INSERT INTO imports.microsoft_tenants (id, customer_id, tenant) VALUES ($8, $1, $8)",
         "INSERT INTO abuse.dmarc_days (domain_id, customer_id, day) VALUES ($2, $1, '2026-01-01')",
     ] {
         // Every statement has the same parameters, whether it needs them or not.
         let sql = format!(
-            "WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid) {sql}"
+            "WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid, $8::uuid) {sql}"
         );
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(customer)
@@ -1455,6 +1582,8 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
             .bind(mail.forwarder)
             .bind(mail.import)
             .bind(mail.case)
+            .bind(mail.old_mail)
+            .bind(mail.microsoft)
             .execute(&w.root)
             .await
             .unwrap();
@@ -1668,6 +1797,8 @@ struct Caller<'a> {
     mailboxes: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
+    mail_imports: BTreeSet<Uuid>,
+    microsoft_tenants: BTreeSet<Uuid>,
     abuse_cases: BTreeSet<Uuid>,
     top_ups: BTreeSet<Uuid>,
     orders: BTreeSet<Uuid>,
@@ -1722,6 +1853,8 @@ impl Caller<'_> {
             Kind::Mailbox => &self.mailboxes,
             Kind::Forwarder => &self.forwarders,
             Kind::Import => &self.imports,
+            Kind::MailImport => &self.mail_imports,
+            Kind::MicrosoftTenant => &self.microsoft_tenants,
             Kind::TopUp => &self.top_ups,
             Kind::PaymentRequest => &self.orders,
             Kind::Payment => &self.payments,
@@ -1978,6 +2111,14 @@ impl Scene {
                     .collect(),
                 api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
+                mail_imports: customers
+                    .iter()
+                    .map(|id| self.mail_of[id].old_mail)
+                    .collect(),
+                microsoft_tenants: customers
+                    .iter()
+                    .map(|id| self.mail_of[id].microsoft)
+                    .collect(),
                 abuse_cases: customers.iter().map(|id| self.mail_of[id].case).collect(),
                 top_ups: resellers.iter().map(|id| self.top_up_of[id]).collect(),
                 tenants: resellers.iter().chain(customers).copied().collect(),
@@ -2189,6 +2330,8 @@ async fn foreign_ids_do_not_exist() {
     let mailboxes = mail(|mail| mail.mailbox);
     let forwarders = mail(|mail| mail.forwarder);
     let imports = mail(|mail| mail.import);
+    let mail_imports = mail(|mail| mail.old_mail);
+    let microsoft_tenants = mail(|mail| mail.microsoft);
     let abuse_cases = mail(|mail| mail.case);
     let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
     let mut orders = top_ups.clone();
@@ -2235,6 +2378,8 @@ async fn foreign_ids_do_not_exist() {
                 Kind::Mailbox => &mailboxes,
                 Kind::Forwarder => &forwarders,
                 Kind::Import => &imports,
+                Kind::MailImport => &mail_imports,
+                Kind::MicrosoftTenant => &microsoft_tenants,
                 Kind::TopUp => &top_ups,
                 Kind::PaymentRequest => &orders,
                 Kind::Payment => &payments,
@@ -2335,6 +2480,7 @@ async fn lists_contain_exactly_the_scope() {
             ),
             ("/api/v1/domains", "domains:read", Kind::Domain, None),
             ("/api/v1/mailboxes", "mailboxes:read", Kind::Mailbox, None),
+            ("/api/v1/imports", "mailboxes:read", Kind::MailImport, None),
             (
                 "/api/v1/forwarders",
                 "mailboxes:read",
@@ -2456,6 +2602,8 @@ async fn the_same_requests_work_inside_the_scope() {
                 Kind::Mailbox => fresh_mail().await.mailbox,
                 Kind::Forwarder => fresh_mail().await.forwarder,
                 Kind::Import => fresh_mail().await.import,
+                Kind::MailImport => fresh_mail().await.old_mail,
+                Kind::MicrosoftTenant => fresh_mail().await.microsoft,
                 Kind::AbuseCase => fresh_mail().await.case,
                 Kind::User if route.ends_with("/permissions") => {
                     let home = Home::Reseller(a.reseller);
@@ -2529,6 +2677,21 @@ async fn the_same_requests_work_inside_the_scope() {
                 (Kind::Customer, "restore") => {
                     Some("UPDATE customer.customers SET status = 'suspended' WHERE id = $1")
                 }
+                (Kind::Domain, "imports") => Some(
+                    "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+                     SELECT uuidv7(), customer_id, id, 'anna', 1 FROM mail.domains WHERE id = $1",
+                ),
+                (Kind::MailImport, "mailboxes") => Some(
+                    "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes)
+                     SELECT uuidv7(), customer_id, domain_id, 'bea', 1 FROM imports.jobs
+                     WHERE id = $1",
+                ),
+                (Kind::MailImport, "start") => Some(
+                    "UPDATE imports.mailboxes SET state = 'ready', problem = NULL WHERE id = $1",
+                ),
+                (Kind::MailImport, "finish") => Some(
+                    "UPDATE imports.jobs SET state = 'running', started_at = now() WHERE id = $1",
+                ),
                 (Kind::Mailbox, "restore") => Some(
                     "UPDATE mail.mailboxes SET suspension_reason = 'abuse', suspension_rank = 0
                      WHERE id = $1",
@@ -2643,6 +2806,18 @@ async fn filters_return_only_the_named_tenant() {
             vec![scene.domain_of[&a.customer]],
         ),
         (
+            format!("imports?customer={}", a.customer),
+            vec![scene.mail_of[&a.customer].old_mail],
+        ),
+        (
+            format!("imports?domain={}", scene.domain_of[&a.customer]),
+            vec![scene.mail_of[&a.customer].old_mail],
+        ),
+        (
+            format!("microsoft-tenants?customer={}", a.customer),
+            vec![scene.mail_of[&a.customer].microsoft],
+        ),
+        (
             format!("payments?reseller={}", a.reseller),
             vec![scene.payment_of[&a.reseller]],
         ),
@@ -2698,6 +2873,14 @@ async fn a_reseller_in_a_filter_includes_those_below_it() {
                 (
                     "mailboxes",
                     &scene.mail_of.iter().map(|(c, m)| (*c, m.mailbox)).collect(),
+                ),
+                (
+                    "imports",
+                    &scene
+                        .mail_of
+                        .iter()
+                        .map(|(c, m)| (*c, m.old_mail))
+                        .collect(),
                 ),
                 (
                     "forwarders",
@@ -2800,6 +2983,7 @@ async fn no_answer_names_anybody_outside_the_scope() {
             ("customers", "customers:read"),
             ("domains", "domains:read"),
             ("mailboxes", "mailboxes:read"),
+            ("imports", "mailboxes:read"),
             ("forwarders", "mailboxes:read"),
             ("aliases", "mailboxes:read"),
             ("invoices", "billing:read"),
@@ -3160,6 +3344,13 @@ async fn every_kind_of_resource_has_a_name_in_the_audit_log() {
             &format!("team@{domain_name}"),
         ),
         ("mailbox_import", mail.import, customer, "name", "C"),
+        (
+            "mail_import",
+            mail.old_mail,
+            customer,
+            "domain",
+            &domain_name,
+        ),
         (
             "abuse_case",
             mail.case,
