@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     MoveNode, Node,
-    items::Encryption,
+    items::changes_what_is_added,
     keys::{Purpose, ShortKeys},
     mail::{self, Changes, DEEPEST, Folder, HASHED_BYTES, Listing, Message, Parcel, Side},
 };
@@ -98,7 +98,7 @@ impl StalwartLostMailbox {
     async fn compare(&self) -> Result<Compared, MailError> {
         self.live.engine.own_domain(&self.domain).await?;
         let (old, live) = tokio::try_join!(self.old_side(), self.live_side())?;
-        if Encryption::changes_what_is_added(&live).await? {
+        if changes_what_is_added(&live).await? {
             return Err(MailError::Conflict("encrypted_mailbox".into()));
         }
         let (then, now) = tokio::try_join!(whole(&old), whole(&live))?;

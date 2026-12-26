@@ -61,6 +61,10 @@ pub struct Settings {
     /// Only for the move worker.
     #[serde(default)]
     pub move_nodes: BTreeMap<String, MoveSettings>,
+    /// The same servers with keys that can only add mail: `RM__IMPORT_NODES__NODE01__BASE_URL`.
+    /// Only for the import worker.
+    #[serde(default)]
+    pub import_nodes: BTreeMap<String, ImportNodeSettings>,
     /// Before there were several mail servers. Refused, so that nobody wonders.
     mail: Option<serde::de::IgnoredAny>,
     /// Whoever sends emails to users: the API, the notification worker and the
@@ -170,6 +174,15 @@ pub struct MoveSettings {
     pub api_key: SecretString,
     /// The key that the provisioning worker has for this server.
     pub provisioning_key: SecretString,
+    pub ca_certificate_path: Option<PathBuf>,
+}
+
+/// Access to a mail server for bringing old mail along.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ImportNodeSettings {
+    pub base_url: String,
+    /// Can add mail to every mailbox and search it, but not open, change or delete it.
+    pub api_key: SecretString,
     pub ca_certificate_path: Option<PathBuf>,
 }
 
@@ -457,6 +470,17 @@ impl Settings {
         Ok(&self.move_nodes)
     }
 
+    /// For the import worker.
+    pub fn import_nodes(&self) -> Result<&BTreeMap<String, ImportNodeSettings>, ConfigError> {
+        if self.import_nodes.is_empty() {
+            return Err(ConfigError::Invalid(
+                "set RM__IMPORT_NODES__<NAME>__BASE_URL and __API_KEY for each mail server \
+                 (docs/10-docker-deployment.md)",
+            ));
+        }
+        Ok(&self.import_nodes)
+    }
+
     /// For the API.
     pub fn redis(&self) -> Result<&RedisSettings, ConfigError> {
         self.redis
@@ -500,6 +524,7 @@ impl Settings {
                 nodes().any(|node| node.reports_key.is_some()),
             ),
             ("move_nodes", !self.move_nodes.is_empty()),
+            ("import_nodes", !self.import_nodes.is_empty()),
             (
                 "mail_names.cloudflare_token",
                 self.mail_names.cloudflare_token.is_some(),
@@ -553,6 +578,11 @@ impl Settings {
             production::real_host(&setting("base_url"), &node.base_url)?;
             production::not_guessable(&setting("api_key"), &node.api_key)?;
             production::not_guessable(&setting("provisioning_key"), &node.provisioning_key)?;
+        }
+        for (name, node) in &self.import_nodes {
+            let setting = |key| format!("import_nodes.{name}.{key}");
+            production::real_host(&setting("base_url"), &node.base_url)?;
+            production::not_guessable(&setting("api_key"), &node.api_key)?;
         }
         if let Some(zone) = &self.mail_names.zone {
             production::real_name("mail_names.zone", zone)?;
@@ -639,6 +669,23 @@ impl Settings {
             if production && !node.base_url.starts_with("https://") {
                 return Err(ConfigError::Invalid(
                     "move_nodes: base_url must use https in production",
+                ));
+            }
+        }
+        for (name, node) in &self.import_nodes {
+            if !is_node_name(name) {
+                return Err(ConfigError::Invalid(
+                    "import_nodes: use the same names as in mail_nodes",
+                ));
+            }
+            if node.api_key.expose_secret().is_empty() {
+                return Err(ConfigError::Invalid(
+                    "import_nodes: api_key must not be empty",
+                ));
+            }
+            if production && !node.base_url.starts_with("https://") {
+                return Err(ConfigError::Invalid(
+                    "import_nodes: base_url must use https in production",
                 ));
             }
         }
@@ -1230,5 +1277,24 @@ mod tests {
         assert!(nodes(&one[..2]).is_err());
         assert!(nodes(&[("RM__ENVIRONMENT", "production")]).is_ok());
         assert!(nodes(&[&one[..], &[("RM__ENVIRONMENT", "production")]].concat()).is_err());
+    }
+
+    #[test]
+    fn the_import_worker_has_keys_of_its_own() {
+        let node = [
+            BASE[0],
+            BASE[1],
+            BASE[2],
+            ("RM__IMPORT_NODES__NODE01__BASE_URL", "http://mail1:8080"),
+            ("RM__IMPORT_NODES__NODE01__API_KEY", "secret-one"),
+        ];
+        let settings = load(&node).unwrap();
+        assert_eq!(settings.import_nodes().unwrap().len(), 1);
+        assert!(!format!("{settings:?}").contains("secret-"));
+        let refused = settings.refuse_secrets_except(&["move_nodes"]).unwrap_err();
+        assert!(refused.to_string().contains("import_nodes"));
+        assert!(load(&BASE).unwrap().import_nodes().is_err());
+        assert!(load(&[&node[..], &[("RM__ENVIRONMENT", "production")]].concat()).is_err());
+        assert!(load(&node[..4]).is_err());
     }
 }

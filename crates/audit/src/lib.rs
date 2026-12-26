@@ -156,6 +156,19 @@ actions! {
     MailMoveClosed = "mail_move.closed", "admin";
     MailMoveOpened = "mail_move.opened", "admin";
     MailMoveFinished = "mail_move.finished", "admin";
+    // Old mail from other providers. Not `mailbox.imported`, which makes mailboxes.
+    MailImportCreated = "mail_import.created", "admin";
+    MailImportMailboxesAdded = "mail_import.mailboxes_added", "admin";
+    MailImportMailboxChanged = "mail_import.mailbox_changed", "admin";
+    MailImportMailboxRemoved = "mail_import.mailbox_removed", "admin";
+    MailImportStarted = "mail_import.started", "admin";
+    MailImportFinishRequested = "mail_import.finish_requested", "admin";
+    MailImportStopped = "mail_import.stopped", "admin";
+    MailImportEnded = "mail_import.ended", "admin";
+    MicrosoftConsentGiven = "microsoft_consent.given", "security";
+    // For the whole platform.
+    MailImportsHalted = "mail_imports.halted", "admin";
+    MailImportsResumed = "mail_imports.resumed", "admin";
     // After a database was restored. One entry for each thing that was set right.
     RecoveryChanged = "recovery.changed", "admin";
     RecoveryFinished = "recovery.finished", "admin";
@@ -241,6 +254,9 @@ pub async fn record(conn: &mut PgConnection, event: Event<'_>) -> Result<(), sql
              WHEN 'mail_move' THEN jsonb_build_object('domain',
                  (SELECT d.name FROM infrastructure.mail_moves m
                   JOIN mail.domains d ON d.id = m.domain_id WHERE m.id = $6))
+             WHEN 'mail_import' THEN jsonb_build_object('domain',
+                 (SELECT d.name FROM imports.jobs i
+                  JOIN mail.domains d ON d.id = i.domain_id WHERE i.id = $6))
              WHEN 'plan' THEN jsonb_build_object('name',
                  (SELECT name FROM billing.plans WHERE id = $6))
              WHEN 'price' THEN jsonb_build_object('name',

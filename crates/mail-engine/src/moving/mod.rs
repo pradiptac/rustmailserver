@@ -11,6 +11,10 @@ mod mail;
 mod rest;
 pub(crate) mod secrets;
 
+/// Also for bringing old mail along.
+pub(crate) use items::changes_what_is_added;
+pub(crate) use mail::{DEEPEST, Folder, Side, created_id, refusal};
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
