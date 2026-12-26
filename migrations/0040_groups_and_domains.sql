@@ -503,16 +503,16 @@ CREATE INDEX ON infrastructure.mail_moves (main_move_id) WHERE main_move_id IS N
 -- keeps a worker of the version before, which knows nothing of them, from half a move.
 CREATE FUNCTION infrastructure.move_together() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-    leading record;
+    first record;
 BEGIN
     IF NEW.main_move_id IS NOT NULL THEN
-        SELECT m.main_move_id, m.status, m.opened_at INTO leading FROM infrastructure.mail_moves m
+        SELECT m.main_move_id, m.status, m.opened_at INTO first FROM infrastructure.mail_moves m
         WHERE m.id = NEW.main_move_id;
-        IF leading.main_move_id IS NOT NULL THEN
+        IF first.main_move_id IS NOT NULL THEN
             RAISE EXCEPTION 'the leading move follows another one' USING ERRCODE = 'check_violation';
         END IF;
-        IF NEW.status IN ('closing', 'redirecting', 'opened') AND leading.opened_at IS NULL
-            AND leading.status IS DISTINCT FROM NEW.status THEN
+        IF NEW.status IN ('closing', 'redirecting', 'opened') AND first.opened_at IS NULL
+            AND first.status IS DISTINCT FROM NEW.status THEN
             RAISE EXCEPTION 'a second domain moves only together with its main domain'
                 USING ERRCODE = 'check_violation';
         END IF;
@@ -537,6 +537,16 @@ $$;
 CREATE TRIGGER move_together BEFORE INSERT OR UPDATE OF status, main_move_id
     ON infrastructure.mail_moves
     FOR EACH ROW EXECUTE FUNCTION infrastructure.move_together();
+
+-- The second domains that go along, or did: not those that left the main domain before.
+CREATE FUNCTION infrastructure.moves_along(move uuid) RETURNS text[] LANGUAGE sql STABLE AS $$
+    SELECT ARRAY(SELECT d.name FROM infrastructure.mail_moves m
+                 JOIN infrastructure.mail_moves l ON l.id = m.main_move_id
+                 JOIN mail.domains d ON d.id = m.domain_id
+                 WHERE m.main_move_id = move
+                   AND (m.status <> 'cancelled' OR m.ended_at = l.ended_at)
+                 ORDER BY 1)
+$$;
 
 -- Not `held_since`: after a restore a person decides about each domain, and the leading move
 -- goes on only when none of them is held.

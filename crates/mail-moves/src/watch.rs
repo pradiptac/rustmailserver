@@ -30,8 +30,12 @@ impl Watch {
     pub async fn cancel_once(&self) -> Result<bool, QueueError> {
         let mut tx = self.db.begin_system().await?;
         let overdue = sqlx::query_scalar!(
-            "SELECT id FROM infrastructure.mail_moves
-             WHERE status = 'closing' AND held_since IS NULL AND closed_at < now() - make_interval(mins => $1)
+            "SELECT id FROM infrastructure.mail_moves m
+             WHERE status = 'closing' AND main_move_id IS NULL AND held_since IS NULL
+               AND NOT EXISTS (SELECT 1 FROM infrastructure.mail_moves f
+                               WHERE f.main_move_id = m.id AND f.held_since IS NOT NULL
+                                 AND f.ended_at IS NULL)
+               AND closed_at < now() - make_interval(mins => $1)
              ORDER BY closed_at LIMIT 1",
             CLOSED_MINUTES
         )

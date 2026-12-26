@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use resellermail_audit::Action;
 use resellermail_core::Client;
+use resellermail_mail_engine::RULES;
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use serde::Serialize;
 use serde_json::json;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     MoveDetail, MoveError, Moves,
-    change::{self, Cancel, names_in_use},
+    change::{self, Cancel, Followed, names_in_use},
     conflict,
     emails::{Notice, tell},
     view::find,
@@ -78,13 +79,13 @@ fn check_time(close_at: OffsetDateTime, short_notice: bool) -> Result<(), MoveEr
     Ok(())
 }
 
-/// One of `nodes` that is in use and has room for this domain as well, the
-/// emptiest first. Counts what is on its way there. The domain must be locked
+/// One of `nodes` that is in use and has room for these domains as well, the
+/// emptiest first. Counts what is on its way there. The domains must be locked
 /// already: whoever puts one on a server locks it before the servers.
 async fn room(
     conn: &mut PgConnection,
     nodes: &[Uuid],
-    domain: Uuid,
+    domains: &[Uuid],
 ) -> Result<Option<Uuid>, sqlx::Error> {
     // The lock of `resellermail_nodes::choose_node`: nobody else takes the last place.
     sqlx::query!("SELECT id FROM infrastructure.mail_nodes ORDER BY id FOR NO KEY UPDATE")
@@ -104,53 +105,117 @@ async fn room(
          JOIN infrastructure.mail_node_usage u ON u.id = n.id
          CROSS JOIN LATERAL (
              SELECT count(*) AS domains, sum(s.mailboxes) AS mailboxes, sum(s.bytes) AS bytes
-             FROM size s WHERE n.id IN (s.mail_node_id, s.going_to) OR s.id = $2) then_there
+             FROM size s WHERE n.id IN (s.mail_node_id, s.going_to) OR s.id = ANY($2)) then_there
          WHERE n.id = ANY($1) AND n.status = 'active' AND u.has_room
-           -- With the size of this domain, which the view does not know yet.
+           -- With the size of these domains, which the view does not know yet.
            AND coalesce(then_there.domains <= n.max_domains, true)
            AND coalesce(then_there.mailboxes <= n.max_mailboxes, true)
            AND coalesce(then_there.bytes <= n.storage_bytes, true)
          ORDER BY u.failing, then_there.domains, n.name LIMIT 1",
         nodes,
-        domain
+        domains
     )
     .fetch_optional(conn)
     .await
 }
 
-/// What a move cannot bring along yet. The only place that decides it.
-async fn not_yet_movable(
-    conn: &mut PgConnection,
-    domain: Uuid,
-) -> Result<Option<&'static str>, sqlx::Error> {
-    let found = sqlx::query!(
-        r#"SELECT main_domain_id IS NOT NULL OR EXISTS (
-                      SELECT 1 FROM mail.domains s
-                      WHERE s.main_domain_id = d.id AND s.status <> 'deleted') AS "second!",
-                  catch_all_mailbox_id IS NOT NULL AS "catch_all!"
-           FROM mail.domains d WHERE id = $1"#,
+struct Locked {
+    id: Uuid,
+    name: String,
+    customer_id: Uuid,
+    status: String,
+    mail_node_id: Option<Uuid>,
+    engine_id: Option<String>,
+    main_name: Option<String>,
+    /// For a move, or since a restore.
+    closed: bool,
+    /// `true`: it has a move. `false`: the copy of a cancelled one is still there.
+    earlier: Option<bool>,
+}
+
+/// Locks the domain with its second domains, in the order of everybody else, and returns it
+/// first.
+async fn lock_domains(conn: &mut PgConnection, domain: Uuid) -> Result<Vec<Locked>, sqlx::Error> {
+    change::lock_customer(conn, domain).await?;
+    sqlx::query!(
+        "SELECT id FROM mail.domains WHERE id = $1 OR main_domain_id = $1 ORDER BY id FOR UPDATE",
         domain
     )
-    .fetch_one(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(if change::has_groups(conn, domain).await? {
-        Some(
-            "This domain has shared mailboxes or lists, and these cannot move to another mail \
-             server yet. Leave the domain where it is for now.",
-        )
-    } else if found.second {
-        Some(
-            "A domain with a second name, or one that is a second name, cannot move yet. End that \
-             first.",
-        )
-    } else if found.catch_all {
-        Some(
-            "Mail to unknown names of this domain goes to a mailbox. A move cannot bring that \
-             along yet. Switch it off first.",
-        )
-    } else {
-        None
-    })
+    sqlx::query_as!(
+        Locked,
+        r#"SELECT d.id, d.name, d.customer_id, d.status, d.mail_node_id, d.engine_id,
+               main.name AS "main_name?",
+               d.moving_since IS NOT NULL AS "closed!",
+               (SELECT ended_at IS NULL FROM infrastructure.mail_moves
+                WHERE domain_id = d.id AND (ended_at IS NULL OR
+                      (status = 'cancelled' AND clean_at IS NOT NULL))
+                ORDER BY ended_at NULLS FIRST LIMIT 1) AS earlier
+           FROM mail.domains d LEFT JOIN mail.domains main ON main.id = d.main_domain_id
+           WHERE d.status <> 'deleted' AND (d.id = $1 OR d.main_domain_id = $1)
+           ORDER BY d.id <> $1, d.name"#,
+        domain
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// Why these domains cannot move now, whatever the new server is.
+fn hindrance(domains: &[Locked]) -> Option<String> {
+    let main = domains.first()?;
+    if let Some(of) = &main.main_name {
+        return Some(format!(
+            "This domain is a second name of {of} and moves together with it. Choose {of}."
+        ));
+    }
+    let about = |found: &Locked, one: &str, other: &str| {
+        Some(if found.id == main.id {
+            one.to_owned()
+        } else {
+            format!("{} moves along as a second name. {other}", found.name)
+        })
+    };
+    for found in domains {
+        if found.status != "active" || found.mail_node_id.is_none() || found.engine_id.is_none() {
+            return about(
+                found,
+                "Only an active domain can move.",
+                "It is not active. Wait until it is, or end that it is a second name.",
+            );
+        }
+        match found.earlier {
+            Some(true) => {
+                return about(
+                    found,
+                    "This domain has a move already. It ends once the old copy is deleted.",
+                    "It has a move already. That ends once the old copy is deleted.",
+                );
+            }
+            Some(false) => {
+                return about(
+                    found,
+                    "The copy of a cancelled move has not been deleted yet. Start the move worker \
+                     and try again after that.",
+                    "Its copy from a cancelled move has not been deleted yet. Start the move \
+                     worker and try again after that.",
+                );
+            }
+            None => {}
+        }
+        if found.closed {
+            return Some(HELD.into());
+        }
+        if found.mail_node_id != main.mail_node_id {
+            return about(
+                found,
+                "",
+                "But it is on another mail server. Bring the two together first: end that it is a \
+                 second name, and move it.",
+            );
+        }
+    }
+    None
 }
 
 impl Moves {
@@ -178,59 +243,28 @@ impl Moves {
         if !tx.scope().filter().all {
             return Err(MoveError::NotFound);
         }
-        let domain = sqlx::query!(
-            r#"SELECT id, name, customer_id, status, mail_node_id, engine_id,
-                   moving_since IS NOT NULL AS "closed!"
-             FROM mail.domains WHERE id = $1 AND status <> 'deleted' FOR UPDATE"#,
-            new.domain
-        )
-        .fetch_optional(tx.conn())
-        .await?
-        .ok_or(MoveError::NotFound)?;
+        let domains = lock_domains(tx.conn(), new.domain).await?;
+        let domain = domains
+            .first()
+            .filter(|domain| domain.id == new.domain)
+            .ok_or(MoveError::NotFound)?;
         check_time(new.close_at, new.short_notice)?;
-        let (Some(source), Some(engine_id), "active") = (
-            domain.mail_node_id,
-            domain.engine_id,
-            domain.status.as_str(),
-        ) else {
-            return Err(conflict("Only an active domain can move."));
-        };
-        let earlier = sqlx::query_scalar!(
-            r#"SELECT ended_at IS NULL AS "open!" FROM infrastructure.mail_moves
-               WHERE domain_id = $1 AND (ended_at IS NULL OR
-                     (status = 'cancelled' AND clean_at IS NOT NULL))
-               ORDER BY ended_at NULLS FIRST LIMIT 1"#,
-            new.domain
-        )
-        .fetch_optional(tx.conn())
-        .await?;
-        match earlier {
-            Some(true) => {
-                return Err(conflict(
-                    "This domain has a move already. It ends once the old copy is deleted.",
-                ));
-            }
-            Some(false) => {
-                return Err(conflict(
-                    "The copy of a cancelled move has not been deleted yet. Start the move worker \
-                     and try again after that.",
-                ));
-            }
-            None => {}
-        }
-        if domain.closed {
-            return Err(conflict(HELD));
-        }
-        if let Some(reason) = not_yet_movable(tx.conn(), new.domain).await? {
+        if let Some(reason) = hindrance(&domains) {
             return Err(conflict(reason));
         }
+        let source = domain
+            .mail_node_id
+            .ok_or(MoveError::Data("server of an active domain"))?;
+        let all: Vec<Uuid> = domains.iter().map(|domain| domain.id).collect();
         if source == new.mail_node {
             return Err(conflict("The domain is on this mail server already."));
         }
         let target = sqlx::query!(
-            r#"SELECT name, status, coalesce(ipv4, ipv6) IS NOT NULL AS "has_address!"
+            r#"SELECT name, status, coalesce(ipv4, ipv6) IS NOT NULL AS "has_address!",
+                   rules_version >= $2 AS "has_rules!"
                FROM infrastructure.mail_nodes WHERE id = $1"#,
-            new.mail_node
+            new.mail_node,
+            i32::try_from(RULES).unwrap_or(i32::MAX)
         )
         .fetch_optional(tx.conn())
         .await?
@@ -247,11 +281,18 @@ impl Moves {
                  name would lead nowhere.",
             ));
         }
-        if room(tx.conn(), &[new.mail_node], new.domain)
-            .await?
-            .is_none()
-        {
-            return Err(conflict("The new mail server has no room for this domain."));
+        if !target.has_rules {
+            return Err(conflict(
+                "The new mail server was set up by an older version and does not know lists and \
+                 second domains. Update its rules first, as described for upgrades.",
+            ));
+        }
+        if room(tx.conn(), &[new.mail_node], &all).await?.is_none() {
+            return Err(conflict(if all.len() > 1 {
+                "The new mail server has no room for this domain and its second domains."
+            } else {
+                "The new mail server has no room for this domain."
+            }));
         }
         let has_keys = sqlx::query_scalar!(
             r#"SELECT EXISTS (
@@ -268,13 +309,23 @@ impl Moves {
                  and start it once.",
             ));
         }
-        let ready = names_in_use(tx.conn(), new.domain).await?;
-        if !ready {
-            return Err(conflict(
+        for one in &domains {
+            if names_in_use(tx.conn(), one.id).await? {
+                continue;
+            }
+            return Err(conflict(if one.id == domain.id {
                 "The customer has not published the permanent mail names yet. The MX and SPF \
                  records of the domain must show them, or mail would go to the old server after \
-                 the move.",
-            ));
+                 the move."
+                    .to_owned()
+            } else {
+                format!(
+                    "{} moves along as a second name, and the customer has not published the \
+                     permanent mail names for it yet. The MX and SPF records must show them, or \
+                     mail would go to the old server after the move.",
+                    one.name
+                )
+            }));
         }
         let id = Uuid::now_v7();
         sqlx::query!(
@@ -287,7 +338,7 @@ impl Moves {
             domain.customer_id,
             source,
             new.mail_node,
-            engine_id,
+            domain.engine_id,
             new.close_at,
             new.short_notice,
             actor.user_id.as_uuid(),
@@ -295,14 +346,17 @@ impl Moves {
         )
         .execute(tx.conn())
         .await?;
+        if let Followed::Waits(why) = change::follow(tx.conn(), id).await? {
+            tracing::error!(why, "a second domain was checked and cannot move");
+            return Err(MoveError::Data("second domain of a new move"));
+        }
         let detail = json!({"close_at": text(new.close_at), "short_notice": new.short_notice});
         let person = Some((actor.user_id, client));
-        change::record(tx.conn(), Action::MailMovePlanned, id, person, detail).await?;
+        let names = change::record(tx.conn(), Action::MailMovePlanned, id, person, detail).await?;
         let notice = Notice::Planned {
             close_at: new.close_at,
         };
-        self.tell(tx, domain.customer_id, &domain.name, notice)
-            .await?;
+        self.tell(tx, domain.customer_id, &names, notice).await?;
         Ok(id)
     }
 
@@ -310,11 +364,11 @@ impl Moves {
         &self,
         tx: &mut ScopedTx,
         customer: Uuid,
-        domain: &str,
+        domains: &[String],
         notice: Notice,
     ) -> Result<(), MoveError> {
         let (sealer, portals) = (self.auth.email_sealer(), self.auth.portals());
-        tell(tx.conn(), sealer, portals, customer, domain, notice).await?;
+        tell(tx.conn(), sealer, portals, customer, domains, notice).await?;
         Ok(())
     }
 
@@ -359,9 +413,9 @@ impl Moves {
                                 "short_notice": short_notice});
             let person = Some((actor.user_id, client));
             let action = Action::MailMoveChanged;
-            let domain = change::record(tx.conn(), action, id, person, detail).await?;
+            let names = change::record(tx.conn(), action, id, person, detail).await?;
             let notice = Notice::Changed { close_at };
-            self.tell(&mut tx, before.customer_id, &domain, notice)
+            self.tell(&mut tx, before.customer_id, &names, notice)
                 .await?;
         }
         let changed = find(&mut tx, id).await?;
@@ -441,6 +495,7 @@ impl Moves {
             r#"SELECT floor(extract(epoch FROM close_at - $2) / 86400)::bigint AS "day!",
                    count(*)::int AS "planned!"
                FROM infrastructure.mail_moves WHERE source_node_id = $1 AND status <> 'cancelled'
+                 AND main_move_id IS NULL
                GROUP BY 1"#,
             node,
             drain.close_at
@@ -455,6 +510,9 @@ impl Moves {
              WHERE mail_node_id = $1 AND status <> 'deleted'
                AND NOT EXISTS (SELECT 1 FROM infrastructure.mail_moves m
                                WHERE m.domain_id = d.id AND m.ended_at IS NULL)
+               -- It goes along with its main domain.
+               AND NOT EXISTS (SELECT 1 FROM mail.domains o
+                               WHERE o.id = d.main_domain_id AND o.mail_node_id = d.mail_node_id)
              ORDER BY id",
             node
         )
@@ -476,13 +534,9 @@ impl Moves {
                 day += 1;
             }
             let mut tx = self.begin(actor, Permission::MailNodesManage).await?;
-            sqlx::query!(
-                "SELECT id FROM mail.domains WHERE id = $1 FOR UPDATE",
-                domain.id
-            )
-            .fetch_optional(tx.conn())
-            .await?;
-            let planned = match room(tx.conn(), &drain.mail_nodes, domain.id).await? {
+            let together = lock_domains(tx.conn(), domain.id).await?;
+            let together: Vec<Uuid> = together.iter().map(|domain| domain.id).collect();
+            let planned = match room(tx.conn(), &drain.mail_nodes, &together).await? {
                 Some(mail_node) => {
                     let new = NewMove {
                         domain: domain.id,
@@ -529,8 +583,13 @@ async fn lock_move(tx: &mut ScopedTx, id: Uuid) -> Result<Before, MoveError> {
     let all = tx.scope().filter().all;
     sqlx::query_as!(
         Before,
-        r#"SELECT held_since IS NOT NULL AS "held!", status, close_at, customer_id
-         FROM infrastructure.mail_moves WHERE id = $1 AND $2 FOR UPDATE"#,
+        r#"SELECT held_since IS NOT NULL OR EXISTS (
+                      SELECT 1 FROM infrastructure.mail_moves f
+                      WHERE f.main_move_id = m.id AND f.ended_at IS NULL
+                        AND f.held_since IS NOT NULL) AS "held!",
+                  status, close_at, customer_id
+         FROM infrastructure.mail_moves m
+         WHERE id = $1 AND $2 AND main_move_id IS NULL FOR UPDATE"#,
         id,
         all
     )

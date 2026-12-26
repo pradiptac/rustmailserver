@@ -32,7 +32,7 @@ const AFTERWARDS: &str = "\
 - Booking pages and polls are not kept.
 - Masked email addresses become normal aliases. One with an end date does not end any more.
 - Folders that somebody shares with people in another domain are no longer shared, and whoever \
-has subscribed to a folder of somebody else has to do so again.";
+has subscribed to a folder of somebody else, or of a shared mailbox, has to do so again.";
 
 /// The platform does not know time zones, so it says which one it means.
 fn moment(time: OffsetDateTime) -> String {
@@ -47,36 +47,52 @@ fn moment(time: OffsetDateTime) -> String {
     )
 }
 
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 impl Notice {
-    fn text(&self, domain: &str) -> (String, String) {
+    /// `domains`: the main one first, and then its second ones.
+    fn text(&self, domains: &[String]) -> (String, String) {
+        let domain = domains.first().map_or("", String::as_str);
+        let all = listed(domains);
+        let these = if domains.len() > 1 {
+            "these domains"
+        } else {
+            "this domain"
+        };
         match self {
             Self::Planned { close_at } => (
                 format!("{domain} moves to another mail server"),
                 format!(
-                    "The mail of {domain} moves to another server on {}.\n\n\
+                    "The mail of {all} moves to another server on {}.\n\n\
                      The move begins then or up to half an hour later and takes up to an hour. \
                      During the move nobody can sign in, read or send. Mail that arrives \
                      meanwhile is not lost.\n\n\
                      You do not have to change anything in your DNS. Addresses, passwords, \
                      messages, folders, filters, calendars, contacts and files stay the \
                      same.\n\nAfter the move:\n{AFTERWARDS}\n\n\
-                     Please tell everybody who has a mailbox in this domain.",
+                     Please tell everybody who has a mailbox in {these}.",
                     moment(*close_at)
                 ),
             ),
             Self::Changed { close_at } => (
                 format!("New time: {domain} moves to another mail server"),
                 format!(
-                    "The mail of {domain} moves at another time than we told you: on {}.\n\n\
+                    "The mail of {all} moves at another time than we told you: on {}.\n\n\
                      Nothing else changes. The move takes up to an hour, and nobody can use the \
-                     mailboxes meanwhile. Please tell everybody who has a mailbox in this domain.",
+                     mailboxes meanwhile. Please tell everybody who has a mailbox in {these}.",
                     moment(*close_at)
                 ),
             ),
             Self::Cancelled { closed, hurdles } => (
                 format!("{domain} does not move for now"),
                 format!(
-                    "The move of the mail of {domain} to another server was cancelled. {}\n\n\
+                    "The move of the mail of {all} to another server was cancelled. {}\n\n\
                      Nothing was lost.{}If we plan a new time, we will tell you.",
                     if *closed {
                         "The mailboxes work as before the move again."
@@ -89,7 +105,7 @@ impl Notice {
             Self::Finished => (
                 format!("{domain} has moved to another mail server"),
                 format!(
-                    "The mail of {domain} has moved. The mailboxes can be used again as before, \
+                    "The mail of {all} has moved. The mailboxes can be used again as before, \
                      with the same addresses and passwords.\n\nPlease note:\n{AFTERWARDS}"
                 ),
             ),
@@ -137,7 +153,7 @@ pub(crate) async fn tell(
     sealer: &Sealer,
     portals: &Portals,
     customer: Uuid,
-    domain: &str,
+    domains: &[String],
     notice: Notice,
 ) -> Result<(), QueueError> {
     let admins = sqlx::query!(
@@ -149,7 +165,7 @@ pub(crate) async fn tell(
     )
     .fetch_all(&mut *conn)
     .await?;
-    let (subject, text) = notice.text(domain);
+    let (subject, text) = notice.text(domains);
     for admin in admins {
         let user = UserId::from_uuid(admin.id);
         let envelope = Envelope::of(conn, portals, user).await?;
@@ -158,4 +174,21 @@ pub(crate) async fn tell(
         resellermail_notifications::enqueue(conn, sealer, Some(user), &job).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_domains_are_named() {
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let (subject, text) = Notice::Finished.text(&names(&["a.test", "b.test", "c.test"]));
+        assert_eq!(subject, "a.test has moved to another mail server");
+        assert!(text.starts_with("The mail of a.test, b.test and c.test has moved."));
+        let close_at = OffsetDateTime::UNIX_EPOCH;
+        let (_, text) = Notice::Planned { close_at }.text(&names(&["a.test"]));
+        assert!(text.starts_with("The mail of a.test moves"));
+        assert!(text.ends_with("everybody who has a mailbox in this domain."));
+    }
 }
