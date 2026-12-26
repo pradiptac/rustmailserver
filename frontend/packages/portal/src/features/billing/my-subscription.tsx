@@ -102,6 +102,7 @@ function DirectSubscription({ current, reload }: {
   const fresh = !current || status === "blocked";
   const form = (
     <OrderForm
+      title={current ? "Choose a plan" : "Order a subscription"}
       change={status === "active" ? current : undefined}
       cancel={current && (() => setChoosing(false))}
       done={(next) => {
@@ -188,7 +189,7 @@ function DirectSubscription({ current, reload }: {
             <BillingProfile id={tenant} saved={() => void profile.reload()} />
           </>
         ) : (
-          (choosing || !current) && <Card title={current ? "Choose a plan" : "Order a subscription"}>{form}</Card>
+          (choosing || !current) && form
         ))}
     </>
   );

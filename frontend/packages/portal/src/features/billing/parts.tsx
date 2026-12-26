@@ -8,6 +8,7 @@ import type {
 } from "../../lib/api-types";
 import { bytes, date, money, number, paise } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
+import { Alert } from "../../ui/alert";
 
 export const STATUS: Record<SubscriptionStatus, readonly [Tone, string]> = {
   pending: ["info", "Waiting for payment"],
@@ -110,11 +111,11 @@ export function IntervalSelect(props: Omit<Parameters<typeof Select>[0], "label"
 }
 
 /** Something to know before going on. */
-export function Hint({ tone = "info", children }: { tone?: "info" | "warning" | "error"; children: ReactNode }) {
-  const look = { info: "alert-info", warning: "alert-warning", error: "alert-error" }[tone];
-  return (
-    <div className={`alert alert-soft ${look}`}>
-      <div className="space-y-2">{children}</div>
-    </div>
-  );
+export function Hint({ tone = "info", action, children }: {
+  tone?: "info" | "warning" | "error";
+  /** What to do about it. */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return <Alert tone={tone} action={action}>{children}</Alert>;
 }

@@ -74,7 +74,7 @@ export function Spendable({ payer, amount }: { payer: Payer; amount?: number }) 
   const left = money(Math.max(payer.wallet.left, 0));
   if (amount === undefined) {
     return (
-      <p className="mb-4">
+      <p className="text-muted-foreground">
         {whose} has {left} to spend. <ToWallet payer={payer} />
       </p>
     );

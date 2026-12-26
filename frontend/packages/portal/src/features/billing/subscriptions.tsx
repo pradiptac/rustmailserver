@@ -284,20 +284,19 @@ export function SubscriptionDetails({ id }: { id: string }) {
           <>
             {!payer.loading && <Explanation subscription={subscription} payer={payer} />}
             {changing && (
-              <Card title="Change the subscription">
-                <OrderForm
-                  customer={{ id: subscription.customer, name: subscription.customer_name }}
-                  change={subscription}
-                  payer={payer}
-                  cancel={() => setChanging(false)}
-                  done={(next) => {
-                    found.set(next);
-                    setChanging(false);
-                    focusHeading();
-                    notify(next.payment ? "Ordered. The change begins once it is paid." : next.next ? "The change begins with the next period." : "The subscription was changed.");
-                  }}
-                />
-              </Card>
+              <OrderForm
+                title="Change the subscription"
+                customer={{ id: subscription.customer, name: subscription.customer_name }}
+                change={subscription}
+                payer={payer}
+                cancel={() => setChanging(false)}
+                done={(next) => {
+                  found.set(next);
+                  setChanging(false);
+                  focusHeading();
+                  notify(next.payment ? "Ordered. The change begins once it is paid." : next.next ? "The change begins with the next period." : "The subscription was changed.");
+                }}
+              />
             )}
             <Card title="Plan">
               <SubscriptionFacts
