@@ -180,13 +180,12 @@ export function SearchBox({ places, pages }: { places?: SearchPlaces; pages: rea
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
         data-slot="search"
-        aria-label={label}
         aria-keyshortcuts="Control+K Meta+K"
         className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-muted sm:max-w-sm dark:bg-input/25"
       >
         <Search className="size-4 shrink-0" aria-hidden />
-        Search
-        <kbd className="ml-auto rounded border bg-muted px-1.5 font-sans text-xs max-sm:hidden" aria-hidden>Ctrl K</kbd>
+        Search<span className="sr-only">{label.slice("Search".length)}</span>
+        <kbd className="ml-auto rounded border bg-muted px-1.5 font-sans text-xs max-sm:hidden">Ctrl K</kbd>
       </Dialog.Trigger>
       <DialogPopup className="top-4 max-w-xl translate-y-0 overflow-hidden sm:top-[12vh]">
         <Dialog.Title className="sr-only">Search</Dialog.Title>

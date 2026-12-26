@@ -389,7 +389,7 @@ step("staff are invited, see and do what they may, and are blocked");
 
 const clerk = await browser.as("clerk");
 assert.deepEqual(await walkMenu(clerk.page, BRANDED), ["Dashboard", "Support"]);
-assert(await clerk.page.getByRole("button", { name: "Search pages", exact: true }).isVisible(), "the search has only pages for them");
+assert(await clerk.page.getByRole("button", { name: /^Search pages/ }).isVisible(), "the search has only pages for them");
 await clerk.close();
 step("staff without permissions see the dashboard and support");
 
