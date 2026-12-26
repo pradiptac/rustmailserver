@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 . scripts/lib.sh
 fail() { echo "$*" >&2; exit 1; }
 line() { printf '%s\t%s\t%s\n' "$@"; }
-[[ -f .mail-nodes ]] || fail "There is no .mail-nodes, see scripts/add-node.sh"
+[[ -f .mail-nodes ]] || fail "There is no mail server in .mail-nodes yet: $(production && echo scripts/deploy.sh mail || echo scripts/add-node.sh)"
 domain="$(setting STALWART_PLATFORM_DOMAIN platform.test)"
 reports="$(setting MAIL_REPORTS_TO)"
 

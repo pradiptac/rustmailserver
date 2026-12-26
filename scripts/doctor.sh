@@ -374,7 +374,7 @@ portals() {
 check_names() {
   title "Names"
   local entry name public at address found all=''
-  ((${#nodes[@]})) || WRONG "There is no mail server in .mail-nodes. Set one up with scripts/add-node.sh."
+  ((${#nodes[@]})) || WRONG "There is no mail server in .mail-nodes. Set one up with $set_up."
   for entry in "${nodes[@]}"; do
     read -r _ _ at <<<"$entry"; all+=" ${at//,/ }"
   done
