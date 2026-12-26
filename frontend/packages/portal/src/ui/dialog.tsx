@@ -15,7 +15,7 @@ export function DialogPopup({ className, ...props }: ComponentProps<typeof Dialo
       <Dialog.Popup
         data-slot="dialog"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-1/2 overflow-y-auto overscroll-contain rounded-2xl border bg-popover text-popover-foreground shadow-xl transition duration-150 outline-none data-starting-style:scale-97 data-starting-style:opacity-0",
+          "fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-1/2 overflow-y-auto overscroll-contain break-words rounded-2xl border bg-popover text-popover-foreground shadow-xl transition duration-150 outline-none data-starting-style:scale-97 data-starting-style:opacity-0",
           className,
         )}
         {...props}

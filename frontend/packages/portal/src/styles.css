@@ -164,6 +164,10 @@
     /* The header stays at the top and must not cover what has the focus. */
     scroll-padding-top: 5rem;
   }
+  /* Taller while a customer is open for support. */
+  html:has([aria-label="Support access"]) {
+    scroll-padding-top: 11rem;
+  }
   body {
     background: var(--background);
     color: var(--foreground);

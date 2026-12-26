@@ -181,7 +181,7 @@ export function SearchBox({ places, pages }: { places?: SearchPlaces; pages: rea
       <Dialog.Trigger
         data-slot="search"
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-muted sm:max-w-sm dark:bg-input/25"
+        className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-input bg-card px-3 text-sm text-muted-foreground transition-colors hover:bg-muted sm:max-w-sm dark:bg-input/25"
       >
         <Search className="size-4 shrink-0" aria-hidden />
         Search<span className="sr-only">{label.slice("Search".length)}</span>

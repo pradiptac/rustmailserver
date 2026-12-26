@@ -146,7 +146,7 @@ export function AddressField({ label, domains, fixed, error }: {
     <fieldset className="space-y-1.5">
       <legend className="mb-1.5 text-sm font-medium">{label}</legend>
       {whole ? (
-        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required autoFocus />
+        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -158,8 +158,7 @@ export function AddressField({ label, domains, fixed, error }: {
             autoComplete="off"
             spellCheck={false}
             required
-            autoFocus
-            className="w-auto min-w-32 flex-1"
+            className="w-auto min-w-[min(100%,8rem)] flex-1"
           />
           {rows.length === 1 ? (
             <>
@@ -167,7 +166,7 @@ export function AddressField({ label, domains, fixed, error }: {
               <input type="hidden" name="at" value={first.name} />
             </>
           ) : (
-            <span className="flex min-w-40 flex-1 items-center gap-2">
+            <span className="flex min-w-[min(100%,10rem)] flex-1 items-center gap-2">
               <span className="text-sm" aria-hidden>@</span>
               <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1">
                 {rows.map((row) => (

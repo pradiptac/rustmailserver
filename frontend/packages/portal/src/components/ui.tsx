@@ -27,7 +27,7 @@ export function PageHeader({ title, hint, back, status, children }: {
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0 space-y-1">
+      <div className="min-w-0 space-y-1 break-words">
         {back && (
           <Link href={back.href} className="mb-1 inline-flex min-h-6 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="size-4 shrink-0" aria-hidden />
@@ -91,7 +91,7 @@ export function Card({ title, hint, action, flush, children }: {
   children: ReactNode;
 }) {
   return (
-    <section data-slot="card" className="overflow-hidden rounded-xl border bg-card">
+    <section data-slot="card" className="overflow-hidden rounded-xl border bg-card break-words">
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-5 py-3.5">
           <div className="min-w-0">

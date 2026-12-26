@@ -227,6 +227,17 @@ const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up",
   step("the focus is not lost when its element goes away");
 }
 
+// --- Windows whose first field has the focus at once
+for (const [address, name] of [["/customers", "New customer"], ["/wallet", "Top up"], ["/resellers", "New reseller"]]) {
+  await go(address);
+  await button(name).click();
+  await window_.waitFor();
+  await page.keyboard.press("Escape");
+  await gone("Escape closes the window");
+  await focusOn(name, `the focus goes back to “${name}”`);
+}
+step("every window gives the focus back to its button");
+
 // --- Menu, account menu, tabs
 {
   await go("/domains");
@@ -254,6 +265,13 @@ const key = { id: NOBODY, name: "Shop", prefix: "rm_abc", key: "rm_abc_made_up",
   await account.click();
   await signOut.waitFor();
   await page.locator("#content h1").click();
+  await signOut.waitFor({ state: "hidden" });
+  await account.focus();
+  await page.keyboard.press("Enter");
+  await signOut.waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid", "the chosen entry can be seen");
+  await page.keyboard.press("Escape");
   await signOut.waitFor({ state: "hidden" });
   await account.click();
   await page.getByText("Profile", { exact: true }).last().click();

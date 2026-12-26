@@ -15,7 +15,7 @@ export function Progress({ tone = "default", className, ...props }: ComponentPro
     <progress
       data-slot="progress"
       className={cn(
-        "block h-2 w-full appearance-none overflow-hidden rounded-full bg-muted-foreground/25 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
+        "block h-2 w-full forced-colors:border forced-colors:[&::-moz-progress-bar]:bg-[Highlight] forced-colors:[&::-webkit-progress-value]:bg-[Highlight] appearance-none overflow-hidden rounded-full bg-muted-foreground/25 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-current",
         TONES[tone],
         className,
       )}

@@ -17,7 +17,7 @@ function Entry({ item, active, top }: { item: MenuItem; active: boolean; top?: b
       {item.label}
     </>
   );
-  const look = cn(ROW, top ? "min-h-9 font-medium" : "min-h-8", "pointer-coarse:min-h-10", active && "bg-sidebar-accent font-medium text-brand-text hover:bg-sidebar-accent");
+  const look = cn(ROW, top ? "min-h-9 font-medium" : "min-h-8", "pointer-coarse:min-h-10", active && "bg-sidebar-accent font-medium text-brand-text hover:bg-sidebar-accent forced-colors:underline");
   return (
     <li>
       {item.external ? (

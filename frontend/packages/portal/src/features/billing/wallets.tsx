@@ -367,7 +367,7 @@ function TopUpDialog({ id, close, done }: { id: string; close: () => void; done:
     >
       {(fields) =>
         value === null ? (
-          <MoneyField label="Amount" name="amount_minor" hint="What arrives in your wallet, tax included. At least ₹1." error={fields.amount_minor} autoFocus required />
+          <MoneyField label="Amount" name="amount_minor" hint="What arrives in your wallet, tax included. At least ₹1." error={fields.amount_minor} required />
         ) : (
           <>
             <p>You get a page to pay {money(value)} online, with a card, UPI or net banking. The money is in your wallet once the payment has arrived.</p>

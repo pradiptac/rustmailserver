@@ -197,15 +197,18 @@ export async function settled(page) {
 }
 
 /** The page does not scroll sideways at this width. */
-export async function fits(page, width = 390) {
+export async function fits(page) {
   const before = page.viewportSize();
-  await page.setViewportSize({ width, height: 844 });
-  await page.waitForTimeout(100);
-  const over = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
+  // A phone, a tablet, and just wide enough for the menu.
+  for (const width of [390, 700, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.waitForTimeout(100);
+    const over = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    assert.equal(over, 0, `${page.url()} scrolls sideways at ${width} px`);
+  }
   if (before) await page.setViewportSize(before);
-  assert.equal(over, 0, `${page.url()} scrolls sideways at ${width} px`);
 }
 
 /** Everything the menu of this person shows: [name, address]. */

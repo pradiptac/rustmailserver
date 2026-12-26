@@ -157,6 +157,8 @@ const LOOK = {
 const SPEED = 0.35;
 /** A slow light needs no more, and phones stay cool. */
 const FRAME = 1000 / 30;
+/** Then it has come to rest: what goes on moving disturbs some people, and WCAG 2.2.2 allows no more. */
+const REST = 5000;
 
 function prepare(gl: WebGL2RenderingContext) {
   const program = gl.createProgram();
@@ -207,10 +209,13 @@ export function SoftAurora() {
     let waiting = 0;
     let last = 0;
     let time = 0;
+    let spent = 0;
     const draw = (now: number) => {
       waiting = 0;
       if (now - last >= FRAME || still.matches) {
-        time += (Math.min(now - last, 50) / 1000) * SPEED;
+        const passed = last ? now - last : FRAME;
+        spent = Math.min(spent + passed, REST);
+        time += (Math.min(passed, 50) / 1000) * SPEED * (1 - spent / REST);
         last = now;
         gl.uniform1f(flow ?? null, time);
         gl.uniform1f(hue ?? null, time);
@@ -219,7 +224,7 @@ export function SoftAurora() {
       go();
     };
     const go = () => {
-      if (!waiting && !still.matches && document.visibilityState === "visible") waiting = requestAnimationFrame(draw);
+      if (!waiting && !still.matches && spent < REST && document.visibilityState === "visible") waiting = requestAnimationFrame(draw);
     };
     const begin = () => {
       const { width, height } = canvas.getBoundingClientRect();

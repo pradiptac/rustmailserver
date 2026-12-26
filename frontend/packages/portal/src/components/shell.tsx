@@ -178,7 +178,7 @@ export function Shell({
   const mark = <BrandMark badge={portal.badge} href="/" />;
   return (
     <MeContext value={{ me, set: setMe, home }}>
-      <a href="#content" className={cn(buttonLook({ size: "sm" }), "sr-only z-30 focus:not-sr-only focus:absolute focus:m-2")}>
+      <a href="#content" className={cn(buttonLook({ size: "sm" }), "sr-only z-30 focus:not-sr-only focus:absolute focus:m-2 focus:px-3")}>
         Skip to content
       </a>
       <div className="min-h-dvh lg:flex">
@@ -187,7 +187,7 @@ export function Shell({
           <Menu entries={entries} pathname={pathname} name="menu" />
         </aside>
         <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
-          <div className="sticky top-0 z-20">
+          <div className={`sticky top-0 z-20 ${opened ? "[@media(max-height:30rem)]:static" : ""}`}>
             {opened && <SupportBanner opened={opened} />}
             <header className="flex h-14 items-center gap-2 border-b bg-card/90 px-4 backdrop-blur sm:gap-3 sm:px-8">
               <Dialog.Root open={drawer === pathname} onOpenChange={(open) => setDrawer(open ? pathname : null)}>

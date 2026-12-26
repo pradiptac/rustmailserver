@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 const look = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-clip-padding text-center text-sm font-medium whitespace-nowrap transition-[background-color,border-color,box-shadow,color] select-none active:not-aria-disabled:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex max-w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-clip-padding text-center text-sm font-medium whitespace-nowrap max-sm:whitespace-normal transition-[background-color,border-color,box-shadow,color] select-none active:not-aria-disabled:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -18,12 +18,12 @@ const look = cva(
         /** Does it, in that window. */
         danger: "bg-destructive text-destructive-ink hover:ring-3 hover:ring-destructive/25",
         /** Part of a text. */
-        link: "h-auto! gap-1 rounded-sm px-0! font-medium underline underline-offset-4 hover:decoration-2",
+        link: "gap-1 rounded-sm underline underline-offset-4 hover:decoration-2",
       },
       size: {
-        default: "h-9 px-3.5 pointer-coarse:h-10",
-        sm: "h-8 px-3 pointer-coarse:h-9",
-        lg: "h-10 px-4",
+        default: "min-h-9 px-3.5 py-1 pointer-coarse:min-h-10",
+        sm: "min-h-8 px-3 py-1 pointer-coarse:min-h-9",
+        lg: "min-h-10 px-4 py-1",
         icon: "size-8 pointer-coarse:size-9",
       },
     },
@@ -33,7 +33,8 @@ const look = cva(
 export type ButtonLook = VariantProps<typeof look> & { className?: string };
 
 /** For links that look like a button: `<Link className={buttonLook({ variant: "outline" })}>`. */
-export const buttonLook = ({ className, ...props }: ButtonLook = {}) => cn(look(props), className);
+export const buttonLook = ({ className, variant, size }: ButtonLook = {}) =>
+  cn(look({ variant, size: variant === "link" ? null : size }), className);
 
 /** Says `type="button"` unless told otherwise: only `SubmitButton` sends a form. */
 export function Button({ variant, size, className, type = "button", ...props }: ComponentProps<"button"> & ButtonLook) {

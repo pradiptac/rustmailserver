@@ -35,7 +35,7 @@ export function NativeSelect({ look = "default", className, ...props }: Componen
 }
 
 const BOX = "peer size-4.5 shrink-0 cursor-pointer appearance-none border border-input bg-card transition-colors checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive dark:bg-input/25 dark:checked:bg-primary";
-const MARK = "pointer-events-none absolute top-1/2 left-1/2 size-3.5 -translate-1/2 text-primary-foreground opacity-0";
+const MARK = "pointer-events-none absolute top-1/2 left-1/2 size-3.5 -translate-1/2 text-primary-foreground opacity-0 forced-colors:text-[CanvasText]";
 
 /** The bare square. `Checkbox` of components/form has the label with it. */
 export function CheckboxInput({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
@@ -52,7 +52,7 @@ export function RadioInput({ className, ...props }: Omit<ComponentProps<"input">
   return (
     <span className={cn("relative inline-grid shrink-0", className)}>
       <input data-slot="radio" type="radio" className={cn(BOX, "rounded-full indeterminate:border-input indeterminate:bg-card dark:indeterminate:bg-input/25")} {...props} />
-      <span className="pointer-events-none absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full bg-primary-foreground opacity-0 peer-checked:opacity-100" aria-hidden />
+      <span className="pointer-events-none absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full bg-primary-foreground opacity-0 peer-checked:opacity-100 forced-colors:bg-[CanvasText]" aria-hidden />
     </span>
   );
 }
@@ -67,7 +67,7 @@ export function SwitchInput({ className, ...props }: Omit<ComponentProps<"input"
         className="peer h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground bg-muted transition-colors checked:border-primary checked:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
         {...props}
       />
-      <span className="pointer-events-none absolute top-1/2 left-1 size-3.5 -translate-y-1/2 rounded-full bg-muted-foreground transition-transform peer-checked:translate-x-3.5 peer-checked:bg-primary-foreground" aria-hidden />
+      <span className="pointer-events-none absolute top-1/2 left-1 size-3.5 -translate-y-1/2 rounded-full bg-muted-foreground transition-transform peer-checked:translate-x-3.5 peer-checked:bg-primary-foreground forced-colors:bg-[CanvasText]!" aria-hidden />
     </span>
   );
 }

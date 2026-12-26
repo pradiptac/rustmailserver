@@ -66,7 +66,8 @@ export function DataTable<R extends { id: string }>({ list, columns: wanted, lab
     <div className="space-y-4">
       {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
       <div
-        className="overflow-x-auto rounded-xl border bg-card"
+        // Relative, so that what is only read aloud scrolls with it and does not widen the page.
+        className="relative overflow-x-auto rounded-xl border bg-card"
         role="region"
         aria-label={label}
         tabIndex={0}
@@ -162,9 +163,9 @@ export function SelectFilter({ filters, name, label, options }: {
 
 export function DateFilter({ filters, name, label }: { filters: Filters; name: string; label: string }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex max-w-full items-center gap-2 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      <Input look="sm" className="w-auto" type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
+      <Input look="sm" className="w-auto min-w-0" type="date" value={filters.get(name) ?? ""} onChange={(event) => filters.set(name, event.target.value)} />
     </label>
   );
 }
