@@ -141,7 +141,7 @@ export function WhereToFind({ box }: { box: Mailbox }) {
             <div>
               <dt className="font-medium">To write as {box.address}</dt>
               <dd className="text-muted-foreground">
-                Choose this address as the sender. In a mail program, first add it as a further address of the own account, with the same
+                They choose this address as the sender. In a mail program, first add it as a further address of their own account, with the same
                 server and sign-in.
               </dd>
             </div>
