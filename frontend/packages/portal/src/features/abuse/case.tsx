@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Chart } from "../../components/chart";
 import { FormDialog } from "../../components/dialog";
-import { ErrorAlert, optional, SubmitButton, text, TextArea, useSubmit } from "../../components/form";
+import { ErrorAlert, optional, text, TextArea, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded, StatusBadge } from "../../components/ui";
@@ -17,6 +17,7 @@ import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button, type ButtonLook } from "../../ui/button";
+import { Spinner } from "../../ui/spinner";
 import { TENANT_STATUS } from "../tenants/labels";
 import { AllowCustomerSending, AllowSending, BlockSending } from "./block";
 import { blockedAbove, eventText, everyHour, KIND, SEVERITY, signsInWords, STATE } from "./words";
@@ -253,7 +254,11 @@ function AddNote({ id, changed }: { id: string; changed: (data: AbuseCaseDetail)
     <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t pt-5">
       <TextArea label="New note" name="note" hint="Everybody who sees this case can read it. Customers cannot." error={fields.note} maxLength={2000} required />
       <ErrorAlert>{message}</ErrorAlert>
-      <SubmitButton pending={pending} small>Add note</SubmitButton>
+      {/* Not the main button of the page: that is what ends the block. */}
+      <Button type="submit" variant="outline" aria-disabled={pending}>
+        {pending && <Spinner />}
+        Add note
+      </Button>
     </form>
   );
 }

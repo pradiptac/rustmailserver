@@ -132,8 +132,8 @@ function NewestCustomers() {
   );
 }
 
-// Somebody may see four or five figures: a place without one looks like the card, not like a line.
-const ROW = "[&>div]:bg-card sm:[&>div]:grid-cols-2 xl:[&>div]:grid-cols-3 [&>div>*]:shadow-[0_0_0_1px_var(--line)]";
+// Staff often see four figures, which stand in one row. A place without a figure looks like the card, not like a line.
+const ROW = "xl:[&>div:has(>:nth-child(4):last-child)]:grid-cols-4 [&>div]:bg-card sm:[&>div]:grid-cols-2 xl:[&>div]:grid-cols-3 [&>div>*]:shadow-[0_0_0_1px_var(--line)]";
 
 export function Dashboard() {
   const me = useMe();

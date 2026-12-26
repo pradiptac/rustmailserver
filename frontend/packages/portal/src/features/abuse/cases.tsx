@@ -68,7 +68,7 @@ function Cases() {
           {
             header: "State",
             cell: (row) => (
-              <span className="inline-flex flex-wrap gap-1 max-sm:justify-end">
+              <span className="inline-flex flex-wrap gap-1 max-sm:justify-end sm:flex-col">
                 <StatusBadge value={row.state} map={STATE} />
                 {row.platform_only && row.state === "blocked" && <Badge>Platform decides</Badge>}
               </span>
