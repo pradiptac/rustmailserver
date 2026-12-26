@@ -267,6 +267,10 @@ With a wrong clock everything would look old. So nothing goes because of its age
 |---|---|---|
 | Audit log | Who did what, from which address | 3 years |
 | History of sign-ins | Network address, browser | 1 year |
+| Passwords of old mailboxes, while mail is brought along | The password, sealed with a key of its own | Until the import ends or is stopped. 7 days after the old provider refused it, 60 days at the latest |
+| Notes of an import: folders, and time, size and fingerprint of each message | No subject, no sender | 30 days after its end |
+| Which old mailbox was imported | Address or name there, server | As long as the mailbox here |
+| Failed sign-ins at old providers | A hash | 1 day |
 | Emails to users | Who got one, and when. The text goes when it was sent | 1 year |
 | Sessions, refresh tokens, links from emails | Network address, browser, a new email address | 7 days after they ended |
 | API keys | Name, networks | 1 year after they ended |

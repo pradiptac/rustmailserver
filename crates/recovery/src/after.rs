@@ -344,6 +344,7 @@ impl AfterRestore {
         if situation.platform().is_some() && failed.is_empty() {
             run.mail_of_gone().await?;
         }
+        run.imports().await?;
         waits.extend(failed);
         if let Some(since) = situation.platform() {
             run.platform(since).await?;

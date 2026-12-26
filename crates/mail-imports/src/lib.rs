@@ -25,7 +25,7 @@ pub use view::{
     Failure, FailureKind, Import, ImportCounts, ImportDetail, ImportFilter, ImportMailbox,
     ImportState, ImportSwitch, MailboxState,
 };
-pub use work::{Pace, Parts, Tokens, Worker};
+pub use work::{Pace, Parts, Worker};
 
 use uuid::Uuid;
 

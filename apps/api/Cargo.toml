@@ -60,6 +60,7 @@ pdf-extract.workspace = true
 # Mail servers, as a mail program reaches them.
 reqwest.workspace = true
 resellermail-billing-worker.workspace = true
+resellermail-import-worker.workspace = true
 resellermail-metrics.workspace = true
 resellermail-monitoring-worker.workspace = true
 resellermail-move-worker.workspace = true

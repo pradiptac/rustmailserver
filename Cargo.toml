@@ -41,6 +41,7 @@ resellermail-abuse = { path = "crates/abuse" }
 resellermail-recovery = { path = "crates/recovery" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
+resellermail-import-worker = { path = "apps/import-worker" }
 resellermail-move-worker = { path = "apps/move-worker" }
 resellermail-provisioning-worker = { path = "apps/provisioning-worker" }
 

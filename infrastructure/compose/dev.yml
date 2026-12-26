@@ -112,6 +112,11 @@ services:
     environment: { <<: [*development, *portals-env] }
   move-worker:
     environment: { <<: [*development, *portals-env] }
+  import-worker:
+    environment:
+      <<: [*development, *portals-env]
+      # Old mail servers of tests, on this machine. Production refuses to start with it.
+      RM__IMPORTS__ALLOWED_NETWORKS: ${DEV_IMPORT_NETWORKS:-}
   monitoring-worker:
     environment: { <<: [*development, *portals-env] }
   usage-worker:

@@ -26,6 +26,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `payments` | 6 | `PaymentProvider` trait and Razorpay: links, notifications, refunds, disputes |
 | `brands` | 7 | Names, addresses, colours and logos of the portals, support contacts |
 | `mail-moves` | 8 | Moves of domains between mail servers: planning for the platform, the steps of the move worker, emails to customers |
+| `mail-imports` | 12 | Old mail from other providers: the steps of the import worker, its limits, emails to customers |
 | `metrics` | 9 | The figures of a process, and the port that offers them |
 | `monitoring` | 9 | History of the alarms, figures from Prometheus for the admin portal, findings |
 | `abuse` | 9 | Counts the events of the mail servers, blocks sending, cases, complaints, DMARC reports, blocklists |

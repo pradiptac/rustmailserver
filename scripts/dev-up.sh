@@ -59,6 +59,7 @@ add AUTH_SIGNING_KEY signing_key
 # sign-in. Emails that wait from before version 0.10 get the new one from the API.
 add AUTH_ENCRYPTION_KEYS encryption_key dev1
 add EMAILS_ENCRYPTION_KEYS encryption_key emails1
+add IMPORTS_ENCRYPTION_KEYS encryption_key imports1
 add WEBMAIL_SESSION_SECRET secret
 add MAIL_REPORTS_TO echo reports@platform.test
 # Somebody outside: here Mailpit.

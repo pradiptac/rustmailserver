@@ -55,6 +55,8 @@ def secrets(known):
         "auth_signing_key": "AUTH_SIGNING_KEY",
         "auth_encryption_keys": "AUTH_ENCRYPTION_KEYS",
         "emails_encryption_keys": "EMAILS_ENCRYPTION_KEYS",
+        "imports_encryption_keys": "IMPORTS_ENCRYPTION_KEYS",
+        "microsoft_client_secret": "MICROSOFT_CLIENT_SECRET",
         "razorpay_webhook_secret": "RAZORPAY_WEBHOOK_SECRET",
         "razorpay_previous_webhook_secret": "RAZORPAY_PREVIOUS_WEBHOOK_SECRET",
         "razorpay_key_id": "RAZORPAY_KEY_ID",
@@ -102,7 +104,7 @@ IN_ADDRESSES = ("PLATFORM_APP_PASSWORD", "PLATFORM_OWNER_PASSWORD", "REDIS_PASSW
 IN_LINES = tuple(f"BACKUP_REPORT_PASSWORD_{server}" for server in (*SERVERS, "FILES"))
 # Of others, so nobody here chooses their characters. They stand between quotes.
 QUOTED = ("BACKUP_S3_KEY_ID", "BACKUP_S3_KEY_SECRET", "WEB_DNS_TOKEN", "MAIL_DNS_TOKEN", "MAIL_NAMES_CLOUDFLARE_TOKEN")
-KEYS = ("AUTH_ENCRYPTION_KEYS", "EMAILS_ENCRYPTION_KEYS")
+KEYS = ("AUTH_ENCRYPTION_KEYS", "EMAILS_ENCRYPTION_KEYS", "IMPORTS_ENCRYPTION_KEYS")
 
 
 def decoded(text):
@@ -155,6 +157,8 @@ def wrong(known):
                 elif key == other_key and other != name:
                     say(both, f"have the same key twice, as {other_id} and {key_id}", "Make another one with: openssl rand -base64 32")
             seen.append((name, key_id, key))
+    if known.get("MICROSOFT_CLIENT_SECRET", "").strip() and not known.get("MICROSOFT_CLIENT_ID", "").strip():
+        say("MICROSOFT_CLIENT_SECRET", "is there without MICROSOFT_CLIENT_ID", "Set both, or none")
     signing = known.get("AUTH_SIGNING_KEY", "").strip()
     # The mark of Ed25519 in every such key.
     if signing and b"\x06\x03\x2b\x65\x70" not in decoded(signing):
@@ -221,6 +225,9 @@ def main():
     # Keys that open every mailbox, for the move worker only.
     moves = ROOT / ".env.move"
     files["move.env"] = (moves.read_text() if moves.exists() else "", None)
+    # Keys that add mail to every mailbox, for the import worker only.
+    imports = ROOT / ".env.import"
+    files["import.env"] = (imports.read_text() if imports.exists() else "", None)
     for name, (content, owner) in files.items():
         if write(folder, name, content, owner):
             print(name)

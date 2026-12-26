@@ -328,6 +328,21 @@ CREATE TRIGGER imports_stop AFTER UPDATE OF status, purge_at ON mail.mailboxes F
     WHEN (NEW.purge_at IS NOT NULL OR NEW.status IN ('purging', 'deleted'))
     EXECUTE FUNCTION imports.mailbox_goes();
 
+-- Something may have come from there already: by an import before this one, or by one that the
+-- platform forgot because it was restored.
+CREATE FUNCTION imports.careful_again() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.careful := NEW.careful
+        OR EXISTS (SELECT 1 FROM imports.mailboxes WHERE mailbox_id = NEW.mailbox_id)
+        OR EXISTS (SELECT 1 FROM infrastructure.recoveries
+                   WHERE finished_at IS NOT NULL AND servers @> '[{"server": "platform"}]');
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER careful_again BEFORE INSERT ON imports.mailboxes FOR EACH ROW
+    EXECUTE FUNCTION imports.careful_again();
+
 -- Part of customer.erase_step(). `true`: there is more. Call it again.
 CREATE FUNCTION imports.erase(customer uuid, most integer) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

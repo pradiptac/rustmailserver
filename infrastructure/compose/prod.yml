@@ -133,8 +133,11 @@ services:
       RM__RAZORPAY__PREVIOUS_WEBHOOK_SECRET__FILE: ${RAZORPAY_PREVIOUS_WEBHOOK_SECRET:+/run/secrets/razorpay_previous_webhook_secret}
       # Every other name below the domain of the brands that is in use.
       RM__DNS__RESERVED_NAMES: ${RESERVED_NAMES:-}
+      RM__IMPORTS__ENCRYPTION_KEYS: !reset null
+      RM__IMPORTS__ENCRYPTION_KEYS__FILE: /run/secrets/imports_encryption_keys
     secrets: [database_url, emails_encryption_keys, redis_url, auth_signing_key, auth_encryption_keys,
-      node01_queue_key, node02_queue_key, razorpay_webhook_secret, razorpay_previous_webhook_secret]
+      node01_queue_key, node02_queue_key, razorpay_webhook_secret, razorpay_previous_webhook_secret,
+      imports_encryption_keys]
   provisioning-worker:
     <<: *logging
     environment:
@@ -169,6 +172,21 @@ services:
     env_file: !reset []
     volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
     secrets: [database_url, emails_encryption_keys, move.env]
+  import-worker:
+    <<: *logging
+    entrypoint: ["/with-secrets.sh"]
+    environment:
+      <<: [*database, *emails, *portals]
+      RM__DATABASE__URL: !reset null
+      RM__EMAILS__ENCRYPTION_KEYS: !reset null
+      RM__IMPORTS__ENCRYPTION_KEYS: !reset null
+      RM__IMPORTS__ENCRYPTION_KEYS__FILE: /run/secrets/imports_encryption_keys
+      RM__IMPORTS__MICROSOFT_CLIENT_SECRET: !reset null
+      RM__IMPORTS__MICROSOFT_CLIENT_SECRET__FILE: ${MICROSOFT_CLIENT_SECRET:+/run/secrets/microsoft_client_secret}
+      ENVIRONMENT_FILE: /run/secrets/import.env
+    env_file: !reset []
+    volumes: ["./with-secrets.sh:/with-secrets.sh:ro"]
+    secrets: [database_url, emails_encryption_keys, imports_encryption_keys, microsoft_client_secret, import.env]
   monitoring-worker:
     <<: *logging
     environment:
@@ -343,6 +361,9 @@ secrets:
   node02_reports_key: { file: ../../.secrets/node02_reports_key }
   node02_event_secret: { file: ../../.secrets/node02_event_secret }
   move.env: { file: ../../.secrets/move.env }
+  import.env: { file: ../../.secrets/import.env }
+  imports_encryption_keys: { file: ../../.secrets/imports_encryption_keys }
+  microsoft_client_secret: { file: ../../.secrets/microsoft_client_secret }
   razorpay_webhook_secret: { file: ../../.secrets/razorpay_webhook_secret }
   razorpay_previous_webhook_secret: { file: ../../.secrets/razorpay_previous_webhook_secret }
   razorpay_key_id: { file: ../../.secrets/razorpay_key_id }

@@ -1,0 +1,25 @@
+[package]
+name = "resellermail-import-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+resellermail-config.workspace = true
+resellermail-crypto.workspace = true
+resellermail-mail-engine.workspace = true
+resellermail-mail-imports.workspace = true
+resellermail-mail-source.workspace = true
+resellermail-rbac.workspace = true
+resellermail-runtime.workspace = true
+rustls.workspace = true
+secrecy.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
