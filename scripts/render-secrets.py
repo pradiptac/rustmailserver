@@ -179,8 +179,8 @@ def check(known, source):
     if found := wrong(known):
         sys.exit("\n".join((
             f"These settings in {source} cannot work:", *(f"  {one}" for one in found),
-            "If one of them worked before, first read \"Replacing secrets\" in docs/10-docker-deployment.md: a database,"
-            " for example, has to get its new password as well.",
+            'If one of them worked before, first read "Replacing secrets" in docs/10-docker-deployment.md:',
+            "a database, for example, has to get its new password as well.",
             "Nothing was changed.")))
 
 

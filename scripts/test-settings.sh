@@ -272,6 +272,30 @@ if part "a copy after a change"; then
   ok "$what: at once, once, and said clearly when it fails"
 fi
 
+# The container makes one every day by itself, and does nothing else in between.
+if part "a copy beside the daily one"; then
+  box="$W/world/box"
+  mkdir -p "$box/bin" "$box/state" "$box/unsent" "$box/files/platform"
+  echo "A=1" > "$box/files/platform/.env"
+  cp infrastructure/backup/scripts/schedule.sh "$box/bin/"
+  sed "s#/var/lib/backup-files#$box/state#; s#^UNSENT=.*#UNSENT=$box/unsent#; s#/files/#$box/files/#g; s#-C /files#-C $box/files#; s#sleep 20#sleep 0.2#" \
+    infrastructure/backup/scripts/files.sh > "$box/bin/files.sh"
+  printf '#!/bin/bash\ncat > "${@: -1}"\n' > "$box/bin/age"
+  # Sending takes a moment. Two at a time would be about the same file.
+  printf '#!/bin/bash\n[[ "$*" == *"-X PUT"* ]] || exit 0\nmkdir "%s/sending" || touch "%s/two"\nsleep 1\nrmdir "%s/sending"\necho x >> "%s/sent"\n' "$box" "$box" "$box" "$box" > "$box/bin/curl"
+  chmod 755 "$box/bin/"*
+  export PLATFORM_FILES=platform/.env AGE_RECIPIENT=x KEEP_DAYS=1 S3_ENDPOINT=x S3_BUCKET=x S3_REGION=x BACKUP_AT=20:00
+  PATH="$box/bin:$PATH" "$box/bin/files.sh" loop > "$W/said" 2>&1 & loop=$!
+  for _ in $(seq 50); do [[ ! -e "$box/sending" ]] || break; sleep 0.1; done
+  [[ -e "$box/sending" ]] || { kill "$loop" || true; fail "$what: the daily one does not begin"; }
+  result=0
+  PATH="$box/bin:$PATH" timeout 10 "$box/bin/files.sh" now >> "$W/said" 2>&1 || result=$?
+  kill "$loop" || true; wait "$loop" 2>/dev/null || true
+  ((result == 0)) || fail "$what: it waits for ever, or fails ($result)"
+  [[ ! -e "$box/two" && "$(wc -l < "$box/sent")" == 2 ]] || fail "$what: both at the same time"
+  ok "$what: one after the other"
+fi
+
 # --- What a changed secret needs
 
 if part "new passwords of the databases"; then
