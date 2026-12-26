@@ -259,6 +259,8 @@ if part "a copy after a change"; then
   applied() { run scripts/deploy.sh apply || fail "$what: apply does not work $1"; }
   applied "at first"; copies 1 "after the first change"
   applied "again"; copies 1 "although nothing has changed"
+  sort -o "$W/site/.env" "$W/site/.env"
+  applied "in another order"; copies 1 "although only the order has changed"
   mkdir "$W/site/.certificates"
   count=1
   for name in .env .env.move .mail-nodes .certificates/one; do
