@@ -339,7 +339,8 @@ metrics_role() { # service password
     psql -U postgres -q < infrastructure/postgres/monitoring.sql
 }
 # The last error that a program has written, in one line and without codes for the terminal.
-# Ours write JSON.
+# Ours write JSON, and what a check finds only as a warning. Two lines say nothing: that the
+# answer to the check was an error, and that nobody could look yet whether a database was restored.
 last_error() { # service
   compose logs --no-log-prefix --no-color --tail 200 "$1" 2>/dev/null | python3 -c '
 import json, re, sys
@@ -348,7 +349,7 @@ for line in sys.stdin.buffer.read().decode(errors="replace").splitlines():
     try:
         entry = json.loads(line)
         fields = entry["fields"]
-        if entry["level"] == "ERROR":
+        if entry["level"] in ("ERROR", "WARN") and fields.get("message") != "response failed" and fields.get("error") != "not compared":
             found = ": ".join(str(fields[name]) for name in ("message", "error") if fields.get(name))
     except (ValueError, KeyError, TypeError, AttributeError):
         if re.search(r"\b(error|fatal|panic|refused|denied|invalid|failed|cannot|no space)\b", line, re.I):

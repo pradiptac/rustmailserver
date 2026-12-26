@@ -101,8 +101,9 @@ save_settings() {
   local now
   now="$(find .env .env.move .mail-nodes .certificates -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum || true)"
   [[ "$(cat .deploy.saved 2>/dev/null)" != "$now" ]] || return 0
-  # A storage that never answers must not hold up the rest.
-  if timeout 300 docker compose exec -T backup-files files.sh now >/dev/null 2>&1; then
+  # A storage that never answers must not hold up the rest. In the foreground: from a terminal,
+  # docker would else be stopped.
+  if timeout --foreground 300 docker compose exec -T backup-files files.sh now </dev/null >/dev/null 2>&1; then
     (umask 077; echo "$now" > .deploy.saved.new) && mv .deploy.saved.new .deploy.saved
     echo "The backup storage has an encrypted copy of the new settings."
   else

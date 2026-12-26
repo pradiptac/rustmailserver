@@ -270,7 +270,7 @@ down() {
 # --- The parts
 
 # The disk is that of the machine on which this runs.
-deploy() { server DEPLOY_DISK_FULL=99 scripts/deploy.sh "$@"; }
+deploy() { server DEPLOY_DISK_FULL=99 DEPLOY_LEAST_GB=1 scripts/deploy.sh "$@"; }
 # scripts/test-deploy.py is the person on the server: it answers the questions.
 person() { python3 scripts/test-deploy.py person "$(cat "$folder/server.pid")" "$@"; }
 # Data of version 0.9 takes the way of a real upgrade: its database, then the new programs.

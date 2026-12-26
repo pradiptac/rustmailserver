@@ -183,7 +183,13 @@ if part "status with six broken parts"; then
   world="$W/world"
   state api restarting unhealthy
   # As our programs write in production.
-  echo '{"timestamp":"2026-12-25T10:00:00Z","level":"ERROR","fields":{"message":"cannot connect","error":"password authentication failed for user \"platform_app\""},"target":"x"}' > "$world/log-api"
+  cat > "$world/log-api" <<'LOG'
+{"timestamp":"2026-12-26T00:31:12.804862Z","level":"ERROR","fields":{"message":"cannot read or update the work","error":"Temporary failure in name resolution"},"target":"resellermail_runtime"}
+{"timestamp":"2026-12-26T00:37:50.877905Z","level":"WARN","fields":{"message":"health check failed","component":"postgres","error":"database error: error returned from database: password authentication failed for user \"platform_app\" at line 317"},"target":"resellermail_api_common::health"}
+{"timestamp":"2026-12-26T00:37:50.878217Z","level":"ERROR","fields":{"message":"response failed","classification":"Status code: 503 Service Unavailable","latency":"40 ms"},"target":"tower_http::trace::on_failure"}
+{"timestamp":"2026-12-26T00:37:51.487597Z","level":"WARN","fields":{"message":"health check failed","component":"recovery","error":"not compared"},"target":"resellermail_api_common::health"}
+{"timestamp":"2026-12-26T00:37:52.487597Z","level":"INFO","fields":{"message":"still here"},"target":"x"}
+LOG
   state billing-worker restarting unhealthy
   printf 'starting\nError: database.url is not a valid address\n' > "$world/log-billing-worker"
   state redis exited none
