@@ -72,19 +72,34 @@ function Finder({ places, pages, label, close }: {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
-  const [marked, setMarked] = useState(0);
+  /** The key of a hit that somebody chose. It stays marked when others come in above it. */
+  const [marked, setMarked] = useState<string | null>(null);
+  /** Enter was pressed before the answer was there. */
+  const [waiting, setWaiting] = useState(false);
   const { groups, searching, error, wanted } = useHits(text, places, pages);
-  const count = groups.reduce((sum, group) => sum + group.hits.length, 0);
-  const active = Math.min(marked, Math.max(count - 1, 0));
+  const keys = groups.flatMap((group) => group.hits.map((hit) => hit.key));
+  const count = keys.length;
+  const chosen = marked === null ? -1 : keys.indexOf(marked);
+  // Nothing is marked by itself until everything is there: it would be another one a moment later.
+  const active = chosen >= 0 || searching ? chosen : 0;
   const option = (index: number) => list.current?.querySelectorAll<HTMLElement>("[role=option]")[index];
+  useEffect(() => {
+    if (waiting && !searching) list.current?.querySelector<HTMLElement>("[role=option]")?.click();
+  }, [waiting, searching]);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || count === 0) return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && active < 0) {
+      event.preventDefault();
+      setWaiting(true);
+    }
+    if (count === 0) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (step) {
       event.preventDefault();
-      const next = (active + step + count) % count;
-      setMarked(next);
+      const next = active < 0 && step < 0 ? count - 1 : (active + step + count) % count;
+      setMarked(keys[next] ?? null);
+      setWaiting(false);
       option(next)?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -102,7 +117,7 @@ function Finder({ places, pages, label, close }: {
           aria-expanded
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
-          aria-activedescendant={count > 0 ? `${id}-${active}` : undefined}
+          aria-activedescendant={count > 0 && active >= 0 ? `${id}-${active}` : undefined}
           aria-label={label}
           placeholder={places ? "Name, domain or email address" : "Name of a page"}
           autoComplete="off"
@@ -112,7 +127,8 @@ function Finder({ places, pages, label, close }: {
           onKeyDown={onKeyDown}
           onChange={(event) => {
             setText(event.target.value);
-            setMarked(0);
+            setMarked(null);
+            setWaiting(false);
           }}
         />
       </div>
@@ -137,7 +153,7 @@ function Finder({ places, pages, label, close }: {
                     className={`flex min-h-9 items-center gap-2.5 rounded-lg px-3 py-1.5 pointer-coarse:min-h-11 ${index === active ? "bg-accent text-accent-foreground outline-2 -outline-offset-2 outline-ring" : ""}`}
                     // Keeps the focus in the field.
                     onMouseDown={(event) => event.preventDefault()}
-                    onMouseMove={() => setMarked(index)}
+                    onMouseMove={() => setMarked(key)}
                     onClick={(event) => {
                       // With one of these the page opens elsewhere, and people go on here.
                       if (!event.ctrlKey && !event.metaKey && !event.shiftKey) close();
@@ -154,7 +170,7 @@ function Finder({ places, pages, label, close }: {
         })}
       </div>
       <p role="status" className={searching || error || count === 0 ? `px-5 pb-4 text-sm ${error ? "text-destructive" : "text-muted-foreground"}` : "sr-only"}>
-        {searching ? "Searching…" : (error ?? (count === 0 ? `Nothing found for “${wanted}”.` : `${count} found`))}
+        {searching ? "Searching…" : (error ?? (count > 0 ? `${count} found` : places && wanted.length === 1 ? "Type at least two characters." : `Nothing found for “${wanted}”.`))}
       </p>
     </>
   );

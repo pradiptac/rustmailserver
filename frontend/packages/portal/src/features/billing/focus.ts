@@ -11,13 +11,19 @@ function focusHeading() {
 
 /**
  * Moves the focus to the heading of the page, for actions whose button goes away
- * with them. It would fall to the start of the page otherwise. Call it before
- * the dialog closes: the dialog gives the focus back first.
+ * with them. It would fall to the start of the page otherwise, or to a button that
+ * does the opposite. Waits until the dialog is gone and has given the focus back.
  */
 export function useFocusHeading() {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    if (count > 0) focusHeading();
+    if (count === 0) return;
+    let timer = 0;
+    const wait = () => {
+      timer = window.setTimeout(() => (document.querySelector("[data-slot=dialog]") ? wait() : focusHeading()), 20);
+    };
+    wait();
+    return () => clearTimeout(timer);
   }, [count]);
   return useCallback(() => setCount((before) => before + 1), []);
 }

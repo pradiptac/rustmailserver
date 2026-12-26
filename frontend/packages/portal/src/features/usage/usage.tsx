@@ -179,7 +179,7 @@ export function UsageReport() {
         )}
         <PeriodFilters filters={filters} by={by} />
         {reseller && (
-          <Button variant="outline" size="sm" onClick={() => filters.set("reseller", "")}>
+          <Button variant="outline" size="sm" className="whitespace-normal wrap-anywhere" onClick={() => filters.set("reseller", "")}>
             Only {list.rows[0]?.reseller_name ?? (of === "resellers" ? list.rows[0]?.name : null) ?? "one reseller"}: show all
           </Button>
         )}

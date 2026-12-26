@@ -357,6 +357,14 @@ const shows = async (amount) => (await summary.innerText()).includes(amount);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(await button.count(), 0);
   step("a change: at once or with the next period, under the same rules");
+
+  await answers(`**/api/v1/subscriptions/${SUBSCRIPTION}/cancel`, "POST", () => ok({ ...subscription, cancel_at_period_end: true }));
+  await page.getByRole("button", { name: "Cancel subscription" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel subscription" }).click();
+  await page.getByRole("button", { name: "Take the cancellation back" }).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H1", "the next Enter does not take the cancellation back");
+  step("after a cancellation the title has the focus");
 }
 
 // Our own lost and refused answers are no problems of the portal.

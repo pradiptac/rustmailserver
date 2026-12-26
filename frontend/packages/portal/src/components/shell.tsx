@@ -104,6 +104,8 @@ export function Shell({
   const [error, setError] = useState<string | null>(null);
   /** The page on which somebody opened the menu of phones. Another page closes it. */
   const [drawer, setDrawer] = useState<string | null>(null);
+  // For good: otherwise it would be open again after "back".
+  if (drawer !== null && drawer !== pathname) setDrawer(null);
   useKeptFocus();
   useSupportEnd(portal.support);
 

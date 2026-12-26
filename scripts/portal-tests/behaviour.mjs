@@ -291,6 +291,10 @@ step("every window gives the focus back to its button");
   await window_.getByRole("link", { name: "Dashboard" }).click();
   await page.waitForURL(`${PORTAL}/`);
   await window_.waitFor({ state: "hidden" });
+  await page.goBack();
+  await settled(page);
+  await page.waitForTimeout(300);
+  assert.equal(await window_.count(), 0, "the menu does not open again after “back”");
   await page.setViewportSize({ width: 1280, height: 844 });
   step("the menu of a phone opens, closes and follows a link");
 }
@@ -325,6 +329,43 @@ step("every window gives the focus back to its button");
   await page.keyboard.press("Enter");
   await page.waitForURL("**/statement");
   await gone("a choice closes the search");
+
+  // The pages of the menu are there at once, the rest comes later and stands above them.
+  let release;
+  await page.route("**/api/v1/search?*", async (route) => {
+    await new Promise((resolve) => (release = resolve));
+    await route.fulfill({ json: { data: { resellers: [], customers: [{ id: NOBODY, name: "Main Street Traders" }], domains: [], mailboxes: [] } } });
+  });
+  const marked = window_.locator("[role=option][aria-selected=true]");
+  const search = async (words) => {
+    release = undefined;
+    await page.keyboard.press("Control+k");
+    await field.fill(words);
+    await window_.getByRole("option", { name: "Domains" }).waitFor();
+    for (let i = 0; i < 40 && !release; i++) await page.waitForTimeout(50);
+  };
+  await search("ma");
+  assert.equal(await marked.count(), 0, "nothing is marked that could be another one a moment later");
+  await page.keyboard.press("ArrowDown");
+  const mine = await marked.innerText();
+  release();
+  await window_.getByRole("option", { name: "Main Street Traders" }).waitFor();
+  assert.equal(await marked.innerText(), mine, "what somebody chose stays chosen");
+  await page.keyboard.press("Escape");
+  await gone("Escape closes the search");
+  await search("ma");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  assert.equal(await window_.count(), 1, "Enter waits for the answer");
+  release();
+  await page.waitForURL(`**/customers/${NOBODY}`);
+  await page.unrouteAll();
+  await page.waitForTimeout(500);
+  await page.keyboard.press("Control+k");
+  await field.fill("z");
+  await window_.getByText("Type at least two characters.").waitFor();
+  await page.keyboard.press("Escape");
+
   await go("/customers");
   await button("New customer").click();
   await window_.getByLabel("Name", { exact: true }).fill("Nobody");
