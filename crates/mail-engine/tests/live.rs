@@ -1303,3 +1303,140 @@ async fn a_mailbox_that_may_not_send_invites_nobody() {
     assert!(arrived_outside(&guest("after")).await.is_empty());
     world.remove().await;
 }
+
+/// Names in a second domain, mail to unknown names and what the rules read. The mail itself
+/// is in `scripts/test-delivery.py`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart; use scripts/test-live.sh"]
+async fn second_domain_catch_all_and_lists_of_the_rules() {
+    let main = Fixture::new(&["anna", "ben"]).await;
+    let second = Fixture::new(&[]).await;
+    let engine = &main.engine;
+    assert_eq!(engine.rules().await, Ok(RULES));
+    // A key from before these rules may not even ask. That is an answer as well.
+    let old = env("LIVE_MAIL_MONITOR_KEY").into();
+    let old = StalwartEngine::new(&env("LIVE_MAIL_URL"), old, None).unwrap();
+    assert_eq!(old.rules().await, Ok(0));
+    let (home, other) = (domain_ref(&main.domain), domain_ref(&second.domain));
+    let there = |name: &str| MirroredName {
+        local_part: name.into(),
+        domain: other.clone(),
+    };
+    let sorted = |mut names: Vec<MirroredName>| {
+        names.sort_by(|a, b| a.local_part.cmp(&b.local_part));
+        names
+    };
+    let anna = &main.accounts[0];
+    let settings = AccountSettings {
+        display_name: None,
+        quota_bytes: 10 * MIB,
+        aliases: vec!["info".into()],
+        mirrored: vec![there("anna"), there("info")],
+        access: AccountAccess::Full,
+        allowed: AccountUses::ALL,
+    };
+    let wrong = DomainRef {
+        id: other.id.clone(),
+        owner_ref: Uuid::new_v4(),
+    };
+    let stolen = AccountSettings {
+        mirrored: vec![MirroredName {
+            local_part: "anna".into(),
+            domain: wrong.clone(),
+        }],
+        ..settings.clone()
+    };
+    let refused = engine.configure_account(anna, &stolen).await;
+    assert!(
+        matches!(refused, Err(MailError::Conflict(_))),
+        "{refused:?}"
+    );
+    for changed in [true, false] {
+        let state = engine.configure_account(anna, &settings).await.unwrap();
+        assert_eq!(state.changed, changed);
+    }
+    let of_anna = async || {
+        let found = engine.describe_accounts(&home).await.unwrap();
+        let found = found.into_iter().find(|a| a.account == *anna).unwrap();
+        (found.settings.aliases, sorted(found.settings.mirrored))
+    };
+    let expected = (settings.aliases.clone(), settings.mirrored.clone());
+    assert_eq!(of_anna().await, expected);
+    // They belong to nobody in the second domain itself.
+    assert_eq!(
+        engine.list_accounts(&other).await.unwrap(),
+        Vec::<String>::new()
+    );
+
+    let list = ForwarderRequest {
+        domain: home.clone(),
+        local_part: "all".into(),
+        owner_ref: Uuid::new_v4(),
+        destinations: vec![main.address("anna"), main.address("ben")],
+        mirrored: vec![there("all")],
+    };
+    let id = engine.provide_forwarder(list.clone()).await.unwrap();
+    assert_eq!(engine.provide_forwarder(list.clone()).await.unwrap(), id);
+    let of_list = async || {
+        let all = engine.list_forwarders().await.unwrap();
+        all.into_iter().find(|f| f.id == id).unwrap().mirrored
+    };
+    assert_eq!(of_list().await, [there("all")]);
+    let without = ForwarderRequest {
+        mirrored: Vec::new(),
+        ..list.clone()
+    };
+    assert_eq!(engine.provide_forwarder(without).await.unwrap(), id);
+    assert_eq!(of_list().await, []);
+
+    // A name in the second domain keeps that domain.
+    assert_eq!(engine.delete_domain(&other.id).await, Err(MailError::InUse));
+
+    let address = main.address("anna");
+    let found = async |name: &str| engine.find_domain(name).await.unwrap().unwrap().catch_all;
+    for target in [Some(address.as_str()), Some(address.as_str()), None] {
+        engine.set_catch_all(&home, target).await.unwrap();
+        assert_eq!(found(&main.domain.name).await.as_deref(), target);
+    }
+    let mirrored = format!("anna@{}", second.domain.name);
+    engine.set_catch_all(&other, Some(&mirrored)).await.unwrap();
+    let foreign = engine.set_catch_all(&other, Some(&address)).await;
+    assert!(
+        matches!(foreign, Err(MailError::InvalidInput { .. })),
+        "{foreign:?}"
+    );
+    let foreign = engine.set_catch_all(&wrong, None).await;
+    assert!(
+        matches!(foreign, Err(MailError::Conflict(_))),
+        "{foreign:?}"
+    );
+
+    let name = second.domain.name.clone();
+    let only = ListWriters::Only([name.clone(), main.domain.name.clone()].into());
+    for on in [true, true, false, false] {
+        engine.set_elsewhere(&other, on).await.unwrap();
+        engine.set_quiet(&other, on).await.unwrap();
+        for writers in [&ListWriters::Everybody, &only] {
+            let writers = on.then_some(writers);
+            engine
+                .set_list(&main.address("all"), writers)
+                .await
+                .unwrap();
+        }
+        let lookups = engine.lookups().await.unwrap();
+        assert_eq!(lookups.elsewhere.contains(&name), on);
+        assert_eq!(lookups.quiet.contains(&name), on);
+        let writers = lookups.lists.get(&main.address("all"));
+        assert_eq!(writers, on.then_some(&only));
+        assert!(!lookups.elsewhere.contains("-"));
+    }
+    engine.delete_forwarder(&id, list.owner_ref).await.unwrap();
+    let nothing = AccountSettings {
+        mirrored: Vec::new(),
+        ..settings
+    };
+    engine.configure_account(anna, &nothing).await.unwrap();
+    assert_eq!(of_anna().await.1, []);
+    second.remove().await;
+    main.remove().await;
+}

@@ -217,10 +217,18 @@ async fn check_chain(
         .collect();
     let chain = sqlx::query!(
         r#"SELECT
-               coalesce(bool_or(f.local_part || '@' || d.name = ANY($3)), false) AS "onward!",
+               -- By any of its names, also those in a second domain.
+               coalesce(bool_or(f.local_part || '@' || d.name = ANY($3) OR EXISTS (
+                   SELECT FROM mail.addresses a JOIN mail.domains s ON s.id = a.domain_id
+                   WHERE a.forwarder_id = f.id AND a.mirrored
+                     AND a.local_part || '@' || s.name = ANY($3))), false) AS "onward!",
                coalesce(bool_or(EXISTS (
                    SELECT FROM unnest(f.destinations) destination
-                   WHERE regexp_replace(destination, '\+[^@]*@', '@') = $2)
+                   WHERE regexp_replace(destination, '\+[^@]*@', '@') IN (
+                       SELECT $2 UNION ALL
+                       SELECT split_part($2, '@', 1) || '@' || s.name
+                       FROM mail.domains s JOIN mail.domains m ON m.id = s.main_domain_id
+                       WHERE m.customer_id = $1 AND m.name = split_part($2, '@', 2)))
                    AND NOT f.automatic), false) AS "from_other!"
            FROM mail.mail_forwarders f JOIN mail.domains d ON d.id = f.domain_id
            WHERE f.customer_id = $1 AND f.status = 'active'"#,

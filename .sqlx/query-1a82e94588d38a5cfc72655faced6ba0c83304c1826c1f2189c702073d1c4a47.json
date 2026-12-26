@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'active', engine_id = $2, engine_enabled = true,\n                 -- Until the first lookup: that way is right for whoever still works with an\n                 -- old provider, and mail comes back at once if the MX is ours.\n                 mx_elsewhere = true\n             WHERE id = $1 AND status = 'verified' AND leased_until = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a82e94588d38a5cfc72655faced6ba0c83304c1826c1f2189c702073d1c4a47"
+}

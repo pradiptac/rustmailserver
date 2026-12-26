@@ -98,7 +98,11 @@ Paths are below `/api/v1`.
 | `POST /domains` | `{"name": "example.com"}`, and `customer` unless the caller belongs to one. `409` if the customer has the domain already, is suspended, has 50 unproven ones, or has all domains of its plan. Says nothing about other customers with the same name |
 | `PUT /domains/{id}/mail-node` | `{"mail_node": id or null}`, only `SUPER_ADMIN`: the server on which the domain is to be placed. `409` once it is on one |
 | `GET /domains/{id}` | `being_prepared`: proven, and waiting for a mail server with room; the owner has nothing to do. `moving`: closed while it goes to another server, see [Moves](#moves-between-mail-servers); mailboxes and forwarding addresses have this field as well. With `records`: what to publish, and what was found. `recommended`: optional SRV records with which mail programs find their servers; nothing depends on them |
-| `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed |
+| `DELETE /domains/{id}` | `204`. Without proof it is gone at once, otherwise `deleting` until the mail server has removed it. `409` while it has mailboxes or forwarding addresses; deleted mailboxes count until they are destroyed. `409` too while it has second names |
+| `PUT /domains/{id}/main` | `{"main": id}`: makes the domain a second name of another one of the same customer. `422` for a domain that is not there for this customer; `409` if either is not active, on another mail server, about to move, or already part of such a pair the other way round |
+| `DELETE /domains/{id}/main` | Ends that. Its names of the main domain go, mail stays, and so does a suspension |
+| `PUT /domains/{id}/catch-all` | `{"mailbox": id}`: mail to unknown names goes to this active mailbox of the domain. `409` for a second name, which follows its main domain |
+| `DELETE /domains/{id}/catch-all` | Unknown names are refused again |
 | `POST /domains/{id}/check` | `202`. Looks again within seconds |
 | `POST /domains/{id}/suspend`, `/restore` | Not for the customer. Also while `deleting`, because mail works until the deletion is done. Effects in [08](08-stalwart-integration.md) |
 | `POST /domains/{id}/cloudflare/preview` | `{"token": "..."}`. Changes nothing. Each record is `keep`, `add` (`existing` then shows an earlier value of ours that goes), `conflict` with the existing ones, or `manual`: a conflict we do not resolve, because not all records can be shown or existing senders would be lost |
@@ -107,8 +111,11 @@ Paths are below `/api/v1`.
 - **Status:** `pending` (waits for the proof, 30 days), `verified` (being set up), `active`, `suspended`, `deleting`. `name_taken` means: proven, but another customer has this domain, so the platform has to decide. It does not expire while the proof is there.
 - **Records:** `missing`, `incorrect` (see `found`, for SPF also `suggestion`), `propagating` (one of two resolvers sees it), `verified`, `provider_failure` (nothing known yet). If lookups fail later, the last state stays and `failing_since` is set. `dns_ok` sums up the records for mail; it turns false when lookups have failed for 24 hours.
 - **Sending:** `sending_since` is when SPF and all DKIM keys were right for the first time. Until then mailboxes of the domain cannot send; later faults do not stop them. `unknown_mailboxes` counts mailboxes that only the mail server knows; only the platform sees it.
+- **`mail_arrives`:** where mail of other customers of the platform goes: `here`, `elsewhere` (to the MX of another provider, like all other mail) or `split`: the MX names another provider, but such mail already comes here. `split` is a warning and ends with the upgrade of the mail server or the change of the MX.
+- **Second names:** `main_domain` (`id`, `name`), and `second_domains` for a single domain. No new addresses in a second name: `409`.
+- **`catch_all`:** `mailbox`, `address` and `works`, which is `false` while the mailbox is suspended or deleted.
 - **Cloudflare token:** used for the one request and never stored or logged. It needs `Zone: Read` and `DNS: Edit` for this zone only.
-- **Audit:** `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
+- **Audit:** `domain.main_changed` and `domain.catch_all_changed` with old and new value. `domain.cloudflare_requested` is recorded before the request, `domain.cloudflare_failed` after a failure.
 - **Limits per user:** 60 checks and 20 Cloudflare requests in 10 minutes; adding shares the limit for creating tenants.
 
 ### Mailboxes

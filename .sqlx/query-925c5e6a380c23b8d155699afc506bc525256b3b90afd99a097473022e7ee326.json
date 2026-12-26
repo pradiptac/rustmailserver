@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            WITH node AS (SELECT id FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  -- During a move only what blocks.\n                  AND (d.moving_since IS NULL OR (d.server_work AND d.status = 'active'))\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d\n            SET leased_until = now() + make_interval(secs => $2), unconfirmed = true\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, old.unconfirmed AS \"unconfirmed!\", d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                d.leased_until AS \"leased_until!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3)\n                    AND (SELECT infrastructure.time_is_sure()) AS \"expired!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
+  "query": "\n            WITH node AS (SELECT id, rules_version FROM infrastructure.mail_nodes WHERE name = $1), due AS (\n                SELECT d.id FROM mail.domains d, node\n                WHERE d.status <> 'deleted' AND d.next_run_at <= now()\n                  -- During a move only what blocks.\n                  AND (d.moving_since IS NULL OR (d.server_work AND d.status = 'active'))\n                  AND (d.leased_until IS NULL OR d.leased_until <= now())\n                  AND (d.mail_node_id IS NULL OR d.mail_node_id = node.id)\n                  AND ($4 OR d.status <> 'pending')\n                ORDER BY d.server_work DESC, d.next_run_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED\n            )\n            UPDATE mail.domains d\n            SET leased_until = now() + make_interval(secs => $2), unconfirmed = true\n            FROM due, node WHERE d.id = due.id\n            RETURNING d.id, d.customer_id, d.name, d.status,\n                d.suspension_reason IS NOT NULL AS \"suspended!\", d.engine_id, d.engine_enabled,\n                d.failures, old.unconfirmed AS \"unconfirmed!\", d.name_taken, d.mail_node_id, d.next_run_at,\n                d.last_error IS NOT DISTINCT FROM $5 AS \"waits!\",\n                d.leased_until AS \"leased_until!\",\n                extract(epoch FROM now() - coalesce(d.verified_at, d.created_at))::float8\n                    AS \"seconds!\",\n                d.created_at < now() - make_interval(days => $3)\n                    AND (SELECT infrastructure.time_is_sure()) AS \"expired!\",\n                d.settings_revision, d.applied_settings, d.main_domain_id IS NOT NULL AS \"second!\",\n                d.sending_since IS NOT NULL AS \"sending!\",\n                mail.catch_all_address(d.id) AS catch_all, d.mx_elsewhere, d.sent_elsewhere,\n                node.rules_version >= $6 AS \"has_rules!\",\n                identity.tenant_active(NULL, d.customer_id) AS \"customer_active!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -161,6 +161,74 @@
       },
       {
         "ordinal": 16,
+        "name": "settings_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "settings_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "applied_settings",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "applied_settings"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "second!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "sending!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "catch_all",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "mx_elsewhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "mx_elsewhere"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "sent_elsewhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "sent_elsewhere"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "has_rules!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
         "name": "customer_active!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -172,7 +240,8 @@
         "Float8",
         "Int4",
         "Bool",
-        "Text"
+        "Text",
+        "Int4"
       ]
     },
     "nullable": [
@@ -192,8 +261,16 @@
       true,
       null,
       null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      true,
+      null,
       null
     ]
   },
-  "hash": "9b81bcd4af2adb1c3e17ddf5e58adc346bd774aef268984cc97777e95c124f70"
+  "hash": "925c5e6a380c23b8d155699afc506bc525256b3b90afd99a097473022e7ee326"
 }

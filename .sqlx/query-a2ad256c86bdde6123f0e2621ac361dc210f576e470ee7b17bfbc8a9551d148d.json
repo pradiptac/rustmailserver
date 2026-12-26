@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail.domains SET status = 'deleting', deleted_at = NULL, name = $6,\n                     verified_at = coalesce(verified_at, created_at),\n                     mail_node_id = (SELECT id FROM infrastructure.mail_nodes WHERE name = $2),\n                     sent_elsewhere = NULL, applied_settings = 0,\n                     engine_id = $3, engine_enabled = false, moving_since = NULL,\n                     suspension_reason = coalesce(suspension_reason, 'admin'),\n                     suspension_rank = coalesce(suspension_rank, $4),\n                     next_run_at = now() + make_interval(days => $5, hours => 1),\n                     leased_until = NULL, failures = 0, last_error = NULL\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int2",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a2ad256c86bdde6123f0e2621ac361dc210f576e470ee7b17bfbc8a9551d148d"
+}
