@@ -18,6 +18,7 @@ mod domains;
 mod email_queue;
 mod erasure;
 mod forget;
+mod groups;
 mod internet;
 mod keys;
 mod lost_mail;

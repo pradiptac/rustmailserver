@@ -27,6 +27,67 @@ def interrupted(work):
     until("the interrupted work", work, 90)
 
 
+def reads(address, mailbox):
+    """Whether somebody can open a shared mailbox now: by JMAP and by IMAP."""
+    account = sql(f"SELECT engine_id FROM mail.mailboxes WHERE id = '{mailbox}'")
+    name = call("GET", f"/mailboxes/{mailbox}")["address"]
+    by_jmap = "ids" in jmap(address, "Email/query", {"accountId": account})
+    try:
+        by_imap = inbox(address, folder=f"Shared Folders/{name}/INBOX") is not None
+    except imaplib.IMAP4.error:
+        by_imap = False
+    return by_jmap, by_imap
+
+
+def groups(people):
+    """A shared mailbox and lists, with 40 people of the import."""
+    anna, first, second = f"anna@{ONE}", f"n0@{ONE}", f"n1@{ONE}"
+    box = {person["address"]: person["id"] for person in people}
+    body = {"address": f"support@{ONE}", "kind": "shared", "members": list(box.values())[:20]}
+    shared = call("POST", "/mailboxes", body, 202)["id"]
+    # Between the mailbox and its members as well.
+    interrupted(lambda: call("GET", f"/mailboxes/{shared}")["pending"] is False)
+    support = f"support@{ONE}"
+    folder = f"Shared Folders/{support}/INBOX"
+    expect("sending", send(anna, support, "a question"), True)
+    arrives(first, "a question", folder=folder)
+    expect("a member reads", reads(first, shared), (True, True))
+    expect("somebody else reads", reads(anna, shared), (False, False))
+    expect("a member writes as it", send(support, anna, "an answer", login=first), True)
+    arrives(anna, "an answer")
+    expect("somebody else writes as it", send(support, anna, "no", login=anna), False)
+    call("PUT", f"/mailboxes/{shared}/members", {"members": [box[second]]})
+    settled(shared)
+    expect("one who was taken out reads", reads(first, shared), (False, False))
+    expect("one who was taken out writes", send(support, anna, "no", login=first), False)
+    act(box[second], "suspend", {"reason": "admin"})
+    settled(shared)
+    act(box[second], "restore")
+    settled(shared)
+    expect("a member who came back reads", reads(second, shared), (True, True))
+    act(shared, "suspend", {"reason": "admin"})
+    expect("a member of a suspended one", reads(second, shared), (False, False))
+    act(shared, "restore")
+    ok("a shared mailbox is open for its members only, also after the worker was killed")
+
+    body = {"address": f"everybody@{ONE}", "everyone": True, "internal_only": False}
+    everybody = call("POST", "/lists", body, 202)["id"]
+    path = f"/lists/{everybody}"
+    interrupted(lambda: call("GET", path)["pending"] is False)
+    expect("members", call("GET", path)["members"], 41)
+    expect("sending", send(anna, f"everybody@{ONE}", "to everybody"), True)
+    for address in (first, f"n39@{ONE}", anna):
+        arrives(address, "to everybody")
+    call("PATCH", path, {"everyone": False, "members": [box[first], shared]})
+    until("the list", lambda: call("GET", path)["pending"] is False)
+    expect("sending", send(anna, f"everybody@{ONE}", "to two"), True)
+    arrives(first, "to two")
+    expect("mail for others", "to two" in inbox(second), False)
+    call("DELETE", path, status=204)
+    call("DELETE", f"/mailboxes/{shared}?permanent=true", status=202)
+    ok("a list reaches everybody, and then only those who were chosen")
+
+
 def main(customer):
     make_domain(customer, ONE)
     make_domain(customer, TWO)
@@ -196,6 +257,7 @@ def main(customer):
     act(b, "restore")
     for n in (0, 13, 27, 39):
         expect(f"imported mailbox {n}", inbox(f"n{n}@{ONE}"), [])
+    groups(made["mailboxes"])
     for box in made["mailboxes"]:
         call("DELETE", f"/mailboxes/{box['id']}?permanent=true", status=202)
     left = f"SELECT count(*) FROM mail.mailboxes WHERE import_id = '{made['id']}' AND status <> 'deleted'"

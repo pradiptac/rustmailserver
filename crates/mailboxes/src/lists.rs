@@ -80,8 +80,14 @@ pub struct ChangeList {
     pub everyone: Option<bool>,
     pub internal_only: Option<bool>,
     pub destinations: Option<Vec<String>>,
+    /// Replaces all chosen members.
+    pub members: Option<Vec<Uuid>>,
 }
 
+const EVERYONE: MailboxError = invalid(
+    "members",
+    "Everyone is a member already. Choose either everyone or single members.",
+);
 const NOBODY: MailboxError = invalid(
     "members",
     "Choose at least one member, enter an address elsewhere, or choose everyone.",
@@ -242,6 +248,49 @@ async fn add_members(
     Ok(())
 }
 
+struct Replaced {
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+/// Those who were chosen, also while everybody is a member. `wanted` are the addresses of
+/// `members`. `None`: they are the same.
+async fn replace_members(
+    tx: &mut ScopedTx,
+    place: Place,
+    list: Uuid,
+    members: &[Uuid],
+    wanted: &[String],
+) -> Result<Option<Replaced>, sqlx::Error> {
+    let before = sqlx::query_scalar!(
+        r#"SELECT m.local_part || '@' || d.name AS "address!"
+           FROM mail.list_members l JOIN mail.mailboxes m ON m.id = l.mailbox_id
+           JOIN mail.domains d ON d.id = m.domain_id
+           WHERE l.forwarder_id = $1 AND l.customer_id = $2 ORDER BY 1"#,
+        list,
+        place.customer
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let not_in = |these: &[String], those: &[String]| {
+        let left = these.iter().filter(|address| !those.contains(address));
+        left.cloned().collect::<Vec<_>>()
+    };
+    let (added, removed) = (not_in(wanted, &before), not_in(&before, wanted));
+    if added.is_empty() && removed.is_empty() {
+        return Ok(None);
+    }
+    sqlx::query!(
+        "DELETE FROM mail.list_members WHERE forwarder_id = $1 AND mailbox_id <> ALL($2)",
+        list,
+        members
+    )
+    .execute(tx.conn())
+    .await?;
+    add_members(tx, place, list, members).await?;
+    Ok(Some(Replaced { added, removed }))
+}
+
 async fn members_of(tx: &mut ScopedTx, list: &List) -> Result<Vec<Member>, MailboxError> {
     let most = i64::try_from(MAX_LIST_MEMBERS).unwrap_or(i64::MAX);
     sqlx::query_as!(
@@ -350,10 +399,7 @@ impl Mailboxes {
         let address = Address::parse(&new.address)?;
         let destinations = parse_outside(&new.destinations, &address)?;
         if new.everyone && !new.members.is_empty() {
-            return Err(invalid(
-                "members",
-                "Everyone is a member already. Choose either everyone or single members.",
-            ));
+            return Err(EVERYONE);
         }
         if !new.everyone && new.members.is_empty() && destinations.is_empty() {
             return Err(NOBODY);
@@ -429,8 +475,12 @@ impl Mailboxes {
         client: &Client,
     ) -> Result<List, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesManage).await?;
-        let (before, place, _) = target(&mut tx, id, &[]).await?;
+        let members = changes.members.as_deref();
+        let (before, place, wanted) = target(&mut tx, id, members.unwrap_or_default()).await?;
         let everyone = changes.everyone.unwrap_or(before.everyone);
+        if everyone && members.is_some() {
+            return Err(EVERYONE);
+        }
         let internal_only = changes.internal_only.unwrap_or(before.internal_only);
         let destinations = match &changes.destinations {
             Some(destinations) => {
@@ -444,7 +494,11 @@ impl Mailboxes {
         let same = everyone == before.everyone
             && internal_only == before.internal_only
             && destinations == before.destinations;
-        if same {
+        let replaced = match members {
+            Some(members) => replace_members(&mut tx, place, id, members, &wanted).await?,
+            None => None,
+        };
+        if same && replaced.is_none() {
             return Ok(before);
         }
         sqlx::query!(
@@ -467,9 +521,16 @@ impl Mailboxes {
                    "destinations": list.destinations})
         };
         let detail = json!({"address": before.address, "from": of(&before), "to": of(&after)});
-        entry(actor, client, id, before.customer)
-            .record(&mut tx, Action::ListChanged, detail)
-            .await?;
+        let entry = entry(actor, client, id, before.customer);
+        if !same {
+            entry.record(&mut tx, Action::ListChanged, detail).await?;
+        }
+        if let Some(change) = replaced {
+            let detail = json!({"address": before.address, "added": change.added,
+                                "removed": change.removed});
+            let action = Action::ListMembersChanged;
+            entry.record(&mut tx, action, detail).await?;
+        }
         let after = find(&mut tx, id).await?;
         tx.commit().await?;
         Ok(after)
@@ -494,24 +555,10 @@ impl Mailboxes {
         if members.is_empty() && list.destinations.is_empty() {
             return Err(NOBODY);
         }
-        let before: Vec<String> = members_of(&mut tx, &list)
-            .await?
-            .into_iter()
-            .map(|member| member.address)
-            .collect();
-        let added: Vec<&String> = wanted.iter().filter(|a| !before.contains(a)).collect();
-        let removed: Vec<&String> = before.iter().filter(|a| !wanted.contains(a)).collect();
-        if !added.is_empty() || !removed.is_empty() {
-            sqlx::query!(
-                "DELETE FROM mail.list_members WHERE forwarder_id = $1 AND mailbox_id <> ALL($2)",
-                id,
-                members
-            )
-            .execute(tx.conn())
-            .await?;
-            add_members(&mut tx, place, id, members).await?;
+        if let Some(change) = replace_members(&mut tx, place, id, members, &wanted).await? {
             touch(&mut tx, id).await?;
-            let detail = json!({"address": list.address, "added": added, "removed": removed});
+            let detail = json!({"address": list.address, "added": change.added,
+                                "removed": change.removed});
             entry(actor, client, id, list.customer)
                 .record(&mut tx, Action::ListMembersChanged, detail)
                 .await?;

@@ -18,6 +18,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/domains/...` | Add, prove, check and delete domains, suspend, records at Cloudflare |
 | `/api/v1/mailboxes/...`, `/aliases` | Create, import, change and delete mailboxes, aliases, passwords, suspend |
 | `/api/v1/forwarders/...` | Addresses that pass mail on |
+| `/api/v1/lists/...` | Lists: one address for many mailboxes |
 | `/api/v1/mail-names` | Entries the platform needs in its own DNS zone |
 | `/api/v1/mail-nodes/...` | State of the mail servers, messages waiting for delivery |
 | `/api/v1/plans`, `/prices`, `/subscriptions` | Catalogue, own prices, orders and changes |
@@ -115,7 +116,7 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address) |
+| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
@@ -125,6 +126,8 @@ Paths are below `/api/v1`.
 | `GET /mailboxes/{id}/connection` | What to enter in a mail program: `username`, `servers` (IMAP, POP3 and two for SMTP, each with port and `encryption`: `tls` from the start, or `starttls`), `webmail_url` under the customer's brand. The host is the permanent name of the domain once it works, otherwise that of its mail server |
 | `GET /mailboxes/{id}/app-passwords` | `items` (`kind`: `app_password` or `api_key`, `description`, `created_at`, `expires_at`), `two_step`, `checked_at`, `checking`, `revoking`. Never a secret |
 | `DELETE /mailboxes/{id}/app-passwords` | `202`. Removes them all. The password of the mailbox stays |
+| `GET`, `PUT /mailboxes/{id}/members` | Who can open a shared mailbox, at most 20 people of its domain. `PUT` replaces all; none is allowed. `active: false` is somebody suspended or deleted, who comes back when restored. `409` for the mailbox of a person |
+| `GET /mailboxes/{id}/memberships` | The shared mailboxes and lists that a mailbox belongs to, and in `catch_all` the domain whose mail to unknown names it gets |
 | `POST /mailboxes/{id}/suspend` | `{"reason": "billing"}`, `abuse` or `admin`. Also for the customer |
 | `POST /mailboxes/{id}/restore` | Takes a deletion back, otherwise lifts the suspension. A mailbox that was suspended when it was deleted is suspended again |
 | `POST /mailboxes/import` | `202`. `{"csv": "..."}`, see below |
@@ -137,22 +140,35 @@ Paths are below `/api/v1`.
 - **App passwords** are created by the owner in the webmail. The list is what the worker saw at `checked_at`. Asking for it starts a new look if that is older than a minute: `checking` is `true` until then, so ask again after a few seconds. `two_step` is `null` until the first look.
 - **Only for the platform:** `last_error`, and `missing_since` when the mail server lost the mailbox.
 - **Addresses:** letters, digits and single `.`, `_` or `-` in between, stored in lower case. No `+`, because the mail server delivers `name+anything` to `name`. A deleted mailbox keeps its addresses until it is destroyed.
+- **Shared mailboxes** are made with `"kind": "shared"` and `members`, without a `password` (`422` with one). `POST .../password`, both `.../app-passwords` and `.../connection` answer `409`: people open them with their own sign-in. Of `allowed` only `sending` can be chosen; off means that nobody writes as this address. Every member can read, answer and delete everything.
 - **Import:** a CSV file with a header row, separated by commas or semicolons: `address`, and if needed `name`, `password`, `quota_mb` and `aliases` (separated by spaces). At most 200 rows, all of one customer. All or nothing: `fields` names wrong cells as `row.column`, with the header as row 1. The form of all rows is checked first, then addresses, then passwords, so correcting one kind can reveal the next. Missing passwords are generated and appear only in this answer.
 - **Limits per user:** 300 new mailboxes and forwarding addresses, 600 changes to them, 60 new passwords and 10 imports an hour. Lists have a limit of 300 a minute; with a search text it is 60.
-- **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` and `.imported`. The customer sees who set a password.
+- **Audit:** `mailbox.created`, `.changed`, `.password_reset` (with whether two-step sign-in was removed), `.app_passwords_revoked`, `.suspended`, `.restored`, `.deletion_requested`, `.deletion_cancelled`, `.deleted` `.members_changed` (with the addresses of who came and who went) and `.imported`. The customer sees who set a password.
 
 ### Forwarding addresses
 
 | Endpoint | Notes |
 |---|---|
-| `GET /forwarders` | Filters `customer`, `reseller`, `domain`, `search` |
+| `GET /forwarders` | Filters `kind` (`forwarder`, `list`), `customer`, `reseller`, `domain`, `search` |
 | `POST /forwarders` | `202`. `address` in an active domain, and one to five `destinations`, here or elsewhere. How many per domain, the plan says |
 | `GET`, `PATCH /forwarders/{id}` | `PATCH` replaces all destinations |
 | `DELETE /forwarders/{id}` | `204`. `deleting` until the mail server has removed it. Cannot be restored |
 
 `automatic: true` marks `postmaster@` and `abuse@` that the platform keeps, see [09](09-provisioning-workflow.md#postmaster-and-abuse). They cannot be deleted (`409`). `PATCH` makes one the customer's own, and creating a mailbox, alias or forwarding address of that name replaces it.
 
-A destination cannot be a forwarding address of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
+A destination cannot be a forwarding address or a list of the same customer, so that mail makes one hop here at most. `pending` and `last_error` are as for mailboxes. Audit: `forwarder.created`, `.changed`, `.deletion_requested`, `.deleted`.
+
+### Lists
+
+| Endpoint | Notes |
+|---|---|
+| `GET /lists` | Filters `customer`, `reseller`, `domain`, `search`. `members` is how many get the mail |
+| `POST /lists` | `202`. `address`, then `members` (up to 500 mailboxes of the domain, also shared ones) or `everyone: true`, and up to five `destinations` elsewhere. `internal_only`: only people of the customer may write; if absent it is on with `everyone` and off otherwise. `Idempotency-Key` as for mailboxes |
+| `GET`, `PATCH /lists/{id}` | `PATCH` changes `everyone`, `internal_only`, `destinations` and `members`, whichever is sent. Members that were chosen are kept while `everyone` is on |
+| `GET`, `PUT /lists/{id}/members` | `PUT` replaces all, `409` while `everyone` is on |
+| `DELETE /lists/{id}` | `204`. `deleting` until the mail server has removed it. No mailbox is touched |
+
+A list needs at least one member or destination (`422`). It counts as a forwarding address of the plan, and `/forwarders` shows it with `kind: list`, but `PATCH` and `DELETE` there answer `409`. No list or forwarding address can be a destination, also not as `list+x@`. Audit: `list.created`, `.changed`, `.members_changed`, `.deletion_requested`, `.deleted`.
 
 ### Abuse
 
@@ -206,7 +222,7 @@ What happens and why is in [13](13-billing.md).
 | Endpoint | Notes |
 |---|---|
 | `GET /plans`, `/plans/{id}` | What is offered to you, at your price and under your seller's name. The platform sees all. Filters `status`, `search` (in the name that you see) |
-| `POST /plans`, `PATCH /plans/{id}` | Platform only. `PATCH` changes name, description and `status` (`active`, `retired`) |
+| `POST /plans`, `PATCH /plans/{id}` | Platform only. `shared_mailboxes` is 5 if absent. `PATCH` changes name, description and `status` (`active`, `retired`) |
 | `GET /prices`, `POST /prices`, `DELETE /prices/{id}` | Your own prices. `POST` replaces the current one for the same buyer. Without `reseller` or `customer` it is for everybody directly below you. `plan_display_name` is your own name for the plan, or the one you know it by |
 | `POST /subscriptions/preview`, `/subscriptions/{id}/preview` | What an order or a change costs you, `effect` (`now`, `payment`, `renewal`), and in `too_much` why it does not fit |
 | `POST /subscriptions`, `/subscriptions/{id}/change` | `amount_minor` repeats the preview; `409` if it has changed |

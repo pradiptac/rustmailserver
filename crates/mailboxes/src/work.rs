@@ -1033,8 +1033,15 @@ impl Worker {
             Some(domains) => ListWriters::Only(domains.iter().cloned().collect()),
             None => ListWriters::Everybody,
         };
-        for address in [&forwarder.address].into_iter().chain(&forwarder.other_addresses) {
-            match self.engine.set_list(address, exists.then_some(&writers)).await {
+        for address in [&forwarder.address]
+            .into_iter()
+            .chain(&forwarder.other_addresses)
+        {
+            match self
+                .engine
+                .set_list(address, exists.then_some(&writers))
+                .await
+            {
                 // A key from before there were lists: it has never made such an entry.
                 Err(MailError::Forbidden(_)) if !exists => {}
                 result => result?,
@@ -1144,6 +1151,9 @@ impl Worker {
             tracing::error!(domain_id = %domain.id, unknown,
                 "the mail server has mailboxes that the platform does not know");
         }
+        if let Err(error) = self.forget_lists(domain.id, &domain.name).await {
+            tracing::warn!(domain_id = %domain.id, %error, "cannot compare lists");
+        }
         let mut tx = self.db.begin_system().await?;
         sqlx::query!(
             "UPDATE mail.domains d SET unknown_mailboxes = $2, mailboxes_compared_at = now()
@@ -1158,6 +1168,46 @@ impl Worker {
         .await?;
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Removes what the mail server still says about lists that are gone from the domain, as
+    /// when it is no second domain any more.
+    async fn forget_lists(&self, domain: Uuid, name: &str) -> Result<(), StepError> {
+        let lists = match tokio::time::timeout(STEP_TIMEOUT, self.engine.lookups()).await {
+            Ok(Ok(lookups)) => lookups.lists,
+            // A key from before there were lists.
+            Ok(Err(MailError::Forbidden(_))) => return Ok(()),
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => return Err(StepError::Timeout),
+        };
+        let end = format!("@{name}");
+        for address in lists.into_keys() {
+            let Some(local_part) = address.strip_suffix(&end) else {
+                continue;
+            };
+            let mut tx = self.db.begin_system().await?;
+            // Nobody makes a new list of this name meanwhile.
+            sqlx::query!(
+                "SELECT id FROM mail.domains WHERE id = $1 FOR UPDATE",
+                domain
+            )
+            .fetch_optional(tx.conn())
+            .await?;
+            let known = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM mail.addresses a
+                       JOIN mail.mail_forwarders f ON f.id = a.forwarder_id AND f.kind = 'list'
+                       WHERE a.domain_id = $1 AND a.local_part = $2) AS "known!""#,
+                domain,
+                local_part
+            )
+            .fetch_one(tx.conn())
+            .await?;
+            if !known {
+                self.engine.set_list(&address, None).await?;
+            }
+            tx.commit().await?;
+        }
+        Ok(())
     }
 
     async fn known(&self, domain: Uuid) -> Result<BTreeSet<String>, sqlx::Error> {

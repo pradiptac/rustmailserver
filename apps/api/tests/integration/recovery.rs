@@ -8,7 +8,8 @@ use std::{
 };
 
 use resellermail_mail_engine::{
-    AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
+    AccountAccess, AccountCredential, CredentialKind, EngineDomain, ListWriters, MailEngine,
+    MailError,
 };
 use resellermail_monitoring::{Report as Alarm, Severity, store_alerts};
 use resellermail_rbac::Db;
@@ -44,6 +45,7 @@ struct ServerThen {
     domains: BTreeMap<String, EngineDomain>,
     accounts: BTreeMap<String, Account>,
     forwarders: BTreeMap<String, (Uuid, Vec<String>)>,
+    lists: BTreeMap<String, ListWriters>,
 }
 
 impl ServerThen {
@@ -52,6 +54,7 @@ impl ServerThen {
             domains: engine.domains.lock().unwrap().clone(),
             accounts: engine.accounts.lock().unwrap().clone(),
             forwarders: engine.forwarders.lock().unwrap().clone(),
+            lists: engine.lookups.lock().unwrap().lists.clone(),
         }
     }
     fn text(&self) -> String {
@@ -64,6 +67,7 @@ impl ServerThen {
         *engine.domains.lock().unwrap() = self.domains;
         *engine.accounts.lock().unwrap() = self.accounts;
         *engine.forwarders.lock().unwrap() = self.forwarders;
+        engine.lookups.lock().unwrap().lists = self.lists;
     }
 }
 
@@ -288,6 +292,46 @@ impl Lab {
     async fn forward(&self, name: &str, to: &str) -> String {
         let body = json!({"address": format!("{name}@example.com"), "destinations": [to]});
         id_of(self.send("POST", "/forwarders", body).await.data())
+    }
+
+    async fn shared(&self, name: &str, members: &[&str]) -> String {
+        let body = json!({"address": format!("{name}@example.com"), "kind": "shared",
+                          "members": members});
+        id_of(self.send("POST", "/mailboxes", body).await.data())
+    }
+    async fn list(&self, name: &str, more: Value) -> String {
+        let mut body = more;
+        body["address"] = json!(format!("{name}@example.com"));
+        id_of(self.send("POST", "/lists", body).await.data())
+    }
+    async fn members(&self, path: &str, members: &[&str]) {
+        let body = json!({"members": members});
+        self.send("PUT", &format!("{path}/members"), body).await;
+    }
+    /// Who is in it here, whoever they are on the server.
+    async fn members_here(&self, id: &str) -> String {
+        self.one(&format!(
+            "SELECT string_agg(m.local_part, ' ' ORDER BY m.local_part)
+             FROM mail.mailbox_members s JOIN mail.mailboxes m ON m.id = s.member_id
+             WHERE s.mailbox_id = '{id}'"
+        ))
+        .await
+    }
+    /// Who can open it on the server.
+    fn opens(&self, name: &str) -> Vec<String> {
+        let found = self.w.engine.members(&format!("{name}@example.com"));
+        let found = found.unwrap_or_else(|| panic!("no {name}"));
+        let mut names: Vec<_> = found
+            .iter()
+            .map(|one| one.replace("@example.com", ""))
+            .collect();
+        names.sort();
+        names
+    }
+    fn gets(&self, name: &str) -> Option<Vec<String>> {
+        let mut to = self.w.engine.forwards(&format!("{name}@example.com"))?;
+        to.sort();
+        Some(to)
     }
 
     async fn suspend(&self, id: &str) {
@@ -727,6 +771,151 @@ async fn a_mail_server_went_back() {
     }
     assert_eq!(w.engine.has("gone.com"), None);
     assert_eq!(lab.row("dora").await, "deleted");
+}
+
+/// What was changed since the platform's backup is taken from the server.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn members_after_the_platform_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl", "dora"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let id = |name: &str| ids[name].as_str();
+    let support = lab
+        .shared("support", &[id("anna"), id("ben"), id("dora")])
+        .await;
+    let sales = lab
+        .list("sales", json!({"members": [id("anna"), id("ben")]}))
+        .await;
+    let all = lab.list("all", json!({"everyone": true})).await;
+    let old = lab.list("old", json!({"members": [id("anna")]})).await;
+    lab.suspend(id("dora")).await;
+    w.provision().await;
+    let backup = PlatformThen::of(w).await;
+    let since = now(w).await;
+
+    let support_path = format!("/mailboxes/{support}");
+    // Dora is away and stays a member.
+    let chosen = [id("anna"), id("carl"), id("dora")];
+    lab.members(&support_path, &chosen).await;
+    let sales_path = format!("/lists/{sales}");
+    let body = json!({"members": [id("carl")], "destinations": ["x@example.org"],
+                      "internal_only": true});
+    lab.send("PATCH", &sales_path, body).await;
+    lab.shared("desk", &[id("ben")]).await;
+    let team = json!({"members": [id("ben")], "destinations": ["y@example.org"],
+                      "internal_only": true});
+    lab.list("team", team).await;
+    lab.send("DELETE", &format!("/lists/{old}"), Value::Null)
+        .await;
+    lab.work().await;
+    let server = lab.on_server();
+    let opens = (lab.opens("support"), lab.opens("desk"));
+    assert_eq!(opens.0, ["anna", "carl"]);
+    assert_eq!(opens.1, ["ben"]);
+
+    backup.comes_back(w).await;
+    platform_was_restored(w).await;
+    let told = Went::back(w, since).finish(w).await;
+    told.about("support@", "carl can open it now; ben no longer can");
+    told.about("sales@", "Taken over");
+    told.about("desk@", "");
+    told.about("team@", "");
+
+    assert_eq!(lab.members_here(&support).await, "anna carl dora");
+    lab.work().await;
+    assert_eq!(lab.on_server(), server);
+    assert_eq!(lab.opens("support"), opens.0);
+    assert_eq!(lab.opens("desk"), opens.1);
+    assert_eq!(
+        lab.gets("sales").unwrap(),
+        ["carl@example.com", "x@example.org"]
+    );
+    assert_eq!(
+        lab.gets("team").unwrap(),
+        ["ben@example.com", "y@example.org"]
+    );
+    assert_eq!(lab.gets("old"), None);
+    let kinds: String = lab
+        .one(
+            "SELECT string_agg(concat(local_part, ' ', kind, ' ', internal_only), ', '
+                               ORDER BY local_part)
+             FROM mail.mail_forwarders WHERE status = 'active' AND NOT automatic",
+        )
+        .await;
+    assert_eq!(kinds, "all list t, sales list t, team list t");
+    // Everybody is a mailbox and not chosen by hand.
+    let chosen: i64 = lab
+        .one(&format!(
+            "SELECT count(*) FROM mail.list_members WHERE forwarder_id = '{all}'"
+        ))
+        .await;
+    assert_eq!(chosen, 0);
+    let unknown: i64 = lab
+        .one("SELECT sum(unknown_mailboxes)::bigint FROM mail.domains")
+        .await;
+    assert_eq!(unknown, 0);
+}
+
+/// Whoever was taken away since the backup of the server is out again before anybody can
+/// sign in.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn members_after_a_mail_server_went_back() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let mut ids = BTreeMap::new();
+    for name in ["anna", "ben", "carl"] {
+        ids.insert(name, lab.create(name).await);
+    }
+    let id = |name: &str| ids[name].as_str();
+    let support = lab.shared("support", &[id("anna"), id("ben")]).await;
+    let closed = lab.shared("closed", &[id("anna")]).await;
+    let gone = lab.shared("gone", &[id("anna")]).await;
+    let sales = json!({"members": [id("anna"), id("ben")]});
+    let sales = lab.list("sales", sales).await;
+    let old = lab.list("old", json!({"members": [id("anna")]})).await;
+    w.provision().await;
+    let backup = ServerThen::of(&w.engine);
+    let since = now(w).await;
+
+    lab.members(&format!("/mailboxes/{support}"), &[id("anna"), id("carl")])
+        .await;
+    lab.suspend(&closed).await;
+    lab.destroy(&gone).await;
+    lab.members(&format!("/lists/{sales}"), &[id("carl")]).await;
+    lab.send("DELETE", &format!("/lists/{old}"), Value::Null)
+        .await;
+    lab.shared("desk", &[id("ben")]).await;
+    let team = json!({"members": [id("ben")], "internal_only": true});
+    lab.list("team", team).await;
+    lab.work().await;
+
+    backup.comes_back(&w.engine);
+    assert_eq!(lab.opens("support"), ["anna", "ben"]);
+    node_reports(w, NODE, Some(since)).await;
+    let told = Went::back(w, since).finish(w).await;
+    // Before any worker: ben is out, and nobody opens what is closed.
+    assert_eq!(lab.opens("support"), ["anna"]);
+    assert!(lab.opens("closed").is_empty());
+    assert!(lab.opens("gone").is_empty());
+    assert_eq!(lab.access("gone"), Some(AccountAccess::Refused));
+    told.about("gone@", "came back");
+    told.about("desk@", "ITS MAIL IS LOST");
+
+    lab.work().await;
+    assert_eq!(lab.opens("support"), ["anna", "carl"]);
+    assert!(lab.opens("closed").is_empty());
+    assert_eq!(lab.opens("desk"), ["ben"]);
+    assert_eq!(lab.gets("sales").unwrap(), ["carl@example.com"]);
+    assert_eq!(lab.gets("team").unwrap(), ["ben@example.com"]);
+    assert_eq!(lab.gets("old"), None);
+    let lists = w.engine.lookups.lock().unwrap().lists.clone();
+    let lists: Vec<_> = lists.keys().cloned().collect();
+    assert_eq!(lists, ["sales@example.com", "team@example.com"]);
 }
 
 /// The settings of a stolen mailbox on the server, as `NoSending true`: its access, and

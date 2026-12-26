@@ -139,6 +139,23 @@ pub(crate) struct MemberRow {
     pub state: String,
 }
 
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Membership {
+    pub id: Uuid,
+    pub address: String,
+}
+
+/// What stops working for others when the mailbox goes.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct Memberships {
+    /// Shared mailboxes that it can open.
+    pub shared: Vec<Membership>,
+    /// Lists for which it was chosen. Those for everyone are not here.
+    pub lists: Vec<Membership>,
+    /// Name of the domain whose mail to unknown names it gets.
+    pub catch_all: Option<String>,
+}
+
 impl TryFrom<MemberRow> for Member {
     type Error = MailboxError;
     fn try_from(row: MemberRow) -> Result<Self, MailboxError> {
@@ -187,6 +204,54 @@ impl Mailboxes {
         Ok(Members {
             members,
             most: MAX_MEMBERS,
+        })
+    }
+
+    /// Of a person or a shared mailbox.
+    pub async fn memberships(
+        &self,
+        actor: &Identity,
+        id: MailboxId,
+    ) -> Result<Memberships, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        let mailbox = find(&mut tx, id.as_uuid()).await?;
+        let shared = sqlx::query_as!(
+            Membership,
+            r#"SELECT m.id, m.local_part || '@' || d.name AS "address!"
+               FROM mail.mailbox_members s JOIN mail.mailboxes m ON m.id = s.mailbox_id
+               JOIN mail.domains d ON d.id = m.domain_id
+               WHERE s.member_id = $1 AND s.customer_id = $2 ORDER BY 2"#,
+            mailbox.id,
+            mailbox.customer
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let lists = sqlx::query_as!(
+            Membership,
+            r#"SELECT f.id, f.local_part || '@' || d.name AS "address!"
+               FROM mail.list_members l JOIN mail.mail_forwarders f ON f.id = l.forwarder_id
+               JOIN mail.domains d ON d.id = f.domain_id
+               WHERE l.mailbox_id = $1 AND l.customer_id = $2 AND NOT f.everyone
+                 AND f.status = 'active' ORDER BY 2"#,
+            mailbox.id,
+            mailbox.customer
+        )
+        .fetch_all(tx.conn())
+        .await?;
+        let catch_all = sqlx::query_scalar!(
+            "SELECT name FROM mail.domains
+             WHERE catch_all_mailbox_id = $1 AND customer_id = $2 AND status <> 'deleted'
+             ORDER BY name LIMIT 1",
+            mailbox.id,
+            mailbox.customer
+        )
+        .fetch_optional(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(Memberships {
+            shared,
+            lists,
+            catch_all,
         })
     }
 

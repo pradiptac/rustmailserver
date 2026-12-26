@@ -398,6 +398,8 @@ It first shows a report and asks. `change` means it does this now, `check` that 
 | Mailbox made after the moment, mail server went back | Made again, empty |
 | Password or app password that was replaced after the moment, mail server went back | Works no longer, because it may be stolen. A mailbox with a new password since then is closed for signing in until somebody sets another one. Mail still arrives, the portal says why, and the customer gets an email |
 | Forwarding address that was deleted or changed after the moment, mail server went back | Deleted or changed there too, before the server can be reached |
+| Members of a shared mailbox or list changed after the moment, platform went back | Taken over from the mail server. Those who are suspended are not there and stay members |
+| The same, mail server went back | Who is no longer a member is out before the server can be reached; the worker brings the others in |
 | About to be destroyed | 7 more days. Nothing is destroyed right after a restore |
 | Customer who was erased after the moment, platform went back | Closed and erased again, see [below](#customers-who-must-stay-erased) |
 | Mail of an erased customer, mail server went back | Closed, destroyed after 7 days, and then the names are erased once more |

@@ -793,6 +793,7 @@ impl MailEngine for FakeEngine {
                     display_name: None,
                     quota_bytes: request.quota_bytes,
                     aliases: Vec::new(),
+                    mirrored: Vec::new(),
                     access: AccountAccess::Refused,
                     allowed: AccountUses::ALL,
                 },

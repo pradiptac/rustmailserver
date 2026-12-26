@@ -552,10 +552,7 @@ impl Mailboxes {
                 return Err(invalid("password", "Enter a password."));
             }
             (MailboxKind::Person, Some(_)) if !new.members.is_empty() => {
-                return Err(invalid(
-                    "members",
-                    "Only a shared mailbox has members.",
-                ));
+                return Err(invalid("members", "Only a shared mailbox has members."));
             }
             (MailboxKind::Shared, Some(_)) => {
                 return Err(invalid(

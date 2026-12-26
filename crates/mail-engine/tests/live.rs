@@ -917,6 +917,8 @@ async fn shared_mailbox_lifecycle() {
     engine.configure_account(&support, &closed).await.unwrap();
     let refused = send(outsider, PASSWORD, &support.address, "no".into()).unwrap_err();
     assert!(refused.contains("5.2.1"), "{refused}");
+    // That alone does not keep a member out, so the worker takes them away as well.
+    assert_eq!(shared_mail(&ben.address, &support.id).await, Some(2));
 
     // With a member, and once more. Ben keeps his own mailbox.
     for _ in 0..2 {
@@ -927,6 +929,53 @@ async fn shared_mailbox_lifecycle() {
         engine.delete_account(&domain, &person).await.unwrap();
     }
     engine.delete_domain(&domain.id).await.unwrap();
+}
+
+/// A list with as many members as one may have, and one for everybody in a large domain.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running Stalwart"]
+async fn a_list_reaches_many() {
+    let world = Fixture::new(&["alice", "anna", "zoe"]).await;
+    let list = |count: usize| ForwarderRequest {
+        domain: domain_ref(&world.domain),
+        local_part: "all".into(),
+        owner_ref: world.domain.owner_ref.unwrap(),
+        destinations: ["anna", "zoe"]
+            .into_iter()
+            .map(|name| world.address(name))
+            .chain((2..count).map(|n| world.address(&format!("nobody{n}"))))
+            .collect(),
+        mirrored: Vec::new(),
+    };
+    let all = world.address("all");
+    let mut expected = 0;
+    for count in [500, 5000, 2] {
+        let began = Instant::now();
+        let id = world.engine.provide_forwarder(list(count)).await.unwrap();
+        let changed = began.elapsed();
+        let found = world.engine.list_forwarders().await.unwrap();
+        let found = found.into_iter().find(|one| one.id == id).unwrap();
+        assert_eq!(found.destinations.len(), count);
+        send(
+            &world.address("alice"),
+            PASSWORD,
+            &all,
+            format!("for {count}"),
+        )
+        .unwrap();
+        expected += 1;
+        for name in ["anna", "zoe"] {
+            wait_for_inbox(&world.address(name), PASSWORD, expected);
+        }
+        println!(
+            "{count}: changed in {changed:?}, all in {:?}",
+            began.elapsed()
+        );
+    }
+    let owner_ref = world.domain.owner_ref.unwrap();
+    let id = world.engine.provide_forwarder(list(2)).await.unwrap();
+    world.engine.delete_forwarder(&id, owner_ref).await.unwrap();
+    world.remove().await;
 }
 
 async fn mailpit(method: &str, path: &str, body: Option<Value>) -> Value {

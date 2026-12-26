@@ -14,13 +14,13 @@ use crate::{
 };
 
 /// What a server knows of its lists: by address, who may write to each. A server whose key
-/// is from before there were lists has none.
+/// is from before there were lists does not say (`None`).
 pub(crate) async fn lists_of(
     engine: &dyn MailEngine,
-) -> Result<BTreeMap<String, ListWriters>, MailError> {
+) -> Result<Option<BTreeMap<String, ListWriters>>, MailError> {
     match engine.lookups().await {
-        Ok(lookups) => Ok(lookups.lists),
-        Err(MailError::Forbidden(_)) => Ok(BTreeMap::new()),
+        Ok(lookups) => Ok(Some(lookups.lists)),
+        Err(MailError::Forbidden(_)) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -188,6 +188,8 @@ pub(crate) async fn take_over_recipients(
     step: &mut Step,
     list: Uuid,
     now: &Recipients,
+    // Nothing: unknown.
+    internal_only: Option<bool>,
 ) -> Result<bool, RecoveryError> {
     // With everybody in it, the people follow the mailboxes.
     let gone = sqlx::query!(
@@ -218,5 +220,13 @@ pub(crate) async fn take_over_recipients(
     )
     .execute(step.conn())
     .await?;
-    Ok(gone.rows_affected() + new.rows_affected() + outside.rows_affected() > 0)
+    let writers = sqlx::query!(
+        "UPDATE mail.mail_forwarders SET internal_only = $2 WHERE id = $1 AND internal_only <> $2",
+        list,
+        internal_only
+    )
+    .execute(step.conn())
+    .await?;
+    let changes = [gone, new, outside, writers];
+    Ok(changes.iter().any(|change| change.rows_affected() > 0))
 }

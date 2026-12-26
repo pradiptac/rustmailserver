@@ -21,6 +21,8 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 | `delete_account` | `x:Account/set` destroy. Success also if the mailbox is gone, but only on the server that has its domain; a wrong ID is an error |
 | `list_accounts` | `x:Account/query` for one domain, in pages, then `/get` |
 | `provide_forwarder`, `delete_forwarder` | `x:MailingList/set`, `/get`; `recipients` is a set of addresses. The first creates the address or corrects its destinations |
+| `create_group` | `x:Account/set` create, `@type: Group`: a shared mailbox, closed until the first settings arrive |
+| `set_members` | `x:Account/query` by `memberGroupIds`, then patches `memberGroupIds/<id>` of the people who come or go, and reads back |
 
 | `MailQueue` method | Stalwart call |
 |---|---|
@@ -68,6 +70,18 @@ Management is JMAP (RFC 8620): `POST /jmap/` with capability `urn:stalwart:jmap`
 - **Five SMTP connections per second** are accepted from one IP address, whatever is sent in them, and **10 messages in one connection** (then `452 4.4.5`). JMAP is not affected, so the webmail needs no exception.
 - **`x:Http` takes effect** after the action `ReloadSettings` or a restart.
 - **Domain names** must end in a public suffix or a reserved name such as `.test`. International names must be given in punycode.
+
+## Shared mailboxes and lists
+
+A shared mailbox is an account of the type `Group`: it has no credential, so nobody signs in to it. The membership is stored with the person (`memberGroupIds`), not with the group. Seen on a running server (`shared_mailbox_lifecycle` in `crates/mail-engine/tests/live.rs`):
+
+- **A member finds it in their own account:** by JMAP as a further account, by IMAP under `Shared Folders`. Everybody has all rights in it; the server knows no lesser ones. POP3 and filters do not reach it.
+- **Who is taken out is out at once,** also in an IMAP connection that is open.
+- **Only members can send as its address,** and with `sending` off nobody can. Which of them wrote is not in the message.
+- **Closing it means taking the members out:** the permissions of the group do not stop people who signed in as themselves. So a suspended or deleted one has none, and the worker puts them back afterwards.
+- **A group with members cannot be destroyed** (`objectIsLinked`), so `delete_account` removes them first. Destroying a person takes them out of every group.
+
+A list is an `x:MailingList` like a forwarding address, with the members as `recipients`. The server does not know that they are mailboxes, so the worker computes them. Without a recipient it would refuse with a permanent error; the worker takes the list off the server then. **Who may write** is not in the list: for each one the engine keeps an entry in a lookup list (`set_list`), before the list appears and until it is gone.
 
 ## Sending limits
 

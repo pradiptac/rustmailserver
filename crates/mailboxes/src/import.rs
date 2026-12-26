@@ -431,7 +431,9 @@ impl Mailboxes {
         }
         let limits = Limits::of(&mut tx, customer).await?;
         let more = i64::try_from(lines.len()).unwrap_or(i64::MAX);
-        limits.mailboxes(&mut tx, customer, MailboxKind::Person, more).await?;
+        limits
+            .mailboxes(&mut tx, customer, MailboxKind::Person, more)
+            .await?;
         let mut problems = Problems::default();
         too_much(lines, &limits, &mut problems);
         taken(&mut tx, lines, &places, &mut problems).await?;

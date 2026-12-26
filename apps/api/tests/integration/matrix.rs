@@ -20,8 +20,12 @@ enum Kind {
     MailNode,
     MailMove,
     Domain,
+    /// Of a person or shared.
     Mailbox,
+    Shared,
+    /// Also a list.
     Forwarder,
+    List,
     Import,
     TopUp,
     PaymentRequest,
@@ -57,9 +61,9 @@ use Access::{AnyStage, On, Own, OwnSession, Permission, Public};
 /// `{message}` a message in the mail queue, `{plan}` something the caller can buy.
 fn routes() -> BTreeMap<&'static str, Access> {
     use Kind::{
-        AbuseCase, ApiKey, Customer, Document, Domain, Forwarder, Import, MailMove, MailNode,
-        Mailbox, Payment, PaymentRequest, Plan, Price, Reseller, Subscription, SupportGrant,
-        Tenant, TopUp, User,
+        AbuseCase, ApiKey, Customer, Document, Domain, Forwarder, Import, List, MailMove, MailNode,
+        Mailbox, Payment, PaymentRequest, Plan, Price, Reseller, Shared, Subscription,
+        SupportGrant, Tenant, TopUp, User,
     };
     let none = Value::Null;
     let name = json!({"name": "Changed"});
@@ -345,6 +349,40 @@ fn routes() -> BTreeMap<&'static str, Access> {
         ("GET /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes", Permission),
         ("POST /api/v1/mailboxes/import", Permission),
+        ("GET /api/v1/lists", Permission),
+        ("POST /api/v1/lists", Permission),
+        (
+            "GET /api/v1/lists/{id}",
+            On(List, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PATCH /api/v1/lists/{id}",
+            On(List, "mailboxes:manage", json!({"internal_only": true})),
+        ),
+        (
+            "DELETE /api/v1/lists/{id}",
+            On(List, "mailboxes:manage", none.clone()),
+        ),
+        (
+            "GET /api/v1/lists/{id}/members",
+            On(List, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/lists/{id}/members",
+            On(List, "mailboxes:manage", json!({"members": []})),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}/memberships",
+            On(Mailbox, "mailboxes:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/mailboxes/{id}/members",
+            On(Shared, "mailboxes:read", none.clone()),
+        ),
+        (
+            "PUT /api/v1/mailboxes/{id}/members",
+            On(Shared, "mailboxes:manage", json!({"members": []})),
+        ),
         ("GET /api/v1/forwarders", Permission),
         ("POST /api/v1/forwarders", Permission),
         (
@@ -705,6 +743,14 @@ fn mentions() -> Vec<(&'static str, Access)> {
             On(Reseller, "mailboxes:read", Value::Null),
         ),
         (
+            "GET /api/v1/lists?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/lists?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
             "GET /api/v1/aliases?reseller={id}",
             On(Reseller, "mailboxes:read", Value::Null),
         ),
@@ -860,6 +906,11 @@ fn any_body(route: &str) -> Value {
            "api_access": false, "valid_from": "2027-01-01", "legal_name": "A", "state_code": "27",
            "sac": "998315", "rate_bp": 0, "receipt_vouchers": true, "invoice": Uuid::nil(),
            "item": 1, "net_minor": 1, "mail_node": null, "expires_at": "2030-01-01T00:00:00Z"});
+    if route == "POST /api/v1/mailboxes" {
+        body["kind"] = json!("person");
+    }
+    // On its own, because one macro does not take more names.
+    body["members"] = json!([]);
     if route.contains("/mail-") {
         body["domain"] = json!(Uuid::nil());
         body["mail_node"] = json!(Uuid::nil());
@@ -999,6 +1050,16 @@ const FOR_API_KEYS: &[&str] = &[
     "DELETE /api/v1/mailboxes/{id}/app-passwords",
     "POST /api/v1/mailboxes/{id}/suspend",
     "POST /api/v1/mailboxes/{id}/restore",
+    "GET /api/v1/mailboxes/{id}/members",
+    "GET /api/v1/mailboxes/{id}/memberships",
+    "PUT /api/v1/mailboxes/{id}/members",
+    "GET /api/v1/lists",
+    "POST /api/v1/lists",
+    "GET /api/v1/lists/{id}",
+    "PATCH /api/v1/lists/{id}",
+    "DELETE /api/v1/lists/{id}",
+    "GET /api/v1/lists/{id}/members",
+    "PUT /api/v1/lists/{id}/members",
     "GET /api/v1/forwarders",
     "POST /api/v1/forwarders",
     "GET /api/v1/forwarders/{id}",
@@ -1119,6 +1180,11 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/mailboxes/{id}/connection",
     "GET /api/v1/mailboxes/imports/{id}",
     "GET /api/v1/aliases",
+    "GET /api/v1/mailboxes/{id}/members",
+    "GET /api/v1/mailboxes/{id}/memberships",
+    "GET /api/v1/lists",
+    "GET /api/v1/lists/{id}",
+    "GET /api/v1/lists/{id}/members",
     "GET /api/v1/forwarders",
     "GET /api/v1/forwarders/{id}",
     "GET /api/v1/subscriptions",
@@ -1213,6 +1279,8 @@ async fn state_of(w: &World) -> Vec<String> {
          UNION ALL SELECT 'case ' || t::text FROM abuse.cases t
          UNION ALL SELECT 'case event ' || t::text FROM abuse.case_events t
          UNION ALL SELECT 'forwarder ' || t::text FROM mail.mail_forwarders t
+         UNION ALL SELECT 'member ' || t::text FROM mail.mailbox_members t
+         UNION ALL SELECT 'list member ' || t::text FROM mail.list_members t
          UNION ALL SELECT 'address ' || t::text FROM mail.addresses t
          UNION ALL SELECT 'import ' || t::text FROM mail.mailbox_imports t
          UNION ALL SELECT 'wallet ' || t::text FROM reseller.reseller_wallets t
@@ -1262,6 +1330,7 @@ struct Scene {
     domain_of: BTreeMap<Uuid, Uuid>,
     /// Its mailbox, forwarding address and import.
     mail_of: BTreeMap<Uuid, Mail>,
+    groups_of: BTreeMap<Uuid, Groups>,
     /// A top-up of each reseller, although only masters can ask for one.
     top_up_of: BTreeMap<Uuid, Uuid>,
     /// What each customer was asked to pay.
@@ -1462,6 +1531,48 @@ pub async fn mail_in(w: &World, customer: Uuid, domain: Uuid) -> Mail {
     mail
 }
 
+/// A shared mailbox and a list, both with the mailbox of [`mail_in`] as their member.
+#[derive(Clone, Copy)]
+pub struct Groups {
+    pub shared: Uuid,
+    pub list: Uuid,
+}
+
+pub async fn groups_in(w: &World, customer: Uuid, domain: Uuid, member: Uuid) -> Groups {
+    let groups = Groups {
+        shared: Uuid::now_v7(),
+        list: Uuid::now_v7(),
+    };
+    for sql in [
+        "INSERT INTO mail.mailboxes (id, customer_id, domain_id, local_part, quota_bytes, status,
+             engine_id, applied_revision, kind, allow_pop3, allow_manage_sieve, next_run_at)
+         VALUES ($3, $1, $2, 'support', 1073741824, 'active', 'g1', 1, 'shared', false, false,
+                 now() + interval '1 day')",
+        "INSERT INTO mail.mail_forwarders (id, customer_id, domain_id, local_part, destinations,
+             kind, engine_id, on_server, applied_revision, next_run_at)
+         VALUES ($4, $1, $2, 'all', '{x@example.org}', 'list', 'l1', true, 1, now() + interval '1 day')",
+        "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, forwarder_id)
+         VALUES ($2, $1, 'support', $3, NULL), ($2, $1, 'all', NULL, $4)",
+        "INSERT INTO mail.mailbox_members (mailbox_id, member_id, domain_id, customer_id)
+         VALUES ($3, $5, $2, $1)",
+        "INSERT INTO mail.list_members (forwarder_id, mailbox_id, domain_id, customer_id)
+         VALUES ($4, $5, $2, $1)",
+    ] {
+        let sql =
+            format!("WITH p AS (SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid) {sql}");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(customer)
+            .bind(domain)
+            .bind(groups.shared)
+            .bind(groups.list)
+            .bind(member)
+            .execute(&w.root)
+            .await
+            .unwrap();
+    }
+    groups
+}
+
 /// As the worker leaves it, without a mail server.
 pub async fn active_domain(w: &World, customer: Uuid, node: Uuid) -> Uuid {
     let id = Uuid::now_v7();
@@ -1518,10 +1629,13 @@ async fn scene(w: &World) -> Scene {
     let customer_of: BTreeMap<Uuid, Uuid> = customer_of.into_iter().collect();
     let mail_node = w.check_node().await;
     let (mut domain_of, mut mail_of) = (BTreeMap::new(), BTreeMap::new());
+    let mut groups_of = BTreeMap::new();
     for customer in customer_of.values().copied().collect::<BTreeSet<_>>() {
         let domain = active_domain(w, customer, mail_node).await;
         domain_of.insert(customer, domain);
-        mail_of.insert(customer, mail_in(w, customer, domain).await);
+        let mail = mail_in(w, customer, domain).await;
+        mail_of.insert(customer, mail);
+        groups_of.insert(customer, groups_in(w, customer, domain, mail.mailbox).await);
     }
     let (mail_move, other_node) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query(
@@ -1632,6 +1746,7 @@ async fn scene(w: &World) -> Scene {
         customer_of,
         domain_of,
         mail_of,
+        groups_of,
         top_up_of,
         order_of,
         payment_of,
@@ -1666,7 +1781,9 @@ struct Caller<'a> {
     mail_moves: BTreeSet<Uuid>,
     domains: BTreeSet<Uuid>,
     mailboxes: BTreeSet<Uuid>,
+    shared: BTreeSet<Uuid>,
     forwarders: BTreeSet<Uuid>,
+    lists: BTreeSet<Uuid>,
     imports: BTreeSet<Uuid>,
     abuse_cases: BTreeSet<Uuid>,
     top_ups: BTreeSet<Uuid>,
@@ -1720,7 +1837,9 @@ impl Caller<'_> {
             Kind::MailMove => &self.mail_moves,
             Kind::Domain => &self.domains,
             Kind::Mailbox => &self.mailboxes,
+            Kind::Shared => &self.shared,
             Kind::Forwarder => &self.forwarders,
+            Kind::List => &self.lists,
             Kind::Import => &self.imports,
             Kind::TopUp => &self.top_ups,
             Kind::PaymentRequest => &self.orders,
@@ -1970,12 +2089,17 @@ impl Scene {
                 domains: customers.iter().map(|id| self.domain_of[id]).collect(),
                 mailboxes: customers
                     .iter()
-                    .map(|id| self.mail_of[id].mailbox)
+                    .flat_map(|id| [self.mail_of[id].mailbox, self.groups_of[id].shared])
+                    .collect(),
+                shared: customers
+                    .iter()
+                    .map(|id| self.groups_of[id].shared)
                     .collect(),
                 forwarders: customers
                     .iter()
-                    .map(|id| self.mail_of[id].forwarder)
+                    .flat_map(|id| [self.mail_of[id].forwarder, self.groups_of[id].list])
                     .collect(),
+                lists: customers.iter().map(|id| self.groups_of[id].list).collect(),
                 api_keys: users.iter().map(|user| self.key_of[&user.id]).collect(),
                 imports: customers.iter().map(|id| self.mail_of[id].import).collect(),
                 abuse_cases: customers.iter().map(|id| self.mail_of[id].case).collect(),
@@ -2188,6 +2312,8 @@ async fn foreign_ids_do_not_exist() {
     let mail = |id: fn(&Mail) -> Uuid| scene.mail_of.values().map(id).collect::<Vec<Uuid>>();
     let mailboxes = mail(|mail| mail.mailbox);
     let forwarders = mail(|mail| mail.forwarder);
+    let shared: Vec<Uuid> = scene.groups_of.values().map(|g| g.shared).collect();
+    let lists: Vec<Uuid> = scene.groups_of.values().map(|g| g.list).collect();
     let imports = mail(|mail| mail.import);
     let abuse_cases = mail(|mail| mail.case);
     let top_ups: Vec<Uuid> = scene.top_up_of.values().copied().collect();
@@ -2233,7 +2359,9 @@ async fn foreign_ids_do_not_exist() {
                 Kind::MailMove => &moves,
                 Kind::Domain => &domains,
                 Kind::Mailbox => &mailboxes,
+                Kind::Shared => &shared,
                 Kind::Forwarder => &forwarders,
+                Kind::List => &lists,
                 Kind::Import => &imports,
                 Kind::TopUp => &top_ups,
                 Kind::PaymentRequest => &orders,
@@ -2341,6 +2469,7 @@ async fn lists_contain_exactly_the_scope() {
                 Kind::Forwarder,
                 None,
             ),
+            ("/api/v1/lists", "mailboxes:read", Kind::List, None),
             ("/api/v1/abuse-cases", "abuse:read", Kind::AbuseCase, None),
             ("/api/v1/invoices", "billing:read", Kind::Document, None),
             ("/api/v1/payments", "billing:read", Kind::Payment, None),
@@ -2455,6 +2584,16 @@ async fn the_same_requests_work_inside_the_scope() {
             let id = match kind {
                 Kind::Mailbox => fresh_mail().await.mailbox,
                 Kind::Forwarder => fresh_mail().await.forwarder,
+                Kind::Shared | Kind::List => {
+                    let domain = active_domain(&w, a.customer, scene.mail_node).await;
+                    let member = mail_in(&w, a.customer, domain).await.mailbox;
+                    let groups = groups_in(&w, a.customer, domain, member).await;
+                    if kind == Kind::Shared {
+                        groups.shared
+                    } else {
+                        groups.list
+                    }
+                }
                 Kind::Import => fresh_mail().await.import,
                 Kind::AbuseCase => fresh_mail().await.case,
                 Kind::User if route.ends_with("/permissions") => {
@@ -2700,7 +2839,12 @@ async fn a_reseller_in_a_filter_includes_those_below_it() {
                     &scene.mail_of.iter().map(|(c, m)| (*c, m.mailbox)).collect(),
                 ),
                 (
+                    "lists",
+                    &scene.groups_of.iter().map(|(c, g)| (*c, g.list)).collect(),
+                ),
+                (
                     "forwarders",
+                    // Without the lists.
                     &scene
                         .mail_of
                         .iter()
@@ -2709,7 +2853,12 @@ async fn a_reseller_in_a_filter_includes_those_below_it() {
                 ),
                 ("subscriptions", &scene.subscription_of),
             ] {
-                let path = format!("/api/v1/{path}?reseller={reseller}");
+                let kind = match path {
+                    "mailboxes" => "&kind=person",
+                    "forwarders" => "&kind=forwarder",
+                    _ => "",
+                };
+                let path = format!("/api/v1/{path}?reseller={reseller}{kind}");
                 let reply = w.get(&path).token(&token).send().await.expect(200);
                 let listed: BTreeSet<Uuid> = reply
                     .data()
@@ -2759,7 +2908,7 @@ async fn no_answer_names_anybody_outside_the_scope() {
         "UPDATE billing.plans SET name = 'name-platform-' || id",
         "UPDATE billing.prices SET plan_name = 'name-' || seller_id WHERE seller_id IS NOT NULL",
         "INSERT INTO mail.addresses (domain_id, customer_id, local_part, mailbox_id, alias)
-         SELECT domain_id, customer_id, 'info', id, true FROM mail.mailboxes",
+         SELECT domain_id, customer_id, 'info', id, true FROM mail.mailboxes WHERE kind = 'person'",
         "INSERT INTO audit.audit_logs (id, actor_user_id, resource_type, resource_id, action, category,
              reseller_id, customer_id)
          SELECT uuidv7(), u.id, 'user', u.id, 'x.y', 'admin', r.id, NULL

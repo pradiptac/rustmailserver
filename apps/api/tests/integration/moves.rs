@@ -1336,6 +1336,58 @@ async fn a_move_that_cannot_work_ends_before_people_notice() {
     assert_eq!(lab.servers.engine(TARGET).has("example.com"), None);
 }
 
+/// The copy would not know who is in them. This ends with the version that copies them.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn a_domain_with_shared_mailboxes_or_lists_stays_where_it_is() {
+    let lab = Lab::new().await;
+    let shared = json!({"address": "support@example.com", "kind": "shared", "members": []});
+    let list = json!({"address": "all@example.com", "everyone": true});
+    for (path, body) in [("/mailboxes", shared), ("/lists", list)] {
+        let made = lab.send("POST", path, body.clone()).await.expect(202);
+        let id = id_of(made.data());
+        lab.w.provision_later().await;
+        let refused = lab.send("POST", "/mail-moves", lab.request(48)).await;
+        refused.expect_error(409, "CONFLICT");
+        let path = format!("{path}/{id}?permanent=true");
+        let gone = lab.send("DELETE", &path, Value::Null).await;
+        assert!(gone.status.is_success(), "{}", gone.body);
+        for _ in 0..3 {
+            lab.w.provision_later().await;
+        }
+    }
+
+    // Made after the plan: people keep working on the old server.
+    lab.plan().await;
+    let body = json!({"address": "all@example.com", "everyone": true});
+    lab.send("POST", "/lists", body).await.expect(202);
+    lab.w.provision_later().await;
+    let worker = lab.w.move_worker(&lab.servers, PATIENT);
+    lab.until(&worker, "copying").await;
+    for _ in 0..5 {
+        lab.turn(&worker).await;
+        assert_eq!(lab.status().await, "copying");
+    }
+    assert_eq!(
+        lab.error().await.as_deref(),
+        Some("shared_mailboxes_or_lists")
+    );
+    lab.w
+        .sql(
+            "UPDATE infrastructure.mail_moves SET close_at = now() - interval '31 minutes',
+                 next_run_at = now()
+             WHERE status = 'copying'",
+        )
+        .await;
+    lab.step(&worker, None).await;
+    lab.until(&worker, "removed").await;
+    let closed: i64 = lab
+        .one("SELECT count(*) FROM infrastructure.mail_moves WHERE closed_at IS NOT NULL")
+        .await;
+    assert_eq!(closed, 0);
+    lab.all_is_on(SOURCE).await;
+}
+
 /// The item of this mailbox, as the platform sees it.
 async fn shown_item(lab: &Lab, address: &str) -> Value {
     let id: Uuid = lab

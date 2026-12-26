@@ -126,6 +126,8 @@ pub struct ChangeListSettings {
     internal_only: Option<bool>,
     /// Replaces all addresses elsewhere.
     destinations: Option<Vec<String>>,
+    /// Replaces all chosen members. Not while `everyone` is on or switched on.
+    members: Option<Vec<Uuid>>,
 }
 
 /// Change the settings of a list. What is absent stays as it is.
@@ -148,6 +150,7 @@ pub async fn change(
         everyone: body.everyone,
         internal_only: body.internal_only,
         destinations: body.destinations,
+        members: body.members,
     };
     let data = state
         .mailboxes

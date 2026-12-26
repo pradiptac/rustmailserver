@@ -455,7 +455,7 @@ impl AfterRestore {
         groups::take_over_members(&mut step, id, node, &accounts).await?;
         mail::keep_blocks_of_sending(&mut step, id, node, &accounts).await?;
         let newer = Some(crate::after::Server::Newer);
-        mail::forwarders(&mut step, &domain, node, newer, &forwarders, Some(&lists)).await?;
+        mail::forwarders(&mut step, &domain, node, newer, &forwarders, lists.as_ref()).await?;
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(Adopted {

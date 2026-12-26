@@ -23,14 +23,12 @@ mod work;
 pub use aliases::{Alias, AliasFilter};
 pub use app_passwords::{AppPassword, AppPasswordKind, AppPasswords};
 pub use contacts::provide_contacts;
-pub use forwarders::{
-    Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder,
-};
+pub use forwarders::{Forwarder, ForwarderFilter, ForwarderKind, ForwarderStatus, NewForwarder};
 pub use import::{Import, ImportResult, ImportedMailbox};
 pub use lists::{ChangeList, List, ListMembers, NewList};
 pub use lost_passwords::tell_lost_passwords;
 pub use manage::{Changes, MailboxFilter, NewMailbox};
-pub use shared::{Member, Members};
+pub use shared::{Member, Members, Membership, Memberships};
 pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 
 use std::{collections::BTreeMap, sync::Arc};

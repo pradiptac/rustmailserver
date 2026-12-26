@@ -3,7 +3,7 @@ use resellermail_api_common::{ApiError, ApiResponse, ListResponse, PageInfo};
 use resellermail_core::{CustomerId, DomainId, MailboxId};
 use resellermail_mailboxes::{
     AppPasswords, ChangeUses, Changes, Import, ImportResult, Mailbox, MailboxError, MailboxFilter,
-    MailboxKind, MailboxStatus, Members, NewMailbox,
+    MailboxKind, MailboxStatus, Members, Memberships, NewMailbox,
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -441,6 +441,24 @@ pub async fn members(
     state.limits.check(limits::LIST, &who).await?;
     let id = MailboxId::from_uuid(id);
     let data = state.mailboxes.members(&actor, id).await?;
+    Ok(ApiResponse { data })
+}
+
+/// What a mailbox belongs to: read this before you delete one.
+#[utoipa::path(get, path = "/api/v1/mailboxes/{id}/memberships", tag = "mailboxes",
+    operation_id = "mailbox_memberships", params(("id" = Uuid, Path)),
+    security(("access_token" = []), ("api_key" = [])),
+    responses((status = 200, body = ApiResponse<Memberships>), (status = 403, body = ApiError),
+              (status = 404, body = ApiError)))]
+pub async fn memberships(
+    State(state): State<AppState>,
+    Caller(actor): Caller,
+    Id(id): Id,
+) -> Result<ApiResponse<Memberships>> {
+    let who = actor.user_id.to_string();
+    state.limits.check(limits::LIST, &who).await?;
+    let id = MailboxId::from_uuid(id);
+    let data = state.mailboxes.memberships(&actor, id).await?;
     Ok(ApiResponse { data })
 }
 

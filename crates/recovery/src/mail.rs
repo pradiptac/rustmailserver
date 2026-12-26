@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use resellermail_mail_engine::{
-    AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineDomain, EngineForwarder,
-    ForwarderRequest, ListWriters, MailEngine, TwoStep,
+    AccountAccess, AccountKind, AccountRef, DomainRef, EngineAccount, EngineDomain,
+    EngineForwarder, ForwarderRequest, ListWriters, MailEngine, TwoStep,
 };
 use resellermail_mailboxes::{CancelError, cancel_mail_of};
 use time::OffsetDateTime;
@@ -163,7 +163,10 @@ impl Servers {
 }
 
 impl Run<'_> {
-    pub(crate) fn unreachable(node: &str, error: resellermail_mail_engine::MailError) -> RecoveryError {
+    pub(crate) fn unreachable(
+        node: &str,
+        error: resellermail_mail_engine::MailError,
+    ) -> RecoveryError {
         RecoveryError::Mail {
             node: node.to_owned(),
             error,
@@ -187,7 +190,9 @@ impl Run<'_> {
                 forwarders.entry(domain).or_default().push(forwarder);
             }
             let lists = groups::lists_of(engine).await.map_err(failed)?;
-            servers.lists.insert(node.clone(), lists);
+            servers
+                .lists
+                .extend(lists.map(|lists| (node.clone(), lists)));
             servers.domains.insert(node.clone(), domains);
             servers.forwarders.insert(node.clone(), forwarders);
         }
@@ -1627,11 +1632,7 @@ async fn in_the_way(
     if lost {
         password_lost(step, mailbox.id).await?;
     }
-    let after = if lost {
-        " and set a new password"
-    } else {
-        ""
-    };
+    let after = if lost { " and set a new password" } else { "" };
     step.note(
         NoteKind::Decide,
         format!(
@@ -1964,7 +1965,9 @@ pub(crate) async fn forwarders(
         let address = &found.address;
         let known = left.iter().position(|f| found.owner_ref == Some(f.id));
         let Some(known) = known.map(|index| left.swap_remove(index)) else {
-            if server != Some(Server::Newer) || !adopt_forwarder(step, domain, node, found, lists).await? {
+            if server != Some(Server::Newer)
+                || !adopt_forwarder(step, domain, node, found, lists).await?
+            {
                 step.note(
                     NoteKind::Decide,
                     format!(
@@ -1992,12 +1995,14 @@ pub(crate) async fn forwarders(
         }
         if known.is_list && server == Some(Server::Newer) {
             let now = groups::recipients(step, domain.id, &domain.name, found).await?;
-            if groups::take_over_recipients(step, known.id, &now).await? {
+            let writers = lists.and_then(|lists| lists.get(address));
+            let internal_only = writers.map(|who| matches!(who, ListWriters::Only(_)));
+            if groups::take_over_recipients(step, known.id, &now, internal_only).await? {
                 let text = format!(
-                    "{address}: who gets the mail of this list was changed after the platform's \
-                     last backup. Taken over from {node}."
+                    "{address}: this list was changed after the platform's last backup: who gets \
+                     its mail or who may write to it. Taken over from {node}."
                 );
-                step.changed("list_taken_over", ("list", known.id), address, text)
+                step.changed("list_taken_over", ("forwarder", known.id), address, text)
                     .await?;
             }
         }
@@ -2033,8 +2038,7 @@ pub(crate) async fn forwarders(
         let address = format!("{}@{}", gone.local_part, domain.name);
         // Deleted at once when somebody asks for it, so it was asked for.
         let gone_there = gone.on_server == Some(true) && server == Some(Server::Newer);
-        if gone.status == "active" && gone_there
-        {
+        if gone.status == "active" && gone_there {
             sqlx::query!(
                 "UPDATE mail.mail_forwarders SET status = 'deleted', deleted_at = now(),
                      engine_id = NULL, on_server = false WHERE id = $1",
@@ -2177,7 +2181,7 @@ async fn adopt_list(
     if added == 0 {
         return Ok(false);
     }
-    groups::take_over_recipients(step, id, &now).await?;
+    groups::take_over_recipients(step, id, &now, None).await?;
     let address = &found.address;
     let text = format!(
         "{address}: this list was created on {node} after the platform's last backup. Taken over \
@@ -2185,7 +2189,7 @@ async fn adopt_list(
          later ones, choose that again.",
         now.members.len() + now.outside.len()
     );
-    step.changed("list_taken_over", ("list", id), address, text)
+    step.changed("list_taken_over", ("forwarder", id), address, text)
         .await?;
     Ok(true)
 }
