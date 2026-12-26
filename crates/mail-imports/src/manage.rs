@@ -986,7 +986,9 @@ const fn still_open(one: &ImportMailbox) -> Result<(), ImportError> {
 async fn again(tx: &mut ScopedTx, id: Uuid, one: Option<Uuid>) -> Result<u64, sqlx::Error> {
     let done = sqlx::query!(
         "UPDATE imports.mailboxes m
-         SET state = CASE WHEN j.started_at IS NULL THEN 'checking' ELSE 'running' END,
+         -- One that was never checked is looked at first, also after the start.
+         SET state = CASE WHEN j.started_at IS NULL OR m.checked_at IS NULL THEN 'checking'
+                          ELSE 'running' END,
              problem = NULL, problem_names = NULL, refused_at = NULL, told_at = NULL,
              failures = 0, last_error = NULL, next_run_at = now()
          FROM imports.jobs j

@@ -257,6 +257,34 @@ What happens and why is in [13](13-billing.md).
 
 Send it as `Authorization: Bearer rm_live_...`. Endpoints that accept keys say so in the contract. See [06](06-authentication.md#api-keys).
 
+### Old mail from other providers
+
+Not to be mixed up with `POST /mailboxes/import`, which creates mailboxes from a file. Reading needs `mailboxes:read`, also with an API key; changing needs `mailboxes:manage` and a person, because it brings or uses passwords. The API never contacts an old server: the import worker does, seconds later. Ask again while something is `checking` or `running`.
+
+| Request | Notes |
+|---|---|
+| `GET /import-providers` | Servers, steps at the old provider and what kind of password it wants. `host` is `null` where people enter it. `available` is `false` for Microsoft 365 if the platform has no app there |
+| `GET /imports` | Filters `state`, `customer`, `reseller`, `domain` |
+| `POST /imports` | `domain`, `provider`, either `mailboxes` or `csv` (`address,user,password`), at most 200 at once and 500 in one import. Optional `server`, `recent_mail` (`after_switch` or `now`), `include_junk`, `include_trash`, `pop3_read`, `microsoft_tenant`. `422` names all rows with errors, such as `2.password` |
+| `GET /imports/{id}` | With `mailboxes`: numbers, and `problem` in one word |
+| `POST /imports/{id}/mailboxes` | More of them |
+| `PATCH`, `DELETE /imports/{id}/mailboxes/{mailbox}` | New `password` or `source_user`, checked again; or takes it out. Another `source_user` only before mail came from the first |
+| `POST /imports/{id}/check` | Tries again what has a problem |
+| `POST /imports/{id}/start` | `mailboxes`: `ready` or `all`. `409` while something is being checked |
+| `POST /imports/{id}/finish`, `/stop` | One last round and then the end; or the end at once. Both delete the passwords, and what came stays |
+| `GET /imports/{id}/failures` | Messages that did not come along: folder, date, size. No subject |
+| `GET /microsoft-tenants` | Companies at Microsoft that accepted our app |
+| `POST /microsoft-tenants/consent` | A link for an administrator of the company. Works once, for 15 minutes |
+| `GET /microsoft/consented` | Microsoft sends the browser here. `303` to the portal of whoever asked, `?microsoft=connected`, `refused` or `expired` |
+| `DELETE /microsoft-tenants/{id}` | `409` while an import needs it |
+| `GET /microsoft-tenants/{id}/commands` | Lines for PowerShell, for the mailboxes of `import` |
+| `GET /mail-nodes/{id}/imports` | Platform: open imports into domains of this server |
+| `GET`, `PUT /import-switch` | Platform: pauses all imports, with a `reason` that only the platform sees. Says whether the worker runs |
+
+- **Passwords** come back in no answer, no log and no audit entry. `has_password` says whether we still have one.
+- **Audit:** `mail_import.created`, `.mailboxes_added`, `.mailbox_changed`, `.mailbox_removed`, `.started`, `.finish_requested`, `.stopped`, `.ended`; `microsoft_consent.given` and `.removed`; `mail_imports.halted` and `.resumed`. If somebody starts an import for a customer, its administrators receive an email.
+- **Limits:** 20 new imports or links to Microsoft and 300 changes an hour, per user. The worker counts failed sign-ins at old servers, see [10](10-docker-deployment.md).
+
 ### Moves between mail servers
 
 Only for the platform: `mail-nodes:read` to see, `mail-nodes:manage` to change. API keys are not accepted.

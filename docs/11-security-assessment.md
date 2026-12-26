@@ -257,6 +257,17 @@ A reviewer who had never seen the system got only [16](16-production-runbook.md)
 
 The way to the first customer was then written from the code of the portals. Nobody has clicked through it in one go.
 
+## Review of Phase 12: old mailboxes
+
+Customers name a server, and we connect to it with a password. What could go wrong:
+
+- **Reaching our own networks.** Only the import worker connects, only to ports 993, 143, 995 and 110, and only to names, not numbers. It looks the name up once, refuses every address that is not public or is one of ours, and connects to exactly that address. Production refuses to start with exceptions.
+- **Stealing the old password.** It is sent only over a connection with a valid certificate for that name; what a server says before the encryption is thrown away. Whoever chooses a provider can use only its servers. The password is sealed for its own row, with a key that the API and the import worker have, and deleted at the end, 7 days after a refusal, and after 60 days in any case.
+- **Guessing passwords through us.** Five failed sign-ins an hour for one old mailbox, 20 for one customer.
+- **The mail of another company at Microsoft.** The app of the platform can read the mailboxes that a company opens to it, and the number of the company comes back through the browser, where it can be changed. So the number proves nothing: an import reads only addresses in domains that this customer has proven here. The link to Microsoft carries a random value that we store only as a hash, works once and for 15 minutes.
+- **A server that attacks us.** Limits for lines, answers, folders, messages and time. Nothing that it says reaches a log or a person; its refusals become words of our own.
+- **Mail that is lost silently.** The reader compares what comes with what the server announced, and a refusal is always an error. What cannot be copied is listed for the customer.
+
 ## How long records are kept
 
 The usage worker deletes old records every hour, a few thousand at a time. The application role cannot delete audit entries, sign-ins, reasons of support or cases itself. It can only call a function that belongs to the owner of the database and has the time written in it (`0034_old_records.sql`).

@@ -406,7 +406,8 @@ async fn from_the_check_to_the_end() {
     p.call("PATCH", &path, json!({})).await.expect(422);
     let new = json!({"password": "right", "source_user": "bob.old"});
     let changed = p.call("PATCH", &path, new).await.expect(202);
-    assert_eq!(changed.data()["state"], "running");
+    // Never seen before: looked at first, although the import has started.
+    assert_eq!(changed.data()["state"], "checking");
     assert_eq!(changed.data()["problem"], Value::Null);
     assert_eq!(p.show(import).await["state"], "running");
     let row = p.value(
@@ -427,13 +428,14 @@ async fn from_the_check_to_the_end() {
         p.call("PATCH", &path, json!({"source_user": "other"}))
             .await,
     );
-    p.call(
-        "PATCH",
-        &path,
-        json!({"source_user": "bob.old", "password": "x"}),
+    p.sql(
+        "UPDATE imports.mailboxes SET checked_at = now() WHERE id = $1",
+        bob,
     )
-    .await
-    .expect(202);
+    .await;
+    let same = json!({"source_user": "bob.old", "password": "x"});
+    let changed = p.call("PATCH", &path, same).await.expect(202);
+    assert_eq!(changed.data()["state"], "running");
 
     // Our MX record was seen: two weeks more.
     p.sql(

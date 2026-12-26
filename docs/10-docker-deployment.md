@@ -50,7 +50,7 @@ To stop all imports, for example because a provider has blocked our address, use
 
 Microsoft 365 accepts no passwords for IMAP any more. Each customer who comes from there allows one app of yours to read mailboxes. You register it once, at no cost:
 
-1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<customer portal>/api/v1/microsoft/consented`, where the portal is `CUSTOMER_PORTAL_URL`, never the address of a brand.
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com) open **App registrations** and choose **New registration**. Accounts: **in any organizational directory**. Redirect URI: type **Web**, address `https://<customer portal>/api/v1/microsoft/consented`, the portal being the one of `RM__PORTALS__CUSTOMER_URL`, never the address of a brand.
 2. **API permissions**, **Add a permission**, **APIs my organization uses**, **Office 365 Exchange Online**, **Application permissions**: `IMAP.AccessAsApp`. Remove all others.
 3. **Certificates & secrets**: a new client secret. Copy its **value**, which is shown once, into `MICROSOFT_CLIENT_SECRET`, and the **Application (client) ID** from the overview into `MICROSOFT_CLIENT_ID`. Then `scripts/deploy.sh apply`.
 
