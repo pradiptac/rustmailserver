@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.local_part || '@' || d.name AS \"address!\"\n               FROM mail.mailbox_members s JOIN mail.mailboxes m ON m.id = s.mailbox_id\n               JOIN mail.domains d ON d.id = m.domain_id\n               WHERE s.member_id = $1 AND s.customer_id = $2 ORDER BY 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "d1b87074c4cce57956a9904e6a5b831c76fe4cf86e5b299dca7d0521a59b12eb"
+}

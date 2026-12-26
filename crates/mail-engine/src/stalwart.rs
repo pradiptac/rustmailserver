@@ -357,7 +357,8 @@ impl EngineAccount {
             member_of: raw
                 .member_group_ids
                 .iter()
-                .filter_map(|(id, member)| member.then(|| id.clone()))
+                .filter(|(_, member)| **member)
+                .map(|(id, _)| id.clone())
                 .collect(),
             account: raw.into(),
         }

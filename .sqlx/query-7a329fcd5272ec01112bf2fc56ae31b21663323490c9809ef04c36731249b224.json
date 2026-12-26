@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.mailbox_members s USING mail.mailboxes m\n               WHERE s.mailbox_id = $1 AND m.id = s.member_id AND m.state = 'active'\n                 AND NOT m.engine_id = ANY($2)\n               RETURNING m.local_part",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_part",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.mailboxes",
+            "name": "local_part"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a329fcd5272ec01112bf2fc56ae31b21663323490c9809ef04c36731249b224"
+}

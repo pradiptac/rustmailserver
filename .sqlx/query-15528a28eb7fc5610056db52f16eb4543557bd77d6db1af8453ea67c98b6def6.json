@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail.list_members (forwarder_id, mailbox_id, domain_id, customer_id)\n         SELECT f.id, m.id, m.domain_id, m.customer_id FROM mail.mail_forwarders f, mail.mailboxes m\n         WHERE f.id = $1 AND NOT f.everyone AND m.id = ANY($2)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15528a28eb7fc5610056db52f16eb4543557bd77d6db1af8453ea67c98b6def6"
+}

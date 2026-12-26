@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.addresses a\n                       JOIN mail.mail_forwarders f ON f.id = a.forwarder_id AND f.kind = 'list'\n                       WHERE a.domain_id = $1 AND a.local_part = $2) AS \"known!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "known!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "85c602db7539ec5fca83797b786d767975ead4f39ef68f2f8c3a4d52fdf4f60e"
+}

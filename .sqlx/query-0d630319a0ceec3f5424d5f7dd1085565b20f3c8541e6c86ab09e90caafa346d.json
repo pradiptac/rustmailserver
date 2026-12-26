@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail.list_members WHERE forwarder_id = $1 AND mailbox_id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0d630319a0ceec3f5424d5f7dd1085565b20f3c8541e6c86ab09e90caafa346d"
+}

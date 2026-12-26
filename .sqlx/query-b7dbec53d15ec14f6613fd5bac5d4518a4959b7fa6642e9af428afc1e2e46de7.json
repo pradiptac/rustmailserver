@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH chosen AS MATERIALIZED (\n               SELECT m.id, m.local_part FROM mail.mailboxes m\n               WHERE m.id = ANY($1) AND m.domain_id = $2 AND m.customer_id = $3\n                 AND m.status IN ('provisioning', 'active') AND (m.kind = 'person' OR $4)\n               ORDER BY m.kind, m.id FOR SHARE)\n           SELECT chosen.local_part || '@' || d.name AS \"address!\"\n           FROM chosen CROSS JOIN mail.domains d WHERE d.id = $2 ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b7dbec53d15ec14f6613fd5bac5d4518a4959b7fa6642e9af428afc1e2e46de7"
+}
