@@ -25,6 +25,8 @@ case "$all" in
   "compose version"*) echo 2.40.0; exit ;;
   "compose config --services") cat "$W/world/services"; exit ;;
   "compose config"* | "ps "* | "image inspect "*) exit ;;
+  # What a cut may leave beside the one that runs, see clear_unfinished in deploy.sh.
+  "compose ps -aq proxy") [[ ! -e "$W/world/unfinished" ]] || echo unfinished; [[ ! -e "$W/world/state-proxy" ]] || echo proxy; exit ;;
   "compose ps "*) [[ ! -e "$W/world/state-$last" ]] || echo "$last"; exit ;;
   "inspect "*Mounts*) exit ;;
   "inspect "*Health.Log*) cat "$W/world/check-$last" 2>/dev/null; exit ;;
@@ -178,6 +180,9 @@ fi
 if part "status of a system that works"; then
   run scripts/deploy.sh status || fail "$what: fails"
   says "all work"
+  touch "$W/world/unfinished"
+  state unfinished created none
+  run scripts/deploy.sh status || fail "$what: takes a container that a cut has left for the real one"
   ok "$what"
 fi
 

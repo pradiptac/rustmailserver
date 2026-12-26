@@ -359,7 +359,9 @@ print(" ".join("".join(c if c.isprintable() else " " for c in found).split())[:2
 # What is wrong with a part, or nothing.
 trouble() { # service
   local id state said=''
-  id="$(compose ps -aq "$1" 2>/dev/null | head -1)"
+  # The one that runs, if there is also one that a cut has left.
+  id="$(compose ps -q "$1" 2>/dev/null | head -1)"
+  [[ -n "$id" ]] || id="$(compose ps -aq "$1" 2>/dev/null | head -1)"
   [[ -n "$id" ]] || { echo "is not there"; return; }
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null)"
   case "$state" in
