@@ -1,22 +1,22 @@
 "use client";
 
 import { useMe } from "@resellermail/portal/components/shell";
-import { Card, Loaded, Loading, PageHeader, Stat } from "@resellermail/portal/components/ui";
-import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
+import { Card, Figures, Loaded, Loading, PageHeader, Stat, Tasks } from "@resellermail/portal/components/ui";
+import type { Dashboard as Summary } from "@resellermail/portal/lib/api-types";
 import { money, number } from "@resellermail/portal/lib/format";
 import { isSupport } from "@resellermail/portal/lib/support";
 import { useApi } from "@resellermail/portal/lib/use-api";
+import { buttonLook } from "@resellermail/portal/ui/button";
 import {
-  ArrowRightLeft, ChevronRight, CircleAlert, CircleCheck, CircleX, CreditCard, Globe, HardDrive, Inbox, Repeat, Store, Users,
+  ArrowRightLeft, CircleAlert, CircleCheck, CircleX, CreditCard, Globe, HardDrive, Inbox, Repeat, Store, Users,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { useOpenAlarms } from "./alarms/parts";
 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
 /** What somebody has to look at, the worst first. */
-function tasks({ mail_nodes, mail_moves, mail_names, domains, subscriptions }: Figures) {
+function tasks({ mail_nodes, mail_moves, mail_names, domains, subscriptions }: Summary) {
   return [
     { count: mail_nodes?.down ?? 0, bad: true, href: "/mail-nodes", one: "mail server is down", many: "mail servers are down", hint: "Its mailboxes cannot be reached." },
     { count: mail_nodes?.shows_secrets ?? 0, bad: true, href: "/mail-nodes", one: "mail server shows password hashes", many: "mail servers show password hashes", hint: "A move was cut off. Start the move worker once: it hides them again." },
@@ -31,44 +31,32 @@ function tasks({ mail_nodes, mail_moves, mail_names, domains, subscriptions }: F
   ].filter(({ count }) => count > 0);
 }
 
-function Task({ href, bad, title, hint }: { href: string; bad: boolean; title: ReactNode; hint: ReactNode }) {
-  return (
-    <li>
-      <Link href={href} className="group flex items-center gap-3 py-3">
-        {bad ? <CircleX className="size-5 shrink-0 text-destructive" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" aria-hidden />}
-        <span className="min-w-0 flex-1 break-words">
-          <span className="block font-medium group-hover:underline">{title}</span>
-          <span className="block text-sm text-muted-foreground">{hint}</span>
-        </span>
-        <ChevronRight className="size-5 shrink-0" aria-hidden />
-      </Link>
-    </li>
-  );
-}
-
-function Attention({ figures }: { figures: Figures }) {
+function Attention({ figures }: { figures: Summary }) {
   const open = tasks(figures);
   const { allowed, data, error, loading } = useOpenAlarms();
   const urgent = data?.filter(({ severity }) => severity === "urgent") ?? [];
   const others = (data?.length ?? 0) - urgent.length;
   const unknown = allowed && !!error;
+  const item = (key: string, bad: boolean, href: string, title: string, hint: string) =>
+    ({ key, tone: bad ? "error" : "warning", icon: bad ? CircleX : CircleAlert, href, title, hint }) as const;
+  const items = [
+    ...urgent.map(({ id, summary, action }) => item(id, true, "/alarms", summary, action)),
+    unknown && item("unknown", false, "/alarms", "The alarms could not be read", "There may be more that is wrong."),
+    others > 0 && item("others", false, "/alarms", some(others, "important alarm is open", "important alarms are open"), "Not urgent, but to be solved soon."),
+    ...open.map(({ count, bad, href, one, many, hint }) => item(one, bad, href, some(count, one, many), hint)),
+  ].filter((task) => task !== false).sort((a, b) => Number(b.tone === "error") - Number(a.tone === "error"));
   return (
-    <Card title="Needs attention">
-      {open.length === 0 && !data?.length && !unknown ? (
+    <Card title="Needs attention" flush>
+      {items.length > 0 ? (
+        <Tasks items={items} />
+      ) : loading ? (
         // Without the alarms nobody can say that there is nothing.
-        loading ? <Loading /> : (
-          <p className="flex items-center gap-3">
-            <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden />
-            Nothing at the moment.
-          </p>
-        )
+        <Loading />
       ) : (
-        <ul className="-my-2 divide-y divide-border">
-          {urgent.map(({ id, summary, action }) => <Task key={id} href="/alarms" bad title={summary} hint={action} />)}
-          {unknown && <Task href="/alarms" bad={false} title="The alarms could not be read" hint="There may be more that is wrong." />}
-          {others > 0 && <Task href="/alarms" bad={false} title={some(others, "important alarm is open", "important alarms are open")} hint="Not urgent, but to be solved soon." />}
-          {open.map(({ count, bad, href, one, many, hint }) => <Task key={one} href={href} bad={bad} title={some(count, one, many)} hint={hint} />)}
-        </ul>
+        <p className="flex items-center gap-3 px-5 py-4 text-sm">
+          <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden />
+          Nothing at the moment.
+        </p>
       )}
     </Card>
   );
@@ -78,10 +66,10 @@ function Attention({ figures }: { figures: Figures }) {
 function OpenCustomer() {
   return (
     <Card title="Help a customer">
-      <p className="max-w-prose">
+      <p className="max-w-prose text-sm">
         You see names only. To see more of a customer, open it and say why: it stays open for an hour, and the customer can read your reason.
       </p>
-      <p className="mt-4"><Link href="/support" className="btn btn-primary btn-sm">Find a customer</Link></p>
+      <p className="mt-4"><Link href="/support" className={buttonLook()}>Find a customer</Link></p>
     </Card>
   );
 }
@@ -99,7 +87,7 @@ export function Dashboard() {
             <>
               {support && <OpenCustomer />}
               <Attention figures={figures} />
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <Figures>
                 {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
                 {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
                 {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
@@ -108,7 +96,7 @@ export function Dashboard() {
                 {payments && <Stat label="Online payments this month" icon={CreditCard} href="/payments" value={money(payments.amount_minor)} detail={some(payments.count, "payment", "payments")} />}
                 {nodes && <Stat label="Mail servers" icon={HardDrive} href="/mail-nodes" value={`${number(nodes.up)} of ${number(nodes.up + nodes.down + nodes.unknown)}`} detail={`running${nodes.maintenance > 0 ? `, ${number(nodes.maintenance)} in maintenance` : ""}`} />}
                 {moves && moves.running > 0 && <Stat label="Moves" icon={ArrowRightLeft} href="/mail-moves" value={number(moves.running)} detail={`running, ${number(moves.planned)} planned`} />}
-              </div>
+              </Figures>
             </>
           );
         }}

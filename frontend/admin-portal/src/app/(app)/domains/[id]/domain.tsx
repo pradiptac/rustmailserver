@@ -13,6 +13,8 @@ import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { isSupport } from "@resellermail/portal/lib/support";
 import { useApi } from "@resellermail/portal/lib/use-api";
+import { Alert } from "@resellermail/portal/ui/alert";
+import { Button } from "@resellermail/portal/ui/button";
 import Link from "next/link";
 import { useState } from "react";
 import { useMoves } from "../../mail-moves/moves-table";
@@ -38,7 +40,7 @@ function Place({ domain, changed }: Props) {
   const placed = Boolean(domain.mail_node);
   const running = last && last.status !== "finished" && last.status !== "cancelled";
   const button = (what: "choose" | "move", label: string) => (
-    <button type="button" className="btn btn-sm" onClick={() => setOpen(what)}>{label}</button>
+    <Button variant="outline" size="sm" onClick={() => setOpen(what)}>{label}</Button>
   );
   return (
     <Card
@@ -47,7 +49,7 @@ function Place({ domain, changed }: Props) {
     >
       <Loaded from={nodes}>
         {(all) => (
-          <div className="space-y-2">
+          <div className="space-y-3 text-sm">
             {placed ? (
               <p>This domain is on <LinkTo to="mailNode" id={domain.mail_node}>{name(domain.mail_node) ?? "a removed server"}</LinkTo>.</p>
             ) : (
@@ -58,10 +60,10 @@ function Place({ domain, changed }: Props) {
                     : domain.being_prepared ? "It is on no server yet." : "It is on no server yet. The platform chooses one when the ownership is proven."}
                 </p>
                 {domain.being_prepared && (
-                  <p className="alert alert-soft alert-warning block">
+                  <Alert tone="warning">
                     It waits because no mail server that is in use and answers has room. Put another <Link href="/mail-nodes" className="link">mail server</Link> into
                     use, or raise a limit. The domain then goes on by itself.
-                  </p>
+                  </Alert>
                 )}
               </>
             )}

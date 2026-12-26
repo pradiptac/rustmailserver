@@ -6,6 +6,7 @@ import type { ServiceAlert } from "@resellermail/portal/lib/api-types";
 import { dateTime } from "@resellermail/portal/lib/format";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
 import { useFilters } from "@resellermail/portal/lib/use-filters";
+import { NativeSelect } from "@resellermail/portal/ui/input";
 import { useId } from "react";
 import { MonitoringOff, NoAlarm } from "../monitoring/parts";
 import { ALARMS } from "./names";
@@ -34,14 +35,14 @@ function History() {
         <SelectFilter filters={filters} name="severity" label="Severity" options={SEVERITY.map((value) => [value, SEVERITIES[value][1]])} />
         <div>
           <label htmlFor={id} className="sr-only">Alarm</label>
-          <select id={id} className="select select-sm w-full sm:w-auto" value={name ?? ""} onChange={(event) => filters.set("name", event.target.value)}>
+          <NativeSelect id={id} look="sm" className="w-auto max-w-full" value={name ?? ""} onChange={(event) => filters.set("name", event.target.value)}>
             <option value="">Alarm: all</option>
             {ALARMS.map(([group, names]) => (
               <optgroup key={group} label={group}>
                 {Object.entries(names).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </optgroup>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </FilterBar>
       <DataTable

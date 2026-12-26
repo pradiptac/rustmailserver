@@ -4,7 +4,7 @@ import { FormDialog } from "@resellermail/portal/components/dialog";
 import { Field, optional } from "@resellermail/portal/components/form";
 import { useNotice } from "@resellermail/portal/components/notice";
 import { useMe } from "@resellermail/portal/components/shell";
-import { Card, DetailHeader, DetailPage, Facts, Loaded } from "@resellermail/portal/components/ui";
+import { Card, DetailHeader, DetailPage, Facts, Loaded, Screen } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
 import { inGigabytes } from "@resellermail/portal/features/mail/parts";
 import { DomainBadge } from "@resellermail/portal/features/mail/states";
@@ -16,6 +16,9 @@ import { may } from "@resellermail/portal/lib/roles";
 import { isSupport } from "@resellermail/portal/lib/support";
 import { ApiFailure } from "@resellermail/portal/lib/session";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
+import { Alert } from "@resellermail/portal/ui/alert";
+import { Button, type ButtonLook } from "@resellermail/portal/ui/button";
+import { Progress } from "@resellermail/portal/ui/progress";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,7 +26,7 @@ import { useState } from "react";
 import { DrainDialog, DrainResult } from "../../mail-moves/drain";
 import { MovesTable, useMoves } from "../../mail-moves/moves-table";
 import { SecretsShown } from "../../mail-moves/parts";
-import { against, hasAddress, Health, Use } from "../parts";
+import { against, hasAddress, Health, Use, UseBadge } from "../parts";
 
 const BACK = { href: "/mail-nodes", label: "Mail servers" };
 type Open = MailNodeStatus | "edit" | "remove" | "drain" | null;
@@ -77,21 +80,21 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
   const close = () => setOpen(null);
   const { status } = node;
   const emptying = status === "draining" && node.domains > 0;
-  const action = (what: Open, label: string, look = "") => (
-    <button type="button" className={`btn btn-sm ${look}`} onClick={() => setOpen(what)}>{label}</button>
+  const action = (what: Open, label: string, look: ButtonLook = {}) => (
+    <Button variant="outline" {...look} onClick={() => setOpen(what)}>{label}</Button>
   );
   const next = open && open in CHANGES ? (open as keyof typeof CHANGES) : null;
 
   return (
     <>
-      <DetailHeader name={node.name} hint={node.hostname} back={BACK}>
+      <DetailHeader name={node.name} hint={node.hostname} status={<UseBadge node={node} />} back={BACK}>
         {manage && (
           <>
-            {(status === "new" || status === "maintenance") && action("active", "Put into use", "btn-primary")}
+            {(status === "new" || status === "maintenance") && action("active", "Put into use", { variant: "default" })}
             {status === "active" && action("maintenance", "Start maintenance")}
             {status === "maintenance" && action("draining", "Empty server")}
             {status === "draining" && action("maintenance", "Stop emptying")}
-            {(status === "new" || status === "draining") && action("remove", "Remove", "btn-outline btn-error")}
+            {(status === "new" || status === "draining") && action("remove", "Remove", { variant: "destructive" })}
           </>
         )}
       </DetailHeader>
@@ -99,18 +102,17 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
       <SecretsShown nodes={[node]} manage={manage} />
       {status === "new" && <Checklist node={node} manage={manage} />}
       {status === "draining" && (
-        <div role="status" className="alert alert-soft alert-warning block space-y-3">
+        <Alert role="status" tone="warning" action={manage && emptying && action("drain", "Plan the moves", { variant: "default" })}>
           <p>
             {emptying
               ? `This server is being emptied. ${number(node.domains)} ${node.domains === 1 ? "domain is" : "domains are"} still on it.`
               : "This server is empty. It can be removed when its last moves are finished and no mail waits in its queue."}
           </p>
-          {manage && emptying && <p>{action("drain", "Plan the moves", "btn-primary")}</p>}
-        </div>
+        </Alert>
       )}
       {result && <DrainResult result={result} />}
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card title="State">
           <Facts items={[
             ["Use", <Use key="use" node={node} />],
@@ -131,7 +133,7 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
         </Card>
       </div>
 
-      <Card title="Settings" action={manage && action("edit", "Edit")}>
+      <Card title="Settings" action={manage && action("edit", "Edit", { size: "sm" })}>
         <Facts items={[
           ["Region", node.region],
           ["Host name", node.hostname],
@@ -146,10 +148,9 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
       {tenants && may(me, "domains:read") && <DomainsOn node={node} />}
 
       {tenants && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Moves from and to this server</h2>
+        <Screen title="Moves from and to this server" section>
           <MovesTable list={moves} empty="No domain was moved from or to this server yet." />
-        </section>
+        </Screen>
       )}
 
       {open === "edit" && <Edit node={node} close={close} changed={changed} />}
@@ -207,8 +208,7 @@ function Details({ node, changed }: { node: MailNode; changed: (node: MailNode) 
 function DomainsOn({ node }: { node: MailNode }) {
   const list = useList("/api/v1/domains", { mail_node: node.id }, { refresh: () => 60_000 });
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Domains on this server</h2>
+    <Screen title="Domains on this server" section>
       <DataTable
         list={list}
         label="Domains on this server"
@@ -220,7 +220,7 @@ function DomainsOn({ node }: { node: MailNode }) {
           { header: "Mailboxes", right: true, cell: (row) => number(row.mailboxes) },
         ]}
       />
-    </section>
+    </Screen>
   );
 }
 
@@ -239,14 +239,14 @@ function Load({ label, used, limit, show = number }: {
   // Nearly full is said in words by "Use".
   const share = limit ? used / limit : 0;
   return (
-    <div className="space-y-1">
-      <p className="flex justify-between gap-4">
-        <span>{label}</span>
-        <span className="tabular-nums">{against(used, limit, show)}{limit == null && ", no limit"}</span>
+    <div className="space-y-1.5">
+      <p className="flex justify-between gap-4 text-sm">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-medium tabular-nums">{against(used, limit, show)}{limit == null && ", no limit"}</span>
       </p>
       {limit != null && (
-        <progress
-          className={`progress w-full ${share >= 0.9 ? "progress-warning" : "progress-primary"}`}
+        <Progress
+          tone={share >= 0.9 ? "warning" : "default"}
           value={Math.min(used, limit)}
           max={limit || 1}
           aria-label={label}
@@ -264,22 +264,22 @@ function Checklist({ node, manage }: { node: MailNode; manage: boolean }) {
     [node.max_domains != null || node.max_mailboxes != null || node.storage_bytes != null, "Limits", "Without a limit it takes domains until its disk is full."],
   ] as const;
   return (
-    <Card title="Before you put it into use">
-      <p className="mb-4 text-muted-foreground">
-        {manage ? "This server is new and takes no domains yet." : "This server is new and takes no domains yet. An administrator has to put it into use."}
-      </p>
-      <ul className="space-y-4">
+    <Card
+      title="Before you put it into use"
+      hint={manage ? "This server is new and takes no domains yet." : "This server is new and takes no domains yet. An administrator has to put it into use."}
+    >
+      <ul className="space-y-4 text-sm">
         {seen.map(([right, title, text]) => (
           <li key={title} className="flex gap-3">
             {right ? <CircleCheck className="size-5 shrink-0 text-success-foreground" role="img" aria-label="Done" /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" role="img" aria-label="Open" />}
             <span>
               <span className="block font-medium">{title}</span>
-              <span className="block text-sm text-muted-foreground">{text}</span>
+              <span className="block text-muted-foreground">{text}</span>
             </span>
           </li>
         ))}
       </ul>
-      <p className="mt-4 max-w-prose">
+      <p className="mt-4 max-w-prose text-sm">
         The platform cannot see the rest, so please check it yourself: the certificate covers {node.hostname} and the permanent mail names,
         the reverse DNS name of its address is {node.hostname}, and port 25 is open to and from all other mail servers.
       </p>

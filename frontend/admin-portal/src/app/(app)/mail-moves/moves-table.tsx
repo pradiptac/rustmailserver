@@ -39,12 +39,12 @@ export function MovesTable({ list, empty }: {
             cell: (row) => (
               <>
                 <StatusBadge value={row.status} map={MOVE_STATUS} />
-                {row.waits_for_worker && <span className="mt-1 block text-sm">Waits for the move worker</span>}
-                {row.failures > 0 && !row.waits_for_worker && <span className="mt-1 block text-sm">Tried again after a failure</span>}
+                {row.waits_for_worker && <span className="mt-1 block text-muted-foreground">Waits for the move worker</span>}
+                {row.failures > 0 && !row.waits_for_worker && <span className="mt-1 block text-muted-foreground">Tried again after a failure</span>}
               </>
             ),
           },
-          { header: "Closed at", cell: (row) => dateTime(row.closed_at ?? row.close_at) },
+          { header: "Closed at", cell: (row) => <span className="whitespace-nowrap">{dateTime(row.closed_at ?? row.close_at)}</span> },
         ]}
       />
     </>

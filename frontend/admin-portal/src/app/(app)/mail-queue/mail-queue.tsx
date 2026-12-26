@@ -9,6 +9,9 @@ import type { DeliveryStatus, MailNode, QueuedMessage } from "@resellermail/port
 import { bytes, dateTime, number } from "@resellermail/portal/lib/format";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import { useFilters } from "@resellermail/portal/lib/use-filters";
+import { Alert } from "@resellermail/portal/ui/alert";
+import { Button } from "@resellermail/portal/ui/button";
+import { NativeSelect } from "@resellermail/portal/ui/input";
 import { RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -29,9 +32,9 @@ function Recipients({ message }: { message: QueuedMessage }) {
     <ul className="space-y-2">
       {message.recipients.map((recipient) => (
         <li key={recipient.address}>
-          <span className="break-all">{recipient.address}</span>{" "}
+          <span className="break-words">{recipient.address}</span>{" "}
           <StatusBadge value={recipient.status} map={DELIVERY} />
-          <span className="block text-sm text-muted-foreground">
+          <span className="block text-muted-foreground">
             {recipient.attempts === 0 ? "Not tried yet" : recipient.attempts === 1 ? "Tried once" : `Tried ${number(recipient.attempts)} times`}
             {recipient.last_error && <span className="break-words">: {recipient.last_error}</span>}
           </span>
@@ -54,17 +57,17 @@ function Queue({ node }: { node: string }) {
     <>
       <FilterBar>
         <SearchFilter filters={filters} name="address" label="Sender or recipient" />
-        <button type="button" className="btn btn-sm" onClick={() => void queue.reload()}>
-          <RefreshCw className="size-4" aria-hidden />
+        <Button variant="outline" size="sm" onClick={() => void queue.reload()}>
+          <RefreshCw aria-hidden />
           Look again
-        </button>
+        </Button>
       </FilterBar>
       {queue.data && (rows.length < queue.data.total || !queue.data.complete) && (
-        <div role="status" className="alert alert-soft alert-info">
+        <Alert role="status" tone="info">
           {queue.data.complete
             ? `${number(queue.data.total)} messages wait. The first ${number(rows.length)} are shown: search for an address to find others.`
             : "The queue is too long to search as a whole. Search for a domain, such as @example.com, to find more."}
-        </div>
+        </Alert>
       )}
       <DataTable
         list={{ rows, error: queue.error, loading: queue.loading, reload: queue.reload, more: null, loadingMore: false }}
@@ -75,25 +78,25 @@ function Queue({ node }: { node: string }) {
             header: "From",
             cell: (row) => (
               <>
-                <span className="break-all">{from(row)}</span>
-                <span className="block text-sm font-normal text-muted-foreground">{bytes(row.size)}</span>
+                <span className="break-words">{from(row)}</span>
+                <span className="block font-normal text-muted-foreground">{bytes(row.size)}</span>
               </>
             ),
           },
           { header: "To", cell: (row) => <Recipients message={row} /> },
-          { header: "Waiting since", cell: (row) => dateTime(row.created_at) },
-          { header: "Next attempt", cell: (row) => (row.next_attempt_at ? dateTime(row.next_attempt_at) : "–") },
+          { header: "Waiting since", cell: (row) => <span className="whitespace-nowrap">{dateTime(row.created_at)}</span> },
+          { header: "Next attempt", cell: (row) => (row.next_attempt_at ? <span className="whitespace-nowrap">{dateTime(row.next_attempt_at)}</span> : "–") },
           {
             header: "Actions",
             actions: true,
             cell: (row) => (
               <span className="flex flex-wrap justify-end gap-2">
-                <button type="button" className="btn btn-sm" onClick={() => setChosen({ message: row, cancel: false })}>
+                <Button variant="outline" size="sm" onClick={() => setChosen({ message: row, cancel: false })}>
                   Retry<span className="sr-only"> the message to {to(row)}</span>
-                </button>
-                <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setChosen({ message: row, cancel: true })}>
+                </Button>
+                <Button variant="destructive" size="sm" onClick={() => setChosen({ message: row, cancel: true })}>
                   Cancel<span className="sr-only"> the message to {to(row)}</span>
-                </button>
+                </Button>
               </span>
             ),
           },
@@ -125,11 +128,11 @@ function NodeSelect({ nodes, node }: { nodes: MailNode[]; node: string }) {
   const id = useId();
   const { set } = useFilters();
   return (
-    <div>
-      <label htmlFor={id} className="mr-2 text-sm">Mail server</label>
-      <select id={id} className="select select-sm w-auto" value={node} onChange={(event) => set("node", event.target.value)}>
+    <div className="flex items-center gap-2 text-sm">
+      <label htmlFor={id} className="text-muted-foreground">Mail server</label>
+      <NativeSelect id={id} className="w-auto" value={node} onChange={(event) => set("node", event.target.value)}>
         {nodes.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-      </select>
+      </NativeSelect>
     </div>
   );
 }
@@ -137,11 +140,11 @@ function NodeSelect({ nodes, node }: { nodes: MailNode[]; node: string }) {
 function NoKey({ node }: { node: MailNode }) {
   return (
     <Card title={`The queue of ${node.name} cannot be shown`}>
-      <div className="max-w-prose space-y-3">
+      <div className="max-w-prose space-y-3 text-sm">
         <p>The platform has no key for the queue of this server. Mail there is delivered as usual.</p>
         {node.last_check?.queue_length != null && <p>The last check counted {number(node.last_check.queue_length)} waiting messages.</p>}
         <p>
-          Enter the key in the settings of the API as <code className="font-mono text-sm break-all">RM__MAIL_NODES__{node.name.toUpperCase()}__API_KEY</code>,
+          Enter the key in the settings of the API as <code className="font-mono break-all">RM__MAIL_NODES__{node.name.toUpperCase()}__API_KEY</code>,
           then restart the API.
         </p>
       </div>

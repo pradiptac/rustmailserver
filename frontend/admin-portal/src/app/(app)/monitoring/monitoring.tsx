@@ -6,6 +6,7 @@ import type { Figure, FigureRange, FigureUnit } from "@resellermail/portal/lib/a
 import { words } from "@resellermail/portal/lib/format";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import { useFilters } from "@resellermail/portal/lib/use-filters";
+import { NativeSelect } from "@resellermail/portal/ui/input";
 import Link from "next/link";
 import { useId } from "react";
 import { OpenAlarms, useOpenAlarms } from "../alarms/parts";
@@ -44,7 +45,7 @@ const KNOWN = PARTS.flatMap(([, figures]) => Object.keys(figures));
 function FigureChart({ figure, look, times }: { figure: Figure; look: Look | undefined; times: string[] }) {
   const percent = figure.unit === "percent";
   return (
-    <div className="rounded-xl border border-border bg-card p-5">
+    <div className="min-w-0 p-5 not-first:border-t lg:nth-2:border-t-0 lg:even:border-l">
       <Chart
         title={look?.title ?? words(figure.name)}
         unit={[UNITS[figure.unit], look?.hint].filter(Boolean).join(", ")}
@@ -64,11 +65,11 @@ function Period() {
   const id = useId();
   const { choice, set } = useFilters();
   return (
-    <div>
-      <label htmlFor={id} className="mr-2 text-sm">Period</label>
-      <select id={id} className="select select-sm w-auto" value={choice("range", RANGE) ?? "24h"} onChange={(event) => set("range", event.target.value)}>
+    <div className="flex items-center gap-2 text-sm">
+      <label htmlFor={id} className="text-muted-foreground">Period</label>
+      <NativeSelect id={id} className="w-auto" value={choice("range", RANGE) ?? "24h"} onChange={(event) => set("range", event.target.value)}>
         {RANGE.map((value) => <option key={value} value={value}>{RANGES[value]}</option>)}
-      </select>
+      </NativeSelect>
     </div>
   );
 }
@@ -99,7 +100,7 @@ export function Monitoring() {
             .filter(({ shown }) => shown.length > 0)
             .map(({ title, looks, shown }) => (
               <Screen key={title} title={title} section>
-                <div className="grid items-start gap-4 lg:grid-cols-2">
+                <div className="grid rounded-xl border bg-card lg:grid-cols-2">
                   {shown.map((figure) => <FigureChart key={figure.name} figure={figure} look={looks[figure.name]} times={times} />)}
                 </div>
               </Screen>

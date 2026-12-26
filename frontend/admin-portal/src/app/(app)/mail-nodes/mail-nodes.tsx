@@ -8,6 +8,7 @@ import { number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { useList } from "@resellermail/portal/lib/use-api";
+import { Alert } from "@resellermail/portal/ui/alert";
 import Link from "next/link";
 import { SecretsShown } from "../mail-moves/parts";
 import { against, Health, storage, Use } from "./parts";
@@ -32,7 +33,7 @@ export function MailNodes() {
       />
       <SecretsShown nodes={list.rows} manage={manage} />
       {fresh.length > 0 && (
-        <div role="status" className="alert alert-soft alert-info block">
+        <Alert role="status" tone="info">
           <p className="font-medium">
             {fresh.length === 1 ? `${fresh[0]?.name} is new and not in use yet.` : `${number(fresh.length)} mail servers are new and not in use yet.`}
           </p>
@@ -48,7 +49,7 @@ export function MailNodes() {
               "An administrator has to check and put them into use. Until then they take no domains."
             )}
           </p>
-        </div>
+        </Alert>
       )}
       <DataTable
         list={list}
