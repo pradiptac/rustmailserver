@@ -16559,6 +16559,7 @@
               {
                 "type": "object",
                 "required": [
+                  "domains",
                   "items"
                 ],
                 "properties": {
@@ -16573,12 +16574,19 @@
                       }
                     ]
                   },
+                  "domains": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailMoveDomain"
+                    },
+                    "description": "The main domain first."
+                  },
                   "items": {
                     "type": "array",
                     "items": {
                       "$ref": "#/components/schemas/MailMoveItem"
                     },
-                    "description": "Mailboxes and forwarding addresses, by address."
+                    "description": "Mailboxes, forwarding addresses and lists of all these domains, by address."
                   }
                 }
               }
@@ -23809,6 +23817,7 @@
                 "id",
                 "domain",
                 "domain_name",
+                "second_domains",
                 "customer",
                 "customer_name",
                 "source",
@@ -23916,6 +23925,13 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "second_domains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Names of its second domains, which move with it."
                 },
                 "short_notice": {
                   "type": "boolean",
@@ -26185,6 +26201,7 @@
           "id",
           "domain",
           "domain_name",
+          "second_domains",
           "customer",
           "customer_name",
           "source",
@@ -26292,6 +26309,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "second_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of its second domains, which move with it."
           },
           "short_notice": {
             "type": "boolean",
@@ -26405,6 +26429,7 @@
           {
             "type": "object",
             "required": [
+              "domains",
               "items"
             ],
             "properties": {
@@ -26419,16 +26444,75 @@
                   }
                 ]
               },
+              "domains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailMoveDomain"
+                },
+                "description": "The main domain first."
+              },
               "items": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/MailMoveItem"
                 },
-                "description": "Mailboxes and forwarding addresses, by address."
+                "description": "Mailboxes, forwarding addresses and lists of all these domains, by address."
               }
             }
           }
         ]
+      },
+      "MailMoveDomain": {
+        "type": "object",
+        "description": "One of the domains that move together.",
+        "required": [
+          "id",
+          "name",
+          "main",
+          "status",
+          "failures"
+        ],
+        "properties": {
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`no_second_domain`, `domain_deleted`, or as for the whole move."
+          },
+          "clean_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "failures": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "main": {
+            "type": "boolean",
+            "description": "The others are second domains of this one."
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MailMoveStatus",
+            "description": "The same for all until they have opened. After that the old copy of each is\ndeleted by itself. `cancelled` alone: it left the main domain during the copy."
+          }
+        }
       },
       "MailMoveItem": {
         "type": "object",
@@ -26501,7 +26585,9 @@
         "type": "string",
         "enum": [
           "mailbox",
-          "forwarder"
+          "shared_mailbox",
+          "forwarder",
+          "list"
         ]
       },
       "MailMoveNode": {

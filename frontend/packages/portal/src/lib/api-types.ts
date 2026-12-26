@@ -3938,7 +3938,9 @@ export interface components {
         ApiResponse_MailMoveDetail: {
             data: components["schemas"]["MailMove"] & {
                 comparison?: components["schemas"]["MailMoveComparison"] | null;
-                /** @description Mailboxes and forwarding addresses, by address. */
+                /** @description The main domain first. */
+                domains: components["schemas"]["MailMoveDomain"][];
+                /** @description Mailboxes, forwarding addresses and lists of all these domains, by address. */
                 items: components["schemas"]["MailMoveItem"][];
             };
         };
@@ -6654,6 +6656,8 @@ export interface components {
                 next_run_at: string;
                 /** Format: date-time */
                 opened_at?: string | null;
+                /** @description Names of its second domains, which move with it. */
+                second_domains: string[];
                 /** @description The customer agreed to less than a day of notice. */
                 short_notice: boolean;
                 source: components["schemas"]["MailMoveNode"];
@@ -7595,6 +7599,8 @@ export interface components {
             next_run_at: string;
             /** Format: date-time */
             opened_at?: string | null;
+            /** @description Names of its second domains, which move with it. */
+            second_domains: string[];
             /** @description The customer agreed to less than a day of notice. */
             short_notice: boolean;
             source: components["schemas"]["MailMoveNode"];
@@ -7651,8 +7657,30 @@ export interface components {
         };
         MailMoveDetail: components["schemas"]["MailMove"] & {
             comparison?: components["schemas"]["MailMoveComparison"] | null;
-            /** @description Mailboxes and forwarding addresses, by address. */
+            /** @description The main domain first. */
+            domains: components["schemas"]["MailMoveDomain"][];
+            /** @description Mailboxes, forwarding addresses and lists of all these domains, by address. */
             items: components["schemas"]["MailMoveItem"][];
+        };
+        /** @description One of the domains that move together. */
+        MailMoveDomain: {
+            /** @description `no_second_domain`, `domain_deleted`, or as for the whole move. */
+            cancel_reason?: string | null;
+            /** Format: date-time */
+            clean_at?: string | null;
+            /** Format: int32 */
+            failures: number;
+            /** Format: uuid */
+            id: string;
+            last_error?: string | null;
+            /** @description The others are second domains of this one. */
+            main: boolean;
+            name: string;
+            /**
+             * @description The same for all until they have opened. After that the old copy of each is
+             *     deleted by itself. `cancelled` alone: it left the main domain during the copy.
+             */
+            status: components["schemas"]["MailMoveStatus"];
         };
         MailMoveItem: {
             address: string;
@@ -7681,7 +7709,7 @@ export interface components {
             problem_message?: string | null;
         };
         /** @enum {string} */
-        MailMoveItemKind: "mailbox" | "forwarder";
+        MailMoveItemKind: "mailbox" | "shared_mailbox" | "forwarder" | "list";
         /** @description A mail server in a move. */
         MailMoveNode: {
             /** Format: uuid */
@@ -9432,6 +9460,7 @@ export type MailMove = components['schemas']['MailMove'];
 export type MailMoveComparison = components['schemas']['MailMoveComparison'];
 export type MailMoveCounts = components['schemas']['MailMoveCounts'];
 export type MailMoveDetail = components['schemas']['MailMoveDetail'];
+export type MailMoveDomain = components['schemas']['MailMoveDomain'];
 export type MailMoveItem = components['schemas']['MailMoveItem'];
 export type MailMoveItemKind = components['schemas']['MailMoveItemKind'];
 export type MailMoveNode = components['schemas']['MailMoveNode'];
