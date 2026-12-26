@@ -10,6 +10,7 @@
 // next run uses it again. ONLY=<journey> runs one part.
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { request } from "node:http";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { call, person, PORTALS, rows, sql, start, until, worker } from "./billing/platform.mjs";
@@ -832,7 +833,11 @@ journeys.brand = async () => {
   await sees(owner.page, "The name imitates another company");
   await shoot(owner.page, SHOTS, "83-brand-switched-off-owner");
   // The portals remember a look for a minute.
-  await until("the address of the brand ends", async () => (await fetch(PORTALS.customer, { redirect: "manual" })) && (await visitor.goto(branded)).status() === 404, 90);
+  // Asked without the scripts of the page: each of its visits renews the session, which has a limit.
+  const answer = () => new Promise((resolve, reject) =>
+    request(PORTALS.customer, { headers: { host: new URL(branded).host } }, (reply) => resolve(reply.resume().statusCode)).on("error", reject).end());
+  await until("the address of the brand ends", async () => (await answer()) === 404, 90);
+  assert.equal((await visitor.goto(branded)).status(), 404);
   await shoot(visitor, SHOTS, "84-address-of-switched-off-brand");
   const member = await as("customer", `Sunrise-${id}`);
   await go(member.page, "/");
@@ -841,7 +846,8 @@ journeys.brand = async () => {
   await button(page, "Switch on").click();
   await button(dialog(page), "Switch brand on").click();
   await gone(page);
-  await until("the brand is back", async () => (await visitor.goto(branded)).status() === 200, 90);
+  await until("the brand is back", async () => (await answer()) === 200, 90);
+  await visitor.goto(branded);
   await visitor.getByText(`Violet Mail ${id}`).first().waitFor();
   step("brand switched off: the owner reads why, its address ends, its customers go on without it; and back");
   for (const who of [owner, member, { close }]) await who.close();
