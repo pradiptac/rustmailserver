@@ -17,7 +17,6 @@ import { may } from "../../lib/roles";
 import { useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { Button, buttonLook } from "../../ui/button";
-import { cn } from "../../ui/cn";
 import { Disclosure } from "../../ui/disclosure";
 import { Progress } from "../../ui/progress";
 import { AllowedFields, chosenUses } from "./allowed";
@@ -79,7 +78,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
         manage && (
           <>
             {!section && links.importMailboxes && (
-              <Link href={links.importMailboxes} className={cn(buttonLook({ variant: "outline" }))}>
+              <Link href={links.importMailboxes} className={buttonLook({ variant: "outline" })}>
                 <FileUp className="size-4" aria-hidden />
                 Import
               </Link>

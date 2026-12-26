@@ -271,7 +271,7 @@ export function Chart({ title, unit, times, lines, kind = "line", max, format = 
             </div>
           </div>
           <details className="text-sm" onToggle={(event) => setTable(event.currentTarget.open)}>
-            <summary className="w-fit list-none text-muted-foreground underline-offset-4 hover:underline">
+            <summary className="link w-fit list-none text-muted-foreground">
               Values as a table<span className="sr-only">: {title}</span>
             </summary>
             {table && (
