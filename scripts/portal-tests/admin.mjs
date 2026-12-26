@@ -965,7 +965,7 @@ async function watched() {
   await answer(page, /\/monitoring\/figures/, { ...FIGURES, available: false, figures: [] });
   await go("/monitoring");
   await seen("The monitoring is not running, or does not answer.");
-  await seen("scripts/dev-up.sh --monitoring");
+  await seen("scripts/deploy.sh status");
   assert.equal(await page.getByRole("slider").count(), 0);
   await page.unrouteAll();
   const asked = [];

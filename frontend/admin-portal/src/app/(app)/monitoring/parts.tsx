@@ -7,10 +7,10 @@ export function MonitoringOff() {
     <div role="status" className="alert alert-soft alert-info block space-y-3">
       <p className="font-medium">The monitoring is not running, or does not answer.</p>
       <p>
-        Mail and the portals work without it. But nothing is measured, and no new alarm can come. In the development system, this command
-        starts it, in the folder of the platform. Elsewhere, ask whoever runs the installation.
+        Mail and the portals work without it. But nothing is measured, and no new alarm can come. On the server, this command
+        shows which part does not work. If you cannot use it, ask whoever runs the installation.
       </p>
-      <CopyValue label="Start the monitoring" value="scripts/dev-up.sh --monitoring" />
+      <CopyValue label="See what does not work" value="scripts/deploy.sh status" />
     </div>
   );
 }

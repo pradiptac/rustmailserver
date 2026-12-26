@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Gives the backup container of every server its own role in the database of the platform,
 # with the passwords BACKUP_REPORT_PASSWORD_<SERVER> from .env. Safe to run again.
-# scripts/dev-up.sh and scripts/restore.sh do it; after a further mail server, run it once.
+# scripts/deploy.sh and scripts/after-restore.sh do it; after a further mail server, run it once.
 #   PLATFORM_PSQL   command that runs psql as administrator of that database, with the
-#                   variable BACKUP_REPORT_PASSWORD. Without it: the one of dev-up.sh.
+#                   variable BACKUP_REPORT_PASSWORD. Without it: the one in .env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 in_container() {

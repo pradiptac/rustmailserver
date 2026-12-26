@@ -95,7 +95,7 @@ if [[ -n "$MAIL_AUTHORITY" ]]; then
   chmod 644 "$COPY_SECRETS/move_env"
   echo "RM__MOVE_NODES__${COPY_NODE^^}__CA_CERTIFICATE_PATH=/etc/mail-authority.crt" >> "$COPY_SECRETS/move_env"
 fi
-[[ -s .env.move ]] || fail "There are no keys that open mailboxes: scripts/dev-up.sh or scripts/deploy.sh makes them."
+[[ -s .env.move ]] || fail "There are no keys that open mailboxes. New ones come with: $(production && echo scripts/deploy.sh mail || echo scripts/dev-up.sh)"
 wait_for copy run --rm -T restore restore-database.sh check ${moment:+"$moment"} ||
   { quiet "$folder/said"; fail "Nothing was changed."; }
 read -r label stop timeline size free _ < "$folder/out"

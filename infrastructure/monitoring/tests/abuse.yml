@@ -89,4 +89,4 @@ tests:
           - exp_labels: {severity: urgent, hidden_by: recovery, node: node01}
             exp_annotations:
               summary: "The mail server node01 is up, but has reported nothing for 21m 0s."
-              action: "Read the log of the monitoring worker, then run scripts/dev-up.sh or scripts/add-node.sh again: they set the address and the secret of the reports."
+              action: "Read the log of the monitoring worker, then run scripts/deploy.sh mail (for a mail server on another machine scripts/add-node.sh): it sets the address and the secret of the reports."

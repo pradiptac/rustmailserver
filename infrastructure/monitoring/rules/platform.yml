@@ -54,7 +54,7 @@ groups:
         labels: { severity: important, hidden_by: database mail_database }
         annotations:
           summary: "Nothing is measured at {{ $labels.instance }}, so alarms about it cannot come."
-          action: Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh.
+          action: Read the log of this container. An exporter of a database may have a wrong password, then run scripts/deploy.sh apply.
 
   # The monitoring worker opens each portal, the webmail and the name of a brand every minute,
   # as a browser would, but only as far as the certificate. In development nobody looks.
