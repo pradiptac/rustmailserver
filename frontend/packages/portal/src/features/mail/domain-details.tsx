@@ -203,7 +203,8 @@ function Details({ domain, place, checking, changed, checkStarted }: {
       {inUse && <UnknownNames domain={domain} changed={changed} />}
 
       {inUse && <DmarcFigures domain={domain.id} />}
-      {inUse && <UnknownAddresses domain={domain.id} />}
+      {/* Where they are collected, nothing is refused. */}
+      {inUse && !domain.catch_all?.works && <UnknownAddresses domain={domain.id} />}
 
       {place?.(domain, changed)}
 
