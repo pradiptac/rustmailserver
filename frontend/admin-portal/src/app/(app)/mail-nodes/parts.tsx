@@ -29,12 +29,14 @@ const FAILURES: Partial<Record<MailNodeFailure, string>> = {
 export const statusText = (status: MailNodeStatus) => USE[status][1];
 export const hasAddress = (node: MailNode) => Boolean(node.ipv4 ?? node.ipv6);
 
+export const UseBadge = ({ node }: { node: MailNode }) => <StatusBadge value={node.status} map={USE} />;
+
 export function Use({ node }: { node: MailNode }) {
   return (
     <>
-      <StatusBadge value={node.status} map={USE} />
+      <UseBadge node={node} />
       {node.status === "active" && (
-        <span className="mt-1 block text-sm">{node.has_room ? "Has room for new domains" : "Full: takes no new domains"}</span>
+        <span className="mt-1 block text-sm font-normal text-muted-foreground">{node.has_room ? "Has room for new domains" : "Full: takes no new domains"}</span>
       )}
     </>
   );
@@ -44,11 +46,11 @@ export function Health({ node: { state, down_since, last_check: check, shows_sec
   return (
     <>
       <StatusBadge value={state} map={HEALTH} />
-      <span className="mt-1 block text-sm">
+      <span className="mt-1 block text-sm font-normal text-muted-foreground">
         {down_since ? `Since ${dateTime(down_since)}` : check ? `Checked ${ago(check.checked_at)}` : "Never checked"}
       </span>
       {check && !check.reachable && (
-        <span className="block text-sm">{(check.error && FAILURES[check.error]) ?? "It gave an unexpected answer."}</span>
+        <span className="block text-sm font-normal">{(check.error && FAILURES[check.error]) ?? "It gave an unexpected answer."}</span>
       )}
       {shows_secrets && <span className="mt-1 block"><StatusBadge value="shown" map={SECRETS} /></span>}
     </>

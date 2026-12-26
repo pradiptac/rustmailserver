@@ -1,12 +1,13 @@
 "use client";
 
 import { FilterBar, SearchFilter } from "@resellermail/portal/components/table";
-import { Badge, Card, Facts, LoadError, Loading, PageHeader } from "@resellermail/portal/components/ui";
+import { Badge, Card, Facts, LoadError, Loading, PageHeader, Screen } from "@resellermail/portal/components/ui";
 import { CopyValue } from "@resellermail/portal/features/mail/parts";
 import type { MailNames as Names } from "@resellermail/portal/lib/api-types";
 import { ago, number, words } from "@resellermail/portal/lib/format";
 import { useList } from "@resellermail/portal/lib/use-api";
 import { useFilters } from "@resellermail/portal/lib/use-filters";
+import { Alert } from "@resellermail/portal/ui/alert";
 import Link from "next/link";
 import { useState } from "react";
 import { NameEntries } from "./entries";
@@ -47,15 +48,14 @@ export function MailNames() {
             <SearchFilter filters={filters} label="Search names and domains" />
           </FilterBar>
           {zone.problems > 0 && <Problems search={search} byHand={!zone.automatic} />}
-          <section className="space-y-4">
-            <h2 className="text-lg font-semibold">All entries</h2>
+          <Screen title="All entries" section>
             <NameEntries
               list={all}
               byHand={!zone.automatic}
               label="All entries"
               empty={search ? `No entry with “${search}”.` : "There is no entry yet. They appear when the first domain is on a mail server with a public address."}
             />
-          </section>
+          </Screen>
         </>
       )}
     </>
@@ -65,13 +65,13 @@ export function MailNames() {
 function NoZone() {
   return (
     <Card title="No DNS zone yet">
-      <div className="max-w-prose space-y-4">
+      <div className="max-w-prose space-y-4 text-sm">
         <p>
           Customers now publish the name of their mail server in their DNS. If a domain had to go to another server, each customer would have
           to change that. So domains cannot move yet.
         </p>
         <p>
-          With a zone of the platform, every domain gets a permanent name in it, such as <code className="font-mono text-sm break-all">k7f3qabcde.mailzone.example</code>.
+          With a zone of the platform, every domain gets a permanent name in it, such as <code className="font-mono break-all">k7f3qabcde.mailzone.example</code>.
           Customers publish this name once and never change it again.
         </p>
         <p>
@@ -98,26 +98,26 @@ function Zone({ of }: { of: Names }) {
   return (
     <>
       {!of.zone && (
-        <p className="alert alert-soft alert-warning block">
+        <Alert tone="warning">
           The zone was taken out of the settings. The entries below are left over; customers who still use these names need them.
-        </p>
+        </Alert>
       )}
       {silent && (
-        <p className="alert alert-soft alert-warning block">
+        <Alert tone="warning">
           The entries were last worked out {ago(of.last_run_at ?? "")}. Look whether the provisioning worker runs.
-        </p>
+        </Alert>
       )}
       {of.last_error && (
-        <p role="status" className="alert alert-soft alert-error block">
+        <Alert role="status" tone="error">
           Writing at Cloudflare failed. {FAILURES[of.last_error] ?? `The reason: ${words(of.last_error).toLowerCase()}.`} It is tried again by
           itself. Mail works as before, but new and moved domains wait.
-        </p>
+        </Alert>
       )}
       {of.nodes_without_address.length > 0 && (
-        <p className="alert alert-soft alert-warning block">
+        <Alert tone="warning">
           Without a public address: {of.nodes_without_address.join(", ")}. Domains there get no permanent name. Enter the address on the page
           of the <Link href="/mail-nodes" className="link">mail server</Link>.
-        </p>
+        </Alert>
       )}
       <Card
         title={of.zone ?? "No zone"}
@@ -131,7 +131,7 @@ function Zone({ of }: { of: Names }) {
           of.unknown_entries > 0 && ["Entries at Cloudflare that the platform does not know", `${number(of.unknown_entries)}. It leaves them alone.`],
         ]} />
         {!of.automatic && (
-          <p className="mt-4 max-w-prose">
+          <p className="mt-4 max-w-prose text-sm">
             The platform has no key for this zone, so a person makes the entries exactly as they are listed below. <strong>After a domain has
             moved, its entry must be changed right away:</strong> until then it leads to the old server. The platform checks all entries
             regularly.
@@ -147,9 +147,8 @@ function Problems({ search, byHand }: { search?: string; byHand: boolean }) {
   // Also while a search finds none of them.
   if (!list.loading && !list.error && list.rows.length === 0) return null;
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">{byHand ? "To do" : "Not right yet"}</h2>
+    <Screen title={byHand ? "To do" : "Not right yet"} section>
       <NameEntries list={list} byHand={byHand} label={byHand ? "Entries to do" : "Entries that are not right yet"} />
-    </section>
+    </Screen>
   );
 }

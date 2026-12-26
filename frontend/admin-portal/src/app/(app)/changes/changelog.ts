@@ -13,7 +13,8 @@ export function changes(markdown: string): Version[] {
       for (const line of lines) {
         const last = blocks.at(-1);
         const item = /^[-*] (.*)/.exec(line)?.[1];
-        const heading = /^### (.*)/.exec(line)?.[1];
+        // A line that is bold as a whole is a heading too.
+        const heading = /^(?:### |\*\*(?=[^*]+\*\*$))([^*]+)/.exec(line)?.[1];
         const text = line.trim();
         if (heading) blocks.push({ kind: "heading", text: heading });
         else if (item) {

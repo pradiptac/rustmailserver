@@ -35,7 +35,7 @@ function todo(entry: MailName, byHand: boolean) {
 function Copyable({ value, label, byHand }: { value: string; label: string; byHand: boolean }) {
   return (
     <span className="flex items-center gap-1 max-sm:justify-end">
-      <code className="min-w-0 font-mono text-sm wrap-anywhere sm:wrap-break-word">{value}</code>
+      <code className="min-w-0 font-mono wrap-anywhere sm:wrap-break-word">{value}</code>
       {byHand && <CopyButton value={value} label={label} />}
     </span>
   );
@@ -66,11 +66,11 @@ export function NameEntries({ rows, list, byHand, label, empty = "" }: {
             return (
               <>
                 <StatusBadge value={!row.value ? "leaving" : (row.state ?? "new")} map={STATES} />
-                {hint && <span className="mt-1 block text-sm">{hint}</span>}
+                {hint && <span className="mt-1 block">{hint}</span>}
                 {row.state === "incorrect" && row.found.length > 0 && (
-                  <span className="block text-sm break-all">There now: {row.found.join(", ")}</span>
+                  <span className="block break-all">There now: {row.found.join(", ")}</span>
                 )}
-                {row.checked_at && <span className="block text-sm text-muted-foreground">Checked {ago(row.checked_at)}</span>}
+                {row.checked_at && <span className="block text-muted-foreground">Checked {ago(row.checked_at)}</span>}
               </>
             );
           },

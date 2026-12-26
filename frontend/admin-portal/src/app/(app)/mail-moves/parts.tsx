@@ -5,6 +5,8 @@ import { CopyValue } from "@resellermail/portal/features/mail/parts";
 import type { MailMove, MailNode } from "@resellermail/portal/lib/api-types";
 import { number } from "@resellermail/portal/lib/format";
 import { useApi } from "@resellermail/portal/lib/use-api";
+import { Alert } from "@resellermail/portal/ui/alert";
+import { Disclosure } from "@resellermail/portal/ui/disclosure";
 import { useState } from "react";
 import { hasAddress, statusText } from "../mail-nodes/parts";
 
@@ -32,12 +34,14 @@ function HowToStart() {
 /** The process with the keys to all mailboxes is off until a person starts it. */
 export function StartWorker({ waiting }: { waiting: number }) {
   return (
-    <div role="status" className="alert alert-soft alert-warning block space-y-3">
-      <p className="font-medium">
-        {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
-      </p>
-      <HowToStart />
-    </div>
+    <Alert role="status" tone="warning">
+      <div className="max-w-prose space-y-3">
+        <p className="font-medium">
+          {waiting === 1 ? "A move waits for the move worker." : `${number(waiting)} moves wait for the move worker.`} Please start it.
+        </p>
+        <HowToStart />
+      </div>
+    </Alert>
   );
 }
 
@@ -46,40 +50,41 @@ export function SecretsShown({ nodes, manage }: { nodes: MailNode[]; manage: boo
   const shown = nodes.filter((node) => node.shows_secrets);
   if (shown.length === 0) return null;
   return (
-    <div role="alert" className="alert alert-soft alert-error block space-y-3">
-      <p className="font-medium">
-        {shown.map((node) => node.name).join(", ")} {shown.length === 1 ? "shows" : "show"} password hashes.
-      </p>
-      <p>
-        A move was cut off while it copied passwords. Since then, our own keys that may read accounts can also read the password hashes of
-        all mailboxes there. Normally the server hides them.
-      </p>
-      {manage ? (
-        <>
-          <p>
-            <strong>Start the move worker once, now.</strong> It hides them again before it does anything else, and ends by itself. This
-            message goes away about a minute later.
-          </p>
-          <p>This command is for the development system, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
-          <CopyValue label="Command" value={`${COMPOSE} up move-worker`} />
-        </>
-      ) : (
-        <p>Tell an administrator now: the move worker has to be started once. It hides them again.</p>
-      )}
-    </div>
+    <Alert role="alert" tone="error">
+      <div className="max-w-prose space-y-3">
+        <p className="font-medium">
+          {shown.map((node) => node.name).join(", ")} {shown.length === 1 ? "shows" : "show"} password hashes.
+        </p>
+        <p>
+          A move was cut off while it copied passwords. Since then, our own keys that may read accounts can also read the password hashes of
+          all mailboxes there. Normally the server hides them.
+        </p>
+        {manage ? (
+          <>
+            <p>
+              <strong>Start the move worker once, now.</strong> It hides them again before it does anything else, and ends by itself. This
+              message goes away about a minute later.
+            </p>
+            <p>This command is for the development system, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
+            <CopyValue label="Command" value={`${COMPOSE} up move-worker`} />
+          </>
+        ) : (
+          <p>Tell an administrator now: the move worker has to be started once. It hides them again.</p>
+        )}
+      </div>
+    </Alert>
   );
 }
 
 /** Also without a move: it has to run once before the first one can be planned. */
 export function WorkerHelp() {
   return (
-    <details className="collapse-arrow collapse rounded-xl border border-border bg-card">
-      <summary className="collapse-title font-medium">How to start the move worker</summary>
-      <div className="collapse-content space-y-3">
+    <Disclosure title="How to start the move worker">
+      <div className="max-w-prose space-y-3 text-sm">
         <p>The move worker does the moves. Start it once after its settings changed: before that, no move to a new server can be planned.</p>
         <HowToStart />
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

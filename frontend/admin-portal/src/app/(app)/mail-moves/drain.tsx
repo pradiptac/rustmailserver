@@ -3,12 +3,13 @@
 import { FormDialog } from "@resellermail/portal/components/dialog";
 import { Checkbox, Field, text } from "@resellermail/portal/components/form";
 import { DataTable } from "@resellermail/portal/components/table";
-import { Loaded } from "@resellermail/portal/components/ui";
+import { Loaded, Screen } from "@resellermail/portal/components/ui";
 import { api } from "@resellermail/portal/lib/api";
 import type { MailNode, MailNodeDrained } from "@resellermail/portal/lib/api-types";
 import { number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { ApiFailure } from "@resellermail/portal/lib/session";
+import { Alert } from "@resellermail/portal/ui/alert";
 import { useState } from "react";
 import { chosenTime, Impossible, TimeFields, useTargets } from "./parts";
 
@@ -91,14 +92,13 @@ export function DrainDialog({ node, close, done }: {
 export function DrainResult({ result }: { result: MailNodeDrained }) {
   const rows = result.left.map((left) => ({ ...left, id: left.domain }));
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Result of the planning</h2>
-      <p role="status" className={`alert alert-soft block ${rows.length > 0 ? "alert-warning" : "alert-success"}`}>
+    <Screen title="Result of the planning" section>
+      <Alert role="status" tone={rows.length > 0 ? "warning" : "success"}>
         {result.planned === 0 ? "No new move was planned." : `${number(result.planned)} ${result.planned === 1 ? "move was" : "moves were"} planned.`}{" "}
         {rows.length > 0
           ? `${number(rows.length)} ${rows.length === 1 ? "domain" : "domains"} cannot move for now. Correct what is missing, then plan again: domains with a move are left out.`
           : "No domain is left without a move."}
-      </p>
+      </Alert>
       {rows.length > 0 && (
         <DataTable
           list={{ rows, error: null, loading: false, more: null, loadingMore: false, reload: () => undefined }}
@@ -110,6 +110,6 @@ export function DrainResult({ result }: { result: MailNodeDrained }) {
           ]}
         />
       )}
-    </section>
+    </Screen>
   );
 }

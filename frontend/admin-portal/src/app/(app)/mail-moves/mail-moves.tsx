@@ -6,6 +6,7 @@ import { PageHeader } from "@resellermail/portal/components/ui";
 import { may } from "@resellermail/portal/lib/roles";
 import { useApi } from "@resellermail/portal/lib/use-api";
 import { useFilters } from "@resellermail/portal/lib/use-filters";
+import { Button } from "@resellermail/portal/ui/button";
 import { ArrowRightLeft } from "lucide-react";
 import { useState } from "react";
 import { MovesTable, useMoves } from "./moves-table";
@@ -29,10 +30,10 @@ export function MailMoves() {
     <>
       <PageHeader title="Moves" hint="Domains that go from one mail server to another. Their owners change nothing in their DNS. They have an announced break of up to an hour, and create new app passwords afterwards.">
         {manage && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setPlanning(true)}>
-            <ArrowRightLeft className="size-4" aria-hidden />
+          <Button onClick={() => setPlanning(true)}>
+            <ArrowRightLeft aria-hidden />
             Plan a move
-          </button>
+          </Button>
         )}
       </PageHeader>
       <FilterBar>
@@ -40,7 +41,7 @@ export function MailMoves() {
         <SelectFilter filters={filters} name="status" label="Status" options={STATUSES.map((status) => [status, MOVE_STATUS[status][1]])} />
         <SelectFilter filters={filters} name="node" label="Server" options={(nodes.data ?? []).map((node) => [node.id, node.name])} />
         {domain && (
-          <button type="button" className="btn btn-sm" onClick={() => filters.set("domain", "")}>Show all domains</button>
+          <Button variant="outline" size="sm" onClick={() => filters.set("domain", "")}>Show all domains</Button>
         )}
       </FilterBar>
       <MovesTable
