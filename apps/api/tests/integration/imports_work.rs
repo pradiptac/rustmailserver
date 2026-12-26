@@ -124,6 +124,23 @@ impl Lab {
         .unwrap();
     }
 
+    /// The customer enters the password in the portal.
+    pub(crate) async fn password_again(&self) {
+        let token = crate::domains::admin_of(&self.w, self.customer).await;
+        let path = format!("/api/v1/imports/{}/mailboxes/{}", self.job, self.id);
+        let body = json!({"password": OLD_PASSWORD});
+        let call = self.w.call("PATCH", &path).token(&token).json(body);
+        call.send().await.expect(202);
+        // The API here has another key than the worker.
+        let sealed = sealer().seal(&password_context(self.id), OLD_PASSWORD.as_bytes());
+        sqlx::query("UPDATE imports.mailboxes SET password_sealed = $2 WHERE id = $1")
+            .bind(self.id)
+            .bind(sealed.unwrap())
+            .execute(&self.w.root)
+            .await
+            .unwrap();
+    }
+
     fn worker(&self, pace: Pace) -> Worker {
         let parts = Parts {
             importers: Arc::new(NewServer(self.both.clone())),

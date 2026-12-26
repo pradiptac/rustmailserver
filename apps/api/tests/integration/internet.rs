@@ -605,6 +605,20 @@ impl MailEngine for FakeEngine {
         self.answer().await;
         Ok(())
     }
+    async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError> {
+        self.called(format!("everyone {address} {everyone}"))?;
+        let entry = address.to_owned();
+        {
+            let mut lookups = self.lookups.lock().unwrap();
+            if everyone {
+                lookups.everyone.insert(entry);
+            } else {
+                lookups.everyone.remove(&entry);
+            }
+        }
+        self.answer().await;
+        Ok(())
+    }
     async fn lookups(&self) -> Result<Lookups, MailError> {
         self.called("lookups".into())?;
         Ok(self.lookups.lock().unwrap().clone())

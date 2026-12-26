@@ -89,10 +89,19 @@ async fn mail_server(
     Ok(())
 }
 
+struct Open {
+    id: Uuid,
+    job_id: Uuid,
+    password: bool,
+    address: String,
+    customer: String,
+}
+
 /// The mail servers can have more than the notes say.
 async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
-    let open = sqlx::query!(
-        r#"SELECT i.id, i.job_id, i.state, m.local_part || '@' || d.name AS "address!", c.name AS customer
+    let open = sqlx::query_as!(
+        Open,
+        r#"SELECT i.id, i.job_id, i.password_sealed IS NOT NULL AS "password!", m.local_part || '@' || d.name AS "address!", c.name AS customer
            FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
            JOIN mail.domains d ON d.id = m.domain_id
            JOIN customer.customers c ON c.id = i.customer_id
@@ -115,15 +124,47 @@ async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), Recovery
         )
         .await?;
     }
-    if !open.is_empty() {
-        let list: Vec<String> = open
+    // Whoever stopped an import since, or whose import has ended, was promised that his
+    // password is deleted. Nobody knows who that was, so all of them are.
+    sqlx::query!(
+        "UPDATE imports.mailboxes SET password_sealed = NULL, problem = 'password_gone',
+             problem_names = NULL, told_at = NULL
+         WHERE ended_at IS NULL AND password_sealed IS NOT NULL"
+    )
+    .execute(step.conn())
+    .await?;
+    // An end that somebody asked for, or that is due, would come before the customer is back.
+    sqlx::query!(
+        "UPDATE imports.jobs j SET finish_requested_at = NULL,
+             state = CASE WHEN state = 'finishing' THEN 'running' ELSE state END,
+             switched_at = greatest(switched_at, now() - interval '7 days')
+         WHERE j.ended_at IS NULL AND j.microsoft_tenant IS NULL
+           AND (j.state = 'finishing' OR j.switched_at < now() - interval '7 days')
+           AND EXISTS (SELECT 1 FROM imports.mailboxes i WHERE i.job_id = j.id
+                       AND i.ended_at IS NULL AND i.password_sealed IS NULL)"
+    )
+    .execute(step.conn())
+    .await?;
+    let (waiting, going): (Vec<_>, Vec<_>) = open.iter().partition(|import| import.password);
+    let list = |imports: &[&_]| -> String {
+        let all = imports
             .iter()
-            .map(|import| format!("{} ({})", import.address, import.customer))
-            .collect();
+            .map(|import: &&Open| format!("{} ({})", import.address, import.customer));
+        all.collect::<Vec<_>>().join(", ")
+    };
+    if !waiting.is_empty() {
+        step.check(format!(
+            "The passwords for these imports of old mail are deleted, because some of them may \
+             have been deleted already after {since}. Their customers get an email and enter them \
+             again within a week, or stop the import. Then it goes on, and nothing comes twice: {}",
+            list(&waiting)
+        ));
+    }
+    if !going.is_empty() {
         step.check(format!(
             "These imports of old mail go on, and nothing comes twice. If one of them was stopped \
              after {since}, stop it once more: {}",
-            list.join(", ")
+            list(&going)
         ));
     }
     step.check(format!(

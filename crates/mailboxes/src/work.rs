@@ -188,6 +188,8 @@ struct ClaimedForwarder {
     is_list: bool,
     /// Of a list: domains whose people may write to it, or `None` for everybody.
     writers: Option<Vec<String>>,
+    /// Of a list: every mailbox of the domain is a member.
+    everyone: bool,
     /// Its addresses in second domains.
     other_addresses: Vec<String>,
     domain_id: Uuid,
@@ -950,7 +952,7 @@ impl Worker {
                         CASE WHEN f.internal_only THEN ARRAY(
                             SELECT o.name FROM mail.domains o
                             WHERE o.customer_id = f.customer_id AND o.status = 'active'
-                            ORDER BY 1) END AS writers,
+                            ORDER BY 1) END AS writers, f.everyone,
                         ARRAY(SELECT a.local_part || '@' || o.name FROM mail.addresses a
                               JOIN mail.domains o ON o.id = a.domain_id
                               WHERE a.forwarder_id = f.id AND a.mirrored
@@ -1091,7 +1093,11 @@ impl Worker {
                 result => result?,
             }
         }
-        Ok(())
+        let everyone = exists && forwarder.everyone;
+        match self.engine.set_everyone(&forwarder.address, everyone).await {
+            Err(MailError::Forbidden(_)) if !exists => Ok(()),
+            result => Ok(result?),
+        }
     }
 
     /// `None` before a call whose answer may get lost.
@@ -1218,14 +1224,14 @@ impl Worker {
     /// when it is no second domain any more.
     async fn forget_lists(&self, domain: Uuid, name: &str) -> Result<(), StepError> {
         let lists = match tokio::time::timeout(STEP_TIMEOUT, self.engine.lookups()).await {
-            Ok(Ok(lookups)) => lookups.lists,
+            Ok(Ok(lookups)) => lookups,
             // A key from before there were lists.
             Ok(Err(MailError::Forbidden(_))) => return Ok(()),
             Ok(Err(error)) => return Err(error.into()),
             Err(_) => return Err(StepError::Timeout),
         };
         let end = format!("@{name}");
-        for address in lists.into_keys() {
+        for address in lists.lists.into_keys() {
             let Some(local_part) = address.strip_suffix(&end) else {
                 continue;
             };
@@ -1248,6 +1254,9 @@ impl Worker {
             .await?;
             if !known {
                 self.engine.set_list(&address, None).await?;
+                if lists.everyone.contains(&address) {
+                    self.engine.set_everyone(&address, false).await?;
+                }
             }
             tx.commit().await?;
         }

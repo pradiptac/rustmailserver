@@ -46,6 +46,8 @@ const DOMAIN_PROPERTIES: [&str; 4] = ["name", "enable", "description", "catchAll
 const ELSEWHERE: &str = "elsewhere";
 const QUIET: &str = "quiet-domains";
 const LISTS: &str = "lists";
+/// Only for the comparison after a restore.
+const EVERYONE: &str = "everyone";
 /// Instead of domains: everybody can write to the list.
 const EVERYBODY: &str = "*";
 const EMPTY: &str = "-";
@@ -965,6 +967,12 @@ impl MailEngine for StalwartEngine {
         self.set_entry(LISTS, &address, Some(&value)).await
     }
 
+    async fn set_everyone(&self, address: &str, everyone: bool) -> Result<(), MailError> {
+        let address = address.trim().to_lowercase();
+        self.set_entry(EVERYONE, &address, everyone.then_some("1"))
+            .await
+    }
+
     async fn lookups(&self) -> Result<Lookups, MailError> {
         let keys = |entries: Vec<Lookup>| entries.into_iter().map(|entry| entry.key).collect();
         let lists = self.entries(LISTS).await?;
@@ -978,6 +986,7 @@ impl MailEngine for StalwartEngine {
         Ok(Lookups {
             elsewhere: keys(self.entries(ELSEWHERE).await?),
             quiet: keys(self.entries(QUIET).await?),
+            everyone: keys(self.entries(EVERYONE).await?),
             lists: lists
                 .into_iter()
                 .map(|entry| (entry.key, writers(&entry.value)))

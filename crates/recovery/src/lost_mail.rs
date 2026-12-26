@@ -227,7 +227,7 @@ async fn place(
 ) -> Result<Place, RecoveryError> {
     let address = address.trim().to_lowercase();
     let found = sqlx::query!(
-        r#"SELECT m.id, m.customer_id, m.engine_id, v.address AS "address!", v.state AS "state!",
+        r#"SELECT m.id, m.kind, m.customer_id, m.engine_id, v.address AS "address!", v.state AS "state!",
                   v.access IN ('full', 'no_sending') AND NOT v.server_work
                       AND v.missing_since IS NULL AND d.state = 'active' AS "works!",
                   d.id AS domain_id, d.engine_id AS domain_engine_id, n.name AS "node?",
@@ -269,7 +269,8 @@ async fn place(
             found.state
         )));
     };
-    // One that was destroyed and made again by the same customer counts as the same.
+    // One that was destroyed and made again by the same customer counts as the same. Not a
+    // shared mailbox where a person had one: its members would read that mail.
     let then = sqlx::query_scalar!(
         r#"SELECT n.name
            FROM mail.mailboxes m
@@ -281,10 +282,12 @@ async fn place(
            JOIN infrastructure.mail_nodes n ON n.id = coalesce(v.source_node_id, d.mail_node_id)
            WHERE m.local_part || '@' || d.name = $1 AND m.customer_id = $2
              AND m.created_at <= $3 AND (m.deleted_at IS NULL OR m.deleted_at > $3)
+             AND m.kind = $4
            ORDER BY m.created_at DESC LIMIT 1"#,
         address,
         found.customer_id,
-        moment
+        moment,
+        found.kind
     )
     .fetch_optional(db)
     .await?

@@ -8,8 +8,8 @@ use std::{
 };
 
 use resellermail_mail_engine::{
-    AccountAccess, AccountCredential, CredentialKind, EngineDomain, ListWriters, MailEngine,
-    MailError,
+    AccountAccess, AccountCredential, CredentialKind, EngineDomain, ListWriters, Lookups,
+    MailEngine, MailError, MirroredName,
 };
 use resellermail_monitoring::{Report as Alarm, Severity, store_alerts};
 use resellermail_rbac::Db;
@@ -33,6 +33,8 @@ use crate::{
 
 #[path = "recovery_gone.rs"]
 mod recovery_gone;
+#[path = "recovery_groups.rs"]
+mod recovery_groups;
 #[path = "recovery_imports.rs"]
 mod recovery_imports;
 #[path = "recovery_moves.rs"]
@@ -43,11 +45,13 @@ mod recovery_review;
 // Going back in time --------------------------------------------------------------
 
 /// All that a mail server keeps.
+#[derive(Clone)]
 struct ServerThen {
     domains: BTreeMap<String, EngineDomain>,
     accounts: BTreeMap<String, Account>,
     forwarders: BTreeMap<String, (Uuid, Vec<String>)>,
-    lists: BTreeMap<String, ListWriters>,
+    mirrored: BTreeMap<String, Vec<MirroredName>>,
+    lookups: Lookups,
 }
 
 impl ServerThen {
@@ -56,7 +60,8 @@ impl ServerThen {
             domains: engine.domains.lock().unwrap().clone(),
             accounts: engine.accounts.lock().unwrap().clone(),
             forwarders: engine.forwarders.lock().unwrap().clone(),
-            lists: engine.lookups.lock().unwrap().lists.clone(),
+            mirrored: engine.mirrored.lock().unwrap().clone(),
+            lookups: engine.lookups.lock().unwrap().clone(),
         }
     }
     fn text(&self) -> String {
@@ -69,7 +74,8 @@ impl ServerThen {
         *engine.domains.lock().unwrap() = self.domains;
         *engine.accounts.lock().unwrap() = self.accounts;
         *engine.forwarders.lock().unwrap() = self.forwarders;
-        engine.lookups.lock().unwrap().lists = self.lists;
+        *engine.mirrored.lock().unwrap() = self.mirrored;
+        *engine.lookups.lock().unwrap() = self.lookups;
     }
 }
 

@@ -88,6 +88,8 @@ HOUR = 60 * 60 * 1000
 #                  in through port 25 stays here, so nothing circles if the MX is ours.
 # `quiet-domains`  nobody can send with their addresses yet
 # `lists`          mailing lists, with the domains whose people may write to them, or "*"
+# `everyone`       lists of which every mailbox is a member. No rule asks for it, so it is not in
+#                  KEPT: it tells a platform that was restored what it had forgotten.
 KEPT = ("elsewhere", "quiet-domains", "lists")
 # For the route of a message. An error message about something that was sent from here
 # belongs into the mailbox here.
