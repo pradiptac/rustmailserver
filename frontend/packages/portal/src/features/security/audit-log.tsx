@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Dialog, DialogActions } from "../../components/dialog";
+import { ExportButton } from "../../components/export";
 import { useMe } from "../../components/shell";
 import { DataTable, DateFilter, FilterBar, SelectFilter } from "../../components/table";
 import { Facts, Screen } from "../../components/ui";
@@ -19,13 +20,14 @@ const CATEGORIES: readonly AuditCategory[] = ["security", "admin"];
 const NAMES: Record<AuditCategory, string> = { security: "Safety of accounts", admin: "Changes" };
 
 /** What an entry is about: a word for it, and the page it has, if any. */
-const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription" | "mailNode" | "mailMove" | "abuseCase"]> = {
+const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "customer" | "user" | "domain" | "mailbox" | "plan" | "subscription" | "mailNode" | "mailMove" | "abuseCase" | "import"]> = {
   user: ["Person", "user"],
   reseller: ["Reseller", "reseller"],
   customer: ["Customer", "customer"],
   domain: ["Domain", "domain"],
   mailbox: ["Mailbox", "mailbox"],
   mailbox_import: ["Import of mailboxes"],
+  mail_import: ["Import of old mail", "import"],
   forwarder: ["Forwarding address"],
   plan: ["Plan", "plan"],
   subscription: ["Subscription", "subscription"],
@@ -97,10 +99,12 @@ function midnight(day: string | undefined, plus: number) {
 }
 
 /** Who did what and when, newest first; of everything in reach, or only what the props say. */
-export function AuditLog({ customer, reseller, actor, section }: {
+export function AuditLog({ customer, reseller, actor, resource, section }: {
   customer?: string;
   reseller?: string;
   actor?: string;
+  /** Only what happened to this one thing. */
+  resource?: string;
   section?: boolean;
 }) {
   const me = useMe();
@@ -108,18 +112,22 @@ export function AuditLog({ customer, reseller, actor, section }: {
   const filters = useFilters();
   const [shown, setShown] = useState<AuditEntry | null>(null);
   const action = filters.get("action");
-  const list = useList("/api/v1/audit-logs", {
+  const query = {
     customer,
     reseller,
     actor,
+    resource,
     category: filters.choice("category", CATEGORIES),
     action: action && actionText(action) ? action : undefined,
     from: midnight(filters.get("from"), 0),
     to: midnight(filters.get("to"), 1),
-  });
+  };
+  const list = useList("/api/v1/audit-logs", query);
   const kind = customer ? "customer" : reseller || me.tenant.kind === "master" ? "reseller" : me.tenant.kind;
   return (
-    <Screen title={section ? "What happened" : "Audit log"} section={section} hint="Who did what and when. Nobody can change or delete these entries.">
+    <Screen title={section ? "What happened" : "Audit log"} section={section} hint="Who did what and when. Nobody can change or delete these entries." actions={
+      <ExportButton path="/api/v1/audit-logs/export" query={query} section={section} />
+    }>
       <FilterBar>
         <SelectFilter filters={filters} name="category" label="Kind" options={CATEGORIES.map((value) => [value, NAMES[value]])} />
         <div>
@@ -150,7 +158,7 @@ export function AuditLog({ customer, reseller, actor, section }: {
               </>
             ),
           },
-          { header: "About", cell: (row) => <span className="break-all sm:inline-block sm:min-w-36"><About entry={row} /></span> },
+          !resource && { header: "About", cell: (row) => <span className="break-all sm:inline-block sm:min-w-36"><About entry={row} /></span> },
           !actor && { header: "By", cell: (row) => who(row, me) },
           { header: "Time", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
           {

@@ -1,0 +1,94 @@
+"use client";
+
+import { useState } from "react";
+import { Picker } from "../../components/picker";
+import { DataTable } from "../../components/table";
+import { Card, Facts, Loaded, PageHeader, StatusBadge } from "../../components/ui";
+import { api } from "../../lib/api";
+import { ago, date, dateTime, number } from "../../lib/format";
+import { useApi } from "../../lib/use-api";
+import { NativeSelect } from "../../ui/input";
+import { WhatIsMissing } from "./known";
+import type { MailboxSignIn } from "./types";
+import { periodOf, RESULTS, WAYS } from "./words";
+
+/** For the customer: choose a mailbox, then see who opened it. */
+export function SignIns() {
+  const [box, setBox] = useState<{ id: string; name: string } | null>(null);
+  return (
+    <>
+      <PageHeader title="Sign-ins" hint="When and from where a mailbox was opened, and which attempts failed." />
+      <div className="max-w-md">
+        <Picker
+          label="Mailbox"
+          name="mailbox"
+          hint="Looking at the sign-ins of a mailbox is recorded in the audit log."
+          required={false}
+          find={async (search) =>
+            // A shared mailbox has none: its members sign in as themselves.
+            (await api("get", "/api/v1/mailboxes", { query: { search, limit: 50 } }))
+              .filter((row) => (row as { kind?: string }).kind !== "shared")
+              .map((row) => ({ id: row.id, name: row.address, detail: row.display_name }))
+          }
+          onChoose={setBox}
+        />
+      </div>
+      {box && <SignInsOf key={box.id} mailbox={box.id} />}
+    </>
+  );
+}
+
+const PERIODS = [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"]] as const;
+
+/** Reading them is recorded, so they are read once and not again by themselves. */
+export function SignInsOf({ mailbox }: { mailbox: string }) {
+  const [chosen, setChosen] = useState(() => ({ days: "7", ...periodOf("7", "", "") }));
+  const found = useApi("/api/v1/mailboxes/{id}/sign-ins", { path: { id: mailbox }, query: { from: chosen.from, to: chosen.to } });
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">Sign-ins</h2>
+        <NativeSelect aria-label="Time" look="sm" className="w-auto" value={chosen.days} onChange={(event) => setChosen({ days: event.target.value, ...periodOf(event.target.value, "", "") })}>
+          {PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </NativeSelect>
+      </div>
+      <Loaded from={found}>
+        {(data) => (
+          <>
+            <Card title="Last sign-in" hint="Also if it was longer ago than the log is kept.">
+              {data.last.length > 0 ? (
+                <Facts items={data.last.map(({ way, at }) => [WAYS[way], `${dateTime(at)} (${ago(at)})`] as const)} />
+              ) : (
+                <p className="text-sm">Nobody has signed in since the log began.</p>
+              )}
+            </Card>
+            <WhatIsMissing known={data} from={chosen.from} what="Sign-ins" />
+            <DataTable<MailboxSignIn & { id: string }>
+              list={{
+                rows: data.sign_ins.map((row, index) => ({ ...row, id: String(index) })),
+                error: null, loading: false, more: null, loadingMore: false, reload: found.reload,
+              }}
+              label="Sign-ins of the mailbox"
+              empty="Nobody signed in during this time, and nobody tried."
+              columns={[
+                { header: "Day", cell: (row) => <span className="whitespace-nowrap">{date(row.day)}</span> },
+                { header: "How", cell: (row) => <>{WAYS[row.way]}{row.app_password && <span className="block text-muted-foreground">with an app password</span>}</> },
+                { header: "From the address", cell: (row) => <span className="font-mono text-[13px] break-all">{row.address ?? "not known"}</span> },
+                { header: "Result", cell: (row) => <StatusBadge value={row.result} map={RESULTS} /> },
+                { header: "How often", right: true, cell: (row) => number(row.count) },
+                { header: "Last time", cell: (row) => <span className="tabular-nums sm:whitespace-nowrap">{dateTime(row.last_at)}</span> },
+              ]}
+            />
+            {data.sign_ins.length >= 500 && <p className="text-sm text-muted-foreground">Only the newest 500 lines are shown. Choose a shorter time to see others.</p>}
+            {data.sign_ins.some((row) => row.result === "code_missing") && (
+              <p className="max-w-prose text-sm text-muted-foreground">
+                “Needs an app password”: two-step sign-in is on, and this mail program cannot ask for the code. The owner of the mailbox makes
+                an app password in webmail and enters it in the program.
+              </p>
+            )}
+          </>
+        )}
+      </Loaded>
+    </section>
+  );
+}

@@ -7,7 +7,7 @@ import { isSupport, type Viewer } from "@resellermail/portal/lib/support";
 import {
   Activity, ArrowRightLeft, AtSign, BellRing, Building2, ChartColumn, ChartLine, DatabaseBackup, Forward, Globe, HandCoins, HardDrive, Inbox,
   IndianRupee, KeyRound, LayoutDashboard,
-  ListOrdered, Mail, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
+  ListOrdered, ListTree, Mail, MailPlus, MessagesSquare, Package, Palette, Percent, ReceiptIndianRupee, Repeat, ScrollText, Server, Settings,
   Shield, ShieldAlert, Signpost, SquareUser, Store, Tag, UserCog, Users, Wallet, CreditCard, Headset, LifeBuoy,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,6 +21,8 @@ const LINKS = {
   mailbox: (id: string) => `/mailboxes/${id}`,
   sharedMailbox: (id: string) => `/shared-mailboxes/${id}`,
   list: (id: string) => `/lists/${id}`,
+  import: (id: string) => `/imports/${id}`,
+  newImport: (domain?: string) => `/imports/new${domain ? `?domain=${domain}` : ""}`,
   subscription: (id: string) => `/subscriptions/${id}`,
   invoice: (id: string) => `/invoices/${id}`,
   wallet: (id: string) => `/wallets/${id}`,
@@ -36,6 +38,7 @@ const LINKS = {
   mailboxes: "/mailboxes",
   sharedMailboxes: "/shared-mailboxes",
   lists: "/lists",
+  imports: "/imports",
   aliases: "/aliases",
   forwarders: "/forwarding",
   subscriptions: "/subscriptions",
@@ -84,8 +87,11 @@ const PORTAL: Portal = {
       items: [
         { label: "Domains", href: "/domains", icon: Globe, needs: ["domains:read"] },
         { label: "Mailboxes", href: "/mailboxes", icon: Inbox, needs: ["mailboxes:read"] },
+        { label: "Shared mailboxes", href: "/shared-mailboxes", icon: MessagesSquare, needs: ["mailboxes:read"] },
         { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
+        { label: "Lists", href: "/lists", icon: ListTree, needs: ["mailboxes:read"] },
         { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
+        { label: "Bring old mail", href: "/imports", icon: MailPlus, needs: ["mailboxes:read"] },
       ],
     },
     {
@@ -136,6 +142,7 @@ const PORTAL: Portal = {
     },
   ],
   inner: [
+    { label: "New import", href: "/imports/new", needs: ["mailboxes:manage", "domains:read"] },
     { label: "Import mailboxes", href: "/mailboxes/import", needs: ["mailboxes:manage"] },
     { label: "New subscription", href: "/subscriptions/new", needs: ["billing:manage"] },
   ],

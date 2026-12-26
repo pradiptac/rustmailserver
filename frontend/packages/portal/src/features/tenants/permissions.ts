@@ -1,4 +1,5 @@
 import type { Permission } from "../../lib/api-types";
+import { MAIL_LOG } from "../../lib/support";
 
 /** What a permission lets somebody do. */
 export const PERMISSIONS: Record<Permission, string> = {
@@ -14,6 +15,7 @@ export const PERMISSIONS: Record<Permission, string> = {
   "domains:manage": "Add, change and delete domains",
   "mailboxes:read": "See mailboxes, lists, aliases and forwarding",
   "mailboxes:manage": "Create, change and delete mailboxes, lists, aliases and forwarding, set passwords",
+  [MAIL_LOG]: "Search what became of emails, and see sign-ins to mailboxes. Each look is recorded",
   "mail-nodes:read": "See mail servers and their state",
   "mail-nodes:manage": "Set up mail servers and move domains between them",
   "mail-queue:manage": "See and manage waiting messages",

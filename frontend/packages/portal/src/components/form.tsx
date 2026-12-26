@@ -100,6 +100,8 @@ export function useSubmit(action: (data: FormData) => Promise<unknown>) {
   const [error, setError] = useState<unknown>(null);
   const [homeless, setHomeless] = useState<string | null>(null);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    // Of the form in a window that a part of this one has opened: React passes it on to here.
+    if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget;

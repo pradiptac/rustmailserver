@@ -6,6 +6,7 @@ import { FormDialog } from "../../components/dialog";
 import { Checkbox, ErrorAlert, Field, optional, text, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
+import { Tabs } from "../../components/tabs";
 import { Card, DetailHeader, DetailPage, Facts, Loaded } from "../../components/ui";
 import { api } from "../../lib/api";
 import { bytes, date, dateTime, words } from "../../lib/format";
@@ -19,6 +20,7 @@ import { Progress } from "../../ui/progress";
 import { Spinner } from "../../ui/spinner";
 import { BlockSending } from "../abuse/block";
 import { CustomerSendingBlocked, SendingBlocked, Sent } from "../abuse/sending";
+import { useMailboxReports } from "../reports/mailbox-tabs";
 import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
 import { Choice, CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
@@ -57,6 +59,7 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
   const [open, setOpen] = useState<Open>(null);
   const [password, setPassword] = useState<string | null>(null);
   const close = () => setOpen(null);
+  const reports = useMailboxReports(box);
   const deleted = box.status === "deleting" || box.status === "purging";
   const fixed = !manage || box.moving;
   const button = (what: Exclude<Open, null>, label: string, Icon: LucideIcon, danger = false) => (
@@ -108,52 +111,64 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
         </p>
       )}
 
-      <div className={deleted ? "" : "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]"}>
-        <div className="min-w-0 space-y-6">
-        <Card title="Mailbox">
-          <div className="space-y-5">
-            <Usage box={box} />
-            <Facts
-              items={[
-                ["Name", box.display_name],
-                !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
-                !shared && ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
-                ["Created", date(box.created_at)],
-                Boolean(box.last_error) && ["Last error on the mail server", `${words(box.last_error ?? "")}. It is tried again.`],
-                Boolean(box.missing_since) && [
-                  "Missing on the mail server",
-                  `Since ${dateTime(box.missing_since ?? "")}. It is not created again, because its mail may be lost.`,
-                ],
-              ]}
-            />
-          </div>
-        </Card>
+      <Tabs
+        label={box.address}
+        tabs={[
+          {
+            id: "overview",
+            label: "Overview",
+            content: (
+              <div className={deleted ? "" : "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]"}>
+                <div className="min-w-0 space-y-6">
+                <Card title="Mailbox">
+                  <div className="space-y-5">
+                    <Usage box={box} />
+                    <Facts
+                      items={[
+                        ["Name", box.display_name],
+                        !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
+                        !shared && ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
+                        ["Created", date(box.created_at)],
+                        Boolean(box.last_error) && ["Last error on the mail server", `${words(box.last_error ?? "")}. It is tried again.`],
+                        Boolean(box.missing_since) && [
+                          "Missing on the mail server",
+                          `Since ${dateTime(box.missing_since ?? "")}. It is not created again, because its mail may be lost.`,
+                        ],
+                      ]}
+                    />
+                  </div>
+                </Card>
 
-        {!deleted && shared && (
-          <>
-            <Members box={box} changed={reload} readOnly={fixed} />
-            <MembersWrite key={String(box.allowed.sending)} box={box} changed={changed} readOnly={fixed} />
-          </>
-        )}
-        {!deleted && !shared && (
-          <>
-            <Connection box={box} />
-            <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
-          </>
-        )}
-        {!deleted && <Sent box={box} />}
-        </div>
-        {!deleted && (
-          <div className="min-w-0 space-y-6">
-            {shared && <WhereToFind box={box} />}
-            <Aliases box={box} changed={changed} readOnly={fixed} />
-            <BelongsTo box={box} />
-            {/* Read again once a new password or a revocation has reached the mail server. */}
-            {manage && !shared && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
-            {!shared && <OwnerSets />}
-          </div>
-        )}
-      </div>
+                {!deleted && shared && (
+                  <>
+                    <Members box={box} changed={reload} readOnly={fixed} />
+                    <MembersWrite key={String(box.allowed.sending)} box={box} changed={changed} readOnly={fixed} />
+                  </>
+                )}
+                {!deleted && !shared && (
+                  <>
+                    <Connection box={box} />
+                    <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
+                  </>
+                )}
+                {!deleted && <Sent box={box} />}
+                </div>
+                {!deleted && (
+                  <div className="min-w-0 space-y-6">
+                    {shared && <WhereToFind box={box} />}
+                    <Aliases box={box} changed={changed} readOnly={fixed} />
+                    <BelongsTo box={box} />
+                    {/* Read again once a new password or a revocation has reached the mail server. */}
+                    {manage && !shared && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+                    {!shared && <OwnerSets />}
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          ...reports,
+        ]}
+      />
 
       {open === "edit" && <EditMailbox box={box} changed={changed} close={close} />}
       {open === "password" && <NewPassword box={box} changed={changed} close={close} show={setPassword} />}

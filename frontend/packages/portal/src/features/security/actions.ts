@@ -90,6 +90,23 @@ const ACTIONS = {
     "forwarder.deletion_requested": "Deleted a forwarding address",
     "forwarder.deleted": "Forwarding address removed",
   },
+  "Old mail": {
+    "mail_import.created": "Set up an import of old mail",
+    "mail_import.mailboxes_added": "Added mailboxes to an import",
+    "mail_import.mailbox_changed": "Changed the sign-in of an old mailbox",
+    "mail_import.mailbox_removed": "Stopped the import of a mailbox",
+    "mail_import.started": "Started an import of old mail",
+    "mail_import.finish_requested": "Asked to finish an import",
+    "mail_import.stopped": "Stopped an import of old mail",
+    "mail_import.ended": "The import of old mail has ended",
+  },
+  "Reports and files": {
+    "mail_log.searched": "Searched for an email",
+    "mail_log.sign_ins_viewed": "Looked at the sign-ins of a mailbox",
+    "mailbox.list_exported": "Downloaded the list of mailboxes",
+    "audit_log.exported": "Downloaded the audit log",
+    "customer.list_exported": "Downloaded the list of customers",
+  },
   Billing: {
     "plan.created": "Created a plan",
     "plan.changed": "Changed a plan",
@@ -162,7 +179,7 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Abuse", "Brand", "Mail servers", "Mail queue", "After a restore"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage."],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported"],
   },
   reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
 };

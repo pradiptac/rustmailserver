@@ -3,21 +3,30 @@
 import { Shell } from "@resellermail/portal/components/shell";
 import { LinksProvider, type PortalLinks } from "@resellermail/portal/lib/links";
 import type { Portal } from "@resellermail/portal/lib/portal";
+import { MAIL_LOG } from "@resellermail/portal/lib/support";
 import {
   AtSign,
   BriefcaseBusiness,
   ChartPie,
   CircleUser,
   ExternalLink,
+  FileChartColumn,
   FileUp,
   Forward,
+  Gauge,
   Globe,
   Inbox,
   IndianRupee,
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  ListTree,
+  LogIn,
   Mail,
+  MailMinus,
+  MailPlus,
+  MailSearch,
+  MessagesSquare,
   ReceiptIndianRupee,
   Repeat,
   ScrollText,
@@ -30,12 +39,15 @@ const LINKS = {
   mailbox: (id: string) => `/mailboxes/${id}`,
   sharedMailbox: (id: string) => `/shared-mailboxes/${id}`,
   list: (id: string) => `/lists/${id}`,
+  import: (id: string) => `/imports/${id}`,
+  newImport: (domain?: string) => `/imports/new${domain ? `?domain=${domain}` : ""}`,
   user: (id: string) => `/staff/${id}`,
   invoice: (id: string) => `/invoices/${id}`,
   domains: "/domains",
   mailboxes: "/mailboxes",
   sharedMailboxes: "/shared-mailboxes",
   lists: "/lists",
+  imports: "/imports",
   aliases: "/aliases",
   forwarders: "/forwarding",
   importMailboxes: "/mailboxes/import",
@@ -54,12 +66,27 @@ const PORTAL: Portal = {
       icon: Mail,
       items: [
         { label: "Mailboxes", href: "/mailboxes", icon: Inbox, needs: ["mailboxes:read"] },
+        { label: "Shared mailboxes", href: "/shared-mailboxes", icon: MessagesSquare, needs: ["mailboxes:read"] },
         { label: "Aliases", href: "/aliases", icon: AtSign, needs: ["mailboxes:read"] },
+        { label: "Lists", href: "/lists", icon: ListTree, needs: ["mailboxes:read"] },
         { label: "Forwarding", href: "/forwarding", icon: Forward, needs: ["mailboxes:read"] },
-        { label: "Import", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
+        { label: "Bring old mail", href: "/imports", icon: MailPlus, needs: ["mailboxes:read"] },
+        { label: "Import mailboxes", href: "/mailboxes/import", icon: FileUp, needs: ["mailboxes:manage"] },
       ],
     },
     { label: "Domains", href: "/domains", icon: Globe, needs: ["domains:read"] },
+    {
+      label: "Reports",
+      icon: FileChartColumn,
+      items: [
+        { label: "Find an email", href: "/reports/find-email", icon: MailSearch, needs: [MAIL_LOG] },
+        { label: "Sign-ins", href: "/reports/sign-ins", icon: LogIn, needs: [MAIL_LOG, "mailboxes:read"] },
+        { label: "Nearly full", href: "/reports/nearly-full", icon: Gauge, needs: ["mailboxes:read"] },
+        { label: "Unused mailboxes", href: "/reports/unused", icon: MailMinus, needs: ["mailboxes:read"] },
+        { label: "Usage", href: "/usage", icon: ChartPie, needs: ["mailboxes:read"] },
+        { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
+      ],
+    },
     {
       label: "Billing",
       icon: IndianRupee,
@@ -67,7 +94,6 @@ const PORTAL: Portal = {
         { label: "Subscription", href: "/subscription", icon: Repeat, needs: ["billing:read"] },
         // Customers of a reseller get their invoices from it.
         { label: "Invoices", href: "/invoices", icon: ReceiptIndianRupee, needs: ["billing:read"], when: (me) => me.direct === true },
-        { label: "Usage", href: "/usage", icon: ChartPie, needs: ["mailboxes:read"] },
       ],
     },
     {
@@ -77,11 +103,13 @@ const PORTAL: Portal = {
         { label: "Company", href: "/company", icon: BriefcaseBusiness, when: (me) => me.role === "CUSTOMER_ADMIN" },
         { label: "Staff", href: "/staff", icon: UserCog, needs: ["users:read"] },
         { label: "API keys", href: "/api-keys", icon: KeyRound, needs: ["api-keys:manage"] },
-        { label: "Audit log", href: "/audit-log", icon: ScrollText, needs: ["audit:read"] },
       ],
     },
     { label: "Support", href: "/support", icon: LifeBuoy },
     { label: "Open webmail", href: "", at: (home) => home.webmail_url, icon: ExternalLink, external: true },
+  ],
+  inner: [
+    { label: "New import", href: "/imports/new", needs: ["mailboxes:manage", "domains:read"] },
   ],
 };
 

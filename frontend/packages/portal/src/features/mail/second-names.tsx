@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Dialog, DialogActions, FormDialog } from "../../components/dialog";
 import { Select, text } from "../../components/form";
@@ -8,10 +9,10 @@ import { Picker } from "../../components/picker";
 import { useMe } from "../../components/shell";
 import { Badge, Card } from "../../components/ui";
 import { api, request } from "../../lib/api";
-import { LinkTo } from "../../lib/links";
+import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { Alert } from "../../ui/alert";
-import { Button } from "../../ui/button";
+import { Button, buttonLook } from "../../ui/button";
 import { useActiveDomains, useIsCustomer } from "./parts";
 import type { Domain, DomainDetail, Mailbox } from "./types-new";
 
@@ -20,9 +21,18 @@ type Part = { domain: DomainDetail; changed: (domain: DomainDetail) => void };
 /** Where mail goes now. Only worth a word while another provider still gets it. */
 export function MailArrives({ domain }: { domain: DomainDetail }) {
   const own = useIsCustomer();
+  const links = useLinks();
+  const imports = may(useMe(), "mailboxes:manage", "domains:read") && !domain.main_domain && links.newImport;
   if (domain.status !== "active" || domain.moving) return null;
   if (domain.mail_arrives === "elsewhere") {
-    return <Alert tone="info">Mail still goes to {own ? "your" : "the"} old provider. That changes with the MX record.</Alert>;
+    return (
+      <Alert
+        tone="info"
+        action={imports && <Link href={imports(domain.id)} className={buttonLook({ variant: "outline", size: "sm" })}>Bring old mail</Link>}
+      >
+        Mail still goes to {own ? "your" : "the"} old provider. That changes with the MX record.
+      </Alert>
+    );
   }
   if (domain.mail_arrives === "split") {
     return (

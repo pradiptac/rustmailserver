@@ -20,6 +20,7 @@ import { Disclosure } from "../../ui/disclosure";
 import { Spinner } from "../../ui/spinner";
 import { Steps } from "../../ui/steps";
 import { DmarcFigures } from "../abuse/dmarc";
+import { UnknownAddresses } from "../reports/unknown-addresses";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord, RecommendedRecords } from "./dns-records";
 import { useIsCustomer } from "./parts";
@@ -202,6 +203,7 @@ function Details({ domain, place, checking, changed, checkStarted }: {
       {inUse && <UnknownNames domain={domain} changed={changed} />}
 
       {inUse && <DmarcFigures domain={domain.id} />}
+      {inUse && <UnknownAddresses domain={domain.id} />}
 
       {place?.(domain, changed)}
 
