@@ -50,7 +50,7 @@ export function LinkTo({ to, id, children }: {
   const address = useLinks()[to];
   if (!address || !id) return <>{children}</>;
   return (
-    <Link href={address(id)} className="link link-hover font-medium">
+    <Link href={address(id)} className="link font-medium">
       {children}
     </Link>
   );
