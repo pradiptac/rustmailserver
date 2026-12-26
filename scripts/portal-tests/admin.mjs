@@ -65,7 +65,7 @@ async function menus() {
   }
   const all = await walkMenu(page, PORTAL);
   assert.deepEqual([...all].sort(), [
-    "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail", "Plans",
+    "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Shared mailboxes", "Lists", "Bring old mail", "Plans",
     "Prices", "Subscriptions", "Wallets", "Payments", "Payment requests", "Invoices", "Tax settings", "Mail servers",
     "Moves", "DNS entries", "Mail queue", "Monitoring", "Alarms", "Backups", "Status", "Audit log", "API keys", "Brand of the platform", "Support contact", "Support access", "Abuse", "Usage",
   ].sort());

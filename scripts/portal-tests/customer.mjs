@@ -316,7 +316,7 @@ const allow = async (label, wanted) => {
   await button("Save permissions").click();
   await page.getByText("The permissions were changed.").first().waitFor();
 };
-await allow("See mailboxes, aliases and forwarding", true);
+await allow("See mailboxes, lists, aliases and forwarding", true);
 
 const context = await browser.browser.newContext({ viewport: { width: 1280, height: 844 } });
 const staff = browser.watch(await context.newPage());
@@ -338,7 +338,10 @@ await button("Turn on", staff).click();
 await staff.getByRole("checkbox").check();
 await button("Continue", staff).click();
 await settled(staff);
-assert.deepEqual(await walkMenu(staff, BRANDED), ["Dashboard", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail", "Nearly full", "Unused mailboxes", "Usage", "Support"]);
+assert.deepEqual(await walkMenu(staff, BRANDED), [
+  "Dashboard", "Mailboxes", "Shared mailboxes", "Aliases", "Lists", "Forwarding", "Bring old mail",
+  "Nearly full", "Unused mailboxes", "Usage", "Support",
+]);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);
 assert.equal(await button("Create mailbox", staff).count(), 0, "who only sees mailboxes cannot create one");
@@ -349,7 +352,7 @@ assert.equal(await button("Set new password", staff).count(), 0);
 
 await page.reload();
 await settled(page);
-await allow("Create, change and delete mailboxes, aliases and forwarding, set passwords", true);
+await allow("Create, change and delete mailboxes, lists, aliases and forwarding, set passwords", true);
 await staff.goto(`${BRANDED}/mailboxes`);
 await settled(staff);
 await button("Create mailbox", staff).click();

@@ -4,6 +4,7 @@ import { FileUp, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { FormDialog } from "../../components/dialog";
+import { ExportButton } from "../../components/export";
 import { Field, optional, text } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
@@ -35,8 +36,9 @@ import {
 } from "./parts";
 import { PasswordShown, type Shown } from "./password-shown";
 import { MailboxBadge } from "./states";
+import { sent } from "./types-new";
 
-const STATUS = [
+export const MAILBOX_STATUS = [
   ["active", "Active"],
   ["provisioning", "Being created"],
   ["suspended", "Suspended"],
@@ -55,16 +57,18 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   const [name, state] = section ? ["mailbox-search", "mailbox-status"] : ["search", "status"];
   const importOf = section ? undefined : filters.get("import");
   const chosenDomain = domain ?? (section ? undefined : filters.get("domain"));
+  const query = {
+    customer,
+    reseller,
+    domain: chosenDomain,
+    import: importOf,
+    search: filters.get(name),
+    status: filters.choice(state, MAILBOX_STATUS.map(([value]) => value)),
+  };
   const list = useList(
     "/api/v1/mailboxes",
-    {
-      customer,
-      reseller,
-      domain: chosenDomain,
-      import: importOf,
-      search: filters.get(name),
-      status: filters.choice(state, STATUS.map(([value]) => value)),
-    },
+    // Shared mailboxes have a page of their own.
+    sent({ ...query, kind: "person" }),
     { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
   const filtered = Boolean(filters.get(name) || filters.get(state) || importOf || (chosenDomain && !domain));
@@ -72,30 +76,31 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   return (
     <Screen
       title="Mailboxes"
-      hint={own ? "Each person or team with an address and mail of their own has a mailbox." : "All mailboxes of the customers in your area."}
+      hint={own ? "Each person with an address and mail of their own has a mailbox." : "All mailboxes of the customers in your area."}
       section={section}
       actions={
-        manage && (
-          <>
-            {!section && links.importMailboxes && (
-              <Link href={links.importMailboxes} className={buttonLook({ variant: "outline" })}>
-                <FileUp className="size-4" aria-hidden />
-                Import
-              </Link>
-            )}
+        <>
+          <ExportButton path="/api/v1/mailboxes/export" query={query} section={section} />
+          {manage && !section && links.importMailboxes && (
+            <Link href={links.importMailboxes} className={buttonLook({ variant: "outline" })}>
+              <FileUp className="size-4" aria-hidden />
+              Import
+            </Link>
+          )}
+          {manage && (
             <Button onClick={() => setCreating(true)}>
               <Plus className="size-4" aria-hidden />
               Create mailbox
             </Button>
-          </>
-        )
+          )}
+        </>
       }
     >
       <FilterBar>
         <SearchFilter filters={filters} name={name} label="Search addresses" />
-        <SelectFilter filters={filters} name={state} label="Status" options={STATUS} />
-        {!section && own && domains.rows.length > 1 && (
-          <SelectFilter filters={filters} name="domain" label="Domain" options={domains.rows.map((row) => [row.id, row.name] as const)} />
+        <SelectFilter filters={filters} name={state} label="Status" options={MAILBOX_STATUS} />
+        {!section && own && domains.all.length > 1 && (
+          <SelectFilter filters={filters} name="domain" label="Domain" options={domains.all.map((row) => [row.id, row.name] as const)} />
         )}
         {filtered && !section && links.mailboxes && (
           <Link href={links.mailboxes} className={buttonLook({ variant: "ghost", size: "sm" })}>Show all</Link>
@@ -113,7 +118,10 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
         ]}
         empty={
           filtered ? (
-            <p>No mailbox matches these filters.</p>
+            <p>
+              No mailbox matches these filters.
+              {links.sharedMailboxes && <> Addresses for several people are under <Link href={links.sharedMailboxes} className="link">Shared mailboxes</Link>.</>}
+            </p>
           ) : (
             <p>
               There is no mailbox yet.
@@ -138,7 +146,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
   );
 }
 
-function Storage({ box }: { box: Mailbox }) {
+export function Storage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") return <>{bytes(box.quota_bytes)}, not measured yet</>;
   const share = box.used_bytes / box.quota_bytes;
   return (
