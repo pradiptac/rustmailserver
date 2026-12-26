@@ -989,6 +989,8 @@ async function watched() {
   assert.equal(await content.getByText("This could not be read just now.").count(), 1);
   await page.locator("summary", { hasText: "Waiting mail" }).click();
   const table = page.getByRole("region", { name: "Waiting mail, table" });
+  // It is only drawn once it is open.
+  await table.locator("tbody tr").first().waitFor();
   assert.equal(await table.locator("tbody tr").count(), 96);
   assert.equal(await table.getByText("–", { exact: true }).count(), 11);
   await fits(page);
