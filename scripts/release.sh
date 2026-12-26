@@ -5,6 +5,7 @@
 #                                               one prefix, such as ghcr.io/owner/resellermail,
 #                                               and writes images.lock with their digests
 #   scripts/release.sh archive VERSION FOLDER   resellermail-VERSION.tar.gz and SHA256SUMS
+#   scripts/release.sh contents                 of a list of files, those that a release has
 #   scripts/release.sh publish VERSION REGISTRY FOLDER
 #                                               pushes the archive as a small image beside the
 #                                               others, so a server needs one token only
@@ -17,7 +18,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
 command="${1:-}" version="${2:-}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,17p' "$0" >&2; exit 2; }
+# Nothing for tests, and nothing that only the development uses: on a real server it does harm.
+contents() {
+  grep -vE '^scripts/(test-|portal-tests/|live_tests|demo-data|move_engine|dev-up|build-images|release|split-mail-databases|api-types|check-|licences|load-data)|^infrastructure/(dns|docker)/|^infrastructure/backup/dev-storage|^infrastructure/monitoring/tests/|^infrastructure/compose/(dev|two-nodes)'
+}
+if [[ "$command" == contents ]]; then contents; exit; fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { sed -n '2,18p' "$0" >&2; exit 2; }
 postgres='resellermail/postgres:18-pgbackrest-2.60.2-4'
 grep -qF "$postgres" scripts/build-images.sh || fail "release.sh names another image of PostgreSQL than build-images.sh"
 
@@ -60,10 +66,8 @@ case "$command" in
     trap 'rm -rf "$work"' EXIT
     root="$work/resellermail-$version"
     mkdir "$root"
-    # Nothing that git does not know, and nothing for tests.
-    git ls-files -z -- scripts infrastructure docs CHANGELOG.md |
-      grep -zvE '^scripts/(test-|portal-tests/|live_tests|demo-data|move_engine)|^infrastructure/(dns|docker)/|^infrastructure/compose/(dev|two-nodes)' |
-      tar --null -T - -c | tar -x -C "$root"
+    # Nothing that git does not know.
+    git ls-files -- scripts infrastructure docs CHANGELOG.md | contents | tar -T - -c | tar -x -C "$root"
     echo "$version" > "$root/VERSION"
     if [[ -s images.lock ]]; then cp images.lock "$root/"; else
       { lock; images | while read -r name _; do echo "$name none resellermail/$(short "$name"):$version"; done; } > "$root/images.lock"
@@ -95,5 +99,5 @@ case "$command" in
     docker save --platform linux/amd64 "${all[@]}" | gzip -1 > "$folder/images-$version.tar.gz"
     sums "$folder"
     ;;
-  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,18p' "$0" >&2; exit 2 ;;
 esac

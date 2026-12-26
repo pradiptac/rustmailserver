@@ -97,7 +97,15 @@ check() {
 }
 if [[ "$1" == --check ]]; then check; exit; fi
 
-: "${STALWART_RECOVERY_PASSWORD:?}"
+if [[ -z "${STALWART_RECOVERY_PASSWORD:-}" ]]; then
+  command=scripts/dev-up.sh
+  ! production || command='scripts/deploy.sh mail'
+  fail "This needs an administrator of the mail server, which exists only for a moment.
+For the mail servers of this machine use: $command
+For one on another machine, start all with STALWART_RECOVERY_ADMIN=recovery:PASSWORD and give this
+script the same password as STALWART_RECOVERY_PASSWORD: \"A further mail server\" in
+docs/10-docker-deployment.md. Nothing was changed."
+fi
 restored=''
 if [[ "$1" == --restored ]]; then
   restored=yes

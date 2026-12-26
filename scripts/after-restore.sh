@@ -248,3 +248,5 @@ fi
 
 trap - EXIT
 open_all
+# The mail servers got new keys.
+save_settings

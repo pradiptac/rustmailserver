@@ -51,10 +51,23 @@ reload_monitoring() {
   for name in prometheus alertmanager; do compose exec -T "$name" bash -c 'kill -HUP 1'; done
 }
 
+# Raise the number when stalwart_bootstrap.py sets something new: the next start or upgrade
+# gives every mail server all settings again.
+# shellcheck disable=SC2034 # for dev-up.sh and deploy.sh
+mail_setup=12
+# Percent of a disk. The alarm (infrastructure/monitoring/rules/servers.yml), doctor.sh and
+# `deploy.sh status` say the same about it.
+# shellcheck disable=SC2034
+disk_full=80
+
 # --- Production only
 
 production() { [[ "$(setting COMPOSE_FILE)" == *prod.yml* ]]; }
 # After a change of .env: containers read their secrets from files there.
+# Says which settings no program can use, before anything is changed.
+check_settings() { # [file]
+  scripts/render-secrets.py --check "${1:-.env}"
+}
 render_secrets() { ! production || scripts/render-secrets.py >/dev/null; }
 # A container keeps the files with which it was started. Starts those again that use one
 # that has changed: a secret, or a file of a new version. Then it sets `restarted`.
@@ -77,6 +90,31 @@ restart_outdated() {
   done
   ((${#mail[@]} == 0)) || compose restart "${mail[@]}" 2> >(without_progress >&2) || return
   ((${#others[@]} == 0)) || compose restart "${others[@]}" 2> >(without_progress >&2)
+}
+
+# The newest encrypted copy has to open what is encrypted now: if a machine is lost with keys
+# that only it has, the backups of a day are worth little. Makes one at once if the settings
+# are others than in the last one. The change itself is done, so a copy that fails is said
+# clearly, and is no error.
+save_settings() {
+  production && [[ "$(setting BACKUP_LOG)" == on ]] || return 0
+  local now
+  now="$(find .env .env.move .mail-nodes .certificates -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum || true)"
+  [[ "$(cat .deploy.saved 2>/dev/null)" != "$now" ]] || return 0
+  if compose exec -T backup-files files.sh now >/dev/null 2>&1; then
+    (umask 077; echo "$now" > .deploy.saved.new) && mv .deploy.saved.new .deploy.saved
+    echo "The backup storage has an encrypted copy of the new settings."
+  else
+    cat >&2 <<'TEXT'
+
+THE NEW SETTINGS AND KEYS ARE ONLY ON THIS MACHINE. The change itself is done, but the encrypted
+copy of .env, the keys of the mail servers and the certificates could not be made. If this machine
+is lost now, a new one has only the old ones. Why it failed:
+  docker compose logs --tail 20 backup-files
+Then make the copy:
+  scripts/backup-secrets.sh now
+TEXT
+  fi
 }
 
 # Starts these parts and waits until all are well. Twice, because the workers begin anew by

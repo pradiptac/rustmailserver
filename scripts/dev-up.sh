@@ -21,11 +21,19 @@ while (($#)); do
   shift || { echo "--nodes needs a number" >&2; exit 2; }
 done
 
+. scripts/lib.sh
+# It would write settings of the development into those of a real system.
+if production || [[ -e VERSION || -e images.lock ]]; then
+  next=apply
+  [[ -s .env ]] || next=install
+  echo "This is a production system, and this script is for development only. Use: scripts/deploy.sh $next
+Nothing was changed." >&2
+  exit 1
+fi
 for tool in docker openssl python3 curl; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 
-. scripts/lib.sh
 secret() { openssl rand -hex 24; }
 
 # Adds what is missing and never changes a value that exists, so an older .env
@@ -177,9 +185,8 @@ fi
 scripts/split-mail-databases.sh "${nodes[@]}"
 
 # All keys are issued together. An environment from before a key existed, or with
-# an older setup of the mail node, gets a new set; its mail data is not touched.
-# Raise the number when stalwart_bootstrap.py sets something new.
-mail_setup=12
+# an older setup of the mail node (mail_setup in lib.sh), gets a new set; its mail data is
+# not touched.
 incomplete=()
 curve=(-newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650)
 authority() {

@@ -51,6 +51,8 @@ grep -qx "$backup" <<<"$known" || fail "This environment has no $server."
 exec 9<scripts/restore.sh
 flock -w 5 9 || fail "Another restore, or scripts/after-restore.sh, is going on. Wait for it."
 
+# What is in .env now, such as a new key of the storage.
+render_secrets || fail "Nothing was changed."
 echo "==> Looking at the backups of $server"
 # On a new machine the volumes do not exist yet; Compose makes them.
 in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }

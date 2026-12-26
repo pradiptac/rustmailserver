@@ -11,6 +11,13 @@ Ready for a real server.
 - `scripts/deploy.sh` installs, upgrades, rolls back and shows the state of a server. An upgrade makes a backup first. If the new version does not work, the old one runs again by itself.
 - HTTPS for all portals, brands and the webmail, with certificates that renew themselves. The mail server renews its own, without a restart. An alarm comes if browsers would refuse the portals, or if the proxy does not answer.
 - Secrets are files. Each part gets only its own, and `docker inspect` does not show them.
+- `install`, `apply`, `mail`, `upgrade` and `rollback` first check the settings in `.env`. One that no program can use, such as a database password with `/`, is named, with the command for a new one. Before, every program started again and again.
+- `deploy.sh status` names all parts that do not work, each with its last error. It also fails when the disk is more than 80% full, as the alarm does.
+- `deploy.sh apply` also gives the databases new passwords of the monitoring and the backup reports. `deploy.sh mail` and `restore.sh` use what is in `.env` now.
+- After `install`, `apply`, `mail`, `upgrade` and `after-restore.sh`, new settings and keys are in the backup storage at once, encrypted. If that fails, it says that they are only on this machine.
+- `scripts/dev-up.sh` refuses a production system, and a release has no scripts for development any more. No alarm, portal or program names them.
+- Repaired: after a restore of the platform, alarms from before stayed open for hours. They end with `after-restore`, and those that are still true come back within minutes.
+- `restore.sh --to` a moment that is not in the storage yet says that you should wait a minute. Before, it advised `--newest`, which would bring the mistake back too.
 - A firewall that also covers the ports of Docker, and `scripts/doctor.sh`: says whether a server is ready, from inside and from outside.
 - Repaired: if nobody had decided yet where a domain belongs after a restore, the next restore forgot the question and advised to delete a copy, which could have the newer mail.
 - Repaired: a mail server that went back to before a domain moved away refused its mail for good. Now it passes the mail on again before anybody can reach it, and `settle` puts the way of the mail right too. A move goes on after a restore only if it can.

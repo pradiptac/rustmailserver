@@ -9,8 +9,14 @@ of them the files that it needs, so neither `docker inspect` nor `docker compose
 Only root opens the folder. The files in it can be read by all, because each container has
 another user. Run it after every change of .env; `scripts/deploy.sh apply` does so and starts
 again whatever uses a changed file. Prints the names of the files that changed.
+
+    render-secrets.py --check [FILE]    only says which settings of .env, or of FILE, no
+                                        program could use. Without it nothing is written if
+                                        there are any
 """
 
+import base64
+import binascii
 import os
 import pathlib
 import re
@@ -90,6 +96,94 @@ def secrets(known):
     return files
 
 
+NEW = "Make a new one with: openssl rand -hex 24"
+# They stand in the address of a database, or in a line whose parts are separated by a colon.
+IN_ADDRESSES = ("PLATFORM_APP_PASSWORD", "PLATFORM_OWNER_PASSWORD", "REDIS_PASSWORD")
+IN_LINES = tuple(f"BACKUP_REPORT_PASSWORD_{server}" for server in (*SERVERS, "FILES"))
+# Of others, so nobody here chooses their characters. They stand between quotes.
+QUOTED = ("BACKUP_S3_KEY_ID", "BACKUP_S3_KEY_SECRET", "WEB_DNS_TOKEN", "MAIL_DNS_TOKEN", "MAIL_NAMES_CLOUDFLARE_TOKEN")
+KEYS = ("AUTH_ENCRYPTION_KEYS", "EMAILS_ENCRYPTION_KEYS")
+
+
+def decoded(text):
+    try:
+        found = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return b""
+    return found if base64.b64encode(found).decode() == text else b""
+
+
+def wrong(known):
+    """What the programs would refuse, and then start again and again. Names a setting and
+    never shows a value."""
+    found = []
+
+    def say(name, what, repair):
+        found.append(f"{name} {what}. {repair}")
+
+    for name, value in known.items():
+        if value != value.strip() and re.search("PASSWORD|SECRET|TOKEN|KEY|CIPHER", name):
+            say(name, "has a space or another invisible character at its beginning or end", "Remove it")
+    for name in IN_ADDRESSES + IN_LINES:
+        value = known.get(name, "").strip()
+        if value and not re.fullmatch(r"[A-Za-z0-9._~+=-]+", value):
+            say(name, "has characters that cannot be used there. Only letters and digits always work", NEW)
+        elif value and len(value) < 16 and name in IN_ADDRESSES:
+            say(name, "is shorter than 16 characters", NEW)
+    for name, least in (("ALERTS_SECRET", 16), ("STALWART_EVENT_SECRET", 32)):
+        if 0 < len(known.get(name, "").strip()) < least:
+            say(name, f"is shorter than {least} characters", NEW)
+    for name in QUOTED:
+        if re.search(r'["\\\s]', known.get(name, "").strip()):
+            say(name, "has a quotation mark, a backslash or a space in it", "Copy it once more from where it was made")
+    if ":" in known.get("BACKUP_S3_KEY_ID", ""):
+        say("BACKUP_S3_KEY_ID", "has a colon in it", "Give only the ID here, and the secret part in BACKUP_S3_KEY_SECRET")
+
+    seen = []
+    for name in KEYS:
+        value = known.get(name, "")
+        for number, entry in enumerate(value.split(",") if value else [], 1):
+            key_id, _, key = entry.strip().partition(":")
+            if not 1 <= len(key_id.encode()) <= 32 or len(decoded(key)) != 32:
+                say(name, f"has a wrong entry, number {number}. Entries look like ID:KEY and are separated by commas",
+                    "Make a KEY with: openssl rand -base64 32")
+                continue
+            for other, other_id, other_key in seen:
+                both = name if other == name else f"{other} and {name}"
+                if key_id == other_id:
+                    say(both, f"{'has' if other == name else 'have'} the ID {key_id} twice", "Every key needs an ID of its own, also in the other setting")
+                elif key == other_key and other != name:
+                    say(both, f"have the same key twice, as {other_id} and {key_id}", "Make another one with: openssl rand -base64 32")
+            seen.append((name, key_id, key))
+    signing = known.get("AUTH_SIGNING_KEY", "").strip()
+    # The mark of Ed25519 in every such key.
+    if signing and b"\x06\x03\x2b\x65\x70" not in decoded(signing):
+        say("AUTH_SIGNING_KEY", "is no key for signatures", "Make a new one with: openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A")
+    previous = [key.strip() for key in known.get("AUTH_PREVIOUS_PUBLIC_KEYS", "").split(",")]
+    if any(key and len(decoded(key)) != 32 for key in previous):
+        say("AUTH_PREVIOUS_PUBLIC_KEYS", "is no list of public keys with commas between them",
+            'docs/10-docker-deployment.md, "Replacing secrets", says how to make it')
+
+    for name, form, example in (
+        ("ALERT_TELEGRAM_TOKEN", r"[0-9]+:[A-Za-z0-9_-]+", "a number, a colon and letters, as the BotFather shows it"),
+        ("ALERT_TELEGRAM_CHAT", r"-?[0-9]+", "the number of a chat, such as -1001234567890"),
+        ("ALERT_WATCHDOG_URL", r"https?://[^\s/]+\S*", "an address that begins with https://"),
+    ):
+        value = known.get(name, "").strip()
+        if value and not re.fullmatch(form, value):
+            say(name, "has a wrong form", f"It should be {example}")
+    return found
+
+
+def check(known, source):
+    if found := wrong(known):
+        sys.exit("\n".join((
+            f"These settings in {source} cannot work:", *(f"  {one}" for one in found),
+            "If one of them worked before, first read \"Replacing secrets\" in docs/10-docker-deployment.md: a database,"
+            " for example, has to get its new password as well.",
+            "Nothing was changed.")))
+
+
 def write(folder, name, content, owner):
     """In one step. Nothing happens if it is the same: programs that use it go on."""
     path = folder / name
@@ -112,13 +206,18 @@ def write(folder, name, content, owner):
 
 
 def main():
-    source = ROOT / ".env"
+    only_check = sys.argv[1:2] == ["--check"]
+    source = pathlib.Path(sys.argv[2]) if only_check and len(sys.argv) > 2 else ROOT / ".env"
     if not source.exists():
         sys.exit("There is no .env here.")
+    known = settings(source)
+    check(known, ".env" if source == ROOT / ".env" else source)
+    if only_check:
+        return
     folder = ROOT / ".secrets"
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
-    files = secrets(settings(source))
+    files = secrets(known)
     # Keys that open every mailbox, for the move worker only.
     moves = ROOT / ".env.move"
     files["move.env"] = (moves.read_text() if moves.exists() else "", None)
