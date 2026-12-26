@@ -169,7 +169,7 @@ A destination cannot be a forwarding address or a list of the same customer, so 
 
 | Endpoint | Notes |
 |---|---|
-| `GET /lists` | Filters `customer`, `reseller`, `domain`, `search`. `members` is how many get the mail |
+| `GET /lists` | Filters `customer`, `reseller`, `domain`, `search`. `members` is how many mailboxes belong to it, also suspended ones; with `everyone`, the people who can get mail now |
 | `POST /lists` | `202`. `address`, then `members` (up to 500 mailboxes of the domain, also shared ones) or `everyone: true`, and up to five `destinations` elsewhere. `internal_only`: only people of the customer may write; if absent it is on with `everyone` and off otherwise. `Idempotency-Key` as for mailboxes |
 | `GET`, `PATCH /lists/{id}` | `PATCH` changes `everyone`, `internal_only`, `destinations` and `members`, whichever is sent. Members that were chosen are kept while `everyone` is on |
 | `GET`, `PUT /lists/{id}/members` | `PUT` replaces all, `409` while `everyone` is on |
