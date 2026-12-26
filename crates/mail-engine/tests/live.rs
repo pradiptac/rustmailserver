@@ -700,8 +700,16 @@ static OUTSIDE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Messages that `user` finds in an account that is not the own one, or none if it is
 /// closed to them.
 async fn shared_mail(user: &str, account: &str) -> Option<usize> {
-    let found = jmap(user, "Email/query", json!({"accountId": account})).await;
-    found["ids"].as_array().map(Vec::len)
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = http.post(format!("{}/jmap/", env("LIVE_MAIL_URL")));
+    let query = json!(["Email/query", {"accountId": account}, "0"]);
+    let request = request.basic_auth(user, Some(PASSWORD)).json(&json!({
+        "using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+        "methodCalls": [query],
+    }));
+    let reply: Value = request.send().await.unwrap().json().await.unwrap();
+    let ids = &reply["methodResponses"][0][1]["ids"];
+    ids.as_array().map(Vec::len)
 }
 
 /// Whether the folders of a shared mailbox are there in a mail program. The connection
@@ -761,6 +769,7 @@ async fn shared_mailbox_lifecycle() {
         display_name: Some("Support".into()),
         quota_bytes: 50 * MIB,
         aliases: Vec::new(),
+        mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
     };
