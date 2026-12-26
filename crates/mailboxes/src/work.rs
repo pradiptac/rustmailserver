@@ -503,6 +503,7 @@ impl Worker {
             display_name: mailbox.display_name.clone(),
             quota_bytes: mailbox.quota(),
             aliases: mailbox.aliases.clone(),
+            mirrored: Vec::new(),
             access: access.into(),
             allowed: AccountUses {
                 imap: mailbox.allow_imap,
@@ -862,6 +863,7 @@ impl Worker {
                     // Not a name that can be the address itself.
                     vec![format!("nobody@gone.{}", forwarder.domain)]
                 },
+                mirrored: Vec::new(),
             };
             match self.engine.provide_forwarder(request).await {
                 Ok(id) => {

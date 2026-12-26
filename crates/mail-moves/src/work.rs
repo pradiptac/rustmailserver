@@ -1038,6 +1038,7 @@ impl Worker {
                             display_name: row.display_name,
                             quota_bytes: row.quota_bytes.unwrap_or(0).unsigned_abs(),
                             aliases: row.aliases,
+                            mirrored: Vec::new(),
                             access: if row.refused {
                                 AccountAccess::Refused
                             } else {

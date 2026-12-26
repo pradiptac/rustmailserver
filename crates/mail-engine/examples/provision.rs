@@ -46,6 +46,7 @@ async fn main() -> anyhow::Result<()> {
         display_name: None,
         quota_bytes: 1024 * 1024 * 1024,
         aliases: Vec::new(),
+        mirrored: Vec::new(),
         access: AccountAccess::Full,
         allowed: AccountUses::ALL,
     };

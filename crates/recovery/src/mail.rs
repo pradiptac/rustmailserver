@@ -1038,6 +1038,7 @@ impl Work<'_> {
                     local_part: wanted.local_part,
                     owner_ref,
                     destinations: wanted.destinations,
+                    mirrored: Vec::new(),
                 };
                 engine.provide_forwarder(request).await.map_err(failed)?;
             }
