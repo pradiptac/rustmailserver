@@ -2356,8 +2356,13 @@ async fn after_a_lost_answer_the_server_needs_a_refresh() {
                 break;
             }
         }
-        engine.set_domain_enabled(&domain, wanted).await.unwrap();
+        let again = json!({"update": {&domain.id.0: {"enable": wanted}}});
+        Target.admin("x:Domain/set", again).await;
         assert_ne!(Target.signs_in(&address, PASSWORD), wanted);
+        engine.set_domain_enabled(&domain, wanted).await.unwrap();
+        // Closing changes each account too, and that makes the server read the domain again.
+        // Opening does not.
+        assert!(!Target.signs_in(&address, PASSWORD));
         engine.refresh().await.unwrap();
         assert_eq!(Target.signs_in(&address, PASSWORD), wanted);
     }
