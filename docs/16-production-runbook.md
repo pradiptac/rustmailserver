@@ -57,7 +57,7 @@ In the reseller portal, signed in as this person:
 
 6. **A real payment.** Finance → Wallet → "Top up" with a small amount, a little more than a month of your cheapest plan with tax. After you have paid at Razorpay, it is in the wallet within minutes.
 7. **Give a part back.** In the admin portal: Billing → Payments → "Pay back". It gives back only what is still in the wallet. Leave enough for the next step. Then look into the dashboard of Razorpay, and at the documents in Billing → Invoices.
-8. **Customer.** In the reseller portal again: Customers → "New customer", then on its page "New subscription" → "Show the exact amount" → "Order". The wallet pays.
+8. **Customer.** In the reseller portal again: Customers → "New customer", then on its page "New subscription": choose the plan, look at the amount that appears, then "Order". The wallet pays.
 9. **Domain.** On the page of the customer: Domains → "Add domain". First one record proves that the domain is yours, then come those for mail. The page shows both and checks them.
 10. **Mailbox.** Mailboxes → "Create mailbox". Sign in to it in the webmail.
 

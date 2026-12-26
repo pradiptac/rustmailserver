@@ -51,7 +51,7 @@ export function CheckboxInput({ className, ...props }: Omit<ComponentProps<"inpu
 export function RadioInput({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
   return (
     <span className={cn("relative inline-grid shrink-0", className)}>
-      <input data-slot="radio" type="radio" className={cn(BOX, "rounded-full")} {...props} />
+      <input data-slot="radio" type="radio" className={cn(BOX, "rounded-full indeterminate:border-input indeterminate:bg-card dark:indeterminate:bg-input/25")} {...props} />
       <span className="pointer-events-none absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full bg-primary-foreground opacity-0 peer-checked:opacity-100" aria-hidden />
     </span>
   );

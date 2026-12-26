@@ -9,7 +9,6 @@ catalog:
   "@types/node": ^24.19.5
   "@types/react": ^19.3.4
   "@types/react-dom": ^19.3.0
-  daisyui: 5.8.3
   eslint: 10.17.0
   eslint-config-next: 16.5.3
   next: 16.5.3

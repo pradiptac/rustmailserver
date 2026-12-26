@@ -37,7 +37,6 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "daisyui": "catalog:",
     "eslint": "catalog:",
     "eslint-config-next": "catalog:",
     "openapi-typescript": "7.13.0",
