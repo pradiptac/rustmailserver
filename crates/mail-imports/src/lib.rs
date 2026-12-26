@@ -5,8 +5,21 @@
 //! Nothing here deletes or changes mail, neither there nor here.
 
 mod emails;
+mod keys;
+mod manage;
+mod microsoft;
+mod rows;
+mod view;
 
 pub use emails::{Notice, Unhappy, tell};
+pub use keys::Renewed;
+pub use manage::{Change, Chosen, ImportError, Imports, NewImport, Setup, Start};
+pub use microsoft::{Came, Consent, ConsentLink, Tenant};
+pub use rows::{NewRow, Rows};
+pub use view::{
+    Failure, FailureKind, Import, ImportCounts, ImportDetail, ImportFilter, ImportMailbox,
+    ImportState, ImportSwitch, MailboxState,
+};
 
 use uuid::Uuid;
 

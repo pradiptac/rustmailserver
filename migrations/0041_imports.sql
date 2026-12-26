@@ -209,6 +209,7 @@ CREATE INDEX ON imports.batches (customer_id);
 
 -- Messages that did not come along. No subject and no sender.
 CREATE TABLE imports.failures (
+    id uuid NOT NULL UNIQUE DEFAULT uuidv7(),
     folder_id uuid NOT NULL,
     message bigint NOT NULL,
     import_mailbox_id uuid NOT NULL,
