@@ -59,7 +59,7 @@ export const plural = (count: number, one: string, many: string) => `${number(co
 export const includes = (plan: Includes) =>
   `${plural(plan.mailboxes, "mailbox", "mailboxes")} with ${bytes(plan.storage_bytes)} each, ${plural(plan.domains, "domain", "domains")}`;
 export const includesMore = (plan: Includes) =>
-  `${plan.shared_mailboxes === undefined ? "" : `${plural(plan.shared_mailboxes, "shared mailbox", "shared mailboxes")}, `}${plural(plan.aliases, "alias", "aliases")} per mailbox, ${plural(plan.forwarders, "forwarding address", "forwarding addresses")} per domain${plan.api_access ? ", API access" : ""}`;
+  `${plan.shared_mailboxes === undefined ? "" : `${plural(plan.shared_mailboxes, "shared mailbox", "shared mailboxes")}, `}${plural(plan.aliases, "alias", "aliases")} per mailbox, ${plural(plan.forwarders, "forwarding address or list", "forwarding addresses or lists")} per domain${plan.api_access ? ", API access" : ""}`;
 
 /** Without tax, as all prices are. */
 export const price = (offer: { base_minor: number; extra_mailbox_minor?: number | null }) => (
