@@ -132,6 +132,11 @@ actions! {
     SupportOpened = "support.opened", "security";
     SupportEnded = "support.ended", "security";
     UsageExported = "usage.exported", "admin";
+    MailLogSearched = "mail_log.searched", "security";
+    SignInsViewed = "mail_log.sign_ins_viewed", "security";
+    MailboxesExported = "mailbox.list_exported", "security";
+    AuditLogExported = "audit_log.exported", "security";
+    CustomersExported = "customer.list_exported", "security";
     // The resource is the reseller, or the nil ID for the platform.
     BrandChanged = "brand.changed", "admin";
     BrandLogoChanged = "brand.logo_changed", "admin";
