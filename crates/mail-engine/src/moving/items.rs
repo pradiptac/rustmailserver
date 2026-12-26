@@ -1,6 +1,6 @@
 //! Mailboxes and forwarding addresses on both servers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -243,13 +243,13 @@ impl StalwartMover {
         let mut found = BTreeSet::new();
         for name in names {
             let of = name.domain.owner_ref;
-            if !domains.contains_key(&of) {
-                domains.insert(of, self.own_target(self.domain(of)?).await?.id.0);
-            }
-            found.insert((
-                normalize_local_part(&name.local_part)?,
-                domains[&of].clone(),
-            ));
+            let id = match domains.entry(of) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(place) => {
+                    place.insert(self.own_target(self.domain(of)?).await?.id.0)
+                }
+            };
+            found.insert((normalize_local_part(&name.local_part)?, id.clone()));
         }
         Ok(found)
     }

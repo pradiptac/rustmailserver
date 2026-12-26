@@ -886,6 +886,13 @@ impl Worker {
                     if domain.second || domain.applied_settings != domain.settings_revision {
                         self.engine.set_quiet(&own, false).await?;
                     }
+                    // Lists of the main domain had names here too.
+                    let end = format!("@{}", domain.name);
+                    for address in self.engine.lookups().await?.lists.into_keys() {
+                        if address.ends_with(&end) {
+                            self.engine.set_list(&address, None).await?;
+                        }
+                    }
                 }
                 self.engine.delete_domain(&found.id).await?;
             }
