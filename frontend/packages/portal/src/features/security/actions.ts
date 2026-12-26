@@ -66,6 +66,8 @@ const ACTIONS = {
     "domain.restored": "Restored a domain",
     "domain.deletion_requested": "Asked to delete a domain",
     "domain.deleted": "Domain deleted",
+    "domain.main_changed": "Changed whether a domain is a second name",
+    "domain.catch_all_changed": "Changed where mail to unknown names goes",
     "domain.cloudflare_requested": "Set DNS records at Cloudflare",
     "domain.cloudflare_failed": "Setting records at Cloudflare failed",
   },
@@ -85,6 +87,12 @@ const ACTIONS = {
     "mailbox.sending_blocked": "Blocked a mailbox from sending",
     "mailbox.sending_allowed": "Allowed a mailbox to send again",
     "mailbox.imported": "Imported mailboxes",
+    "mailbox.members_changed": "Changed who opens a shared mailbox",
+    "list.created": "Created a list",
+    "list.changed": "Changed a list",
+    "list.members_changed": "Changed the members of a list",
+    "list.deletion_requested": "Asked to delete a list",
+    "list.deleted": "List deleted",
     "forwarder.created": "Created a forwarding address",
     "forwarder.changed": "Changed a forwarding address",
     "forwarder.deletion_requested": "Deleted a forwarding address",
@@ -99,6 +107,10 @@ const ACTIONS = {
     "mail_import.finish_requested": "Asked to finish an import",
     "mail_import.stopped": "Stopped an import of old mail",
     "mail_import.ended": "The import of old mail has ended",
+    "microsoft_consent.given": "Connected Microsoft 365",
+    "microsoft_consent.removed": "Disconnected Microsoft 365",
+    "mail_imports.halted": "Stopped the imports of all customers",
+    "mail_imports.resumed": "Let the imports of all customers go on",
   },
   "Reports and files": {
     "mail_log.searched": "Searched for an email",
@@ -179,9 +191,9 @@ type Group = keyof typeof ACTIONS;
 const ELSEWHERE: Record<"customer" | "reseller", { groups: readonly Group[]; actions: readonly string[] }> = {
   customer: {
     groups: ["Abuse", "Brand", "Mail servers", "Mail queue", "After a restore"],
-    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported"],
+    actions: ["reseller.", "customer.moved_away", "plan.", "price.", "tax_settings.", "wallet.", "payment.unmatched", "usage.", "customer.list_exported", "mail_imports."],
   },
-  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched"] },
+  reseller: { groups: ["Mail servers", "Mail queue", "After a restore"], actions: ["plan.", "tax_settings.", "payment.unmatched", "mail_imports."] },
 };
 
 /** The groups of the filter for the log of a customer, of a reseller with its customers, or of everything. */

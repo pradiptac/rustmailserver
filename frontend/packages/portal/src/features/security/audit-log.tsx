@@ -29,6 +29,7 @@ const SUBJECTS: Record<string, readonly [word: string, page?: "reseller" | "cust
   mailbox_import: ["Import of mailboxes"],
   mail_import: ["Import of old mail", "import"],
   forwarder: ["Forwarding address"],
+  platform: ["Platform"],
   plan: ["Plan", "plan"],
   subscription: ["Subscription", "subscription"],
   api_key: ["API key"],
