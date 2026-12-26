@@ -89,7 +89,7 @@ await settled(other);
 assert.equal(await other.locator("aside").getByRole("link", { name: "Find an email", includeHidden: true }).count(), 0);
 await other.locator("#content table a[href^='/mailboxes/']").first().click();
 await settled(other);
-await other.getByRole("tab", { name: "Find an email" }).click();
+await other.locator("[data-slot=tabs]").getByRole("link", { name: "Find an email" }).click();
 assert.equal(await other.getByLabel(/^Address in your company/).count(), 0, "a reseller may look for any address");
 await end();
 await theirs.finish();
