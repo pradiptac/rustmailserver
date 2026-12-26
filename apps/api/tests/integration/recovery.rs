@@ -10,6 +10,7 @@ use std::{
 use resellermail_mail_engine::{
     AccountAccess, AccountCredential, CredentialKind, EngineDomain, MailEngine, MailError,
 };
+use resellermail_monitoring::{Report as Alarm, Severity, store_alerts};
 use resellermail_rbac::Db;
 use resellermail_recovery::{
     AfterRestore, Gone, Note, NoteKind, Options, Outcome, Place, Report, payments_due,
@@ -1259,6 +1260,49 @@ async fn numbers_sessions_and_emails_after_a_restore() {
     told.about("disputes", "Razorpay");
     w.login(&admin.email, PASSWORD).await.expect(200);
     books_are_right(w).await;
+}
+
+/// The end of an alarm from before is told to nobody: the Alertmanager is a new one, or has
+/// said it while the platform was away.
+#[tokio::test]
+#[ignore = "needs services"]
+async fn alarms_from_before_a_restore_of_the_platform_are_over() {
+    let lab = Lab::new().await;
+    let w = &lab.w;
+    let db = w.auth.db();
+    let since = now(w).await;
+    let alarm = |name: &str, ended_at| Alarm {
+        fingerprint: format!("f-{name}"),
+        name: name.into(),
+        severity: Severity::Urgent,
+        summary: "It is wrong.".into(),
+        action: "Look.".into(),
+        labels: BTreeMap::new(),
+        started_at: since - Duration::from_secs(600),
+        ended_at,
+    };
+    let still = alarm("DatabaseDown", None);
+    let ended = alarm("RedisDown", Some(since - Duration::from_secs(60)));
+    store_alerts(db, &[still.clone(), ended]).await.unwrap();
+    let state = "SELECT string_agg(concat_ws(' ', name, resolved_at IS NULL, end_unknown,
+                     resolved_at = seen_at), ', ' ORDER BY name) FROM monitoring.service_alerts";
+
+    // Only a mail server went back: the platform has heard of every end.
+    node_reports(w, NODE, Some(since)).await;
+    Went::back(w, since).finish(w).await;
+    let before = "DatabaseDown t f, RedisDown f f f";
+    assert_eq!(lab.one::<String>(state).await, before);
+
+    platform_was_restored(w).await;
+    let went = Went::back(w, since);
+    went.run(w, false).await;
+    assert_eq!(lab.one::<String>(state).await, before);
+    went.finish(w).await;
+    let after = "DatabaseDown f t t, RedisDown f f f";
+    assert_eq!(lab.one::<String>(state).await, after);
+    // It is still true, so it comes again.
+    store_alerts(db, &[still]).await.unwrap();
+    assert_eq!(lab.one::<String>(state).await, before);
 }
 
 /// Support access ends with the sessions, and its history stays. A day of the usage can be

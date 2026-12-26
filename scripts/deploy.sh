@@ -249,7 +249,6 @@ keep_release() {
 
 # --- Starting
 
-mail_setup() { sed -n 's/^mail_setup=//p' scripts/dev-up.sh; }
 all_services() { compose config --services | grep -vx migrate; }
 # Compose makes the new container of a service under another name before it removes the old
 # one. If it is cut off there, it takes the unfinished one for the right one afterwards.
@@ -292,6 +291,13 @@ with_administrator() {
   trap - EXIT
   end_recovery
 }
+# The mail server signs in with it from its first start on.
+new_mail_password() {
+  scripts/render-secrets.py >/dev/null
+  up mail-postgres
+  MAIL_NODE=node01 MAIL_NODE_PASSWORD="$(setting STALWART_DB_PASSWORD)" psql_as_admin -q < infrastructure/postgres/mail-node.sql ||
+    fail "The database of the mail server does not take its password: docker compose logs mail-postgres"
+}
 restart_node() { compose restart stalwart 2>/dev/null; compose up -d --no-deps --wait stalwart 2>/dev/null; }
 psql_as_admin() { compose exec -T -e MAIL_NODE -e MAIL_NODE_PASSWORD mail-postgres psql -U postgres "$@"; }
 stalwart() {
@@ -319,10 +325,11 @@ set_up_mail_server() {
   stalwart resolver "$subnet.1.253"
   mail_certificate
   # New keys: this has to be the last step.
-  put STALWART_SETUP "$(mail_setup)"
+  put STALWART_SETUP "$mail_setup"
 }
-refresh_monitoring() {
-  scripts/render-monitoring.py
+# Every time, so that a new password in .env needs nothing else. Those of the platform itself
+# are not among them: PLATFORM_APP_PASSWORD and PLATFORM_OWNER_PASSWORD are changed by hand.
+metrics_roles() {
   up postgres mail-postgres
   metrics_role postgres METRICS_DB_PASSWORD
   metrics_role mail-postgres MAIL_METRICS_DB_PASSWORD
@@ -331,20 +338,69 @@ metrics_role() { # service password
   METRICS_PASSWORD="$(setting "$2")" compose exec -T -e METRICS_PASSWORD -e PGOPTIONS=-cclient_min_messages=warning "$1" \
     psql -U postgres -q < infrastructure/postgres/monitoring.sql
 }
-# Whether the whole system does its work, seen from outside.
+# The last error that a program has written, in one line and without codes for the terminal.
+# Ours write JSON, and what a check finds only as a warning. Two lines say nothing: that the
+# answer to the check was an error, and that nobody could look yet whether a database was restored.
+last_error() { # service
+  compose logs --no-log-prefix --no-color --tail 200 "$1" 2>/dev/null | python3 -c '
+import json, re, sys
+found = ""
+for line in sys.stdin.buffer.read().decode(errors="replace").splitlines():
+    try:
+        entry = json.loads(line)
+        fields = entry["fields"]
+        if entry["level"] in ("ERROR", "WARN") and fields.get("message") != "response failed" and fields.get("error") != "not compared":
+            found = ": ".join(str(fields[name]) for name in ("message", "error") if fields.get(name))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        if re.search(r"\b(error|fatal|panic|refused|denied|invalid|failed|cannot|no space)\b", line, re.I):
+            found = line
+print(" ".join("".join(c if c.isprintable() else " " for c in found).split())[:200])'
+}
+# What is wrong with a part, or nothing.
+trouble() { # service
+  local id state said=''
+  # The one that runs, if there is also one that a cut has left.
+  id="$(compose ps -q "$1" 2>/dev/null | head -1)"
+  [[ -n "$id" ]] || id="$(compose ps -aq "$1" 2>/dev/null | head -1)"
+  [[ -n "$id" ]] || { echo "is not there"; return; }
+  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null)"
+  case "$state" in
+    "running healthy" | "running none") return ;;
+    created*) echo "was not started: it waits for another part"; return ;;
+    running\ starting) state="is still starting" ;;
+    running*) state="runs, but its check fails" ;;
+    restarting*) state="starts again and again" ;;
+    *) state="has stopped" ;;
+  esac
+  said="$(last_error "$1")"
+  if [[ -n "$said" ]]; then
+    state+=". Last error: $said"
+  else
+    said="$(docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{println .Output}}{{end}}{{end}}' "$id" 2>/dev/null | grep . | tail -1 | tr -cd '[:print:]' | cut -c1-200)"
+    [[ -z "$said" ]] || state+=". Its check says: $said"
+  fi
+  echo "$state"
+}
+# Whether the whole system does its work, seen from outside. Names all parts that do not.
 healthy() {
-  local name host code
+  local name host code wrong broken=() lines=()
   for name in $(all_services); do
-    [[ "$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}' "$(compose ps -q "$name")" 2>/dev/null)" == "running healthy" ]] ||
-      { echo "$name does not work: docker compose logs $name" >&2; return 1; }
+    wrong="$(trouble "$name")"
+    [[ -z "$wrong" ]] || { broken+=("$name"); lines+=("  $name $wrong"); }
   done
-  compose exec -T api curl -fsS -m 10 http://127.0.0.1:8000/health/ready >/dev/null || { echo "The API is not ready." >&2; return 1; }
+  if ((${#broken[@]})); then
+    printf '%s\n' "These parts do not work:" "${lines[@]}" "More about one of them: docker compose logs --tail 50 ${broken[0]}" >&2
+    return 1
+  fi
+  compose exec -T api curl -fsS -m 10 http://127.0.0.1:8000/health/ready >/dev/null ||
+    { echo "The API is not ready. Last error: $(last_error api)" >&2; return 1; }
   for host in ADMIN_HOST RESELLER_HOST CUSTOMER_HOST; do
     host="$(setting "$host")"
     # Longer than the first answer of a portal takes.
     code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' --noproxy '*' --resolve "$host:443:127.0.0.1" -L "https://$host/")" || code="$code no connection"
-    [[ "$code" == 200 ]] || { echo "https://$host answers with $code." >&2; return 1; }
+    [[ "$code" == 200 ]] || { echo "https://$host answers with $code." >&2; broken+=("$host"); }
   done
+  ((${#broken[@]} == 0))
 }
 wait_for_web_certificate() {
   local host; host="$(setting ADMIN_HOST)"
@@ -438,6 +494,7 @@ Alarms. Without them nobody hears of a problem."
   }
   if ! grep -q '^ALERT_WATCHDOG_URL=' .env; then
     question "Address of a watchdog service that is called every minute (such as healthchecks.io), or nothing: "
+    [[ -z "$answer" || "$answer" =~ ^https?://[^[:space:]/]+[^[:space:]]*$ ]] || fail "Not possible: $answer. It begins with https://. Start this again."
     put ALERT_WATCHDOG_URL "$answer"
   fi
 
@@ -539,6 +596,8 @@ install() {
   lock
   version="$(version_here)"
   [[ ! -s .upgrade ]] || fail "An upgrade was cut off. Finish it with: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade)"
+  # Also those of another machine, or of a person who has filled in some of them.
+  [[ ! -s .env ]] || check_settings
   touch .env
   chmod 600 .env
   [[ -z "$(tail -c 1 .env)" ]] || echo >> .env
@@ -556,6 +615,8 @@ install() {
   add COMPOSE_PROFILES echo monitoring,grafana,backup
   make_secrets
   add BACKUP_LOG echo on
+  # With the answers.
+  check_settings
 
   step "Images of version $version"
   keep_release
@@ -584,10 +645,11 @@ install() {
   step "Databases"
   if ! up postgres mail-postgres redis resolver; then
     # The settings came from the backup of another machine, and its data is not here yet.
-    ! compose logs --tail 20 postgres mail-postgres 2>/dev/null | grep 'there are backups of it' >/dev/null || fail "The settings are from a backup. Now bring back the data, then start this again:
+    ! compose logs --tail 20 postgres mail-postgres 2>/dev/null | grep 'there are backups of it' >/dev/null || fail "The settings are from a backup. Now bring back the data, one after the other:
   scripts/restore.sh platform --newest
   scripts/restore.sh node01 --newest
-  scripts/after-restore.sh"
+  scripts/after-restore.sh
+  scripts/deploy.sh install         this again: it goes on from here"
     fail "A database does not start: docker compose logs postgres mail-postgres redis resolver"
   fi
   compose run --rm --no-deps -T migrate >/dev/null 2>&1 || {
@@ -596,21 +658,24 @@ install() {
   }
   not_restored
 
-  if [[ "$(setting STALWART_SETUP)" != "$(mail_setup)" ]]; then
+  if [[ "$(setting STALWART_SETUP)" != "$mail_setup" ]]; then
     step "Mail server"
     with_administrator set_up_mail_server
     scripts/render-secrets.py >/dev/null
   fi
   step "Monitoring"
-  refresh_monitoring
+  scripts/render-monitoring.py
+  metrics_roles
   step "Starting everything"
-  start_all || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
+  start_all || { healthy || true; fail "Not everything works yet. Start this again when the cause is gone."; }
   scripts/backup-reporters.sh
   # From now on an empty volume is an accident.
   if ! has BACKED_UP_SERVERS; then
     put BACKED_UP_SERVERS platform,node01
     start_all
   fi
+  # Its keys are in use from here on.
+  save_settings
   # They read their settings again. A mistake there is only in their log.
   reload_monitoring
   wait_for_web_certificate
@@ -634,10 +699,11 @@ TEXT
 
 numbers() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Not a version: \"$1\". It looks like 0.10.1"; }
 newer() { [[ "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }
+# Nothing, if there is none or the container does not answer.
 last_backup_hours() { # container
   local newest
-  newest="$(compose exec -T "$1" sh -c 'cat /var/lib/pgbackrest/full /var/lib/pgbackrest/differential 2>/dev/null' | sort -n | tail -1)" || true
-  echo $((($(date +%s) - ${newest:-0}) / 3600))
+  newest="$(compose exec -T "$1" sh -c 'cat /var/lib/pgbackrest/full /var/lib/pgbackrest/differential 2>/dev/null' 2>/dev/null | sort -n | tail -1)" || true
+  [[ -z "$newest" ]] || echo $((($(date +%s) - newest) / 3600))
 }
 get_release() { # version [folder]
   local version="$1" from="${2:-}" archive="resellermail-$1.tar.gz" folder id
@@ -665,6 +731,7 @@ upgrade() { # version [folder]
   local version="${1:-}" from="${2:-}" now hours free checked
   [[ "$(id -u)" == 0 ]] || fail "Only root can do this."
   lock
+  [[ ! -s .env ]] || check_settings
   if [[ -s .upgrade ]]; then
     [[ "$version" == "$(sed -n 's/^TO=//p' .upgrade)" ]] ||
       fail "An upgrade to $(sed -n 's/^TO=//p' .upgrade) was cut off. Finish it first: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade), or go back: scripts/deploy.sh rollback"
@@ -683,6 +750,7 @@ upgrade() { # version [folder]
   if [[ "$(setting BACKUP_LOG)" == on ]]; then
     for server in platform node01; do
       hours="$(last_backup_hours "backup-$server")"
+      [[ -n "$hours" ]] || fail "There is no backup of $server yet. Wait for the first one: docker compose logs backup-$server"
       ((hours <= 26)) || fail "The last backup of $server is $hours hours old. First find out why: docker compose logs backup-$server"
     done
   else
@@ -690,6 +758,8 @@ upgrade() { # version [folder]
   fi
   keep_release
   get_release "$version" "$from"
+  # The new version may want more of them than this one.
+  ! grep -q -- --check "releases/$version/scripts/render-secrets.py" || "releases/$version/scripts/render-secrets.py" --check .env
   step "Images"
   [[ -s "releases/$version/images.env" ]] || get_images "releases/$version" "$version" "$from"
   # Whether the new files and the settings fit, before anything stops.
@@ -743,6 +813,8 @@ finish_upgrade() {
     echo "$from" > releases/previous
     rm -f .upgrade
     clean_up "$version" "$from"
+    # A new version can bring new keys.
+    save_settings
     echo
     echo "Version $version works. If you find a mistake: scripts/deploy.sh rollback"
   else
@@ -764,7 +836,7 @@ renew_settings() {
   make_secrets
   scripts/render-secrets.py >/dev/null
   scripts/render-monitoring.py 2>/dev/null
-  [[ "$(setting STALWART_SETUP)" == "$(mail_setup)" ]] || {
+  [[ "$(setting STALWART_SETUP)" == "$mail_setup" ]] || {
     step "New settings for the mail server"
     scripts/deploy.sh mail-settings
   }
@@ -793,8 +865,9 @@ rollback() {
   fi
   [[ -s "releases/$to/images.env" ]] || fail "The files of version $to are not here any more."
   not_restored
+  check_settings
   step "Back from $(setting VERSION) to $to"
-  scripts/deploy.sh go-back "$to" || fail "Not everything works yet: docker compose ps -a. Start this again when the cause is gone."
+  scripts/deploy.sh go-back "$to" || fail "Not everything works yet, see above and docker compose ps -a. Start this again when the cause is gone."
   rm -f releases/previous .upgrade
   echo
   echo "Version $to works. Nothing that people have done since was lost."
@@ -822,8 +895,9 @@ ends() { # address name [starttls options]
   timeout 10 openssl s_client -connect "$1" -servername "$2" </dev/null 2>/dev/null | openssl x509 -noout -enddate -issuer 2>/dev/null | paste -sd' ' || true
 }
 status() {
-  local bad='' name restored
+  local bad='' name restored hours full
   [[ -s .env ]] && production || fail "There is no production system in this folder."
+  docker info -f ' ' >/dev/null 2>&1 || fail "Docker does not run, so nothing does: systemctl status docker"
   echo "Version      $(setting VERSION)$([[ ! -s releases/previous ]] || echo ", before it $(cat releases/previous)")"
   [[ ! -s .upgrade ]] || { echo "UPGRADE      to $(sed -n 's/^TO=//p' .upgrade) was cut off: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade)"; bad=yes; }
   restored="$(sql "SELECT array_to_string(infrastructure.recovery_needed(), ', ')" 2>/dev/null)" || true
@@ -832,24 +906,52 @@ status() {
   echo "Portals      https://$(setting ADMIN_HOST)  $(ends 127.0.0.1:443 "$(setting ADMIN_HOST)")"
   echo "Mail server  $(setting STALWART_HOSTNAME)  $(ends 127.0.0.1:993 "$(setting STALWART_HOSTNAME)")"
   if [[ "$(setting BACKUP_LOG)" == on ]]; then
-    for name in platform node01; do echo "Backup       $name: $(last_backup_hours "backup-$name") hours ago"; done
+    for name in platform node01; do
+      hours="$(last_backup_hours "backup-$name")"
+      if [[ -z "$hours" ]]; then
+        echo "Backup       $name: none yet. The first one can take a while: docker compose logs backup-$name"
+      elif ((hours > 26)); then
+        echo "BACKUP       $name: the last one is $hours hours old: docker compose logs backup-$name"; bad=yes
+      else
+        echo "Backup       $name: $hours hours ago"
+      fi
+    done
   else
     echo "BACKUP       there is none"; bad=yes
   fi
   echo "Firewall     $(scripts/firewall.sh status 2>&1 || true)"
-  echo "Disk         $(df -h --output=avail "$(docker info -f '{{.DockerRootDir}}')" | tail -1 | tr -d ' ') free"
+  name="$(docker info -f '{{.DockerRootDir}}')"
+  full="$(df --output=pcent / "$name" | tr -dc '0-9\n' | sort -n | tail -1)"
+  if ((full > ${DEPLOY_DISK_FULL:-$disk_full})); then
+    echo "DISK         $full% full. Databases stop when it is full. Make room (docker system df) or get a bigger one"; bad=yes
+  else
+    echo "Disk         $full% full, $(df -h --output=avail "$name" | tail -1 | tr -d ' ') free"
+  fi
   [[ -z "$bad" ]]
 }
-apply() {
-  lock
+# Before `apply` and `mail` change anything.
+may_change() {
+  local restored
   [[ -s .env ]] && production || fail "There is no production system in this folder."
-  [[ ! -s .upgrade ]] || fail "An upgrade was cut off. Finish it first."
+  [[ ! -s .upgrade ]] || fail "An upgrade was cut off. Finish it first: scripts/deploy.sh upgrade $(sed -n 's/^TO=//p' .upgrade)"
+  check_settings
   compose config -q || fail "The settings in .env do not fit. Nothing was changed."
+  # It would open a restored mail server before anybody has compared it. A database that does
+  # not answer says nothing here: perhaps this repairs it.
+  restored="$(sql "SELECT array_to_string(infrastructure.recovery_needed(), ', ')" 2>/dev/null)" || true
+  [[ -z "$restored" ]] || fail "Restored and not compared yet: $restored. First run scripts/after-restore.sh. It takes the settings from .env as they are now. Nothing was changed."
+}
+apply() {
+  local works=yes
+  lock
+  may_change
   scripts/render-secrets.py >/dev/null
   scripts/render-monitoring.py
-  start_all || fail "Not everything works yet: docker compose ps -a"
-  reload_monitoring
-  healthy || exit 1
+  metrics_roles && scripts/backup-reporters.sh && start_all || works=''
+  [[ -z "$works" ]] || reload_monitoring
+  # Also when something does not work: the mail server may have the new keys already.
+  save_settings
+  healthy && [[ -n "$works" ]] || fail "Not everything works yet. Correct .env if it is one of its settings, then start this again: scripts/deploy.sh apply"
   echo "The settings in .env are in use."
 }
 
@@ -866,7 +968,7 @@ case "$command" in
   install) install "$from" ;;
   upgrade) upgrade "$version" "$from" ;;
   finish-upgrade) finish_upgrade ;;
-  mail) lock; with_administrator set_up_mail_server; apply ;;
+  mail) lock; may_change; new_mail_password; with_administrator set_up_mail_server; apply ;;
   mail-settings) with_administrator set_up_mail_server; scripts/render-secrets.py >/dev/null ;;
   renew-settings) renew_settings ;;
   go-back) go_back "$version" ;;

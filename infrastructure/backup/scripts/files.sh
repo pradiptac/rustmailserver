@@ -48,12 +48,15 @@ now() {
     s3 DELETE "$prefix/$name" >&2 || say "cannot delete $name"
   done
 }
+# The daily one and one that scripts/deploy.sh wants would write the same file. The lock ends
+# with the function: `loop` goes on for ever.
 run() {
   local started stored=0; started="$(date +%s)" problem=""
+  flock 8
   now || true
   job_report files files "$started" "$problem" "\"stored_bytes\":$stored"
   [[ -z "$problem" || "$problem" == old_list ]]
-}
+} 8>"$state/lock"
 case "${1:-}" in
   now) run ;;
   list) names ;;

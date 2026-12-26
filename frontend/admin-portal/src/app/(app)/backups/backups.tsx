@@ -165,8 +165,9 @@ export function Backups() {
               {servers.every(({ last_backup_at }) => !last_backup_at) && (
                 <div role="alert" className="alert alert-soft alert-error block space-y-3">
                   <p className="font-medium">No backups are made.</p>
-                  <p>In the development system, this command starts them, in the folder of the platform. Elsewhere, ask whoever runs the installation.</p>
-                  <CopyValue label="Start the backups" value="scripts/dev-up.sh --backup" />
+                  <p>If the platform is new, the first ones are still on their way. Otherwise use these commands on the server, or ask whoever runs the installation.</p>
+                  <CopyValue label="See what does not work" value="scripts/deploy.sh status" />
+                  <CopyValue label="Switch them on" value="scripts/deploy.sh install" hint="Asks for the settings of the backup storage that are missing. Everything else stays as it is." />
                 </div>
               )}
               <Screen title="State" section>

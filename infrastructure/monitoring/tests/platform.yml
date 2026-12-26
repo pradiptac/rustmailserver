@@ -131,7 +131,7 @@ tests:
           - exp_labels: { severity: important, hidden_by: database mail_database, job: databases, instance: "postgres-exporter:9187", database: platform }
             exp_annotations:
               summary: "Nothing is measured at postgres-exporter:9187, so alarms about it cannot come."
-              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh."
+              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/deploy.sh apply."
   - name: the database of the platform is down
     interval: 15s
     input_series:
@@ -174,7 +174,7 @@ tests:
           - exp_labels: { severity: important, hidden_by: database mail_database, job: databases, instance: "postgres-exporter:9187", database: platform }
             exp_annotations:
               summary: "Nothing is measured at postgres-exporter:9187, so alarms about it cannot come."
-              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/dev-up.sh."
+              action: "Read the log of this container. An exporter of a database may have a wrong password, then run scripts/deploy.sh apply."
   - name: the database is down, and its exporter as well
     interval: 15s
     input_series:

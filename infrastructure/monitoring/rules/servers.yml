@@ -23,7 +23,7 @@ groups:
         labels: { severity: important, hidden_by: mail_server mail_database recovery }
         annotations:
           summary: "The mail server {{ $labels.node }} gives no figures, so its charts have a gap."
-          action: "Try its address /metrics/prometheus. After a new password, run scripts/dev-up.sh or scripts/render-monitoring.py."
+          action: "Try its address /metrics/prometheus. After a new password, run scripts/deploy.sh apply."
 
       - alert: PasswordHashesVisible
         expr: resellermail_mail_server_shows_password_hashes > 0

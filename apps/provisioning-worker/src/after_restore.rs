@@ -137,7 +137,8 @@ fn show(notes: &[Note]) {
 async fn after_restore(all: &AfterRestore, options: &Options) -> anyhow::Result<()> {
     match all.run(options, &mut |report| show(&report.notes)).await? {
         Outcome::Nothing => println!("No database was restored. Nothing to do."),
-        Outcome::Looked => println!("\nNothing was changed. The same with --apply does it."),
+        // The script goes on from here, or has said that it only looks.
+        Outcome::Looked => println!("\nNothing was changed yet."),
         Outcome::Waits(missing) => bail!(
             "not finished, so everything stays locked. Still missing: {}",
             missing.join("; ")

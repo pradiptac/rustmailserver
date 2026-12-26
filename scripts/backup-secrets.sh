@@ -22,6 +22,7 @@ if [[ "${1:-}" == place ]]; then
   for name in .env .env.move .mail-nodes .certificates; do
     [[ ! -e "$name" ]] || fail "$name exists already. Nothing was changed."
   done
+  check_settings "$from/platform/.env"
   for name in .env .env.move .mail-nodes .certificates; do
     [[ ! -e "$from/platform/$name" ]] || cp -a "$from/platform/$name" "$name"
   done
@@ -39,7 +40,12 @@ if [[ "${1:-}" == place ]]; then
   done
   volume webmail webmail /app/data
   volume gone backup-files-reports /gone
-  echo "Everything is in its place. Now scripts/restore.sh for each server."
+  if production; then
+    echo "The settings are in their place. Now start: scripts/deploy.sh install
+It asks nothing that is known already, stops at the empty databases, and says how to bring them back."
+  else
+    echo "The settings are in their place. Now scripts/restore.sh for each server."
+  fi
   exit
 fi
 [[ -n "$(setting BACKUP_S3_ENDPOINT)" ]] || fail "There is no backup storage in .env (BACKUP_S3_*)."

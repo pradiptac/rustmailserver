@@ -374,7 +374,7 @@ portals() {
 check_names() {
   title "Names"
   local entry name public at address found all=''
-  ((${#nodes[@]})) || WRONG "There is no mail server in .mail-nodes. Set one up with scripts/add-node.sh."
+  ((${#nodes[@]})) || WRONG "There is no mail server in .mail-nodes. Set one up with $set_up."
   for entry in "${nodes[@]}"; do
     read -r _ _ at <<<"$entry"; all+=" ${at//,/ }"
   done
@@ -472,7 +472,7 @@ check_machine() {
     [[ "$known" != *" $device "* ]] || continue
     known+=" $device "
     used="$(df -P "$place" | awk 'NR == 2 { print $5 + 0 }')"
-    if ((used >= 85)); then
+    if ((used > disk_full)); then
       WRONG "The disk of $place is $used% full. Make room or get a bigger one: databases stop when it is full."
     elif ((used >= 70)); then
       LOOK "The disk of $place is $used% full. Plan a bigger one."

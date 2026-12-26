@@ -156,7 +156,8 @@ says "B 1041 2 9 2" usable 1116 B
 says "D 1115|B 1041|A 1015" backups 1116
 says "*backup D is from after that moment.|too_old" usable 1063 D
 says "The oldest backup is from *|too_old" usable 900
-says "The newest change *|too_new" usable 1300
+says "The log up to that moment is not in the storage yet. It ends at *1970 UTC. Wait a minute, then start the same command again.|--newest is not the same: it would also bring back the mistake *only if the database itself is lost.|too_new" usable 1300
+says "That moment is in the future. Times are in UTC, and now it is *|too_new" usable $(($(date +%s) + 3600))
 pass "each moment is on the history that was in use then"
 says "archive/platform/18-1/0000000300000000/$(name 3 6)-*|$(name 3 5)|$(name 1 4)|$(name 1 3)|$(name 1 2)|$(name 1 1)" before "$(name 3 6)"
 pass "the files before a damaged one are those of its own history"

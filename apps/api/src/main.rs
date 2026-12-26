@@ -151,12 +151,13 @@ async fn renew_encryption(auth: &Auth) -> anyhow::Result<()> {
     let first = auth.renew_encryption().await?;
     // A process with the former settings may have written meanwhile.
     let second = auth.renew_encryption().await?;
-    let mut unreadable = 0;
+    let (mut renewed, mut unreadable) = (0, 0);
     for (what, first, second) in [
         ("Two-step sign-in", first.two_step, second.two_step),
         ("Waiting emails", first.emails, second.emails),
     ] {
         unreadable += second.unreadable;
+        renewed += first.renewed + second.renewed;
         writeln!(
             out,
             "{what}: {} still had an older key and were encrypted again, {} cannot be opened by any key",
@@ -166,9 +167,16 @@ async fn renew_encryption(auth: &Auth) -> anyhow::Result<()> {
     }
     if unreadable > 0 {
         bail!(
-            "keep all keys: one that is still needed is missing in RM__AUTH__ENCRYPTION_KEYS or \
-             RM__EMAILS__ENCRYPTION_KEYS"
+            "keep all keys: one that is still needed is missing in AUTH_ENCRYPTION_KEYS or \
+             EMAILS_ENCRYPTION_KEYS"
         );
+    }
+    if renewed == 0 {
+        writeln!(
+            out,
+            "Nothing was left to do. That is right: the API itself does this in the first minute \
+             after it has started with a new key."
+        )?;
     }
     writeln!(
         out,

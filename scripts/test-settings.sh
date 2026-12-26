@@ -1,0 +1,368 @@
+#!/usr/bin/env bash
+# What the programs for an administrator say, and that they change nothing when they refuse:
+# settings that no program can use, a system of which parts do not work, scripts of the
+# development on a production server, the copy of the settings after a change. Runs the real
+# scripts in a folder of its own with a "docker" that only writes down what it is asked. Needs
+# root, as deploy.sh does.
+#   scripts/test-settings.sh [part of a name...]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+((EUID == 0)) || { echo "Only root can do this." >&2; exit 1; }
+W="$(mktemp -d)"
+trap 'rm -rf "${W:?}"' EXIT
+fail() { echo "FAIL  $*" >&2; [[ ! -s "$W/said" ]] || sed 's/^/      /' "$W/said" >&2; exit 1; }
+ok() { echo "ok    $*"; }
+
+mkdir "$W/bin"
+cat > "$W/bin/docker" <<'SH'
+#!/bin/bash
+# States, logs and answers are files of the test. Whatever could change something is noted.
+all="$*" last="${@: -1}"
+case "$all" in
+  "version "*) echo 29.1.0; exit ;;
+  "info "*LiveRestore*) echo true; exit ;;
+  "info "*) echo /; exit ;;
+  "compose version"*) echo 2.40.0; exit ;;
+  "compose config --services") cat "$W/world/services"; exit ;;
+  "compose config"* | "ps "* | "image inspect "*) exit ;;
+  # What a cut may leave beside the one that runs, see clear_unfinished in deploy.sh.
+  "compose ps -aq proxy") [[ ! -e "$W/world/unfinished" ]] || echo unfinished; [[ ! -e "$W/world/state-proxy" ]] || echo proxy; exit ;;
+  "compose ps "*) [[ ! -e "$W/world/state-$last" ]] || echo "$last"; exit ;;
+  "inspect "*Mounts*) exit ;;
+  "inspect "*Health.Log*) cat "$W/world/check-$last" 2>/dev/null; exit ;;
+  "inspect "*) cat "$W/world/state-$last"; exit ;;
+  "compose logs "*) cat "$W/world/log-$last" 2>/dev/null; exit ;;
+  *recovery_needed*) cat "$W/world/restored"; exit ;;
+  # Which passwords the databases get.
+  *METRICS_PASSWORD*psql*) echo "metrics $METRICS_PASSWORD" >> "$W/world/roles"; exit ;;
+  *BACKUP_REPORT_PASSWORD*psql*) echo "reporter $BACKUP_REPORT_PASSWORD" >> "$W/world/roles"; exit ;;
+  *MAIL_NODE_PASSWORD*psql*) echo "mail $MAIL_NODE_PASSWORD" >> "$W/world/roles"; exit ;;
+  *psql*) exit ;;
+  # What the first program that needs them finds in the files.
+  "compose up"*stalwart*) [[ -e "$W/world/mail-password" ]] || cp .secrets/mail_db_password "$W/world/mail-password" 2>/dev/null ;;
+  "compose run"*restore-platform*) [[ -e "$W/world/storage" ]] || cp .secrets/storage_platform.conf "$W/world/storage" 2>/dev/null ;;
+  *"/var/lib/pgbackrest/full"*) date +%s; exit ;;
+esac
+echo "$all" >> "$W/world/done"
+[[ "$all" != *"files.sh now"* || ! -e "$W/world/no-storage" ]] || exit 1
+SH
+# Answers of the portals, and how full the disk is.
+printf '#!/bin/sh\nprintf 200\n' > "$W/bin/curl"
+printf '#!/bin/sh\ncase "$*" in *pcent*) echo Use%%; cat "$W/world/full";; *) echo Avail; echo 90000000;; esac\n' > "$W/bin/df"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/nft"
+chmod 755 "$W/bin/"*
+export W PATH="$W/bin:$PATH" DEPLOY_WAIT=1 TMPDIR="$W"
+
+key() { openssl rand -base64 32; }
+AUTH="k1:$(key)" EMAILS="e1:$(key)"
+begin() {
+  rm -rf "${W:?}/site" "${W:?}/world" "${W:?}/said"
+  mkdir "$W/site" "$W/world"
+  cp -a scripts infrastructure CHANGELOG.md "$W/site/"
+  echo 1.0.0 > "$W/site/VERSION"
+  echo "IMAGE_PLATFORM none none" > "$W/site/images.lock"
+  touch "$W/world/done" "$W/world/restored"
+  echo 40% > "$W/world/full"
+  printf '%s\n' postgres mail-postgres redis stalwart api billing-worker proxy admin-portal reseller-portal \
+    customer-portal backup-platform backup-node01 backup-files > "$W/world/services"
+  local name
+  while read -r name; do state "$name" running healthy; done < "$W/world/services"
+  cat > "$W/site/.env" <<ENV
+COMPOSE_FILE=infrastructure/compose/base.yml:infrastructure/compose/prod.yml
+VERSION=1.0.0
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+PLATFORM_APP_PASSWORD=$(openssl rand -hex 24)
+PLATFORM_OWNER_PASSWORD=$(openssl rand -hex 24)
+REDIS_PASSWORD=$(openssl rand -hex 24)
+AUTH_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)
+AUTH_ENCRYPTION_KEYS=$AUTH
+EMAILS_ENCRYPTION_KEYS=$EMAILS
+ALERTS_SECRET=$(openssl rand -hex 24)
+BACKUP_REPORT_PASSWORD_PLATFORM=$(openssl rand -hex 24)
+BACKUP_REPORT_PASSWORD_FILES=$(openssl rand -hex 24)
+BACKUP_S3_KEY_ID=AKIA1234
+BACKUP_S3_KEY_SECRET=wJalr/XUtnFEMI+K7MDENG=
+BACKUP_LOG=on
+ADMIN_HOST=admin.example.com
+RESELLER_HOST=reseller.example.com
+CUSTOMER_HOST=my.example.com
+STALWART_HOSTNAME=mail1.example.com
+DOCKER_SUBNET=10.99
+ENV
+  chmod 600 "$W/site/.env"
+}
+state() { echo "$2 $3" > "$W/world/state-$1"; } # service state health
+set_to() { # name value
+  sed -i "/^$1=/d" "$W/site/.env"
+  printf '%s=%s\n' "$1" "$2" >> "$W/site/.env"
+}
+all_files() { (cd "$W/site" && find . -type f ! -name .deploy.lock ! -path '*/__pycache__/*' -exec sha256sum {} + | sort -k2); }
+run() { (cd "$W/site" && "$@") > "$W/said" 2>&1 </dev/null; }
+says() { grep -F -- "$1" "$W/said" >/dev/null || fail "$what: does not say \"$1\""; }
+never_says() { ! grep -F -- "$1" "$W/said" >/dev/null || fail "$what: says \"$1\""; }
+# The command refuses, and everything is as before.
+refuses() { # command...
+  local before; before="$(all_files)"
+  : > "$W/world/done"
+  ! run "$@" || fail "$what: $* goes on"
+  [[ ! -s "$W/world/done" ]] || { sed 's/^/      asked docker: /' "$W/world/done" >&2; fail "$what: $* has done something already"; }
+  [[ "$(all_files)" == "$before" ]] || fail "$what: $* has changed files"
+}
+what='' only=("$@")
+part() { # name
+  what="$1"
+  local wanted chosen="$((${#only[@]} == 0))"
+  for wanted in "${only[@]}"; do [[ "$1" != *"$wanted"* ]] || chosen=1; done
+  ((chosen)) || return 1
+  begin
+}
+
+# --- Settings that no program can use
+
+wrong() { # setting value [what it has to say]
+  part "$1 that cannot work" || return 0
+  local command
+  set_to "$1" "$2"
+  for command in apply mail install "upgrade 1.1.0"; do
+    # shellcheck disable=SC2086 # two words
+    refuses scripts/deploy.sh $command
+    says "$1"
+    says "${3:-openssl rand -hex 24}"
+    says "Nothing was changed."
+    never_says "$2"
+  done
+  refuses scripts/render-secrets.py
+  ok "$(sed -n "s/^ *\([A-Z_ and]*$1.*\)/\1/p" "$W/said" | head -1 | cut -c1-120)"
+}
+wrong PLATFORM_APP_PASSWORD "abc/def+ghijklmnopqrstuvwxyz012345678="
+wrong PLATFORM_OWNER_PASSWORD "abcdefgh@ijklmnopqrstuvwxyz01234"
+wrong REDIS_PASSWORD "abcdefgh#ijklmnopqrstuvwxyz01234"
+wrong REDIS_PASSWORD "tooshort1"
+wrong BACKUP_REPORT_PASSWORD_PLATFORM "abcdefgh:ijklmnopqrstuvwxyz0123"
+wrong ALERTS_SECRET "tooshort1"
+wrong AUTH_ENCRYPTION_KEYS "k1:$(openssl rand -hex 32)" "openssl rand -base64 32"
+wrong AUTH_ENCRYPTION_KEYS "k2:$(key),k3" "number 2"
+wrong AUTH_ENCRYPTION_KEYS "k1:$(key),k1:$(key)" "the ID k1 twice"
+wrong EMAILS_ENCRYPTION_KEYS "k1:$(key)" "AUTH_ENCRYPTION_KEYS and EMAILS_ENCRYPTION_KEYS have the ID k1 twice"
+wrong EMAILS_ENCRYPTION_KEYS "e1:${AUTH#k1:}" "the same key twice"
+wrong AUTH_SIGNING_KEY "$(key)" "openssl genpkey"
+wrong AUTH_PREVIOUS_PUBLIC_KEYS "$(key),abc" "Replacing secrets"
+wrong BACKUP_S3_KEY_SECRET 'wJalr"XUtnFEMI' "quotation mark"
+wrong ALERT_WATCHDOG_URL "hc-ping.example" "https://"
+
+if part "settings that work"; then
+  run scripts/deploy.sh apply || fail "$what: refused"
+  # Most of what `openssl rand -base64` gives works.
+  set_to PLATFORM_APP_PASSWORD "abc+defghijklmnopqrstuvwxyz0123456789+ab="
+  set_to AUTH_ENCRYPTION_KEYS "k2:$(key), $AUTH"
+  set_to AUTH_PREVIOUS_PUBLIC_KEYS "$(key),$(key)"
+  run scripts/deploy.sh apply || fail "$what: refused"
+  ok "$what are not refused"
+fi
+
+if part "copied settings that cannot work"; then
+  rm -rf "${W:?}/copy"
+  mkdir -p "$W/copy/platform"
+  set_to REDIS_PASSWORD "a/b/c/d/e/f/g/h/i/j/k/l"
+  mv "$W/site/.env" "$W/copy/platform/.env"
+  refuses scripts/backup-secrets.sh place "$W/copy"
+  says REDIS_PASSWORD
+  ok "$what are not put in place"
+  sed -i "s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 24)/" "$W/copy/platform/.env"
+  run scripts/backup-secrets.sh place "$W/copy" || fail "place does not work"
+  says "scripts/deploy.sh install"
+  never_says "Now scripts/restore.sh"
+  ok "after place comes scripts/deploy.sh install"
+fi
+
+# --- What does not work
+
+if part "status of a system that works"; then
+  run scripts/deploy.sh status || fail "$what: fails"
+  says "all work"
+  touch "$W/world/unfinished"
+  state unfinished created none
+  run scripts/deploy.sh status || fail "$what: takes a container that a cut has left for the real one"
+  ok "$what"
+fi
+
+if part "status with six broken parts"; then
+  world="$W/world"
+  state api restarting unhealthy
+  # As our programs write in production.
+  cat > "$world/log-api" <<'LOG'
+{"timestamp":"2026-12-26T00:31:12.804862Z","level":"ERROR","fields":{"message":"cannot read or update the work","error":"Temporary failure in name resolution"},"target":"resellermail_runtime"}
+{"timestamp":"2026-12-26T00:37:50.877905Z","level":"WARN","fields":{"message":"health check failed","component":"postgres","error":"database error: error returned from database: password authentication failed for user \"platform_app\" at line 317"},"target":"resellermail_api_common::health"}
+{"timestamp":"2026-12-26T00:37:50.878217Z","level":"ERROR","fields":{"message":"response failed","classification":"Status code: 503 Service Unavailable","latency":"40 ms"},"target":"tower_http::trace::on_failure"}
+{"timestamp":"2026-12-26T00:37:51.487597Z","level":"WARN","fields":{"message":"health check failed","component":"recovery","error":"not compared"},"target":"resellermail_api_common::health"}
+{"timestamp":"2026-12-26T00:37:52.487597Z","level":"INFO","fields":{"message":"still here"},"target":"x"}
+LOG
+  state billing-worker restarting unhealthy
+  printf 'starting\nError: database.url is not a valid address\n' > "$world/log-billing-worker"
+  state redis exited none
+  echo "Fatal error, can't open config file" > "$world/log-redis"
+  state stalwart running unhealthy
+  echo "curl: (7) Failed to connect to 127.0.0.1" > "$world/check-stalwart"
+  state proxy created none
+  rm "$world/state-reseller-portal"
+  ! run scripts/deploy.sh status || fail "$what: is content"
+  for name in api billing-worker redis stalwart proxy reseller-portal; do says "  $name "; done
+  for text in "password authentication failed" "database.url is not a valid address" "can't open config file" \
+    "Failed to connect" "waits for another" "docker compose logs" "Disk"; do says "$text"; done
+  never_says '{"timestamp"'
+  ok "$what: names all, each with its reason"
+fi
+
+if part "status with a full disk"; then
+  echo 80% > "$W/world/full"
+  run scripts/deploy.sh status || fail "$what: fails with 80%"
+  echo 81% > "$W/world/full"
+  ! run scripts/deploy.sh status || fail "$what: is content"
+  says "81%"
+  ok "$what: fails from where the alarm comes"
+fi
+
+if part "status after a restore"; then
+  echo platform > "$W/world/restored"
+  ! run scripts/deploy.sh status || fail "$what: is content"
+  says "scripts/after-restore.sh"
+  ok "$what: names the next step"
+fi
+
+# --- Scripts of the development, and of mail servers
+
+if part "dev-up.sh in production"; then
+  refuses scripts/dev-up.sh
+  says "scripts/deploy.sh apply"
+  refuses scripts/dev-up.sh --backup
+  # A release that has no settings yet.
+  rm "$W/site/.env"
+  refuses scripts/dev-up.sh
+  says "scripts/deploy.sh install"
+  ok "$what: refuses"
+fi
+
+if part "add-node.sh in production"; then
+  echo "node01 http://10.99.1.111:8080 mail1.example.com 192.0.2.1" > "$W/site/.mail-nodes"
+  refuses scripts/add-node.sh node01
+  says "scripts/deploy.sh mail"
+  never_says "parameter null"
+  sed -i 's/prod\.yml/dev.yml/' "$W/site/.env"
+  refuses scripts/add-node.sh node01
+  says "STALWART_RECOVERY_PASSWORD"
+  says "scripts/dev-up.sh"
+  ok "$what: names what to start"
+fi
+
+# --- The copy of the settings
+
+if part "a copy after a change"; then
+  copies() { # wanted, when
+    local count; count="$(grep -c "files.sh now" "$W/world/done" || true)"
+    [[ "$count" == "$1" ]] || fail "$what: $count copies instead of $1 $2"
+  }
+  applied() { run scripts/deploy.sh apply || fail "$what: apply does not work $1"; }
+  applied "at first"; copies 1 "after the first change"
+  applied "again"; copies 1 "although nothing has changed"
+  sort -o "$W/site/.env" "$W/site/.env"
+  applied "in another order"; copies 1 "although only the order has changed"
+  mkdir "$W/site/.certificates"
+  count=1
+  for name in .env .env.move .mail-nodes .certificates/one; do
+    echo "# $name" >> "$W/site/$name"
+    applied "after a change of $name"; copies "$((++count))" "after a change of $name"
+  done
+  echo "# again" >> "$W/site/.env"
+  touch "$W/world/no-storage"
+  applied "because of the copy"
+  says "The settings in .env are in use."
+  says "ONLY ON THIS MACHINE"
+  says "scripts/backup-secrets.sh now"
+  rm "$W/world/no-storage"
+  applied "after that"; copies "$((count + 2))" "after one that failed"
+  never_says "ONLY ON THIS MACHINE"
+  [[ "$(stat -c %a "$W/site/.deploy.saved")" == 600 ]] || fail "others can read .deploy.saved"
+  set_to BACKUP_LOG off
+  applied "without backups"; copies "$((count + 2))" "without backups"
+  ok "$what: at once, once, and said clearly when it fails"
+fi
+
+# The container makes one every day by itself, and does nothing else in between.
+if part "a copy beside the daily one"; then
+  box="$W/world/box"
+  mkdir -p "$box/bin" "$box/state" "$box/unsent" "$box/files/platform"
+  echo "A=1" > "$box/files/platform/.env"
+  cp infrastructure/backup/scripts/schedule.sh "$box/bin/"
+  sed "s#/var/lib/backup-files#$box/state#; s#^UNSENT=.*#UNSENT=$box/unsent#; s#/files/#$box/files/#g; s#-C /files#-C $box/files#; s#sleep 20#sleep 0.2#" \
+    infrastructure/backup/scripts/files.sh > "$box/bin/files.sh"
+  printf '#!/bin/bash\ncat > "${@: -1}"\n' > "$box/bin/age"
+  # Sending takes a moment. Two at a time would be about the same file.
+  printf '#!/bin/bash\n[[ "$*" == *"-X PUT"* ]] || exit 0\nmkdir "%s/sending" || touch "%s/two"\nsleep 1\nrmdir "%s/sending"\necho x >> "%s/sent"\n' "$box" "$box" "$box" "$box" > "$box/bin/curl"
+  chmod 755 "$box/bin/"*
+  export PLATFORM_FILES=platform/.env AGE_RECIPIENT=x KEEP_DAYS=1 S3_ENDPOINT=x S3_BUCKET=x S3_REGION=x BACKUP_AT=20:00
+  PATH="$box/bin:$PATH" "$box/bin/files.sh" loop > "$W/said" 2>&1 & loop=$!
+  for _ in $(seq 50); do [[ ! -e "$box/sending" ]] || break; sleep 0.1; done
+  [[ -e "$box/sending" ]] || { kill "$loop" || true; fail "$what: the daily one does not begin"; }
+  result=0
+  PATH="$box/bin:$PATH" timeout 10 "$box/bin/files.sh" now >> "$W/said" 2>&1 || result=$?
+  kill "$loop" || true; wait "$loop" 2>/dev/null || true
+  ((result == 0)) || fail "$what: it waits for ever, or fails ($result)"
+  [[ ! -e "$box/two" && "$(wc -l < "$box/sent")" == 2 ]] || fail "$what: both at the same time"
+  ok "$what: one after the other"
+fi
+
+# --- What a changed secret needs
+
+if part "new passwords of the databases"; then
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  for name in METRICS_DB_PASSWORD MAIL_METRICS_DB_PASSWORD BACKUP_REPORT_PASSWORD_PLATFORM; do set_to "$name" "$(openssl rand -hex 24)"; done
+  rm -f "$W/world/roles"
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  got() { grep -qx "$1" "$W/world/roles" 2>/dev/null || fail "$what: the database does not get that of ${1% *}"; }
+  value() { sed -n "s/^$1=//p" "$W/site/.env"; }
+  got "metrics $(value METRICS_DB_PASSWORD)"
+  got "metrics $(value MAIL_METRICS_DB_PASSWORD)"
+  got "reporter $(value BACKUP_REPORT_PASSWORD_PLATFORM)"
+  ok "$what: apply is enough"
+fi
+
+if part "a new password of the mail server"; then
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  set_to STALWART_DB_PASSWORD "$(openssl rand -hex 24)"
+  rm -f "$W/world/mail-password" "$W/world/roles"
+  # The way to a mail server does not exist here.
+  run scripts/deploy.sh mail || true
+  password="$(sed -n 's/^STALWART_DB_PASSWORD=//p' "$W/site/.env")"
+  [[ "$(cat "$W/world/mail-password")" == "$password" ]] || fail "$what: it starts with the old one"
+  [[ "$(head -1 "$W/world/roles")" == "mail $password" ]] || fail "$what: its database does not know it"
+  ok "$what: the database and the mail server have it before the start"
+fi
+
+if part "a new key of the storage"; then
+  run scripts/deploy.sh apply || fail "$what: apply does not work"
+  set_to BACKUP_S3_KEY_SECRET NewKeyOfTheStorage
+  run scripts/restore.sh platform --newest || true
+  grep -q NewKeyOfTheStorage "$W/world/storage" 2>/dev/null || fail "$what: restore.sh uses the old one"
+  ok "$what: restore.sh uses it at once"
+fi
+
+# --- What is in a release
+
+if part "what is in a release"; then
+  git ls-files --cached --others --exclude-standard -- scripts infrastructure docs CHANGELOG.md | sort -u |
+    while IFS= read -r name; do [[ ! -e "$name" ]] || echo "$name"; done | scripts/release.sh contents > "$W/said"
+  for name in deploy lib add-node restore after-restore doctor; do says "scripts/$name.sh"; done
+  for name in dev-up.sh build-images.sh test-settings.sh api-types.sh check- release.sh; do never_says "scripts/$name"; done
+  # Nobody is sent to a script that is not there.
+  rm -rf "${W:?}/release"
+  mkdir "$W/release"
+  tar -T "$W/said" -c | tar -x -C "$W/release"
+  (cd "$W/release" && grep -roE '(scripts|infrastructure/backup)/[a-z_-]+\.(sh|py|sql)' scripts infrastructure/monitoring infrastructure/backup | sort -u) |
+    while IFS=: read -r file name; do
+      # The files of the backup images name theirs from their own folder.
+      [[ -e "$W/release/$name" || -e "$W/release/infrastructure/backup/$name" ]] || echo "$file names $name"
+      # Those with dev-up.sh say it in a development system only, see above.
+    done | grep -vE ' names scripts/test-|^scripts/(add-node|restore-mailbox)\.sh names scripts/dev-up\.sh' > "$W/said" || true
+  [[ ! -s "$W/said" ]] || fail "$what: names scripts that are not in it"
+  ok "$what: nothing for the development, and no word of it"
+fi

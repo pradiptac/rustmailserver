@@ -223,7 +223,7 @@ images_and_releases() {
         >"$folder/log/build" 2>&1 || { cat "$folder/log/build"; fail "$image cannot be built"; }
     done
     # Something in the files changes as well, and the mail server needs its settings again.
-    [[ "$version" == 0.90.0 ]] || sed -i "s/^mail_setup=.*/mail_setup=9${version##*.}/" "$source/scripts/dev-up.sh"
+    [[ "$version" == 0.90.0 ]] || sed -i "s/^mail_setup=.*/mail_setup=9${version##*.}/" "$source/scripts/lib.sh"
     [[ "$version" == 0.90.0 ]] || { echo "# $version" >> "$source/infrastructure/monitoring/prometheus.yml" && "${git[@]}" commit -qam "$version"; }
     on_server --wdns="$source" "${clean[@]}" HOME=/root "${others[@]}" bash -ec "
       [[ ! -e images.lock ]] || rm images.lock
@@ -269,7 +269,8 @@ down() {
 
 # --- The parts
 
-deploy() { server scripts/deploy.sh "$@"; }
+# The disk is that of the machine on which this runs.
+deploy() { server DEPLOY_DISK_FULL=99 DEPLOY_LEAST_GB=1 scripts/deploy.sh "$@"; }
 # scripts/test-deploy.py is the person on the server: it answers the questions.
 person() { python3 scripts/test-deploy.py person "$(cat "$folder/server.pid")" "$@"; }
 # Data of version 0.9 takes the way of a real upgrade: its database, then the new programs.
@@ -367,7 +368,7 @@ part_secrets() {
 }
 started() { on_server --wdns=/opt/resellermail bash -c "docker compose ps -q | xargs docker inspect -f '{{.Name}} {{.State.StartedAt}}' | sort"; }
 part_settings() {
-  local before after
+  local before after change command copies name_of
   before="$(started)"
   # A new password for the provider of email: only who uses it starts again.
   server sed -i 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=another-one/' .env
@@ -377,14 +378,64 @@ part_settings() {
     { diff <(echo "$before") <(echo "$after"); fail "apply started again more or less than the one program"; }
   server sed -i 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=provider-secret/' .env
   deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply"; }
-  # A typing error, and then it is put right.
+  # Settings with which nothing would start: nothing is touched.
   server cp -p .env .env.right
-  server sed -i 's/^PLATFORM_APP_PASSWORD=.*/PLATFORM_APP_PASSWORD=typing-error/' .env
+  before="$(started)"
+  for change in 's|^PLATFORM_APP_PASSWORD=.*|PLATFORM_APP_PASSWORD=ab/cdefghijklmnopqrstuvwxyz+0123=|' \
+    's|^EMAILS_ENCRYPTION_KEYS=.*|EMAILS_ENCRYPTION_KEYS=same:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=|; s|^AUTH_ENCRYPTION_KEYS=|&same:BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=,|'; do
+    server sed -i "$change" .env
+    for command in apply mail install; do
+      ! deploy "$command" >"$folder/log/refused" 2>&1 </dev/null || fail "$command does not notice a setting that cannot work"
+      grep -q 'Nothing was changed' "$folder/log/refused" || { cat "$folder/log/refused"; fail "$command does not say what is wrong"; }
+      [[ "$(started)" == "$before" ]] || fail "$command has started something with a setting that cannot work"
+    done
+    server cp -p .env.right .env
+  done
+  # A typing error, and then it is put right.
+  server sed -i 's/^PLATFORM_APP_PASSWORD=.*/PLATFORM_APP_PASSWORD=typing-error-of-somebody/' .env
   ! deploy apply >"$folder/log/apply" 2>&1 || fail "apply does not notice a wrong password"
+  ! deploy status >"$folder/log/status-wrong" 2>&1 || fail "status is content with a wrong password"
+  # Everybody who uses it is named, and why.
+  for name_of in api provisioning-worker billing-worker monitoring-worker usage-worker notification-worker; do
+    grep -qE "^  $name_of .*password authentication failed" "$folder/log/status-wrong" ||
+      { cat "$folder/log/status-wrong"; fail "status does not say what is wrong with $name_of"; }
+  done
   server mv .env.right .env
   deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply does not repair a wrong password"; }
   all_well
   ok "apply: a changed secret reaches the program that uses it, only that one starts again, and a wrong one can be put right"
+
+  # New passwords of the databases for the monitoring and for the reports, and one command.
+  copies="$(server scripts/backup-secrets.sh list | wc -l)"
+  for change in METRICS_DB_PASSWORD MAIL_METRICS_DB_PASSWORD BACKUP_REPORT_PASSWORD_PLATFORM; do
+    server sed -i "s/^$change=.*/$change=$(openssl rand -hex 24)/" .env
+  done
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply with new passwords"; }
+  [[ "$(server scripts/backup-secrets.sh list | wc -l)" == $((copies + 1)) ]] || fail "apply made no copy of the new settings"
+  # Figures from after the change.
+  sleep 40
+  [[ "$(server docker compose exec -T prometheus promtool query instant http://127.0.0.1:9090 'count(pg_up == 1)' 2>&1)" == *'=> 2 @'* ]] ||
+    fail "The monitoring cannot sign in at both databases after a new password"
+  server docker compose exec -T backup-platform backup.sh report >/dev/null 2>&1 || fail "The backup container cannot report after a new password"
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply"; }
+  [[ "$(server scripts/backup-secrets.sh list | wc -l)" == $((copies + 1)) ]] || fail "apply made a copy although nothing has changed"
+  # The mail server gets a new password too, and new keys.
+  server sed -i "s/^STALWART_DB_PASSWORD=.*/STALWART_DB_PASSWORD=$(openssl rand -hex 24)/" .env
+  deploy mail >"$folder/log/mail" 2>&1 || { tail -20 "$folder/log/mail"; fail "deploy.sh mail with a new password"; }
+  all_well
+  [[ "$(server scripts/backup-secrets.sh list | wc -l)" == $((copies + 2)) ]] || fail "deploy.sh mail made no copy of the new keys"
+  ok "settings: new passwords reach the databases, and each change is in the storage at once"
+
+  # A storage that refuses: the change counts, and it is said that nothing has it but this machine.
+  server cp -p .env .env.right
+  server sed -i 's/^BACKUP_S3_KEY_SECRET=.*/BACKUP_S3_KEY_SECRET=wrong-key-of-the-storage/' .env
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply counts as failed because of the copy"; }
+  grep -q 'ONLY ON THIS MACHINE' "$folder/log/apply" || { cat "$folder/log/apply"; fail "apply does not say that the copy failed"; }
+  server mv .env.right .env
+  deploy apply >"$folder/log/apply" 2>&1 || { cat "$folder/log/apply"; fail "apply"; }
+  ! grep -q 'ONLY ON THIS MACHINE' "$folder/log/apply" || { cat "$folder/log/apply"; fail "apply makes no copy with the right key"; }
+  [[ ! -e "$folder/server/opt/scripts/dev-up.sh" ]] || fail "The release has scripts of the development"
+  ok "settings: a copy that fails is said clearly"
 }
 is_version() { # version when
   local now runs
@@ -396,7 +447,7 @@ part_upgrade() {
   local holder version moment key
   is_version 0.90.0 "before"
   key="$(server sed -n 's/^STALWART_API_KEY=//p' .env)"
-  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == "$(sed -n 's/^mail_setup=//p' "$folder/server/opt/scripts/dev-up.sh")" ]] || fail "The mail server does not have the settings of this version"
+  [[ "$(server sed -n 's/^STALWART_SETUP=//p' .env)" == "$(sed -n 's/^mail_setup=//p' "$folder/server/opt/scripts/lib.sh")" ]] || fail "The mail server does not have the settings of this version"
   check note
   ! deploy upgrade 0.90.0 >"$folder/log/upgrade" 2>&1 || fail "An upgrade to the same version"
   # One at a time.
@@ -526,6 +577,9 @@ part_machine() {
   local opt="$folder/server/opt" what version secrets=()
   version="$(server sed -n 's/^VERSION=//p' .env)"
   check note
+  # Nobody will ever say that it is over.
+  sql "INSERT INTO monitoring.service_alerts (id, fingerprint, name, severity, summary, action, labels, started_at)
+    VALUES (gen_random_uuid(), 'before', 'OldAlarm', 'urgent', 'Something was wrong.', 'Look.', '{}', now())"
   server docker compose exec -T backup-platform backup.sh full >/dev/null 2>&1
   server docker compose exec -T backup-node01 backup.sh full >/dev/null 2>&1
   server scripts/backup-secrets.sh now >/dev/null 2>&1
@@ -546,15 +600,32 @@ part_machine() {
     scripts/backup-secrets.sh open /etc/resellermail/backup.key opened
     scripts/backup-secrets.sh place opened
     rm -r opened' >"$folder/log/machine" 2>&1 || { tail "$folder/log/machine"; fail "backup-secrets.sh"; }
+  grep -q 'scripts/deploy.sh install' "$folder/log/machine" || { tail "$folder/log/machine"; fail "place does not say what comes next"; }
   rm "$folder/server/etc/backup.key"
   ! person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || fail "install made empty databases where there are backups"
   grep -q 'scripts/restore.sh platform --newest' "$folder/log/machine" || { tail "$folder/log/machine"; fail "install does not say how to go on"; }
+  [[ "$(grep -A4 'Now bring back the data' "$folder/log/machine" | tail -4 | awk '{ print $1 ($2 ? " " $2 : "") }' | paste -sd,)" == \
+    'scripts/restore.sh platform,scripts/restore.sh node01,scripts/after-restore.sh,scripts/deploy.sh install' ]] ||
+    { cat "$folder/log/machine"; fail "install does not name all steps in their order"; }
   for what in platform node01; do
     server scripts/restore.sh "$what" --newest --yes >"$folder/log/restore" 2>&1 || { tail -20 "$folder/log/restore"; fail "restore.sh $what"; }
   done
+  # Before that, a restored mail server must not open.
+  ! deploy status >"$folder/log/status" 2>&1 || fail "status is content with a restored platform"
+  grep -q '^RESTORED .*scripts/after-restore.sh' "$folder/log/status" || { cat "$folder/log/status"; fail "status does not say what to do after a restore"; }
+  for what in apply mail; do
+    ! deploy "$what" >"$folder/log/refused" 2>&1 || fail "$what opens a restored system"
+    grep -q 'First run scripts/after-restore.sh' "$folder/log/refused" || { cat "$folder/log/refused"; fail "$what does not say what to do after a restore"; }
+  done
   server scripts/after-restore.sh --yes >"$folder/log/after-restore" 2>&1 || { tail -30 "$folder/log/after-restore"; fail "after-restore.sh"; }
+  ! grep -E -- '--apply|1 differences|dev-up' "$folder/log/after-restore" || fail "after-restore.sh says what nobody can do"
   person scripts/deploy.sh install >"$folder/log/machine" 2>&1 || { tail -20 "$folder/log/machine"; fail "install after the restore"; }
   all_well
+  [[ "$(sql "SELECT bool_and(resolved_at IS NOT NULL AND end_unknown) FROM monitoring.service_alerts WHERE fingerprint = 'before'")" == t ]] ||
+    fail "An alarm from before the restore is still open"
+  # Whoever changes a key is told that nothing is left to do, and why.
+  server docker compose exec -T api resellermail-api renew-encryption >"$folder/log/renew-encryption" 2>&1 || { cat "$folder/log/renew-encryption"; fail "renew-encryption"; }
+  grep -q 'Nothing was left to do. That is right' "$folder/log/renew-encryption" || { cat "$folder/log/renew-encryption"; fail "renew-encryption does not explain a 0"; }
   check same
   check mail
   ok "machine: an empty server has everything again, from the archive, the storage and the key"
