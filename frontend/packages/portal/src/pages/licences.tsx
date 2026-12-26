@@ -27,13 +27,13 @@ function Text({ name, about, homepage, children }: { name: string; about: string
   return (
     <li>
       <details className="group slides">
-        <summary className="flex list-none items-start gap-3 py-2.5">
+        <summary className="flex list-none items-start gap-3 px-5 py-3 text-sm hover:bg-muted/50 focus-visible:-outline-offset-2">
           <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
           <span className="min-w-0 break-words"><span className="font-medium">{name}</span> <span className="text-muted-foreground">{about}</span></span>
         </summary>
-        <div className="space-y-2 pb-3 pl-7">
+        <div className="space-y-2 pr-5 pb-4 pl-12">
           {homepage && <p className="text-sm break-all text-muted-foreground">{homepage}</p>}
-          <pre className="rounded-xl bg-muted p-3 text-xs break-words whitespace-pre-wrap">{children}</pre>
+          <pre className="rounded-lg bg-muted p-3 text-xs break-words whitespace-pre-wrap">{children}</pre>
         </div>
       </details>
     </li>
@@ -48,11 +48,11 @@ export function LicencesPage({ badge }: { badge?: string }) {
         <BrandMark badge={badge} href="/" />
         <PageHeader title="Licences" hint="Free software that this service uses, and where to get its source." />
         <Card title="Mail server and webmail">
-          <ul className="space-y-5">
+          <ul className="space-y-5 text-sm">
             {PROGRAMS.map(({ name, role, version, licence, source, note }) => (
               <li key={name} className="space-y-1">
-                <h3 className="font-semibold">{role}: {name} {version}</h3>
-                <p>{licence}. {note}</p>
+                <h3 className="font-medium">{role}: {name} {version}</h3>
+                <p className="text-muted-foreground">{licence}. {note}</p>
                 <p>
                   <a href={source} target="_blank" rel="noopener" className="link break-words">
                     Source of {name} {version}
@@ -62,14 +62,14 @@ export function LicencesPage({ badge }: { badge?: string }) {
             ))}
           </ul>
         </Card>
-        <Card title="Design of this portal" hint="The font, and parts whose source we changed for our pages.">
+        <Card flush title="Design of this portal" hint="The font, and parts whose source we changed for our pages.">
           <ul className="divide-y">
             {copied.map(({ name, role, license, homepage, text }) => (
               <Text key={name} name={name} about={`${role} · ${license}`} homepage={homepage}>{text}</Text>
             ))}
           </ul>
         </Card>
-        <Card title="Libraries of this portal">
+        <Card flush title="Libraries of this portal">
           <ul className="divide-y">
             {packages.map(({ name, versions, license, homepage, text }) => (
               <Text key={name} name={name} about={`${versions.join(", ")} · ${license}`} homepage={homepage}>

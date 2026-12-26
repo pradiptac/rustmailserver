@@ -15,6 +15,7 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { STATUS as SUBSCRIPTION_STATUS } from "../billing/parts";
 import { known, options, TENANT_STATUS } from "./labels";
 import { ResellerSelect } from "./reseller-select";
@@ -71,10 +72,10 @@ export function CustomerList({ reseller, section }: { reseller?: string; section
   });
   return (
     <Screen title="Customers" section={section} actions={may(me, "customers:manage") && (
-      <button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
-        <Plus className="size-4" aria-hidden />
+      <Button variant={section ? "outline" : "default"} onClick={() => setCreating(true)}>
+        <Plus aria-hidden />
         New customer
-      </button>
+      </Button>
     )}>
       <FilterBar>
         <SearchFilter filters={filters} name={`${prefix}search`} label="Search customers" />
@@ -89,7 +90,7 @@ export function CustomerList({ reseller, section }: { reseller?: string; section
           !reseller && me.tenant.kind !== "reseller" && {
             header: "Reseller",
             cell: (row) =>
-              row.reseller_name ? <LinkTo to="reseller" id={row.reseller}>{row.reseller_name}</LinkTo> : me.tenant.kind === "platform" ? "Direct" : "–",
+              row.reseller_name ? <LinkTo to="reseller" id={row.reseller}>{row.reseller_name}</LinkTo> : me.tenant.kind === "platform" ? <span className="text-muted-foreground">Direct</span> : "–",
           },
           may(me, "billing:read") && {
             header: "Plan",
@@ -100,10 +101,10 @@ export function CustomerList({ reseller, section }: { reseller?: string; section
                   {row.subscription_state !== "active" && <StatusBadge value={row.subscription_state} map={SUBSCRIPTION_STATUS} />}
                 </span>
               ) : (
-                "No subscription"
+                <span className="text-muted-foreground">No subscription</span>
               ),
           },
-          { header: "Since", cell: (row) => <span className="whitespace-nowrap">{date(row.created_at)}</span> },
+          { header: "Since", cell: (row) => <span className="whitespace-nowrap tabular-nums">{date(row.created_at)}</span> },
           { header: "Status", cell: (row) => <TenantState of={row} /> },
         ]}
       />

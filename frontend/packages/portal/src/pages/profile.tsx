@@ -7,6 +7,7 @@ import { useMe, useSetMe } from "../components/shell";
 import { Card, Facts, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { ROLES } from "../lib/roles";
+import { Alert } from "../ui/alert";
 
 function Name() {
   const me = useMe();
@@ -48,14 +49,11 @@ function Email() {
     setSent(email);
   });
   return (
-    <Card title="Sign-in address">
-      <p className="mb-4">
-        You sign in as <strong className="break-all">{me.email}</strong>.
-      </p>
+    <Card title="Sign-in address" hint={<>You sign in as <strong className="font-medium break-all text-foreground">{me.email}</strong>.</>}>
       {sent ? (
-        <div role="status" className="alert alert-soft alert-info">
+        <Alert role="status" tone="info">
           Open the link that we sent to {sent}. It works for 24 hours. Until then, nothing changes.
-        </div>
+        </Alert>
       ) : (
         <form onSubmit={onSubmit} className="max-w-md space-y-4">
           <ErrorAlert>{message}</ErrorAlert>
@@ -99,8 +97,10 @@ export function Profile() {
           ]}
         />
       </Card>
-      <Name />
-      <Email />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Name />
+        <Email />
+      </div>
     </>
   );
 }

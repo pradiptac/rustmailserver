@@ -15,6 +15,8 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { closeCustomer, forgetEnd, isSupport, openCustomer, useSupport } from "../../lib/support";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Alert } from "../../ui/alert";
+import { Button, buttonLook } from "../../ui/button";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -36,8 +38,8 @@ function Names() {
   return (
     <>
       <PageHeader title="Support access" hint="Here are names only. To see more of a customer, open it and say why. It then stays open for an hour, and you can change nothing." />
-      <div role="alert" className={ended ? "alert alert-soft alert-warning" : "sr-only"}>
-        {ended && `${ended} To go on, open the customer again and give a reason.`}
+      <div role="alert" className={ended ? "" : "sr-only"}>
+        {ended && <Alert tone="warning">{ended} To go on, open the customer again and give a reason.</Alert>}
       </div>
       <Tabs label="Support access" tabs={[
         { id: "customers", label: "Customers", content: <Customers /> },
@@ -65,9 +67,9 @@ function Customers() {
         <SearchFilter filters={filters} label="Search customers" />
         <SelectFilter filters={filters} name="status" label="Status" options={options(TENANT_STATUS)} />
         {reseller && (
-          <button type="button" className="btn btn-sm" onClick={() => filters.set("reseller", "")}>
+          <Button variant="outline" size="sm" onClick={() => filters.set("reseller", "")}>
             Only customers of {list.rows[0]?.reseller_name ?? "one reseller"}: show all
-          </button>
+          </Button>
         )}
       </FilterBar>
       <DataTable
@@ -76,18 +78,18 @@ function Customers() {
         empty="No customer has this name."
         columns={[
           { header: "Customer", cell: (row) => row.name },
-          { header: "Reseller", cell: (row) => row.reseller_name ?? "Direct" },
+          { header: "Reseller", cell: (row) => row.reseller_name ?? <span className="text-muted-foreground">Direct</span> },
           { header: "Status", cell: (row) => <StatusBadge value={row.status} map={TENANT_STATUS} /> },
           {
             header: "Open",
             actions: true,
             cell: (row) =>
               opened?.customer === row.id && links.customer ? (
-                <Link href={links.customer(row.id)} className="btn btn-sm">Go to customer<span className="sr-only"> {row.name}</span></Link>
+                <Link href={links.customer(row.id)} className={buttonLook({ variant: "outline", size: "sm" })}>Go to customer<span className="sr-only"> {row.name}</span></Link>
               ) : row.status === "closed" ? "" : (
-                <button type="button" className="btn btn-sm" onClick={() => setOpening(row)}>
+                <Button variant="outline" size="sm" onClick={() => setOpening(row)}>
                   Open customer<span className="sr-only"> {row.name}</span>
-                </button>
+                </Button>
               ),
           },
         ]}
@@ -154,13 +156,13 @@ function Resellers() {
         empty="No reseller has this name."
         columns={[
           { header: "Reseller", cell: (row) => row.name },
-          { header: "Above it", cell: (row) => row.reseller_name ?? "The platform" },
+          { header: "Above it", cell: (row) => row.reseller_name ?? <span className="text-muted-foreground">The platform</span> },
           { header: "Status", cell: (row) => <StatusBadge value={row.status} map={TENANT_STATUS} /> },
           {
             header: "Customers",
             actions: true,
             cell: (row) => (
-              <Link href={`${page}?reseller=${row.id}`} className="btn btn-sm">Show customers<span className="sr-only"> of {row.name}</span></Link>
+              <Link href={`${page}?reseller=${row.id}`} className={buttonLook({ variant: "outline", size: "sm" })}>Show customers<span className="sr-only"> of {row.name}</span></Link>
             ),
           },
         ]}
@@ -192,7 +194,7 @@ function Grants() {
           { header: "Customer", cell: (row) => (mine ? row.customer_name : <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo>) },
           !mine && { header: "Opened by", cell: (row) => <LinkTo to="user" id={row.user}>{row.user_name ?? "Somebody"}</LinkTo> },
           { header: "Reason", cell: (row) => <span className="break-words whitespace-pre-line">{row.reason}</span> },
-          { header: "Opened", cell: (row) => <span className="whitespace-nowrap">{dateTime(row.created_at)}</span> },
+          { header: "Opened", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
           { header: "State", cell: (row) => <State grant={row} /> },
           {
             header: "Actions",
@@ -200,9 +202,9 @@ function Grants() {
             cell: (row) => row.open && (
               <span className="inline-flex flex-wrap justify-end gap-2">
                 {mine && opened?.id !== row.id && (
-                  <button type="button" className="btn btn-sm" onClick={() => enter(row, false)}>Go on<span className="sr-only"> with {row.customer_name}</span></button>
+                  <Button variant="outline" size="sm" onClick={() => enter(row, false)}>Go on<span className="sr-only"> with {row.customer_name}</span></Button>
                 )}
-                <button type="button" className="btn btn-sm" onClick={() => setEnding(row)}>End now<span className="sr-only">: {row.customer_name}</span></button>
+                <Button variant="outline" size="sm" onClick={() => setEnding(row)}>End now<span className="sr-only">: {row.customer_name}</span></Button>
               </span>
             ),
           },

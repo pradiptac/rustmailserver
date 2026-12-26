@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { useState } from "react";
 import { FormDialog, SecretDialog } from "../../components/dialog";
 import { Checkbox, Field, Select, text, TextArea } from "../../components/form";
@@ -13,6 +13,7 @@ import type { ApiKey, CreatedApiKey, Permission } from "../../lib/api-types";
 import { ago, date } from "../../lib/format";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
+import { Button } from "../../ui/button";
 import { PERMISSIONS } from "../tenants/permissions";
 
 /** The others never work with a key: people, money and other keys need somebody who is signed in. */
@@ -90,10 +91,10 @@ export function ApiKeys({ user }: { user?: string }) {
       section={user !== undefined}
       hint="For programs that work on your behalf, such as your own shop. A key can never do more than you."
       actions={!user && possible && (
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
-          <Plus className="size-4" aria-hidden />
+        <Button onClick={() => setCreating(true)}>
+          <Plus aria-hidden />
           New API key
-        </button>
+        </Button>
       )}
     >
       <DataTable
@@ -106,15 +107,15 @@ export function ApiKeys({ user }: { user?: string }) {
           { header: "May", cell: (row) => <PermissionList of={row.permissions} /> },
           { header: "From", cell: (row) => (row.networks.length > 0 ? <span className="break-all">{row.networks.join(", ")}</span> : "Everywhere") },
           { header: "Last used", cell: (row) => (row.last_used_at ? ago(row.last_used_at) : "Never") },
-          { header: "Expires", cell: (row) => <span className="whitespace-nowrap">{date(row.expires_at)}</span> },
+          { header: "Expires", cell: (row) => <span className="whitespace-nowrap tabular-nums">{date(row.expires_at)}</span> },
           { header: "Status", cell: (row) => state(row, now) },
           {
             header: "Actions",
             actions: true,
             cell: (row) => usable(row) && (
-              <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setRevoking(row)}>
+              <Button variant="destructive" size="sm" onClick={() => setRevoking(row)}>
                 Revoke<span className="sr-only"> {row.name}</span>
-              </button>
+              </Button>
             ),
           },
         ]}
@@ -125,7 +126,7 @@ export function ApiKeys({ user }: { user?: string }) {
       {made && (
         <SecretDialog title={`Your key “${made.name}”`} close={() => setMade(null)}>
           <p>Send it as <code className="font-mono text-sm">Authorization: Bearer …</code>. Whoever has it can use it, so keep it like a password.</p>
-          <div className="flex items-center gap-2 rounded-xl bg-muted p-4">
+          <div className="flex items-center gap-2 rounded-lg border bg-muted/60 py-2 ps-4 pe-2">
             <code className="min-w-0 flex-1 font-mono text-sm break-all">{made.key}</code>
             <CopyButton value={made.key} label="key" />
           </div>
@@ -147,9 +148,12 @@ export function ApiKeys({ user }: { user?: string }) {
 function PermissionList({ of }: { of: Permission[] }) {
   if (of.length === 1) return <>{PERMISSIONS[of[0] as Permission]}</>;
   return (
-    <details>
-      <summary className="cursor-pointer">{of.length} things</summary>
-      <ul className="mt-1 list-disc space-y-1 pl-5 text-left text-sm">
+    <details className="group">
+      <summary className="flex min-h-6 list-none items-center gap-1 max-sm:justify-end">
+        {of.length} things
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-left">
         {of.map((permission) => <li key={permission}>{PERMISSIONS[permission]}</li>)}
       </ul>
     </details>

@@ -1,11 +1,15 @@
 "use client";
 
+import { Monitor, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ErrorAlert } from "../components/form";
 import { Loading, PageHeader } from "../components/ui";
 import type { SessionInfo } from "../lib/api-types";
 import { dateTime } from "../lib/format";
 import { call, errorText, signedIn, type SignIn } from "../lib/session";
+import { Alert } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 
 /** Enough to recognize one's own devices. */
 export function device(userAgent: string) {
@@ -65,51 +69,52 @@ export function Sessions() {
         hint="Devices that are signed in to your account. End any that you do not recognize and change your password."
       >
         {others && (
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
+          <Button
+            variant="outline"
             onClick={() =>
               void end("/api/v1/me/sessions?keep_current=true", "All other sessions were ended.")
             }
           >
             End all others
-          </button>
+          </Button>
         )}
       </PageHeader>
       <div className="space-y-4">
         {error && <ErrorAlert>{error}</ErrorAlert>}
-        <div role="status" className={done ? "alert alert-soft alert-success" : "sr-only"}>
-          {done}
+        <div role="status" className={done ? "" : "sr-only"}>
+          {done && <Alert tone="success">{done}</Alert>}
         </div>
         {!sessions && !error && <Loading />}
         {sessions && (
-          <ul className="list rounded-xl border border-border bg-card">
+          <ul className="divide-y rounded-xl border bg-card">
             {sessions.map((session) => {
               const name = device(session.user_agent);
+              const Icon = / on (iOS|Android)$/.test(name) ? Smartphone : Monitor;
               return (
-                <li key={session.id} className="list-row items-center">
-                  <div className="list-col-grow min-w-0">
-                    <p className="font-medium">
+                <li key={session.id} className="flex items-center gap-4 px-5 py-3.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
+                    <Icon className="size-4.5" aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
                       {name}
-                      {session.current && (
-                        <span className="badge badge-soft badge-success ml-2">This device</span>
-                      )}
+                      {session.current && <Badge tone="success">This device</Badge>}
                     </p>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm break-words text-muted-foreground">
                       {session.ip} · last used {dateTime(session.last_seen_at)}
                     </p>
                   </div>
                   {!session.current && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
+                    <Button
+                      variant="outline"
+                      size="sm"
                       aria-label={`End session of ${name}, ${session.ip}`}
                       onClick={() =>
                         void end(`/api/v1/me/sessions/${session.id}`, "The session was ended.")
                       }
                     >
                       End
-                    </button>
+                    </Button>
                   )}
                 </li>
               );

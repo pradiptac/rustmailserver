@@ -15,6 +15,7 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may, ROLES } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { known, options, scopeQuery, USER_STATUS, type Scope } from "./labels";
 
 const ROLE_HINTS: Record<Exclude<Role, "CUSTOMER_ADMIN">, string> = {
@@ -111,10 +112,10 @@ export function StaffList({ scope, section }: { scope?: Scope; section?: boolean
       section={section}
       hint={scope ? undefined : "Everybody who can sign in to a portal. People of a customer or reseller are invited on its page."}
       actions={may(me, "users:manage") && (
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => setInviting(true)}>
-          <UserPlus className="size-4" aria-hidden />
+        <Button variant={section ? "outline" : "default"} onClick={() => setInviting(true)}>
+          <UserPlus aria-hidden />
           Invite someone
-        </button>
+        </Button>
       )}
     >
       <FilterBar>

@@ -11,7 +11,8 @@ import { api } from "../lib/api";
 import { dateTime, words } from "../lib/format";
 import { ApiFailure, call, signedIn, type SignIn } from "../lib/session";
 import { useList } from "../lib/use-api";
-import { ConfirmSetup, EmailCode, type Setup } from "./mfa-setup";
+import { Button } from "../ui/button";
+import { CodeList, ConfirmSetup, EmailCode, type Setup } from "./mfa-setup";
 import { device } from "./sessions";
 
 function Password() {
@@ -28,11 +29,8 @@ function Password() {
     document.querySelector<HTMLFormElement>("#change-password")?.reset();
   });
   return (
-    <Card title="Password">
+    <Card title="Password" hint="A new password ends all other sessions and revokes your API keys.">
       <form id="change-password" onSubmit={onSubmit} className="max-w-md space-y-4">
-        <p className="text-sm text-muted-foreground">
-          A new password ends all other sessions and revokes your API keys.
-        </p>
         <ErrorAlert>{message}</ErrorAlert>
         <Field label="Current password" name="current" type="password" autoComplete="current-password" error={fields.current_password} required />
         <Field label="New password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Several unrelated words work well." error={fields.password} minLength={12} maxLength={128} required />
@@ -82,27 +80,27 @@ function TwoStep() {
             }}
             expired={() => setSetup(null)}
           />
-          <button type="button" className="btn btn-sm" onClick={() => setSetup(null)}>Cancel</button>
+          <Button variant="outline" onClick={() => setSetup(null)}>Cancel</Button>
         </div>
       </Card>
     );
   }
   return (
     <Card title="Two-step sign-in" action={me.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}>
-      <p className="max-w-prose">
+      <p className="max-w-prose text-sm">
         After the password you also enter a code from an app on your phone. A stolen password alone is then useless.
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         {me.mfa_enabled ? (
           <>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("codes")}>New recovery codes</button>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("set up")}>Move to another app</button>
+            <Button variant="outline" onClick={() => setOpen("codes")}>New recovery codes</Button>
+            <Button variant="outline" onClick={() => setOpen("set up")}>Move to another app</Button>
             {!me.mfa_required && (
-              <button type="button" className="btn btn-sm btn-error btn-outline" onClick={() => setOpen("turn off")}>Turn off</button>
+              <Button variant="destructive" onClick={() => setOpen("turn off")}>Turn off</Button>
             )}
           </>
         ) : (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("set up")}>Set up</button>
+          <Button onClick={() => setOpen("set up")}>Set up</Button>
         )}
       </div>
       {open === "set up" && (
@@ -136,9 +134,7 @@ function TwoStep() {
       {codes && (
         <SecretDialog title="Your new recovery codes" close={() => setCodes(null)}>
           <p>They let you in if you lose your phone. Each works once.</p>
-          <ul className="space-y-1 rounded-xl bg-muted p-4 text-center font-mono text-sm">
-            {codes.map((code) => <li key={code}>{code}</li>)}
-          </ul>
+          <CodeList codes={codes} />
         </SecretDialog>
       )}
     </Card>
@@ -148,14 +144,14 @@ function TwoStep() {
 function History() {
   const list = useList("/api/v1/me/login-history");
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Recent sign-ins</h2>
+    <section className="space-y-4">
+      <h2 className="text-lg font-semibold tracking-tight">Recent sign-ins</h2>
       <DataTable
         list={list}
         label="Recent sign-ins"
         empty="No sign-ins yet."
         columns={[
-          { header: "Time", cell: (row) => dateTime(row.created_at) },
+          { header: "Time", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
           { header: "Result", cell: (row) => words(row.outcome) },
           { header: "Device", cell: (row) => device(row.user_agent) },
           { header: "Address", cell: (row) => row.ip },
@@ -169,8 +165,10 @@ export function Security() {
   return (
     <>
       <PageHeader title="Security" />
-      <Password />
-      <TwoStep />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Password />
+        <TwoStep />
+      </div>
       <History />
     </>
   );

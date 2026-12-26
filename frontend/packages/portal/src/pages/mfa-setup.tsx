@@ -2,10 +2,13 @@
 
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ErrorAlert, Field, SubmitButton, text, useSubmit } from "../components/form";
+import { Checkbox, ErrorAlert, Field, SubmitButton, text, useSubmit } from "../components/form";
 import { ApiFailure, errorText, type SignIn } from "../lib/session";
 import type { MfaConfirmed as Confirmed, MfaSetup as Setup } from "../lib/api-types";
+import { Button } from "../ui/button";
+import { Disclosure } from "../ui/disclosure";
 import { isExpired } from "./sign-in-flow";
+import { Title } from "./title";
 
 export type { MfaSetup as Setup } from "../lib/api-types";
 type Props = {
@@ -42,7 +45,7 @@ export function EmailCode({ post, password }: Pick<Start, "post" | "password">) 
 
   return (
     <>
-      <p role="status">
+      <p role="status" className="text-sm">
         {state === "sending" && "Sending an email with a code…"}
         {state === "sent" && "We sent an email with a code to the address of your account. It works for 15 minutes."}
       </p>
@@ -60,14 +63,14 @@ export function EmailCode({ post, password }: Pick<Start, "post" | "password">) 
         required
         autoFocus={!password}
       />
-      <button type="button" className="link text-sm" disabled={state === "sending"} onClick={send}>
+      <Button variant="link" className="min-h-6" disabled={state === "sending"} onClick={send}>
         Send a new code
-      </button>
+      </Button>
     </>
   );
 }
 
-function StartSetup({ post, started, expired, password, children }: Start & { children: ReactNode }) {
+function StartSetup({ post, started, expired, password, hint }: Start & { hint: ReactNode }) {
   const { onSubmit, pending, message } = useSubmit(async (data) => {
     try {
       const body = { email_code: text(data, "email_code"), ...(password ? { password: text(data, "password") } : {}) };
@@ -82,8 +85,7 @@ function StartSetup({ post, started, expired, password, children }: Start & { ch
   });
   return (
     <>
-      <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
-      {children}
+      <Title hint={hint}>Set up two-step sign-in</Title>
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorAlert>{message}</ErrorAlert>
         <EmailCode post={post} password={password} />
@@ -98,9 +100,7 @@ export function MfaSetup(props: Props) {
   const [setup, setSetup] = useState<Setup | null>(null);
   if (setup) return <ConfirmSetup {...props} setup={setup} />;
   return (
-    <StartSetup post={props.post} started={setSetup} expired={props.expired}>
-      <p>Your account requires it. First, show that the address of your account is yours.</p>
-    </StartSetup>
+    <StartSetup post={props.post} started={setSetup} expired={props.expired} hint="Your account requires it. First, show that the address of your account is yours." />
   );
 }
 
@@ -114,12 +114,10 @@ export function MfaSetupInSession(props: Props & { started: () => void; leave: (
   };
   return (
     <>
-      <StartSetup post={props.post} started={start} expired={props.expired} password>
-        <p>Your account now requires it. You stay signed in.</p>
-      </StartSetup>
-      <button type="button" className="link text-sm" onClick={props.leave}>
+      <StartSetup post={props.post} started={start} expired={props.expired} password hint="Your account now requires it. You stay signed in." />
+      <Button variant="link" className="min-h-6" onClick={props.leave}>
         Sign out
-      </button>
+      </Button>
     </>
   );
 }
@@ -148,20 +146,16 @@ export function ConfirmSetup({
   }
   return (
     <>
-      <h1 className="text-2xl font-semibold">Set up two-step sign-in</h1>
-      <p>
-        Scan the code with an authenticator app, then enter the six digits it shows.
-      </p>
+      <Title hint="Scan the code with an authenticator app, then enter the six digits it shows.">Set up two-step sign-in</Title>
       <ErrorAlert>{message}</ErrorAlert>
       {/* Scanners need dark on light, whatever the theme is. */}
-      <div className="flex justify-center rounded-xl border border-border bg-white p-4">
+      <div className="flex justify-center rounded-xl border bg-white p-4">
         <QRCodeSVG value={setup.otpauth_url} size={184} title="QR code for your app" />
       </div>
-      <details className="text-sm">
-        <summary className="cursor-pointer">Cannot scan it?</summary>
-        <p className="mt-2">Enter this key in the app:</p>
-        <code className="mt-1 block break-all">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
-      </details>
+      <Disclosure title="Cannot scan it?" className="text-sm">
+        <p>Enter this key in the app:</p>
+        <code className="mt-1 block font-mono break-words">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
+      </Disclosure>
       <form onSubmit={onSubmit} className="space-y-4">
         <Field
           label="Code from the app"
@@ -179,6 +173,14 @@ export function ConfirmSetup({
   );
 }
 
+export function CodeList({ codes }: { codes: string[] }) {
+  return (
+    <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border bg-muted/60 p-4 text-center font-mono text-sm">
+      {codes.map((code) => <li key={code}>{code}</li>)}
+    </ul>
+  );
+}
+
 function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
   const [copied, setCopied] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -192,20 +194,13 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
   }
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">
+      <Title ref={heading} tabIndex={-1} hint="They let you in if you lose your phone. Each works once. You will not see them again.">
         Save your recovery codes
-      </h1>
-      <p>
-        They let you in if you lose your phone. Each works once. You will not see them again.
-      </p>
-      <ul className="space-y-1 rounded-xl bg-muted p-4 text-center font-mono text-sm">
-        {codes.map((code) => (
-          <li key={code}>{code}</li>
-        ))}
-      </ul>
-      <button type="button" className="btn w-full" onClick={copy}>
+      </Title>
+      <CodeList codes={codes} />
+      <Button variant="outline" size="lg" className="w-full" onClick={copy}>
         Copy codes
-      </button>
+      </Button>
       <p role="status" className="text-sm">
         {copied}
       </p>
@@ -216,10 +211,7 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
           done();
         }}
       >
-        <label className="flex items-center gap-3">
-          <input type="checkbox" className="checkbox checkbox-primary" required />I saved the codes
-          in a safe place
-        </label>
+        <Checkbox label="I saved the codes in a safe place" required />
         <SubmitButton pending={false}>Continue</SubmitButton>
       </form>
     </>

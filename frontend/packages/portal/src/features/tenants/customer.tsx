@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { useMe } from "../../components/shell";
 import { Tabs } from "../../components/tabs";
-import { Card, DetailHeader, DetailPage, Facts, gone, Loaded } from "../../components/ui";
+import { DetailHeader, DetailPage, gone, Loaded } from "../../components/ui";
 import { date } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
+import { Button } from "../../ui/button";
 import { BillingProfile } from "../billing/billing-profile";
 import { Invoices } from "../billing/invoices";
 import { Payments } from "../billing/payments";
@@ -21,6 +23,7 @@ import { AuditLog } from "../security/audit-log";
 import { UsageOf } from "../usage/usage";
 import { AllowCustomerSending, BlockCustomerSending } from "../abuse/block";
 import { CustomerSendingBlocked } from "../abuse/sending";
+import { Overview } from "./overview";
 import { StaffList } from "./staff";
 import { CloseTenant, EditTenant, EraseCustomer, MoveCustomer, RestoreTenant, SuspendTenant } from "./tenant-dialogs";
 import { TenantState } from "./tenant-status";
@@ -46,33 +49,33 @@ export function CustomerDetails({ id }: { id: string }) {
     <>
       <DetailHeader name={data.name} back={back}>
         {me.tenant.kind === "platform" && may(me, "abuse:manage") && data.status !== "closed" && (
-          <button type="button" className="btn btn-sm" onClick={() => setOpen(data.sending_blocked_at ? "allow" : "block")}>
+          <Button variant="outline" onClick={() => setOpen(data.sending_blocked_at ? "allow" : "block")}>
             {data.sending_blocked_at ? "Allow sending" : "Block sending"}
-          </button>
+          </Button>
         )}
         {manage && (
           <>
-            <button type="button" className="btn btn-sm" onClick={() => setOpen("edit")}>Change</button>
-            {move && data.status !== "closed" && <button type="button" className="btn btn-sm" onClick={() => setOpen("move")}>Move</button>}
+            <Button variant="outline" onClick={() => setOpen("edit")}>Change</Button>
+            {move && data.status !== "closed" && <Button variant="outline" onClick={() => setOpen("move")}>Move</Button>}
             {data.status === "active" ? (
-              <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
+              <Button variant="outline" onClick={() => setOpen("suspend")}>Suspend</Button>
             ) : (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</button>
+              <Button onClick={() => setOpen("restore")}>{data.status === "closed" ? "Reopen" : "Restore"}</Button>
             )}
-            {data.status !== "closed" && <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("close")}>Close</button>}
+            {data.status !== "closed" && <Button variant="destructive" onClick={() => setOpen("close")}>Close</Button>}
             {data.status === "closed" && me.tenant.kind === "platform" && (
-              <button type="button" className="btn btn-sm btn-outline btn-error" onClick={() => setOpen("erase")}>Erase data</button>
+              <Button variant="destructive" onClick={() => setOpen("erase")}>Erase data</Button>
             )}
           </>
         )}
       </DetailHeader>
       <Loaded from={customer}>{() => null}</Loaded>
       {data.erase_requested_at && (
-        <p role="status" className="alert alert-soft">
+        <Alert role="status">
           {data.erased_at
             ? `The personal data of this customer was erased on ${date(data.erased_at)}. Invoices and payments stay.`
             : "The personal data of this customer is being erased. This takes a few minutes."}
-        </p>
+        </Alert>
       )}
       {data.status !== "closed" && <CustomerSendingBlocked since={data.sending_blocked_at} />}
       <Tabs label={data.name} tabs={[
@@ -81,8 +84,7 @@ export function CustomerDetails({ id }: { id: string }) {
           label: "Overview",
           content: (
             <>
-              <Card>
-                <Facts items={[
+              <Overview items={[
                   ["Status", <TenantState key="status" of={data} />],
                   // The API does not tell support staff of an opened customer who its reseller is.
                   me.tenant.kind !== "reseller" && (!!data.reseller_name || !me.opened) && [
@@ -92,8 +94,7 @@ export function CustomerDetails({ id }: { id: string }) {
                   ["Contact email", data.contact_email],
                   ["Contact phone", data.contact_phone],
                   ["Customer since", date(data.created_at)],
-                ]} />
-              </Card>
+              ]} />
               {billing && <Subscriptions customer={id} section closed={data.status === "closed"} />}
             </>
           ),

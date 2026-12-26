@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ErrorAlert } from "../components/form";
 import { errorText, publicCall } from "../lib/session";
+import { Alert } from "../ui/alert";
+import { Button, buttonLook } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 
 /**
  * Uses the link that was sent to a new address. It takes a click: programs that
@@ -36,10 +39,10 @@ export function ConfirmEmail() {
   if (state === "done") {
     return (
       <>
-        <div role="status" className="alert alert-soft alert-success">
+        <Alert role="status" tone="success">
           Your sign-in address was changed. Your other sessions were ended.
-        </div>
-        <Link ref={next} href="/" className="btn btn-primary w-full">
+        </Alert>
+        <Link ref={next} href="/" className={buttonLook({ size: "lg", className: "w-full" })}>
           Continue
         </Link>
       </>
@@ -48,10 +51,10 @@ export function ConfirmEmail() {
   return (
     <>
       <ErrorAlert>{error}</ErrorAlert>
-      <button type="button" className="btn btn-primary w-full" aria-disabled={state === "sending"} onClick={() => void confirm()}>
-        {state === "sending" && <span className="loading loading-spinner loading-sm" aria-hidden />}
+      <Button size="lg" className="w-full" aria-disabled={state === "sending"} onClick={() => void confirm()}>
+        {state === "sending" && <Spinner />}
         Confirm this address
-      </button>
+      </Button>
     </>
   );
 }
