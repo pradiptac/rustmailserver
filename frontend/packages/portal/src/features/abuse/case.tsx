@@ -1,11 +1,11 @@
 "use client";
 
-import { Bot, UserRound } from "lucide-react";
+import { Ban, Bot, CircleCheck, MessageSquareText, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Chart } from "../../components/chart";
 import { FormDialog } from "../../components/dialog";
-import { ErrorAlert, optional, SubmitButton, text, TextArea, useSubmit } from "../../components/form";
+import { ErrorAlert, optional, text, TextArea, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded, StatusBadge } from "../../components/ui";
@@ -15,6 +15,9 @@ import { dateTime } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
+import { Button, type ButtonLook } from "../../ui/button";
+import { Spinner } from "../../ui/spinner";
 import { TENANT_STATUS } from "../tenants/labels";
 import { AllowCustomerSending, AllowSending, BlockSending } from "./block";
 import { blockedAbove, eventText, everyHour, KIND, SEVERITY, signsInWords, STATE } from "./words";
@@ -57,8 +60,8 @@ function Details({ of, back, changed, reload }: {
   // A case without a mailbox is about the whole customer.
   const blocked = of.state === "blocked" && (box !== null || !mailbox);
   const allow = blocked && !above && (mailbox ? box?.password_changed : platform);
-  const button = (what: Exclude<Open, null>, label: string, look = "") => (
-    <button type="button" className={`btn btn-sm ${look}`} onClick={() => setOpen(what)}>{label}</button>
+  const button = (what: Exclude<Open, null>, label: string, variant: ButtonLook["variant"] = "outline") => (
+    <Button variant={variant} onClick={() => setOpen(what)}>{label}</Button>
   );
   const signs = signsInWords(of.signs);
   return (
@@ -66,18 +69,15 @@ function Details({ of, back, changed, reload }: {
       <DetailHeader
         name={mailbox?.address ?? `All mail of ${customer.name}`}
         back={back}
-        hint={
-          <span className="flex flex-wrap items-center gap-2">
-            {KIND[of.kind][1]} <StatusBadge value={of.state} map={STATE} />
-          </span>
-        }
+        status={<StatusBadge value={of.state} map={STATE} />}
+        hint={KIND[of.kind][1]}
       >
         {manage && (
           <>
-            {allow && button("allow", "Allow sending", "btn-primary")}
+            {allow && button("allow", "Allow sending", "default")}
             {platform && mailbox && customer.reseller && of.kind === "sending" && of.state !== "closed" &&
               button("decide", of.platform_only ? "Let the reseller decide" : "Only the platform decides")}
-            {of.state !== "closed" && box && !box.sending_blocked_at && button("block", "Block sending", "btn-outline btn-error")}
+            {of.state !== "closed" && box && !box.sending_blocked_at && button("block", "Block sending", "destructive")}
             {of.state !== "closed" && !blocked && button("close", "Close case")}
           </>
         )}
@@ -86,9 +86,9 @@ function Details({ of, back, changed, reload }: {
       <Now of={of} above={above} manage={manage} platform={platform} />
 
       <Card title="What was noticed">
-        <div className="space-y-5">
+        <div className="space-y-5 text-sm lg:[&>dl]:grid-cols-4">
           {signs.length > 0 ? (
-            <ul className="list-disc space-y-1 pl-5">{signs.map((sign) => <li key={sign}>{sign}</li>)}</ul>
+            <ul className="list-disc space-y-1 pl-5 marker:text-muted-foreground">{signs.map((sign) => <li key={sign}>{sign}</li>)}</ul>
           ) : (
             <p>Nothing by the figures. A person blocked {mailbox ? "the mailbox" : "the customer"} and wrote the reason below.</p>
           )}
@@ -127,14 +127,14 @@ function Details({ of, back, changed, reload }: {
 /** What has to happen next, and by whom. */
 function Now({ of, above, manage, platform }: { of: AbuseCaseDetail; above: boolean; manage: boolean; platform: boolean }) {
   const { mailbox } = of;
-  const note = (tone: string, children: ReactNode) => <div className={`alert alert-soft ${tone} block max-w-none space-y-2`}>{children}</div>;
+  const note = (tone: ComponentProps<typeof Alert>["tone"], children: ReactNode) => <Alert tone={tone}>{children}</Alert>;
   if (of.state === "closed") return null;
   if (mailbox?.deleted) {
-    return note("alert-info", <p>This mailbox was destroyed, so the case can be closed. A new mailbox with the same address begins blocked.</p>);
+    return note("info", <p>This mailbox was destroyed, so the case can be closed. A new mailbox with the same address begins blocked.</p>);
   }
   if (of.state === "open") {
     return note(
-      "alert-warning",
+      "warning",
       <p>
         Nothing is blocked yet. Ask the customer whether this mail is theirs. If it is not, or if you cannot reach anybody,{" "}
         {mailbox ? "block sending" : "suspend the customer or block single mailboxes"}. If all is well, close the case.
@@ -143,7 +143,7 @@ function Now({ of, above, manage, platform }: { of: AbuseCaseDetail; above: bool
   }
   if (!mailbox) {
     return note(
-      "alert-error",
+      "error",
       <p>
         No mailbox of this customer can send, and its forwarding addresses pass nothing on. Help the customer to set new passwords and to find
         out how somebody got the old ones.{" "}
@@ -153,7 +153,7 @@ function Now({ of, above, manage, platform }: { of: AbuseCaseDetail; above: bool
   }
   if (above) {
     return note(
-      "alert-error",
+      "error",
       <p>
         This mailbox cannot send. The platform has kept the decision for itself, for example because it is the third time within 30 days.
         {mailbox?.password_changed ? " It has a new password: now contact the platform, see “Support”." : " First a new password is needed, then contact the platform, see “Support”."}
@@ -161,7 +161,7 @@ function Now({ of, above, manage, platform }: { of: AbuseCaseDetail; above: bool
     );
   }
   return note(
-    "alert-error",
+    "error",
     mailbox?.password_changed ? (
       <p>This mailbox cannot send. It has a new password since then{manage ? ", so you can allow it to send again" : ""}.</p>
     ) : (
@@ -179,7 +179,7 @@ function Figures({ of }: { of: AbuseCaseDetail }) {
   const failed = of.hours.reduce((sum, row) => sum + row.failed_sign_ins, 0);
   return (
     <Card title="The last three days">
-      <div className="space-y-5">
+      <div className="space-y-5 text-sm lg:[&>dl]:grid-cols-3">
         <Chart
           title="Recipients"
           unit="for each hour, and how many of them were refused"
@@ -195,30 +195,43 @@ function Figures({ of }: { of: AbuseCaseDetail }) {
           ["Failed sign-ins", String(failed)],
           ["Networks of mail programs, the latest first", of.networks.length > 0 ? of.networks.join(", ") : "None"],
         ]} />
-        <p className="text-sm text-muted-foreground">Sign-ins to the webmail are not among them.</p>
+        <p className="text-muted-foreground">Sign-ins to the webmail are not among them.</p>
       </div>
     </Card>
   );
 }
 
+const QUIET = "bg-muted text-muted-foreground";
+const EVENT: Record<string, readonly [icon: typeof Bot, look: string]> = {
+  blocked: [Ban, "bg-destructive/10 text-destructive"],
+  unblocked: [CircleCheck, "bg-success/10 text-success-foreground"],
+  closed: [CircleCheck, "bg-success/10 text-success-foreground"],
+  note: [MessageSquareText, QUIET],
+};
+
 function History({ of, manage, changed }: { of: AbuseCaseDetail; manage: boolean; changed: (data: AbuseCaseDetail) => void }) {
   return (
     <Card title="History">
       <div className="space-y-6">
-        <ol className="space-y-4">
+        <ol className="text-sm">
           {of.history.map((event) => {
-            const Icon = event.automatic ? Bot : UserRound;
+            const [Icon, look] = EVENT[event.kind] ?? [event.automatic ? Bot : UserRound, QUIET];
             return (
-              <li key={event.id} className="flex gap-3">
-                <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
-                <div className="min-w-0">
-                  <p className="font-medium">{eventText(event)}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {dateTime(event.at)}, {event.automatic ? "automatically" : (event.by ?? "the platform or somebody above you")}
-                  </p>
-                  {event.text && <p className="mt-1 break-words whitespace-pre-line">{event.text}</p>}
+              <li key={event.id} className="group relative flex gap-4 pb-6 last:pb-0">
+                <span className="absolute top-9 bottom-1 left-4 w-px bg-border group-last:hidden" aria-hidden />
+                <span className={`grid size-8 shrink-0 place-items-center rounded-full ${look}`}>
+                  <Icon className="size-4" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1 pt-1.5">
+                  <div className="flex flex-wrap justify-between gap-x-6">
+                    <p className="font-medium">{eventText(event)}</p>
+                    <p className="text-muted-foreground tabular-nums">
+                      {dateTime(event.at)}, {event.automatic ? "automatically" : (event.by ?? "the platform or somebody above you")}
+                    </p>
+                  </div>
+                  {event.text && <p className="mt-1 max-w-prose break-words whitespace-pre-line">{event.text}</p>}
                   {event.kind !== "platform_only" && event.signs && (
-                    <ul className="mt-1 text-sm">{signsInWords(event.signs).map((sign) => <li key={sign}>{sign}</li>)}</ul>
+                    <ul className="mt-1 max-w-prose space-y-0.5 text-muted-foreground">{signsInWords(event.signs).map((sign) => <li key={sign}>{sign}</li>)}</ul>
                   )}
                 </div>
               </li>
@@ -238,10 +251,14 @@ function AddNote({ id, changed }: { id: string; changed: (data: AbuseCaseDetail)
     notify("The note was added.");
   });
   return (
-    <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t border-border pt-5">
+    <form onSubmit={onSubmit} className="max-w-prose space-y-3 border-t pt-5">
       <TextArea label="New note" name="note" hint="Everybody who sees this case can read it. Customers cannot." error={fields.note} maxLength={2000} required />
       <ErrorAlert>{message}</ErrorAlert>
-      <SubmitButton pending={pending} small>Add note</SubmitButton>
+      {/* Not the main button of the page: that is what ends the block. */}
+      <Button type="submit" variant="outline" aria-disabled={pending}>
+        {pending && <Spinner />}
+        Add note
+      </Button>
     </form>
   );
 }

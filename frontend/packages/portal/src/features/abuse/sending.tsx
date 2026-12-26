@@ -9,6 +9,7 @@ import { dateTime, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useApi, useList } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
 import { everyDay } from "./words";
 
 /** On the page of a mailbox that was stopped from sending: what happened, and who does what now. */
@@ -25,13 +26,13 @@ export function SendingBlocked({ box }: { box: Mailbox }) {
   );
   const provider = links.support ? <Link href={links.support} className="link">your provider</Link> : "your provider";
   return (
-    <div role="group" aria-label="Sending is blocked" className="alert alert-soft alert-error block space-y-3">
-      <p className="font-semibold">This mailbox cannot send mail. It was blocked on {dateTime(block.since)}.</p>
+    <Alert tone="error" role="group" aria-label="Sending is blocked">
+      <p className="font-medium">This mailbox cannot send mail. It was blocked on {dateTime(block.since)}.</p>
       <p>
         It looks as if somebody else uses it. Mail still arrives and can be read. Its app passwords no longer work, and mail that waited to be
         sent was cancelled.
       </p>
-      <ol className="list-decimal space-y-1 pl-5">
+      <ol className="list-decimal space-y-1 pt-1 pl-5">
         {step(block.password_changed, own ? "Set a new password that is used nowhere else, with “Set new password” above." : "The mailbox gets a new password, from the customer or from you.")}
         <li>Check the computers and phones on which it was used, for example for viruses.</li>
         {own ? (
@@ -42,7 +43,7 @@ export function SendingBlocked({ box }: { box: Mailbox }) {
           <li>{me.opened ? "Then the reseller or the platform allows it to send again." : "Then somebody who may handle abuse allows it to send again."}</li>
         )}
       </ol>
-    </div>
+    </Alert>
   );
 }
 
@@ -54,8 +55,8 @@ export function CustomerSendingBlocked({ since }: { since?: string | null }) {
   const own = me.tenant.kind === "customer";
   const provider = links.support ? <Link href={links.support} className="link">your provider</Link> : "your provider";
   return (
-    <div role="group" aria-label="Sending is blocked for all mailboxes" className="alert alert-soft alert-error block space-y-2">
-      <p className="font-semibold">
+    <Alert tone="error" role="group" aria-label="Sending is blocked for all mailboxes">
+      <p className="font-medium">
         {own ? "None of your mailboxes" : "No mailbox of this customer"} can send mail since {dateTime(since)}, and forwarding addresses pass nothing on.
       </p>
       <p>Several mailboxes looked as if somebody else used them. Mail still arrives in all mailboxes, and everybody can sign in and read.</p>
@@ -68,7 +69,7 @@ export function CustomerSendingBlocked({ since }: { since?: string | null }) {
           <>Help the customer to set new passwords and to find the reason. Then contact the platform: only the platform can allow sending again.</>
         )}
       </p>
-    </div>
+    </Alert>
   );
 }
 
@@ -84,7 +85,7 @@ export function Sent({ box }: { box: Mailbox }) {
           const month = everyDay(days, 30);
           const created = box.created_at.slice(0, 10);
           return (
-            <div className="space-y-5">
+            <div className="space-y-5 text-sm">
               <Facts items={[
                 ["Messages in the last 24 hours", number(sum((row) => row.messages))],
                 ["Recipients in the last 24 hours", recipients > 0 ? `${number(recipients)}, of them ${number(elsewhere)} outside our mail servers` : "0"],

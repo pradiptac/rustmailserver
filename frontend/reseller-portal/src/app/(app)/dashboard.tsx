@@ -2,7 +2,7 @@
 
 import { FirstSteps, type Step } from "@resellermail/portal/components/first-steps";
 import { useMe } from "@resellermail/portal/components/shell";
-import { Card, Loaded, PageHeader, Stat } from "@resellermail/portal/components/ui";
+import { Card, Figures as Row, Loaded, PageHeader, Screen, Stat, Tasks } from "@resellermail/portal/components/ui";
 import { DataTable } from "@resellermail/portal/components/table";
 import { TenantState } from "@resellermail/portal/features/tenants/tenant-status";
 import type { Dashboard as Figures } from "@resellermail/portal/lib/api-types";
@@ -10,8 +10,7 @@ import { date, money, number } from "@resellermail/portal/lib/format";
 import { LinkTo } from "@resellermail/portal/lib/links";
 import { may } from "@resellermail/portal/lib/roles";
 import { useApi, useList } from "@resellermail/portal/lib/use-api";
-import { ChevronRight, CircleAlert, CircleCheck, CircleX, Globe, Inbox, Repeat, Store, Users, WalletCards } from "lucide-react";
-import Link from "next/link";
+import { CircleAlert, CircleCheck, CircleX, Globe, Inbox, Repeat, Store, Users, WalletCards } from "lucide-react";
 
 const some = (count: number, one: string, many: string) => `${number(count)} ${count === 1 ? one : many}`;
 
@@ -55,27 +54,14 @@ function tasks({ domains, subscriptions, wallet }: Figures) {
 function Attention({ figures }: { figures: Figures }) {
   const open = tasks(figures);
   return (
-    <Card title="Needs attention">
+    <Card title="Needs attention" flush>
       {open.length === 0 ? (
-        <p className="flex items-center gap-3">
-          <CircleCheck className="size-5 shrink-0 text-success-foreground" aria-hidden />
+        <p className="flex items-center gap-3 px-5 py-3.5 text-sm">
+          <CircleCheck className="size-4.5 shrink-0 text-success-foreground" aria-hidden />
           Nothing at the moment.
         </p>
       ) : (
-        <ul className="-my-2 divide-y divide-border">
-          {open.map(({ bad, href, text, hint }) => (
-            <li key={href}>
-              <Link href={href} className="group flex items-center gap-3 py-3">
-                {bad ? <CircleX className="size-5 shrink-0 text-destructive" aria-hidden /> : <CircleAlert className="size-5 shrink-0 text-warning-foreground" aria-hidden />}
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium group-hover:underline">{text}</span>
-                  <span className="block text-sm text-muted-foreground">{hint}</span>
-                </span>
-                <ChevronRight className="size-5 shrink-0" aria-hidden />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <Tasks items={open.map(({ bad, href, text, hint }) => ({ key: href, href, icon: bad ? CircleX : CircleAlert, tone: bad ? "error" : "warning", title: text, hint }))} />
       )}
     </Card>
   );
@@ -129,8 +115,7 @@ function NewestCustomers() {
   const me = useMe();
   const list = useList("/api/v1/customers", { limit: 5 });
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Newest customers</h2>
+    <Screen title="Newest customers" section>
       <DataTable
         // Five are enough here; all of them are under "Customers".
         list={{ ...list, more: null }}
@@ -143,9 +128,12 @@ function NewestCustomers() {
           { header: "Status", cell: (row) => <TenantState of={row} /> },
         ]}
       />
-    </section>
+    </Screen>
   );
 }
+
+// Staff often see four figures, which stand in one row. A place without a figure looks like the card, not like a line.
+const ROW = "xl:[&>div:has(>:nth-child(4):last-child)]:grid-cols-4 [&>div]:bg-card sm:[&>div]:grid-cols-2 xl:[&>div]:grid-cols-3 [&>div>*]:shadow-[0_0_0_1px_var(--line)]";
 
 export function Dashboard() {
   const me = useMe();
@@ -160,21 +148,23 @@ export function Dashboard() {
             <>
               {(subscriptions || domains) && <Attention figures={figures} />}
               <Begin figures={figures} />
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {wallet && (
-                  <Stat
-                    label="Wallet"
-                    icon={WalletCards}
-                    href="/wallet"
-                    value={money(wallet.balance_minor)}
-                    detail={wallet.credit_limit_minor > 0 ? `${money(Math.max(wallet.balance_minor + wallet.credit_limit_minor, 0))} can be spent, with your credit limit` : "for orders and renewals"}
-                  />
-                )}
-                {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
-                {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
-                {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
-                {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
-                {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
+              <div className={ROW}>
+                <Row>
+                  {wallet && (
+                    <Stat
+                      label="Wallet"
+                      icon={WalletCards}
+                      href="/wallet"
+                      value={money(wallet.balance_minor)}
+                      detail={wallet.credit_limit_minor > 0 ? `${money(Math.max(wallet.balance_minor + wallet.credit_limit_minor, 0))} can be spent, with your credit limit` : "for orders and renewals"}
+                    />
+                  )}
+                  {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
+                  {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
+                  {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
+                  {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
+                  {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
+                </Row>
               </div>
               {may(me, "customers:read") && <NewestCustomers />}
             </>

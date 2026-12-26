@@ -17,8 +17,8 @@ export function DmarcFigures({ domain }: { domain: string }) {
   const days = everyDay(rows, 90);
   return (
     <Card title="Who sends with this domain">
-      <div className="space-y-5">
-        <p className="max-w-prose">
+      <div className="space-y-5 text-sm">
+        <p className="max-w-prose text-muted-foreground">
           Large mail providers report how much mail with this domain as its sender reached them, and whether it was genuine. The figures are a
           hint: not everybody reports, and anybody can send a report.
         </p>
@@ -33,7 +33,7 @@ export function DmarcFigures({ domain }: { domain: string }) {
           ]}
           empty="No report came in the last 90 days."
         />
-        <ul className="list-disc space-y-1 pl-5">
+        <ul className="max-w-prose list-disc space-y-1 pl-5 marker:text-muted-foreground">
           <li>
             From our mail servers: {number(ours)}
             {oursFailed > 0 ? `, of them ${number(oursFailed)} failed the check. Look at the DNS records above.` : ", all of them genuine."}
