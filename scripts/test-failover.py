@@ -545,18 +545,18 @@ def machine():
 
 
 def fill(volume, path, leave=0):
-    """Nothing is left on this small disk. Gives what makes room again."""
+    """Nothing is left on this small disk, or as many MB. Gives what makes room again."""
     name = f"{PROJECT}-filler"
     run("docker", "rm", "-f", name, good=False)
     script = (f"free=$(df --output=avail -B1M /v | tail -1); fallocate -l $((free - {leave}))M /v/{path}; "
-              f"dd if=/dev/zero of=/v/{path}.rest bs=4k 2>/dev/null; df --output=avail -B1K /v | tail -1; sleep infinity")
+              f"[ {leave} != 0 ] || dd if=/dev/zero of=/v/{path}.rest bs=4k 2>/dev/null; df --output=avail -B1K /v | tail -1; sleep infinity")
     run("docker", "run", "-d", "--name", name, "--user", "0", "--label", f"com.docker.compose.project={PROJECT}-filler",
         "-v", f"{PROJECT}_{volume}:/v", "--entrypoint", "bash", "docker.io/library/postgres:18", "-c", script)
     until("a full disk", lambda: run("docker", "logs", name), 60)
     print(f"        free on {volume}: {run('docker', 'logs', name)} KB", flush=True)
 
     def room():
-        run("docker", "exec", name, "rm", f"/v/{path}", f"/v/{path}.rest")
+        run("docker", "exec", name, "rm", "-f", f"/v/{path}", f"/v/{path}.rest")
         run("docker", "rm", "-f", name)
     return room
 
@@ -767,6 +767,96 @@ def shutdown():
     expect("processes that had to be killed", [name for name in slow if name != "webmail"], [])
     print(f"        {count()}", flush=True)
     ok("every process stops by itself")
+
+
+def restore_room():
+    """A restore that has too little room for the log says so before anything stops. If the disk
+    gets full while the log is repeated, it says that too, and goes on when there is room, by
+    itself or when it is started again. The original data stays."""
+    everything = list(life.seen) + ["orders of mailboxes"]
+    server, database = "node01", "mail-postgres"
+    command = ["scripts/restore.sh", server, "--newest", "--yes"]
+    old = lambda: sorted(on(database, "SELECT name FROM pg_ls_dir('..') AS name WHERE name LIKE 'docker.before-%'").split())
+
+    def much_log():
+        """Always as many files, however long the test has run."""
+        compose("exec", "-T", f"backup-{server}", "backup.sh", "full")
+        on(database, "CREATE TABLE filler (n int)")
+        for _ in range(60):
+            on(database, "INSERT INTO filler VALUES (1)")
+            on(database, "SELECT pg_switch_wal()")
+        on(database, "DROP TABLE filler")
+        on(database, "CHECKPOINT")
+        until("the log is in the storage", lambda: on(database, "SELECT count(*) FROM pg_ls_archive_statusdir() "
+              "WHERE name LIKE '%.ready'") == "0", 240)
+
+    def started():
+        return run("docker", "inspect", "-f", "{{.State.StartedAt}}", *ids(database))
+
+    much_log()
+    since = started()
+    room = fill(database, "filler", leave=700)
+    try:
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    finally:
+        room()
+    expect("a restore without room for the log", (done.returncode, "Nothing was changed" in done.stdout, "and its log need" in done.stdout),
+           (1, True, True))
+    expect("the database was not touched", started(), since)
+    ok("too little room for the log: refused before anything stops")
+
+    life.quiet.update(everything)
+    time.sleep(12)
+    for cut in (False, True):
+        if cut:
+            much_log()
+        before, room, restore = old(), None, None
+        try:
+            with open("restore-room.log", "w") as log:
+                restore = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            said = lambda text: restore.poll() is not None or text in open("restore-room.log").read()
+            until("the log is repeated", lambda: said("==> Repeating"), 300)
+            # Some files of the log still fit.
+            room = fill(database, "filler", leave=300)
+            until("it says that the disk is full", lambda: said("THE DISK IS FULL"), 120)
+            expect("it waits", restore.poll(), None)
+            lines = compose("logs", "--no-log-prefix", database)
+            expect("full while the log was repeated", ("restored log file" in lines, "RECOVERYXLOG" in lines), (True, True))
+            if cut:
+                os.killpg(restore.pid, signal.SIGKILL)
+                restore.wait()
+                with open("restore-room.log", "w") as log:
+                    room()
+                    room = None
+                    restore = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            else:
+                time.sleep(30)
+                room()
+                room = None
+            began = time.time()
+            try:
+                expect("the restore", restore.wait(400), 0)
+            except subprocess.TimeoutExpired:
+                sys.exit("FAIL  the restore does not end:\n" + open("restore-room.log").read()[-3000:])
+            print(f"        with room it was ready after {time.time() - began:.0f} s", flush=True)
+        finally:
+            if restore and restore.poll() is None:
+                os.killpg(restore.pid, signal.SIGKILL)
+            if room:
+                room()
+        new = [name for name in old() if name not in before]
+        expect("folders with old data", len(new), 1)
+        expect("the old data is a database that was open", run("docker", "compose", "exec", "-T", database, "sh", "-c",
+               f"cd /var/lib/postgresql/18/{new[0]} && ls recovery.signal 2>/dev/null; ls global/pg_control"), "global/pg_control")
+        ok("a disk that gets full during a restore is named. " + ("Cut off and started again, only the original data stays beside it"
+           if cut else "With room, it goes on by itself"))
+    done = subprocess.run(["scripts/after-restore.sh", "--yes"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if done.returncode:
+        sys.exit(f"FAIL  after-restore.sh ended with {done.returncode}:\n{done.stdout[-4000:]}")
+    life.quiet.difference_update(everything)
+    healthy()
+    print(f"        {count(400)}", flush=True)
+    ok("everything that was promised is there after both restores")
 
 
 def upgrade():

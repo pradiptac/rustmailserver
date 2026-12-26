@@ -287,7 +287,7 @@ Everything runs on one server, in one folder: `/opt/resellermail`. `scripts/depl
 | System | Debian 13 or Ubuntu 24.04, nothing else on it | |
 | Addresses | IPv4 with **port 25 open in both directions** and reverse DNS that you can set | IPv6 too |
 
-Room for the mailboxes twice, because a restore needs a second copy. With no customers, all programs together take about 1.5 GB of memory (measured). PostgreSQL and the mail server take more with every mailbox that is in use. Watch the charts for the first weeks.
+Room for the mailboxes twice, because a restore needs a second copy and up to 4.3 GB for the log. With no customers, all programs together take about 1.5 GB of memory (measured). PostgreSQL and the mail server take more with every mailbox that is in use. Watch the charts for the first weeks.
 
 Many companies block port 25 for new customers. Ask before you rent.
 

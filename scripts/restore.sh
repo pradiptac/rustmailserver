@@ -58,9 +58,12 @@ echo "==> Looking at the backups of $server"
 in_volume() { compose run --rm --no-deps -T "restore-$server" "$@"; }
 plan="$(in_volume check "${moment:-newest}" ${backup_label:+"$backup_label"} 2> >(without_progress >&2))" ||
   fail "Nothing was changed."
-read -r label stop timeline size free old <<<"$plan"
+read -r label stop timeline size free old log <<<"$plan"
 gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
-((free > size + size / 10)) || fail "The restored data needs $(gb "$size"), and $(gb "$free") are free. Nothing was changed."
+# How much of the log stays at once depends on what was changed: 1.3 GB if little was, 3.2 if much.
+least=$((log < 1600000000 ? log : 1600000000)) needed=$((size + size / 10))
+((free > needed + least)) || fail "The restored data and its log need $(gb $((needed + least))), and $(gb "$free") are free. Nothing was changed.
+How to make room: docs/15-monitoring-and-recovery.md, \"A full disk\"."
 
 # On another machine: if the old one still works, both would write into the same backups, and
 # the next restore of either would bring back the other. A database that works hands over its
@@ -87,6 +90,9 @@ if [[ "$old" == none ]]; then
 else
   echo "  Old data   $(gb "$old"), stays in the volume under another name"
 fi
+((free > needed + log)) || echo "
+The disk can get full: up to $(gb $((needed + log))) are needed, and $(gb "$free") are free. Then this waits
+until you make room, and says so."
 if [[ "$server" == platform ]]; then
   echo "
 Everything that customers, resellers and administrators changed after that moment is
@@ -143,7 +149,9 @@ copied="$(date +%s)"
 echo "==> Repeating the changes up to that moment"
 # First the way to the storage: the database fetches the log through it.
 compose up -d --no-deps --wait "$backup" >/dev/null 2>&1 || fail "The backup container does not start: docker compose logs $backup"
-compose up -d --no-deps "$database" >/dev/null 2>&1
+compose up -d --no-deps "$database" >/dev/null 2>&1 || fail "The database does not start. Is the disk full? Look: docker compose up -d $database
+When the cause is gone, start this again:
+  $again${backup_label:+ --backup $backup_label}"
 sql() { compose exec -T "$database" psql -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
 # Otherwise it would try the same file for ever.
 stop_at_damage() { # name of the file
@@ -181,12 +189,20 @@ Why no other moment can be named: docker compose run --rm --no-deps restore-$ser
   fi
   exit 1
 }
-said=''
+said='' full=''
 until [[ "$(sql -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" == f ]]; do
   sleep 1
-  damaged="$(compose logs --no-log-prefix --tail 200 "$database" 2>&1 |
-    sed -nE 's/^The file ([0-9A-F]{24}) of the log is damaged in the backup storage\.$/\1/p' | tail -1)" || true
+  lines="$(compose logs --no-log-prefix --tail 200 "$database" 2>&1)" || true
+  damaged="$(sed -nE 's/^The file ([0-9A-F]{24}) of the log is damaged in the backup storage\.$/\1/p' <<<"$lines" | tail -1)"
   [[ -z "$damaged" ]] || stop_at_damage "$damaged"
+  if [[ -z "$full" && "$lines" == *'No space left on device'* ]]; then
+    full=yes said=yes
+    echo "
+THE DISK IS FULL. The old data is safe, and nothing of the backup is lost. Make room while this
+waits: docs/15-monitoring-and-recovery.md, \"A full disk\". DELETE NO FOLDER docker.before-... NOW:
+one of them is the data from before this restore. Within a minute after there is room, it goes on
+by itself. To see it: docker compose logs -f $database" >&2
+  fi
   if [[ -z "$said" ]] && (($(date +%s) - copied > 60)); then
     said=yes
     echo "    This can take long. If the storage does not answer, it stops, tries again and loses"

@@ -27,7 +27,7 @@ for file in "${files[@]}"; do
   [[ "$last" =~ \.0*[1-9] ]] || time=$((time - 1))
   # In the second in which a backup ended, it may not be whole yet.
   for moment in "$time" $((time - 1)); do
-    read -r _ stop _ _ timeline <<<"$(storage-state.pl usable "$moment" "${@:2}" 2> "$folder/said")"
+    read -r _ stop _ _ timeline _ <<<"$(storage-state.pl usable "$moment" "${@:2}" 2> "$folder/said")"
     [[ -n "$stop" ]] || case "$(tail -1 "$folder/said")" in
       storage) cat "$folder/said" >&2; exit 1 ;;
       *) echo none; exit ;;

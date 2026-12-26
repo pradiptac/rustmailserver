@@ -3,7 +3,8 @@
 #   storage-state.pl summary                 one line: <oldest moment> <stored bytes> <ok|gap>
 #   storage-state.pl backups [TIME]          those that lead to it, the newest first: <label> <stop>
 #   storage-state.pl usable [TIME] [LABEL]   one line: <label> <stop> <timeline to follow>
-#                                            <size of the database> <number of that timeline>.
+#                                            <size of the database> <number of that timeline>
+#                                            <number of files of the log to repeat>.
 #                                            Without LABEL the newest backup that can be used
 #   storage-state.pl before NAME             where the file NAME of the log is, then one line
 #                                            each: the files before it, the last one first
@@ -146,6 +147,21 @@ sub leads {
     my $left = parents($backup->{archive}, $timeline)->{ $backup->{timeline} };
     return defined $left && $backup->{end} <= $left;
 }
+# How many files of the log a restore repeats. The moment is in the first one that was handed
+# over after it.
+sub files {
+    my ($backup, $timeline, $until) = @_;
+    my $here = ($log{ $backup->{archive} } // {})->{$timeline} // {};
+    my $last = $backup->{number};
+    # Just after a restore, the new history has no file yet: then up to where the older were left.
+    my $left = $timeline == $backup->{timeline} ? {} : parents($backup->{archive}, $timeline);
+    for (map { int($_ / 2**24) } values %$left) { $last = $_ if $_ > $last }
+    for my $number (sort { $a <=> $b } grep { $_ >= $last } keys %$here) {
+        $last = $number;
+        last if $here->{$number} > $until;
+    }
+    return $last - $backup->{number} + 1;
+}
 
 @backups = sort { $a->{stop} <=> $b->{stop} } @backups;
 my @whole = grep { !broken($_, 9e15) } @backups;
@@ -176,7 +192,7 @@ if ($want eq 'summary') {
     fail('gap', 'A piece of the log is missing between the backup and that moment.') if broken($backup, $until);
     my $number = timeline_of(@$backup{qw(archive timeline)}, $until);
     my $timeline = !defined $time ? 'latest' : $number == $backup->{timeline} ? 'current' : $number;
-    print "$backup->{label} $backup->{stop} $timeline $backup->{size} $number\n";
+    print "$backup->{label} $backup->{stop} $timeline $backup->{size} $number ", files($backup, $number, $until), "\n";
 } elsif ($want eq 'before') {
     my %asked = place($name);
     my ($archive) = grep { exists $path{$_}{$name} } sort { $path{$b}{$name} cmp $path{$a}{$name} } keys %path;

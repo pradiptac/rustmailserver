@@ -142,17 +142,17 @@ says() { # wanted arguments...
   # shellcheck disable=SC2053
   [[ "$found" == $1 ]] || fail "storage-state.pl ${*:2}: $found, not $1"
 }
-says "B 1041 latest 9 3" usable
-says "B 1041 latest 9 3" usable newest
-says "A 1015 latest 9 3" usable newest A
+says "B 1041 latest 9 3 5" usable
+says "B 1041 latest 9 3 5" usable newest
+says "A 1015 latest 9 3 8" usable newest A
 says "*is no good backup X.|no_backup" usable newest X
 says "*does not lead from the backup D to that moment*|left" usable newest D
 says "*does not lead from the backup C to that moment*|left" usable newest C
 says "B 1041|A 1015" backups
 pass "a backup whose history was left by an earlier restore is not used"
-says "C 1062 current 9 1" usable 1063
-says "D 1115 current 9 2" usable 1116
-says "B 1041 2 9 2" usable 1116 B
+says "C 1062 current 9 1 1" usable 1063
+says "D 1115 current 9 2 2" usable 1116
+says "B 1041 2 9 2 4" usable 1116 B
 says "D 1115|B 1041|A 1015" backups 1116
 says "*backup D is from after that moment.|too_old" usable 1063 D
 says "The oldest backup is from *|too_old" usable 900
@@ -164,15 +164,58 @@ pass "the files before a damaged one are those of its own history"
 put 19-2 1 1; touch -d @1300 "$(path_of 19-2 1 1)"
 backups "$(backup B 1041 1 4)" "$(backup N 1310 1 1 2)"
 put 19-2 1 2; touch -d @1320 "$(path_of 19-2 1 2)"
-says "N 1310 latest 9 1" usable
-says "N 1310 current 9 1" usable 1315
+says "N 1310 latest 9 1 2" usable
+says "N 1310 current 9 1 2" usable 1315
 pass "after an upgrade of PostgreSQL, the histories from before do not count"
 put 19-2 1 4; touch -d @1330 "$(path_of 19-2 1 4)"
 says "A piece of the log is missing*|gap" usable
-says "N 1310 current 9 1" usable 1315
+says "N 1310 current 9 1 2" usable 1315
 says "" backups
 says "1041 * gap" summary
 pass "across a gap nothing is restored"
+
+rm -r "$archive"; mkdir -p "$archive"
+for n in $(seq 1 5); do at 1 "$n" $((1000 + n)); done
+for n in $(seq 5 100); do at 2 "$n" $((1100 + n)); done
+history 2 1100 '1	0/5800000	before 2026'
+history 3 1300 '1	0/5800000	before 2026' '2	0/64000000	before 2026'
+backups "$(backup A 1002 1 1)"
+says "A 1002 latest 9 3 100" usable
+rm -r "$archive"; mkdir -p "$archive"
+for n in $(seq 1 60); do at 1 "$n" $((1000 + n)); done
+history 2 2000 '1	0/5800000	before 2026'
+says "A 1002 latest 9 2 5" usable
+# For the loop below.
+rm "$archive"/18-1/*.history "$(path_of 18-1 1 30)"
+pass "just after a restore, the files up to where it left the older histories are counted"
+
+# A restore that is cut off while the log is repeated, and started again. The original data is
+# what must stay; the copy that is not finished is what may go.
+(
+  export PGBACKREST_PG1_PATH=/tmp/volume/18/docker
+  volume=/tmp/volume/18
+  mkdir /tmp/other; export PATH="/tmp/other:$PATH"
+  printf '#!/bin/bash\nexec "${@:2}"\n' > /tmp/other/gosu
+  cat > /tmp/other/pgbackrest <<'FAKE'
+#!/bin/bash
+mkdir -p "$PGBACKREST_PG1_PATH/global"
+touch "$PGBACKREST_PG1_PATH/global/pg_control" "$PGBACKREST_PG1_PATH/recovery.signal"
+echo copy > "$PGBACKREST_PG1_PATH/what"; echo restored
+FAKE
+  chmod +x /tmp/other/*
+  mkdir -p "$volume/docker/global"; touch "$volume/docker/global/pg_control"; echo original > "$volume/docker/what"
+  kept() { cat "$volume"/docker.before-*/what | paste -sd' '; }
+  for try in 1 2; do
+    restore-database.sh restore id A latest 2>/dev/null
+    [[ "$(kept)" == original ]] || fail "after restore $try, these are kept: $(kept)"
+    /usr/bin/sleep 1.1
+  done
+  # It was opened, and works. Then something damages it: that is data of people, and stays.
+  rm "$volume/docker/recovery.signal" "$volume/docker/global/pg_control"; echo opened > "$volume/docker/what"
+  restore-database.sh restore id A latest 2>/dev/null
+  [[ "$(kept)" == "original opened" ]] || fail "after an opened one, these are kept: $(kept)"
+) || exit 1
+pass "a restore that is started again keeps the original data, and throws away only its own copy"
 
 # The loop with the jobs, with short nights and a database that always answers.
 cat > /tmp/bin/psql <<'FAKE'

@@ -102,7 +102,7 @@ A mail server with real messages of 0.2 MB in 100 mailboxes went back with `scri
 - **What grows with the mail** is the copy and the new backup. `after-restore.sh` does not: it compares names of domains and mailboxes, so it grows with their number.
 - **The storage was on the same machine.** With a real one the network decides. 100 GB at 100 MB a second take 17 minutes to copy and again 17 for the new backup, which runs before `after-restore.sh`. That is calculated, not measured.
 - **Few changes had to be repeated.** After a day with much mail that step takes longer.
-- **Disk:** the old data stays until you delete it, so a restore needs as much free space as the database is large.
+- **Disk:** the old data stays until you delete it, so a restore needs as much free space as the database is large, and up to 4.3 GB for the log that it repeats.
 
 ## What one machine carries
 

@@ -59,7 +59,7 @@ log_check() {
 # Restores up to a point that is set now, so it fails if anything until now is missing.
 # Then opens every page and index. The copy never archives, and nobody can reach it.
 test_restore() {
-  local dir=/scratch/data socket=/scratch/socket name="test_$(date +%s)" before after size free
+  local dir=/scratch/data socket=/scratch/socket name="test_$(date +%s)" before after size free files
   copy() { psql -h "$socket" -XAtq -v ON_ERROR_STOP=1 -U postgres "$@"; }
   stop_copy() { pg_ctl -D "$dir" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir" "$socket"; }
   # Without the storage there is no log to repeat, and then that is the reason.
@@ -74,7 +74,11 @@ test_restore() {
   stop_copy
   size="$(db -c 'SELECT (sum(pg_database_size(oid)) / 1024)::bigint FROM pg_database')" || { fail database; return 1; }
   free="$(df --output=avail /scratch | tail -1)"
-  ((free > size * 5 / 4)) || { fail no_space; return 1; }
+  # The log that is repeated needs room too, 16 MB for each file: half as many at once as in
+  # restore-database.sh, because this copy has the max_wal_size of PostgreSQL, 1 GB.
+  read -r _ _ _ _ _ files <<<"$(storage-state.pl usable 2>/dev/null)" || true
+  ((${files:=0} < 128)) || files=128
+  ((free > size * 5 / 4 + files * 16384)) || { fail no_space; return 1; }
   before="$(facts db)" || { fail database; return 1; }
   db -c "SELECT pg_create_restore_point('$name')" -c 'SELECT pg_switch_wal()' >/dev/null || { fail database; return 1; }
   wait_for_log || { fail log_not_archived; return 1; }

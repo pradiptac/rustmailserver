@@ -12,15 +12,20 @@
 set -euo pipefail
 . storage.sh
 data="$PGBACKREST_PG1_PATH" parent="$(dirname "$PGBACKREST_PG1_PATH")"
-# While it exists, the data beside it is an unfinished restore of ours.
+# While it exists, the data beside it is an unfinished restore of ours: a part of the copy, or
+# with `copied` in it, one that repeats the log. PostgreSQL removes recovery.signal when it
+# opens the database, and from then on it is the data of people.
 mark="$parent/restore-unfinished"
-# But not if somebody started that database and it was opened.
-unfinished() { [[ -e "$mark" && ( ! -e "$data/global/pg_control" || -e "$data/recovery.signal" ) ]]; }
+unfinished() {
+  [[ -e "$mark" ]] || return 1
+  [[ ! -e "$data/recovery.signal" ]] || return 0
+  [[ ! -e "$data/global/pg_control" && "$(cat "$mark")" != copied ]]
+}
 last_old() { find "$parent" -maxdepth 1 -name "${data##*/}.before-*" | sort | tail -1; }
 
 case "${1:-}" in
   check)
-    read -r label stop timeline size _ <<<"$(gosu postgres storage-state.pl usable "${@:2}" || echo failed)"
+    read -r label stop timeline size _ files <<<"$(gosu postgres storage-state.pl usable "${@:2}" || echo failed)"
     [[ "$label" != failed ]] || exit 1
     # An unfinished one will be removed.
     free="$(df --output=avail -B1 /var/lib/postgresql | tail -1)"
@@ -28,7 +33,10 @@ case "${1:-}" in
     old=none there="$data"
     ! unfinished || there="$(last_old)"
     [[ ! -d "$there" ]] || old="$(du -sB1 "$there" | cut -f1)"
-    echo "$label $stop $timeline $size $free $old"
+    # The log that is repeated stays until PostgreSQL has written its changes down. With a
+    # max_wal_size of 2 GB (infrastructure/compose/base.yml), at most 200 files were measured.
+    ((files < 256)) || files=256
+    echo "$label $stop $timeline $size $free $old $((files * 16 * 1024 * 1024))"
     ;;
   restore)
     id="$2" label="$3" timeline="$4" time="${5:-}"
@@ -52,12 +60,13 @@ case "${1:-}" in
       --recovery-option="restore_command=get-log.sh %f \"%p\"" \
       --recovery-option="resellermail.restore_id=$id" \
       --recovery-option="resellermail.restored_to=" restore | grep -v 'restore file' >&2
-    rm -f "$mark"
+    # If this is started again, the copy may go, and what was there before must stay.
+    echo copied > "$mark"
     ;;
   backups) gosu postgres storage-state.pl backups "${@:2}" ;;
   damaged)
-    # The next one removes it.
-    : > "$mark"
+    # The next one removes the copy.
+    echo copied > "$mark"
     old="$(last_old)"
     echo "${old:-none}"
     gosu postgres last-moment.sh "${@:2}"

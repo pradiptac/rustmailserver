@@ -2,7 +2,7 @@
 # What happens when one part fails: every part is killed, stopped or made to hang, while
 # mail, sign-ins and jobs go on. Then it counts: nothing lost, nothing done twice, and which
 # alarm came after how long. Everything is its own and removed.
-#   scripts/test-failover.sh [PART...]      without names all of them, about 90 minutes
+#   scripts/test-failover.sh [PART...]      without names all of them, about two hours
 #   database  redis  mail  mail-database  workers  api  front  storage  monitoring  machine
 #   disk      full disks of both databases and of the mail server
 #   tmp       a full /tmp in every container
@@ -13,6 +13,7 @@
 #   events    what the monitoring worker never hears of
 #   shutdown  how long every process needs to stop
 #   upgrade   a new PostgreSQL with scripts/accept-database.sh, with and without a loss
+#   restore-room  a restore on a disk that is too small, or gets full while the log is repeated
 # KEEP=1 leaves the environment running, and the next call takes it: target/test-failover/.
 # FAILOVER_NAME, _SUBNET (two numbers), _PORTS (three digits) and _IMAGE_TAG allow a second
 # one on this machine. FAILOVER_FAKETIME names libfaketime.so.1; without it `clock` is left out.
@@ -22,7 +23,7 @@ cd "$(dirname "$0")/.."
 NAME="${FAILOVER_NAME:-test-failover}" SUBNET="${FAILOVER_SUBNET:-10.240}" PORTS="${FAILOVER_PORTS:-290}"
 TAG="${FAILOVER_IMAGE_TAG:-dev}"
 known=(shutdown database redis mail mail-database workers api front provider dns twice clock events tmp disk
-  storage monitoring upgrade machine)
+  storage monitoring restore-room upgrade machine)
 parts=()
 for word in "$@"; do
   [[ " ${known[*]} " == *" $word "* ]] || { sed -n '2,22p' "$0" >&2; exit 2; }
@@ -38,6 +39,7 @@ small=(postgres mail-postgres stalwart-data)
 
 remove() {
   local kind
+  docker ps -aq --filter "label=com.docker.compose.project=$NAME-filler" | xargs -r docker rm -fv >/dev/null 2>&1 || true
   docker ps -aq --filter "label=com.docker.compose.project=$NAME" | xargs -r docker rm -fv >/dev/null 2>&1 || true
   for kind in volume network; do
     docker "$kind" ls -q --filter "label=com.docker.compose.project=$NAME" | xargs -r docker "$kind" rm >/dev/null 2>&1 || true
@@ -62,7 +64,7 @@ volumes:
 YAML
   # Disks that can be filled without filling that of this machine.
   for name in "${small[@]}"; do
-    truncate -s 1500M "$folder/disks/$name"
+    truncate -s 4000M "$folder/disks/$name"
     mkfs.ext4 -q -m 0 "$folder/disks/$name"
     device="$(losetup -f --show "$PWD/$folder/disks/$name")"
     docker volume create --label "com.docker.compose.project=$NAME" --label "com.docker.compose.volume=$name" \

@@ -24,6 +24,8 @@ Ready for a real server.
 - After a restore of the platform to before a change of its encryption keys, `after-restore` changes nothing and names the key that is missing. Before, people could not sign in with a code.
 - If the platform and a mail server both went back, the report also speaks of passwords that were set in a portal since.
 - When the clock jumps, for three days nothing old is destroyed and nobody pays or is blocked because of the time. An alarm says so. What was written with a time that lies ahead is put right, so that work goes on and alarms see again.
+- Repaired: `restore.sh` did not count the room that the log needs, up to 4.3 GB. On a disk that got full meanwhile it waited without a word. Now it refuses before anything stops, or names the full disk and goes on by itself when there is room. The weekly test restore counts that room too.
+- Repaired: a restore that was cut off and started again kept its own unfinished copy as if it were old data, and newer than the original. Now only the original stays.
 - Every container has limits, no rights of root, and a file system that it cannot write to.
 - Every key and password can be replaced, see [10](docs/10-docker-deployment.md#replacing-secrets).
 - A runbook for whoever runs the platform, see [16](docs/16-production-runbook.md).

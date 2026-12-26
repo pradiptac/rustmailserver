@@ -121,7 +121,7 @@ First always `scripts/deploy.sh status`, `df -h` and `docker compose logs --tail
 
 Make room, in this order. **Never delete a volume.** A database that stopped starts by itself as soon as there is room.
 
-1. **Old data of a restore.** It is as large as the database. `docker compose exec DATABASE sh -c 'du -sh /var/lib/postgresql/18/docker.before-*'` shows it, with `postgres` or `mail-postgres` as DATABASE. In the first week after the restore leave it. After that: `docker compose exec DATABASE rm -r /var/lib/postgresql/18/docker.before-...` with the full name of the folder. If the database does not run, begin with step 2.
+1. **Old data of a restore.** It is as large as the database. `docker compose exec DATABASE sh -c 'du -sh /var/lib/postgresql/18/docker.before-*'` shows it, with `postgres`, `mail-postgres` or `mail-postgres2` as DATABASE. In the first week after the restore leave it, and during a restore delete none at all. After that: `docker compose exec DATABASE rm -r /var/lib/postgresql/18/docker.before-...` with the full name of the folder. If the database does not run, begin with step 2.
 2. **Images of old versions.** `docker images` lists them. Delete them by name with `docker rmi`, but keep those of the version before: `rollback` needs them.
 3. **The log of a database** grows while the backup storage does not answer. Repair the storage, never delete the log.
 4. Then enlarge the disk.
@@ -326,6 +326,12 @@ scripts/after-restore.sh
 A suspension or deletion made after that moment is then forgotten on both sides. Nobody can know of it any more.
 
 **Noticed only later that the other side has to go back too?** Restore it and run `after-restore` again. The order does no harm. What people did in between on the side that you now restore is lost.
+
+### Too little room for a restore
+
+A restore needs room for the database and a tenth more, and for the log that it repeats: 16 MB for each file, at most 4.3 GB. The old data stays beside the new and is not counted. If the room is too small for certain, `restore.sh` says how much it needs, and nothing has changed. If it could be too small, it says that before it asks.
+
+If the disk gets full all the same while the log is repeated, it says `THE DISK IS FULL` and waits. Make room [as above](#a-full-disk), beginning with step 2. **Delete no `docker.before-...` during a restore:** one of them is the data from before it. The database tries again every minute, and the restore goes on by itself. Nothing is lost. If `restore.sh` was cut off meanwhile, start the same command again: it throws away its own unfinished copy and nothing else.
 
 ### A damaged file in the storage
 
