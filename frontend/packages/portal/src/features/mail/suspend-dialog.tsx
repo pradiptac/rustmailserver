@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
 import { text } from "../../components/form";
 import type { SuspensionReason } from "../../lib/api-types";
+import { Choice } from "./parts";
 
 export type SuspendChoice = readonly [reason: SuspensionReason, label: string, effect: string];
 
@@ -20,16 +21,10 @@ export function SuspendDialog({ title, submit, choices, close, action, children 
   return (
     <FormDialog title={title} submit={submit} danger close={close} action={(data) => action(text(data, "reason") as SuspensionReason)}>
       {children}
-      <fieldset className="space-y-3">
+      <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">Reason</legend>
         {choices.map(([reason, label, effect]) => (
-          <label key={reason} className="flex items-start gap-3">
-            <input type="radio" name="reason" value={reason} className="radio radio-primary" checked={chosen === reason} onChange={() => setChosen(reason)} />
-            <span>
-              {label}
-              <span className="block text-sm text-muted-foreground">{effect}</span>
-            </span>
-          </label>
+          <Choice key={reason} name="reason" value={reason} label={label} hint={effect} checked={chosen === reason} onChange={() => setChosen(reason)} />
         ))}
       </fieldset>
     </FormDialog>

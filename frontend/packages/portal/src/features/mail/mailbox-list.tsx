@@ -16,6 +16,10 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button, buttonLook } from "../../ui/button";
+import { cn } from "../../ui/cn";
+import { Disclosure } from "../../ui/disclosure";
+import { Progress } from "../../ui/progress";
 import { AllowedFields, chosenUses } from "./allowed";
 import {
   AddressField,
@@ -75,15 +79,15 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
         manage && (
           <>
             {!section && links.importMailboxes && (
-              <Link href={links.importMailboxes} className="btn btn-sm">
+              <Link href={links.importMailboxes} className={cn(buttonLook({ variant: "outline" }))}>
                 <FileUp className="size-4" aria-hidden />
                 Import
               </Link>
             )}
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
+            <Button onClick={() => setCreating(true)}>
               <Plus className="size-4" aria-hidden />
               Create mailbox
-            </button>
+            </Button>
           </>
         )
       }
@@ -95,7 +99,7 @@ export function MailboxList({ customer, reseller, domain, section }: Within) {
           <SelectFilter filters={filters} name="domain" label="Domain" options={domains.rows.map((row) => [row.id, row.name] as const)} />
         )}
         {filtered && !section && links.mailboxes && (
-          <Link href={links.mailboxes} className="btn btn-ghost btn-sm">Show all</Link>
+          <Link href={links.mailboxes} className={buttonLook({ variant: "ghost", size: "sm" })}>Show all</Link>
         )}
       </FilterBar>
       <DataTable<Mailbox>
@@ -139,9 +143,9 @@ function Storage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") return <>{bytes(box.quota_bytes)}, not measured yet</>;
   const share = box.used_bytes / box.quota_bytes;
   return (
-    <span className="block min-w-36">
+    <span className="block min-w-36 tabular-nums">
       {bytes(box.used_bytes)} of {bytes(box.quota_bytes)}
-      <progress className={`progress mt-1 block w-full ${share >= 0.9 ? "progress-error" : "progress-primary"}`} value={share} max={1} aria-label="Used storage" />
+      <Progress className="mt-1.5 h-1.5" tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
     </span>
   );
 }
@@ -200,13 +204,12 @@ function CreateMailbox({ domains, domain, close, created }: {
               hint="Leave it empty for 1 GB. The subscription limits the size."
               error={fields.quota_bytes}
             />
-            <details className="collapse-arrow collapse rounded-xl border border-border">
-              <summary className="collapse-title min-h-0 py-3 font-medium">More settings</summary>
-              <div className="collapse-content space-y-5">
+            <Disclosure title="More settings" className="rounded-lg bg-transparent">
+              <div className="space-y-5">
                 <Field label="Aliases" name="aliases" placeholder="info orders" hint="Further names in the same domain, separated by spaces. Their mail arrives in this mailbox." error={fields.aliases} />
                 <AllowedFields allowed={{ imap: true, pop3: false, manage_sieve: true, sending: true }} />
               </div>
-            </details>
+            </Disclosure>
           </>
         )
       }

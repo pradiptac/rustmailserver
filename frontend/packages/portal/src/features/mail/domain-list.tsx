@@ -15,6 +15,7 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { CustomerSelect } from "../tenants/customer-select";
 import { useIsCustomer, type Within } from "./parts";
 import { DomainBadge } from "./states";
@@ -48,10 +49,10 @@ export function DomainList({ customer, reseller, section }: Omit<Within, "domain
     { refresh: (rows) => (rows.some((row) => row.status === "deleting" || row.status === "verified") ? 5000 : rows.some((row) => row.being_prepared || row.moving) ? 15_000 : null) },
   );
   const add = manage && (
-    <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
+    <Button onClick={() => setAdding(true)}>
       <Plus className="size-4" aria-hidden />
       Add domain
-    </button>
+    </Button>
   );
   const filtered = filters.get(name) || filters.get(state);
 

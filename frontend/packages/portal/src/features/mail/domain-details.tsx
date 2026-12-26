@@ -1,6 +1,6 @@
 "use client";
 
-import { Cloud, RefreshCw } from "lucide-react";
+import { CirclePause, CirclePlay, Cloud, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -14,6 +14,11 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { errorText } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
+import { Button } from "../../ui/button";
+import { Disclosure } from "../../ui/disclosure";
+import { Spinner } from "../../ui/spinner";
+import { Steps } from "../../ui/steps";
 import { DmarcFigures } from "../abuse/dmarc";
 import { CloudflareDialog } from "./cloudflare";
 import { DnsRecord, RecommendedRecords } from "./dns-records";
@@ -129,52 +134,62 @@ function Details({ domain, place, checking, changed, checkStarted }: {
 
   return (
     <>
-      <DetailHeader name={domain.name} hint={<DomainBadge domain={domain} />} back={links.domains ? { href: links.domains, label: "Domains" } : undefined}>
+      <DetailHeader name={domain.name} status={<DomainBadge domain={domain} />} back={links.domains ? { href: links.domains, label: "Domains" } : undefined}>
         {manage && !own && domain.status === "active" && (
-          <button type="button" className="btn btn-sm" onClick={() => setOpen("suspend")}>Suspend</button>
+          <Button variant="outline" onClick={() => setOpen("suspend")}><CirclePause aria-hidden />Suspend</Button>
         )}
         {manage && !own && domain.suspension_reason && (
-          <button type="button" className="btn btn-sm" disabled={domain.moving} onClick={() => setOpen("restore")}>Restore</button>
+          <Button variant="outline" disabled={domain.moving} onClick={() => setOpen("restore")}><CirclePlay aria-hidden />Restore</Button>
         )}
         {manage && domain.status !== "deleting" && (
-          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={domain.moving} onClick={() => setOpen("delete")}>Delete</button>
+          <Button variant="destructive" disabled={domain.moving} onClick={() => setOpen("delete")}><Trash2 aria-hidden />Delete</Button>
         )}
       </DetailHeader>
 
       {domain.moving && domain.status !== "deleting" && <MovingNote suspend={manage && !own} />}
+      {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && (
+        <Steps
+          label="Setup of the domain"
+          names={["Prove ownership", "Set DNS records", "Send and receive"]}
+          current={pending && !domain.being_prepared ? 0 : 1}
+        />
+      )}
       <Situation domain={domain} />
-      {(pending || domain.status === "verified" || (domain.status === "active" && !domain.sending_since)) && <Steps domain={domain} />}
 
       {pending && !domain.name_taken && !domain.being_prepared && (
-        <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"}>
-          <div className="space-y-5">
+        <Card title={own ? "Step 1: Prove that the domain is yours" : "Step 1: Prove who owns the domain"} flush>
+          {tools}
+          <div className="space-y-5 p-5 text-sm">
             <HowTo />
+          </div>
+          <div className="border-t">
             {proof.map((record) => <DnsRecord key={record.value} record={record} domain={domain.name} />)}
-            <p className="text-muted-foreground">
+          </div>
+          <div className="border-t p-5">
+            <p className="max-w-prose text-sm text-muted-foreground">
               After the record is saved, nothing more is to do for the moment. We look for it every minute at first, later less often.
               {domain.expires_at && ` There is time until ${date(domain.expires_at)}; without the record, the domain then disappears from here.`}
             </p>
-            {tools}
           </div>
         </Card>
       )}
 
       {inUse && mail.length > 0 && (
-        <Card title={domain.sending_since ? "DNS records" : "Step 2: Set the DNS records for mail"}>
-          <div className="space-y-5">
-            {!domain.sending_since && (
-              <>
-                <p>
-                  These records connect the domain with our mail server. Set them at the same place as the first one. Is email with this
-                  domain in use elsewhere already? Then create the mailboxes here first, and change the record for receiving mail last: from
-                  then on new mail arrives here.
-                </p>
-                <HowTo />
-              </>
-            )}
+        <Card title={domain.sending_since ? "DNS records" : "Step 2: Set the DNS records for mail"} flush>
+          {tools}
+          {!domain.sending_since && (
+            <div className="space-y-5 border-b p-5 text-sm">
+              <p className="max-w-prose">
+                These records connect the domain with our mail server. Set them at the same place as the first one. Is email with this
+                domain in use elsewhere already? Then create the mailboxes here first, and change the record for receiving mail last: from
+                then on new mail arrives here.
+              </p>
+              <HowTo />
+            </div>
+          )}
+          <div>
             {mail.map((record) => <DnsRecord key={`${record.name} ${record.value}`} record={record} domain={domain.name} />)}
             <RecommendedRecords records={domain.recommended} domain={domain.name} />
-            {tools}
           </div>
         </Card>
       )}
@@ -234,20 +249,17 @@ function Details({ domain, place, checking, changed, checkStarted }: {
 /** Where to enter the records, for people who have never done it. */
 function HowTo() {
   return (
-    <details className="collapse-arrow collapse rounded-xl bg-muted">
-      <summary className="collapse-title font-medium">Where do I enter this?</summary>
-      <div className="collapse-content">
-        <ol className="list-decimal space-y-2 pl-5">
-          <li>
-            Sign in where the domain was bought, for example at GoDaddy, Hostinger or BigRock. If somebody else set up the website, they
-            may have the access: send them these values.
-          </li>
-          <li>Open the settings of the domain and look for “DNS”, “DNS records” or “Zone”.</li>
-          <li>Choose “Add record”, then the type, and copy name and value from here with the buttons next to them.</li>
-          <li>Leave a field called “TTL” as it is, and save.</li>
-        </ol>
-      </div>
-    </details>
+    <Disclosure title="Where do I enter this?" className="rounded-lg bg-muted/40">
+      <ol className="max-w-prose list-decimal space-y-2 pl-5 text-sm">
+        <li>
+          Sign in where the domain was bought, for example at GoDaddy, Hostinger or BigRock. If somebody else set up the website, they
+          may have the access: send them these values.
+        </li>
+        <li>Open the settings of the domain and look for “DNS”, “DNS records” or “Zone”.</li>
+        <li>Choose “Add record”, then the type, and copy name and value from here with the buttons next to them.</li>
+        <li>Leave a field called “TTL” as it is, and save.</li>
+      </ol>
+    </Disclosure>
   );
 }
 
@@ -267,24 +279,26 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
     );
   };
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-primary btn-sm" aria-disabled={checking} onClick={() => !checking && check()}>
-          {checking ? <span className="loading loading-spinner loading-xs" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
-          Check again
-        </button>
-        <button type="button" className="btn btn-sm" disabled={domain.moving} onClick={cloudflare}>
-          <Cloud className="size-4" aria-hidden />
-          Set them at Cloudflare
-        </button>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b px-5 py-4 text-sm">
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-muted-foreground">
+          <span role="status" className="font-medium text-foreground">{checking ? "Looking up the records…" : result(domain)}</span>
+          {/* Not a part of what is read aloud: it changes with every look at the clock. */}
+          {!checking && checked && ` Last answer ${ago(checked)}.`}
+        </p>
+        <p className="text-muted-foreground">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
       </div>
-      <p className="text-sm text-muted-foreground">
-        <span role="status">{checking ? "Looking up the records…" : result(domain)}</span>
-        {/* Not a part of what is read aloud: it changes with every look at the clock. */}
-        {!checking && checked && ` Last answer ${ago(checked)}.`}
-      </p>
-      <p className="text-sm text-muted-foreground">If Cloudflare manages the DNS of this domain, we can enter the records for you.</p>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant={domain.sending_since ? "outline" : "default"} aria-disabled={checking} onClick={() => !checking && check()}>
+          {checking ? <Spinner /> : <RefreshCw aria-hidden />}
+          Check again
+        </Button>
+        <Button variant="outline" disabled={domain.moving} onClick={cloudflare}>
+          <Cloud aria-hidden />
+          Set them at Cloudflare
+        </Button>
+      </div>
     </div>
   );
 }
@@ -293,80 +307,66 @@ function Tools({ domain, checking, checkStarted, cloudflare }: {
 function Situation({ domain }: { domain: DomainDetail }) {
   const own = useIsCustomer();
   if (domain.status === "deleting") {
-    return <p className="alert alert-soft">The domain is being removed from the mail server. You can leave this page.</p>;
+    return <Alert>The domain is being removed from the mail server. You can leave this page.</Alert>;
   }
   if (domain.status === "suspended") {
     return (
-      <p className="alert alert-soft alert-error block">
+      <Alert tone="error">
         This domain is suspended{domain.suspension_reason && ` (${REASONS[domain.suspension_reason].toLowerCase()})`}. Nobody can sign in or
         send, and mail to it is refused. Mail that is there is kept.{own && " Your support can tell you more."}
-      </p>
+      </Alert>
     );
   }
   if (domain.name_taken) {
     return (
-      <p className="alert alert-soft alert-warning block">
+      <Alert tone="warning">
         The ownership is proven, but another customer uses this domain here already. The operator has to decide
         {own ? ": please ask your support." : "."} Leave the record of the proof in place.
-      </p>
+      </Alert>
     );
   }
   if (domain.being_prepared) {
     return (
-      <p className="alert alert-soft alert-info block">
+      <Alert tone="info">
         The ownership is proven, and we are preparing the domain. {own ? "You have" : "The customer has"} nothing to do: this page goes on by
         itself as soon as the domain is ready. Leave the record of the proof in place.
-      </p>
+      </Alert>
     );
   }
   if (domain.status === "verified") {
     return (
-      <p className="alert alert-soft alert-info block">
+      <Alert tone="info">
         The ownership is proven. We are setting up the mail server; this usually takes less than a minute, and the page goes on by itself.
-      </p>
+      </Alert>
     );
   }
   // Being moved: the sentence about that says all there is to say.
   if (domain.status !== "active" || domain.moving) return null;
   if (!domain.sending_since) {
     return (
-      <p className="alert alert-soft alert-info block">
+      <Alert tone="info">
         Mailboxes can be created already. They can send as soon as the records for allowed senders (SPF) and signature (DKIM) are right: mail
         sent without them would land in the spam folder.
-      </p>
+      </Alert>
     );
   }
   if (domain.dns_ok === false) {
     const wrong = domain.records.some((record) => record.state === "missing" || record.state === "incorrect");
     if (!wrong) {
       return (
-        <p className="alert alert-soft alert-warning block">
+        <Alert tone="warning">
           The DNS records could not be looked up for a while. Sending still works. If this stays, ask where the DNS is managed whether
           something is wrong there.
-        </p>
+        </Alert>
       );
     }
     return (
-      <p className="alert alert-soft alert-warning block">
+      <Alert tone="warning">
         A DNS record has changed or is missing. Sending still works, but mail may get lost or land in the spam folder. See below what to correct.
-      </p>
+      </Alert>
     );
   }
   return null;
-}
-
-function Steps({ domain }: { domain: DomainDetail }) {
-  const at = domain.status === "pending" && !domain.being_prepared ? 1 : 2;
-  const steps = ["Prove ownership", "Set DNS records", "Send and receive"];
-  return (
-    <ol className="steps w-full" aria-label="Setup of the domain">
-      {steps.map((name, index) => (
-        <li key={name} className={`step text-sm ${index < at ? "step-primary" : ""}`} aria-current={index + 1 === at ? "step" : undefined}>
-          {name}
-        </li>
-      ))}
-    </ol>
-  );
 }
 
 function DeleteDomain({ domain, close }: { domain: DomainDetail; close: () => void }) {
