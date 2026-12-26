@@ -1447,13 +1447,14 @@ async fn document_for(w: &World, tenant: Uuid) -> Uuid {
 }
 
 /// The platform sells the plan to the master alone, which sells it to everybody
-/// below. The first reseller does the same, its sibling sells nothing.
+/// below. The first reseller does the same, its sibling sells nothing. Large, because each
+/// request below has a domain of its own.
 async fn plan_of(w: &World, tree: &Tree, prices: &mut BTreeMap<Option<Uuid>, Vec<Uuid>>) -> Uuid {
     let plan = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
              aliases, api_access)
-         VALUES ($1, $1::text, 80, 107374182400, 80, 80, 80, true)",
+         VALUES ($1, $1::text, 200, 1073741824000, 200, 200, 80, true)",
     )
     .bind(plan)
     .execute(&w.root)
