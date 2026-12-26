@@ -480,7 +480,7 @@ fn taken_by(object: &str) -> ResponseTemplate {
 fn list_of(owner: uuid::Uuid) -> ResponseTemplate {
     reply(
         "x:MailingList/get",
-        json!({"list": [{"id": "l", "emailAddress": "sales@example.test",
+        json!({"list": [{"id": "l", "emailAddress": "sales@example.test", "domainId": "c",
             "description": format!("resellermail:{owner}"),
             "recipients": {"anna@example.test": true}}], "notFound": []}),
     )
