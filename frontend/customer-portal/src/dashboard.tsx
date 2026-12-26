@@ -90,47 +90,44 @@ function Stats({ figures, domains }: { figures: Figures; domains: Domain[] | nul
   const renews = subscription?.period_end;
   if (!usage && !domains && !subscription) return null;
   return (
-    // Three figures leave a place empty on tablets: it looks like the card, not like a line.
-    <div className="sm:max-xl:[&>div]:grid-cols-2 [&>div]:bg-card [&>div>*]:shadow-[0_0_0_1px_var(--line)]">
-      <Row>
-        {usage && (
-          <Stat
-            label="Mailboxes"
-            icon={Inbox}
-            href="/mailboxes"
-            value={number(usage.mailboxes)}
-            detail={usage.mailboxes_included > 0 ? <>of {number(usage.mailboxes_included)} in the subscription<Share of={usage.mailboxes} all={usage.mailboxes_included} /></> : "No subscription yet"}
-          />
-        )}
-        {usage && (
-          <Stat
-            label="Storage"
-            icon={HardDrive}
-            href="/usage"
-            value={bytes(usage.storage_used_bytes)}
-            detail={<>of {bytes(usage.storage_allotted_bytes)} in all mailboxes{usage.storage_allotted_bytes > 0 && <Share of={usage.storage_used_bytes} all={usage.storage_allotted_bytes} />}</>}
-          />
-        )}
-        {domains && (
-          <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.length)} detail={domains.length > 0 && `${number(domains.filter(works).length)} working`} />
-        )}
-        {subscription && (
-          <Stat
-            label="Subscription"
-            icon={Repeat}
-            href="/subscription"
-            value={subscription.plan_name}
-            detail={
-              !renews
-                ? "Waiting for the first payment"
-                : subscription.status === "grace" || subscription.status === "blocked"
-                  ? `Paid until ${date(lastDay(renews))}`
-                  : `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}`
-            }
-          />
-        )}
-      </Row>
-    </div>
+    <Row>
+      {usage && (
+        <Stat
+          label="Mailboxes"
+          icon={Inbox}
+          href="/mailboxes"
+          value={number(usage.mailboxes)}
+          detail={usage.mailboxes_included > 0 ? <>of {number(usage.mailboxes_included)} in the subscription<Share of={usage.mailboxes} all={usage.mailboxes_included} /></> : "No subscription yet"}
+        />
+      )}
+      {usage && (
+        <Stat
+          label="Storage"
+          icon={HardDrive}
+          href="/usage"
+          value={bytes(usage.storage_used_bytes)}
+          detail={<>of {bytes(usage.storage_allotted_bytes)} in all mailboxes{usage.storage_allotted_bytes > 0 && <Share of={usage.storage_used_bytes} all={usage.storage_allotted_bytes} />}</>}
+        />
+      )}
+      {domains && (
+        <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.length)} detail={domains.length > 0 && `${number(domains.filter(works).length)} working`} />
+      )}
+      {subscription && (
+        <Stat
+          label="Subscription"
+          icon={Repeat}
+          href="/subscription"
+          value={subscription.plan_name}
+          detail={
+            !renews
+              ? "Waiting for the first payment"
+              : subscription.status === "grace" || subscription.status === "blocked"
+                ? `Paid until ${date(lastDay(renews))}`
+                : `${subscription.cancel_at_period_end ? "Ends" : "Renews"} on ${date(renews)}`
+          }
+        />
+      )}
+    </Row>
   );
 }
 

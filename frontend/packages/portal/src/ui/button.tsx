@@ -33,7 +33,7 @@ const look = cva(
 export type ButtonLook = VariantProps<typeof look> & { className?: string };
 
 /** For links that look like a button: `<Link className={buttonLook({ variant: "outline" })}>`. */
-export const buttonLook = (props?: ButtonLook) => cn(look(props));
+export const buttonLook = ({ className, ...props }: ButtonLook = {}) => cn(look(props), className);
 
 /** Says `type="button"` unless told otherwise: only `SubmitButton` sends a form. */
 export function Button({ variant, size, className, type = "button", ...props }: ComponentProps<"button"> & ButtonLook) {

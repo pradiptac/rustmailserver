@@ -650,7 +650,7 @@ async function several({ nodes, domains, moves }) {
   const secret = page.getByRole("alert").filter({ hasText: "testold shows password hashes" });
   await secret.getByText("Start the move worker once").waitFor();
   await secret.getByText("up move-worker").waitFor();
-  assert.match(await secret.getAttribute("class"), /alert-error/);
+  assert.equal(await secret.getAttribute("data-tone"), "error");
   assert.match(await row("mx-old.").innerText(), /Shows password hashes/);
   assert.equal(await page.locator("tbody").getByText("Shows password hashes").count(), 1);
   await row("mx-old.").getByRole("link", { name: "testold" }).click();

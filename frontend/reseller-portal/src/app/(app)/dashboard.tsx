@@ -133,8 +133,6 @@ function NewestCustomers() {
 }
 
 // Staff often see four figures, which stand in one row. A place without a figure looks like the card, not like a line.
-const ROW = "xl:[&>div:has(>:nth-child(4):last-child)]:grid-cols-4 [&>div]:bg-card sm:[&>div]:grid-cols-2 xl:[&>div]:grid-cols-3 [&>div>*]:shadow-[0_0_0_1px_var(--line)]";
-
 export function Dashboard() {
   const me = useMe();
   const summary = useApi("/api/v1/summary", {}, () => 60_000);
@@ -148,24 +146,22 @@ export function Dashboard() {
             <>
               {(subscriptions || domains) && <Attention figures={figures} />}
               <Begin figures={figures} />
-              <div className={ROW}>
-                <Row>
-                  {wallet && (
-                    <Stat
-                      label="Wallet"
-                      icon={WalletCards}
-                      href="/wallet"
-                      value={money(wallet.balance_minor)}
-                      detail={wallet.credit_limit_minor > 0 ? `${money(Math.max(wallet.balance_minor + wallet.credit_limit_minor, 0))} can be spent, with your credit limit` : "for orders and renewals"}
-                    />
-                  )}
-                  {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
-                  {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
-                  {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
-                  {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
-                  {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
-                </Row>
-              </div>
+              <Row>
+                {wallet && (
+                  <Stat
+                    label="Wallet"
+                    icon={WalletCards}
+                    href="/wallet"
+                    value={money(wallet.balance_minor)}
+                    detail={wallet.credit_limit_minor > 0 ? `${money(Math.max(wallet.balance_minor + wallet.credit_limit_minor, 0))} can be spent, with your credit limit` : "for orders and renewals"}
+                  />
+                )}
+                {subscriptions && <Stat label="Subscriptions" icon={Repeat} href="/subscriptions" value={number(subscriptions.active)} detail={`active, ${number(subscriptions.renewals_in_7_days)} renew within 7 days`} />}
+                {customers && <Stat label="Customers" icon={Users} href="/customers" value={number(customers.active)} detail={`active, ${number(customers.new_this_month)} new this month`} />}
+                {resellers && <Stat label="Resellers" icon={Store} href="/resellers" value={number(resellers.active)} detail={`active, ${number(resellers.suspended)} suspended`} />}
+                {domains && <Stat label="Domains" icon={Globe} href="/domains" value={number(domains.active)} detail={`active, ${number(domains.pending + domains.verified)} being set up`} />}
+                {mailboxes && <Stat label="Mailboxes" icon={Inbox} href="/mailboxes" value={number(mailboxes.active)} detail={`active, ${number(mailboxes.suspended)} suspended`} />}
+              </Row>
               {may(me, "customers:read") && <NewestCustomers />}
             </>
           );
