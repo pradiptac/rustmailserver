@@ -15,6 +15,7 @@ import { LinkTo } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { useAttempt, useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
+import { Button } from "../../ui/button";
 import { CustomerSendingBlocked } from "../abuse/sending";
 import { NoDomain } from "./mailbox-list";
 import { AddressField, Webmail, addressesIn, typedAddress, useActiveDomains, useIsCustomer, type Within } from "./parts";
@@ -48,10 +49,10 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
       section={section}
       actions={
         manage && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen("create")}>
+          <Button onClick={() => setOpen("create")}>
             <Plus className="size-4" aria-hidden />
             Create forwarding
-          </button>
+          </Button>
         )
       }
     >
@@ -67,7 +68,7 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
           {
             header: "Goes to",
             cell: (row) => (
-              <ul>{row.destinations.map((to) => <li key={to}>{to}</li>)}</ul>
+              <ul className="space-y-0.5">{row.destinations.map((to) => <li key={to} className="break-all">{to}</li>)}</ul>
             ),
           },
           !own && !customer && { header: "Customer", cell: (row) => <LinkTo to="customer" id={row.customer}>{row.customer_name}</LinkTo> },
@@ -78,13 +79,13 @@ export function ForwarderList({ customer, reseller, domain, section }: Within) {
                 cell: (row) =>
                   row.status === "active" && !row.moving && (
                     <span className="flex justify-end gap-1">
-                      <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Change ${row.address}`} onClick={() => setOpen({ edit: row })}>
+                      <Button variant="ghost" size="icon" aria-label={`Change ${row.address}`} onClick={() => setOpen({ edit: row })}>
                         <Pencil className="size-4" aria-hidden />
-                      </button>
+                      </Button>
                       {!row.automatic && (
-                        <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Delete ${row.address}`} onClick={() => setOpen({ remove: row })}>
+                        <Button variant="ghost" size="icon" aria-label={`Delete ${row.address}`} onClick={() => setOpen({ remove: row })}>
                           <Trash2 className="size-4" aria-hidden />
-                        </button>
+                        </Button>
                       )}
                     </span>
                   ),
@@ -147,7 +148,7 @@ function State({ forwarder }: { forwarder: Forwarder }) {
     return (
       <span className="block space-y-1">
         <Badge tone="info">Being moved</Badge>
-        <span className="block text-sm">Its domain is being moved. It can be changed again afterwards.</span>
+        <span className="block text-muted-foreground">Its domain is being moved. It can be changed again afterwards.</span>
       </span>
     );
   }
@@ -156,7 +157,7 @@ function State({ forwarder }: { forwarder: Forwarder }) {
     return (
       <span className="block space-y-1">
         <Badge tone="error">Not accepted</Badge>
-        <span className="block text-sm">The mail server refuses a destination. Correct it.</span>
+        <span className="block text-muted-foreground">The mail server refuses a destination. Correct it.</span>
       </span>
     );
   }

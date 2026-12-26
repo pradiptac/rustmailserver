@@ -1,9 +1,9 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Ban, CirclePause, CirclePlay, KeyRound, Pencil, Trash2, X, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/dialog";
-import { Checkbox, ErrorAlert, Field, SubmitButton, optional, text, useSubmit } from "../../components/form";
+import { Checkbox, ErrorAlert, Field, optional, text, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { useMe } from "../../components/shell";
 import { Card, DetailHeader, DetailPage, Facts, Loaded } from "../../components/ui";
@@ -14,11 +14,15 @@ import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useApi } from "../../lib/use-api";
+import { Alert } from "../../ui/alert";
+import { Button } from "../../ui/button";
+import { Progress } from "../../ui/progress";
+import { Spinner } from "../../ui/spinner";
 import { BlockSending } from "../abuse/block";
 import { CustomerSendingBlocked, SendingBlocked, Sent } from "../abuse/sending";
 import { AllowedFields, chosenUses } from "./allowed";
 import { AppPasswords } from "./app-passwords";
-import { CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
+import { Choice, CopyValue, PasswordChoice, Webmail, chosenPassword, fromGigabytes, inGigabytes, newPassword, useIsCustomer } from "./parts";
 import { PasswordShown } from "./password-shown";
 import { MailboxBadge, MovingNote, REASONS } from "./states";
 import { SuspendDialog } from "./suspend-dialog";
@@ -46,28 +50,30 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
   const close = () => setOpen(null);
   const deleted = box.status === "deleting" || box.status === "purging";
   const fixed = !manage || box.moving;
-  const button = (what: Exclude<Open, null>, label: string, danger = false) => (
-    <button type="button" className={`btn btn-sm ${danger ? "btn-outline btn-error" : ""}`} disabled={box.moving && what !== "suspend"} onClick={() => setOpen(what)}>
+  const button = (what: Exclude<Open, null>, label: string, Icon: LucideIcon, danger = false) => (
+    <Button variant={danger ? "destructive" : "outline"} disabled={box.moving && what !== "suspend"} onClick={() => setOpen(what)}>
+      <Icon aria-hidden />
       {label}
-    </button>
+    </Button>
   );
 
   return (
     <>
       <DetailHeader
         name={box.address}
-        hint={<span className="flex flex-wrap items-center gap-2">{box.display_name}<MailboxBadge box={box} /></span>}
+        hint={box.display_name}
+        status={<MailboxBadge box={box} />}
         back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
       >
         {may(me, "abuse:manage") && !deleted && !box.sending_block && (
-          <button type="button" className="btn btn-sm" onClick={() => setOpen("block")}>Block sending</button>
+          <Button variant="outline" onClick={() => setOpen("block")}><Ban aria-hidden />Block sending</Button>
         )}
         {manage && box.status !== "purging" && (
           <>
-            {!deleted && button("edit", "Edit")}
-            {!deleted && button("password", "Set new password")}
-            {deleted || box.suspension_reason ? button("restore", "Restore") : button("suspend", "Suspend")}
-            {button("delete", deleted ? "Destroy now" : "Delete", true)}
+            {!deleted && button("edit", "Edit", Pencil)}
+            {!deleted && button("password", "Set new password", KeyRound)}
+            {deleted || box.suspension_reason ? button("restore", "Restore", CirclePlay) : button("suspend", "Suspend", CirclePause)}
+            {button("delete", deleted ? "Destroy now" : "Delete", Trash2, true)}
           </>
         )}
       </DetailHeader>
@@ -77,52 +83,60 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
       {!deleted && <SendingBlocked key={String(box.sending_block?.since)} box={box} />}
       <Situation box={box} />
       {!deleted && box.password_lost_at && (
-        <div className="alert alert-soft alert-error block space-y-2">
+        <Alert tone="error">
           <p className="font-medium">Nobody can sign in until this mailbox has a new password.</p>
           <p>
             Its mail server was restored from a backup on {dateTime(box.password_lost_at)}. The backup had an older password, which
             somebody else may know, so it does not work again. Mail still arrives and is kept. App passwords have to be created again.
           </p>
           {!manage && <p>Ask an administrator to set a new password.</p>}
-        </div>
+        </Alert>
       )}
       {box.pending && !box.moving && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="loading loading-spinner loading-xs" aria-hidden />
+          <Spinner />
           The mail server is taking over the latest change. This usually takes a few seconds.
         </p>
       )}
 
-      <Card title="Mailbox">
-        <div className="space-y-5">
-          <Usage box={box} />
-          <Facts
-            items={[
-              ["Name", box.display_name],
-              !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
-              ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
-              ["Created", date(box.created_at)],
-              Boolean(box.last_error) && ["Last error on the mail server", `${words(box.last_error ?? "")}. It is tried again.`],
-              Boolean(box.missing_since) && [
-                "Missing on the mail server",
-                `Since ${dateTime(box.missing_since ?? "")}. It is not created again, because its mail may be lost.`,
-              ],
-            ]}
-          />
-        </div>
-      </Card>
+      <div className={deleted ? "" : "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]"}>
+        <div className="min-w-0 space-y-6">
+        <Card title="Mailbox">
+          <div className="space-y-5">
+            <Usage box={box} />
+            <Facts
+              items={[
+                ["Name", box.display_name],
+                !own && ["Customer", <LinkTo key="customer" to="customer" id={box.customer}>{box.customer_name}</LinkTo>],
+                ["Two-step sign-in", box.two_step == null ? "Not known yet" : box.two_step ? "On" : "Off"],
+                ["Created", date(box.created_at)],
+                Boolean(box.last_error) && ["Last error on the mail server", `${words(box.last_error ?? "")}. It is tried again.`],
+                Boolean(box.missing_since) && [
+                  "Missing on the mail server",
+                  `Since ${dateTime(box.missing_since ?? "")}. It is not created again, because its mail may be lost.`,
+                ],
+              ]}
+            />
+          </div>
+        </Card>
 
-      {!deleted && (
-        <>
-          <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
-          <Aliases box={box} changed={changed} readOnly={fixed} />
-          {/* Read again once a new password or a revocation has reached the mail server. */}
-          {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
-          <Sent box={box} />
-          <Connection box={box} />
-          <OwnerSets />
-        </>
-      )}
+        {!deleted && (
+          <>
+            <Connection box={box} />
+            <Allowed key={JSON.stringify(box.allowed)} box={box} changed={changed} readOnly={fixed} />
+            <Sent box={box} />
+          </>
+        )}
+        </div>
+        {!deleted && (
+          <div className="min-w-0 space-y-6">
+            <Aliases box={box} changed={changed} readOnly={fixed} />
+            {/* Read again once a new password or a revocation has reached the mail server. */}
+            {manage && <AppPasswords key={String(box.pending)} box={box} changed={changed} />}
+            <OwnerSets />
+          </div>
+        )}
+      </div>
 
       {open === "edit" && <EditMailbox box={box} changed={changed} close={close} />}
       {open === "password" && <NewPassword box={box} changed={changed} close={close} show={setPassword} />}
@@ -138,11 +152,11 @@ function Details({ box, changed, reload }: { box: Mailbox; changed: (box: Mailbo
 /** Why the mailbox cannot do something at the moment, and what helps. */
 function Situation({ box }: { box: Mailbox }) {
   const own = useIsCustomer();
-  const note = (tone: string, text: ReactNode) => <div className={`alert alert-soft ${tone} block`}>{text}</div>;
-  if (box.status === "purging") return note("alert-error", "This mailbox is being destroyed with all its mail. This cannot be undone.");
+  const note = (tone: "error" | "warning", text: ReactNode) => <Alert tone={tone}>{text}</Alert>;
+  if (box.status === "purging") return note("error", "This mailbox is being destroyed with all its mail. This cannot be undone.");
   if (box.status === "deleting") {
     return note(
-      "alert-error",
+      "error",
       <>
         This mailbox is deleted: nobody can sign in, and mail to it is refused. It can be restored with all its mail
         {box.purge_at && ` until ${date(box.purge_at)}`}; then it is destroyed for good. Until then it counts as one of the mailboxes of the
@@ -152,7 +166,7 @@ function Situation({ box }: { box: Mailbox }) {
   }
   if (box.status === "suspended") {
     return note(
-      "alert-error",
+      "error",
       <>
         This mailbox is suspended{box.suspension_reason && ` (${REASONS[box.suspension_reason].toLowerCase()})`}: nobody can sign in or send.{" "}
         {box.access === "refused" ? "New mail is refused." : "New mail still arrives and is kept."}
@@ -161,7 +175,7 @@ function Situation({ box }: { box: Mailbox }) {
   }
   if (box.domain_suspended) {
     return note(
-      "alert-error",
+      "error",
       <>
         The whole domain is suspended: nobody can sign in or send, and new mail is refused. Mail that is there is kept.
         {own && " Your support can tell you more."}
@@ -169,11 +183,11 @@ function Situation({ box }: { box: Mailbox }) {
     );
   }
   if (box.access === "refused") {
-    return note("alert-error", <>This account is suspended for abuse. Nobody can sign in, and new mail is refused.{own && " Please contact your support."}</>);
+    return note("error", <>This account is suspended for abuse. Nobody can sign in, and new mail is refused.{own && " Please contact your support."}</>);
   }
   if (box.access === "blocked") {
     return note(
-      "alert-error",
+      "error",
       <>
         Nobody can sign in or send, because the subscription is not paid or the {own ? "account" : "customer"} is suspended. New mail still
         arrives and is kept, and everything works again as soon as this is settled.
@@ -182,7 +196,7 @@ function Situation({ box }: { box: Mailbox }) {
   }
   if (box.access === "no_sending" && box.allowed.sending && !box.sending_block && !box.customer_sending_blocked_at) {
     return note(
-      "alert-warning",
+      "warning",
       <>
         This mailbox receives mail but cannot send yet. It can as soon as the DNS records of its domain are right.{" "}
         <LinkTo to="domain" id={box.domain}>Show what is missing</LinkTo>
@@ -194,18 +208,28 @@ function Situation({ box }: { box: Mailbox }) {
 
 function Usage({ box }: { box: Mailbox }) {
   if (typeof box.used_bytes !== "number") {
-    return <p>Size {bytes(box.quota_bytes)}. How much is used is measured once a day at the latest.</p>;
+    return <p className="text-sm">Size {bytes(box.quota_bytes)}. How much is used is measured once a day at the latest.</p>;
   }
   const share = box.used_bytes / box.quota_bytes;
   return (
-    <div className="space-y-2">
-      <p className="flex flex-wrap justify-between gap-2">
-        <span>{bytes(box.used_bytes)} of {bytes(box.quota_bytes)} used</span>
-        {box.checked_at && <span className="text-sm text-muted-foreground">as of {dateTime(box.checked_at)}</span>}
+    <div className="space-y-2.5 text-sm">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <span><span className="text-xl font-semibold tracking-tight tabular-nums">{bytes(box.used_bytes)}</span> of {bytes(box.quota_bytes)} used</span>
+        {box.checked_at && <span className="text-muted-foreground">as of {dateTime(box.checked_at)}</span>}
       </p>
-      <progress className={`progress w-full ${share >= 0.9 ? "progress-error" : "progress-primary"}`} value={share} max={1} aria-label="Used storage" />
+      <Progress tone={share >= 0.9 ? "error" : "default"} value={share} max={1} aria-label="Used storage" />
       {share >= 0.9 && <p>Almost full. A full mailbox receives nothing: delete mail in <Webmail />, or make the mailbox larger.</p>}
     </div>
+  );
+}
+
+/** Sends a form that is only one of several on the page, so it is not the main button. */
+function Quiet({ pending, children }: { pending: boolean; children: ReactNode }) {
+  return (
+    <Button type="submit" variant="outline" aria-disabled={pending}>
+      {pending && <Spinner />}
+      {children}
+    </Button>
   );
 }
 
@@ -225,7 +249,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
           <legend className="sr-only">Allowed uses</legend>
           <AllowedFields allowed={box.allowed} />
         </fieldset>
-        <div className="space-y-2 text-sm text-muted-foreground">
+        <div className="max-w-prose space-y-2 text-sm text-muted-foreground">
           <p>
             A mail program does not say that a use is switched off: with IMAP or POP3 off, it reports a wrong password or a fault of the
             network. Webmail needs none of the first three.
@@ -235,7 +259,7 @@ function Allowed({ box, changed, readOnly }: Part & { readOnly: boolean }) {
             your choice is back afterwards.
           </p>
         </div>
-        {!readOnly && <SubmitButton pending={pending} small>Save</SubmitButton>}
+        {!readOnly && <Quiet pending={pending}>Save</Quiet>}
       </form>
     </Card>
   );
@@ -258,7 +282,7 @@ function Connection({ box }: { box: Mailbox }) {
           const usable = servers.filter(({ protocol }) => box.allowed[PROTOCOLS[protocol].use]);
           const ways = (["imap", "pop3", "smtp"] as const).map((protocol) => usable.filter((server) => server.protocol === protocol));
           return (
-            <div className="space-y-5">
+            <div className="space-y-5 text-sm">
               <p>
                 Mail can be read without any setup in{" "}
                 <a href={webmail_url} target="_blank" rel="noopener" className="link">
@@ -300,20 +324,19 @@ function Aliases({ box, changed, readOnly }: Part & { readOnly: boolean }) {
   const put = async (aliases: string[]) =>
     changed(await api("put", "/api/v1/mailboxes/{id}/aliases", { path: { id: box.id }, body: { aliases } }));
   return (
-    <Card title="Aliases">
-      <div className="space-y-4">
-        <p className="text-muted-foreground">Further addresses of this mailbox. Mail to them arrives here, and the owner can send from them.</p>
+    <Card title="Aliases" hint="Further addresses of this mailbox. Mail to them arrives here, and the owner can send from them.">
+      <div className="space-y-4 text-sm">
         {box.aliases.length === 0 ? (
           <p>There is no alias yet.</p>
         ) : (
-          <ul className="divide-y divide-border rounded-xl border border-border">
+          <ul className="divide-y rounded-lg border">
             {box.aliases.map((alias) => (
-              <li key={alias} className="flex items-center justify-between gap-2 px-4 py-2">
-                <span className="min-w-0 break-words">{alias}</span>
+              <li key={alias} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
+                <span className="min-w-0 break-all">{alias}</span>
                 {!readOnly && (
-                  <button type="button" className="btn btn-square btn-ghost btn-sm" aria-label={`Remove ${alias}`} onClick={() => setRemoving(alias)}>
+                  <Button variant="ghost" size="icon" aria-label={`Remove ${alias}`} onClick={() => setRemoving(alias)}>
                     <X className="size-4" aria-hidden />
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -335,8 +358,13 @@ function AddAlias({ domain, add }: { domain: string; add: (name: string) => Prom
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <ErrorAlert>{message}</ErrorAlert>
-      <Field label="New alias" name="alias" placeholder="info" hint={`Only the part before ${domain}`} error={fields.aliases} autoCapitalize="none" autoComplete="off" spellCheck={false} required />
-      <SubmitButton pending={pending} small>Add alias</SubmitButton>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <Field label="New alias" name="alias" placeholder="info" hint={`Only the part before ${domain}`} error={fields.aliases} autoCapitalize="none" autoComplete="off" spellCheck={false} required />
+        </div>
+        {/* Next to the field, below its label. */}
+        <div className="pt-6.5"><Quiet pending={pending}>Add alias</Quiet></div>
+      </div>
     </form>
   );
 }
@@ -346,8 +374,8 @@ function OwnerSets() {
   const own = useIsCustomer();
   return (
     <Card title="Set by the owner in webmail">
-      <div className="space-y-4">
-        <p>
+      <div className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
           Some things are private to the person who uses the mailbox. They sign in at the webmail with this address and set them there:
         </p>
         <ul className="list-disc space-y-1 pl-5">
@@ -392,7 +420,7 @@ function EditMailbox({ box, changed, close }: Part & { close: () => void }) {
         <>
           <Field label="Name" name="display_name" defaultValue={box.display_name ?? ""} hint="Receivers see it next to the address." error={fields.display_name} maxLength={200} />
           <Field label="Size in GB" name="size" type="number" min="0.01" step="0.01" inputMode="decimal" defaultValue={before} hint="Not less than what the mailbox holds already. The subscription limits the size." error={fields.quota_bytes} required />
-          <p className="text-sm text-muted-foreground">The address itself cannot be changed. Add an alias, or create another mailbox.</p>
+          <p className="text-muted-foreground">The address itself cannot be changed. Add an alias, or create another mailbox.</p>
         </>
       )}
     </FormDialog>
@@ -429,13 +457,13 @@ function NewPassword({ box, changed, close, show }: Part & { close: () => void; 
               hint="For somebody who has lost the phone. Otherwise webmail still asks for the code from the app."
             />
           )}
-          <div className="alert alert-soft alert-warning block space-y-2">
+          <Alert tone="warning">
             <p>
               Webmail and all mail programs are signed out within seconds, and app passwords and API keys of this mailbox stop working. The
               new password has to be entered on every device.
             </p>
             <p>The change appears in the audit log with your name.</p>
-          </div>
+          </Alert>
         </>
       )}
     </FormDialog>
@@ -499,29 +527,27 @@ function Delete({ box, deleted, changed, close }: Part & { deleted: boolean; clo
       {(fields) => (
         <>
           {!deleted && (
-            <fieldset className="space-y-3">
+            <fieldset className="space-y-2">
               <legend className="sr-only">How to delete</legend>
-              <label className="flex items-start gap-3">
-                <input type="radio" name="how" className="radio radio-primary" checked={!permanent} onChange={() => setPermanent(false)} />
-                <span>
-                  Delete, with 30 days to take it back
-                  <span className="block text-sm text-muted-foreground">
-                    Nobody can sign in, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then.
-                  </span>
-                </span>
-              </label>
-              <label className="flex items-start gap-3">
-                <input type="radio" name="how" className="radio radio-primary" checked={permanent} onChange={() => setPermanent(true)} />
-                <span>
-                  Destroy now
-                  <span className="block text-sm text-muted-foreground">All mail is gone at once. Nobody can bring it back, not even your support.</span>
-                </span>
-              </label>
+              <Choice
+                name="how"
+                label="Delete, with 30 days to take it back"
+                hint="Nobody can sign in, and new mail is refused at once. The mail is kept for 30 days. The mailbox counts in the subscription until then."
+                checked={!permanent}
+                onChange={() => setPermanent(false)}
+              />
+              <Choice
+                name="how"
+                label="Destroy now"
+                hint="All mail is gone at once. Nobody can bring it back, not even your support."
+                checked={permanent}
+                onChange={() => setPermanent(true)}
+              />
             </fieldset>
           )}
           {deleted && <p>All its mail is gone at once. Nobody can bring it back.</p>}
           {permanent && <Field label={`Type ${box.address} to confirm`} name="confirm" autoComplete="off" autoCapitalize="none" spellCheck={false} error={fields.confirm} required />}
-          {box.aliases.length > 0 && <p className="text-sm text-muted-foreground">This also concerns its aliases: {box.aliases.join(", ")}.</p>}
+          {box.aliases.length > 0 && <p className="text-muted-foreground">This also concerns its aliases: {box.aliases.join(", ")}.</p>}
         </>
       )}
     </FormDialog>

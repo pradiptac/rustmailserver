@@ -1,5 +1,6 @@
 import { Badge, type Tone } from "../../components/ui";
 import type { Domain, Mailbox, SuspensionReason } from "../../lib/api-types";
+import { Alert } from "../../ui/alert";
 
 type Look = readonly [tone: Tone, text: string];
 
@@ -44,11 +45,11 @@ export function MailboxBadge({ box }: { box: Mailbox }) {
 /** Why nothing can be changed for a while. What the API then refuses is switched off next to it. */
 export function MovingNote({ mailbox, suspend }: { mailbox?: boolean; suspend: boolean }) {
   return (
-    <p className="alert alert-soft alert-info block">
+    <Alert tone="info">
       {mailbox ? "The domain of this mailbox" : "This domain"} is being moved to another server, usually for less than an hour. Until then
       nobody can sign in or send. No mail is lost. Meanwhile{" "}
       {mailbox ? "the mailbox" : "the domain and its mailboxes"} cannot be changed{suspend ? ", only suspended." : "."}
-    </p>
+    </Alert>
   );
 }
 

@@ -11,6 +11,9 @@ import { number } from "../../lib/format";
 import { useLinks } from "../../lib/links";
 import { ApiFailure, errorText } from "../../lib/session";
 import { useApi, useAttempt } from "../../lib/use-api";
+import { Button, buttonLook } from "../../ui/button";
+import { Input } from "../../ui/input";
+import { Progress } from "../../ui/progress";
 
 type Result = Data<"/api/v1/mailboxes/import", "post">;
 
@@ -37,6 +40,10 @@ function save(name: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }
 
+/** Small tables inside a card or a window. */
+const TABLE =
+  "w-full text-sm [&_td]:border-t [&_td]:px-3 [&_td]:py-2 [&_th]:h-9 [&_th]:bg-muted/60 [&_th]:px-3 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted-foreground";
+
 /** Creates many mailboxes from a file. All or nothing. */
 export function ImportMailboxes() {
   const links = useLinks();
@@ -50,7 +57,7 @@ export function ImportMailboxes() {
         hint="Create up to 200 mailboxes at once from a table."
         back={links.mailboxes ? { href: links.mailboxes, label: "Mailboxes" } : undefined}
       />
-      {result && <Progress result={result} again={() => { setResult(null); setSaved(false); }} />}
+      {result && <Created result={result} again={() => { setResult(null); setSaved(false); }} />}
       {!result && (
         <>
           <Prepare />
@@ -65,7 +72,7 @@ export function ImportMailboxes() {
 function Prepare() {
   return (
     <Card title="1. Prepare the table">
-      <div className="space-y-4">
+      <div className="space-y-4 text-sm">
         <p>
           Write one mailbox in each row, for example in Excel or Google Sheets. The first row has the names of the columns. Only the address
           is needed.
@@ -73,15 +80,15 @@ function Prepare() {
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
           {COLUMNS.map(([name, what]) => (
             <div key={name} className="contents">
-              <dt className="font-mono text-sm sm:py-0.5">{name}</dt>
+              <dt className="font-mono text-[13px]">{name}</dt>
               <dd className="text-muted-foreground max-sm:mb-2">{what}</dd>
             </div>
           ))}
         </dl>
-        <button type="button" className="btn btn-sm" onClick={() => save("mailboxes-example.csv", EXAMPLE)}>
+        <Button variant="outline" onClick={() => save("mailboxes-example.csv", EXAMPLE)}>
           <Download className="size-4" aria-hidden />
           Download an example
-        </button>
+        </Button>
         <p className="text-sm text-muted-foreground">Then save it as “CSV UTF-8 (comma delimited)”. Semicolons work as well.</p>
       </div>
     </Card>
@@ -111,11 +118,11 @@ function Upload({ done }: { done: (result: Result) => void }) {
     .sort((a, b) => a.row - b.row);
   return (
     <Card title="2. Import the file">
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} className="space-y-4 text-sm">
         <ErrorAlert>{message ?? fields.csv ?? (cells.length > 0 && "Nothing was imported. Correct these cells and choose the file again.")}</ErrorAlert>
         {cells.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-border" role="region" aria-label="Errors in the file" tabIndex={0}>
-            <table className="table">
+          <div className="overflow-x-auto rounded-lg border" role="region" aria-label="Errors in the file" tabIndex={0}>
+            <table className={TABLE}>
               <thead>
                 <tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">What is wrong</th></tr>
               </thead>
@@ -123,7 +130,7 @@ function Upload({ done }: { done: (result: Result) => void }) {
                 {cells.map(({ row, column, text }) => (
                   <tr key={`${row}.${column}`}>
                     <td className="tabular-nums">{row}</td>
-                    <td className="font-mono">{column}</td>
+                    <td className="font-mono text-[13px]">{column}</td>
                     <td>{text}</td>
                   </tr>
                 ))}
@@ -131,9 +138,9 @@ function Upload({ done }: { done: (result: Result) => void }) {
             </table>
           </div>
         )}
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <label htmlFor="import-file" className="block text-sm font-medium">CSV file</label>
-          <input id="import-file" name="file" type="file" accept=".csv,text/csv" className="file-input w-full max-w-md" required aria-describedby="import-note" />
+          <Input id="import-file" name="file" type="file" accept=".csv,text/csv" className="max-w-md" required aria-describedby="import-note" />
           <p id="import-note" className="text-sm text-muted-foreground">If one row has an error, nothing is created.</p>
         </div>
         <SubmitButton pending={pending} small>
@@ -150,18 +157,18 @@ function Passwords({ boxes, close }: { boxes: Result["mailboxes"]; close: () => 
   return (
     <SecretDialog title="Passwords we made" close={close}>
       <p>Only now you can see them. Save the file, and delete it once everybody has a password.</p>
-      <button type="button" className="btn btn-sm" onClick={() => save("mailbox-passwords.csv", `address,password\n${rows.join("\n")}\n`)}>
+      <Button variant="outline" onClick={() => save("mailbox-passwords.csv", `address,password\n${rows.join("\n")}\n`)}>
         <Download className="size-4" aria-hidden />
         Download as a file
-      </button>
-      <div className="max-h-64 overflow-auto rounded-xl border border-border" role="region" aria-label="Passwords" tabIndex={0}>
-        <table className="table table-sm">
+      </Button>
+      <div className="max-h-64 overflow-auto rounded-lg border" role="region" aria-label="Passwords" tabIndex={0}>
+        <table className={TABLE}>
           <thead><tr><th scope="col">Address</th><th scope="col">Password</th></tr></thead>
           <tbody>
             {boxes.map((box) => (
               <tr key={box.id}>
                 <td className="break-all">{box.address}</td>
-                <td className="font-mono text-sm">{box.password}</td>
+                <td className="font-mono text-[13px]">{box.password}</td>
               </tr>
             ))}
           </tbody>
@@ -171,22 +178,22 @@ function Passwords({ boxes, close }: { boxes: Result["mailboxes"]; close: () => 
   );
 }
 
-function Progress({ result, again }: { result: Result; again: () => void }) {
+function Created({ result, again }: { result: Result; again: () => void }) {
   const links = useLinks();
   const latest = useApi("/api/v1/mailboxes/imports/{id}", { path: { id: result.id } }, (data) => (data.done < data.total ? 1500 : null));
   const { done, total } = latest.data ?? result;
   return (
     <Card title={done < total ? "The mailboxes are being created" : "All mailboxes are ready"}>
-      <div className="space-y-4">
+      <div className="space-y-4 text-sm">
         {latest.error ? <ErrorAlert>{errorText(latest.error)}</ErrorAlert> : null}
         <p role="status">{number(done)} of {number(total)} ready. {done < total && "This goes on even if you leave this page."}</p>
-        <progress className="progress progress-primary w-full" value={done} max={total} aria-label="Ready mailboxes" />
+        <Progress value={done} max={total} aria-label="Ready mailboxes" />
         {result.mailboxes.length === 0 && (
           <p>This file was imported before, so nothing was created twice. Passwords are only shown the first time; set a new one where it is missing.</p>
         )}
         <div className="flex flex-wrap gap-2">
-          {links.mailboxes && <Link href={`${links.mailboxes}?import=${result.id}`} className="btn btn-primary btn-sm">Show these mailboxes</Link>}
-          <button type="button" className="btn btn-sm" onClick={again}>Import another file</button>
+          {links.mailboxes && <Link href={`${links.mailboxes}?import=${result.id}`} className={buttonLook()}>Show these mailboxes</Link>}
+          <Button variant="outline" onClick={again}>Import another file</Button>
         </div>
       </div>
     </Card>

@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Dialog } from "../../components/dialog";
+import { Dialog, DialogActions } from "../../components/dialog";
 import { Checkbox, ErrorAlert, Field, SubmitButton, text, useSubmit } from "../../components/form";
 import { useNotice } from "../../components/notice";
 import { Badge, type Tone } from "../../components/ui";
 import { api, type Data } from "../../lib/api";
 import type { CloudflareChangeAction, Domain, RecordPurpose } from "../../lib/api-types";
+import { Button } from "../../ui/button";
 import { purposeTitle } from "./dns-records";
 
 type Plan = Data<"/api/v1/domains/{id}/cloudflare/preview", "post">;
@@ -66,11 +67,11 @@ function Token({ domain, close, next }: {
         error={fields.token}
         required
       />
-      <p className="text-sm text-muted-foreground">Next you see what would change. Nothing is written yet.</p>
-      <div className="modal-action">
-        <button type="button" className="btn" onClick={() => !pending && close()}>Cancel</button>
+      <p className="text-muted-foreground">Next you see what would change. Nothing is written yet.</p>
+      <DialogActions>
+        <Button variant="outline" onClick={() => !pending && close()}>Cancel</Button>
         <SubmitButton pending={pending} small>Show changes</SubmitButton>
-      </div>
+      </DialogActions>
     </form>
   );
 }
@@ -98,9 +99,9 @@ function Confirm({ domain, token, plan, close, done }: {
   return (
     <form onSubmit={onSubmit} className="space-y-4">
       <ErrorAlert>{message}</ErrorAlert>
-      <ul className="space-y-3">
+      <ul className="divide-y rounded-lg border">
         {plan.changes.map((change) => (
-          <li key={`${change.name} ${change.value}`} className="space-y-2 rounded-xl border border-border p-3">
+          <li key={`${change.name} ${change.value}`} className="space-y-1.5 px-4 py-3">
             <p className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">{purposeTitle(change.purpose)}</span>
               <Badge tone={ACTIONS[change.action][0]}>{ACTIONS[change.action][1]}</Badge>
@@ -125,21 +126,21 @@ function Confirm({ domain, token, plan, close, done }: {
         />
       ))}
       {!something && conflicts.length === 0 && <p>There is nothing that we could add.</p>}
-      <div className="modal-action">
-        <button type="button" className="btn" onClick={() => !pending && close()}>
+      <DialogActions>
+        <Button variant="outline" onClick={() => !pending && close()}>
           {something || conflicts.length > 0 ? "Cancel" : "Close"}
-        </button>
+        </Button>
         {something && <SubmitButton pending={pending} small>Set records at Cloudflare</SubmitButton>}
-      </div>
+      </DialogActions>
     </form>
   );
 }
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
-    <p className="text-sm">
+    <p>
       <span className="text-muted-foreground">{label}: </span>
-      <code className="font-mono break-all">{value}</code>
+      <code className="font-mono text-[13px] break-all">{value}</code>
     </p>
   );
 }

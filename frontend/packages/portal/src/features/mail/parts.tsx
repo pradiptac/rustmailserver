@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Checkbox, text } from "../../components/form";
 import { useHome, useMe } from "../../components/shell";
 import { CopyButton } from "../../components/ui";
 import { may } from "../../lib/roles";
 import { ApiFailure } from "../../lib/session";
 import { useList } from "../../lib/use-api";
+import { Input, NativeSelect, RadioInput } from "../../ui/input";
 
 /** What a list of mail is limited to, and whether it stands on the page of something else. */
 export type Within = {
@@ -37,12 +38,25 @@ export function CopyValue({ label, value, hint }: { label: string; value: string
   return (
     <div className="min-w-0">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <div className="mt-1 flex items-center gap-1 rounded-lg border border-border bg-muted py-1 pr-1 pl-3">
-        <code className="min-w-0 flex-1 font-mono text-sm break-all">{value}</code>
+      <div className="mt-1.5 flex min-h-9 items-center gap-1 rounded-lg border bg-muted/60 pr-0.5 pl-3">
+        <code className="min-w-0 flex-1 py-1.5 font-mono text-[13px] break-all">{value}</code>
         <CopyButton value={value} label={label.toLowerCase()} />
       </div>
-      {hint && <p className="mt-1 text-sm break-words text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-1.5 text-sm break-words text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+/** One of several ways, with what it means. */
+export function Choice({ label, hint, ...input }: Omit<ComponentProps<"input">, "type"> & { label: string; hint?: string }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors hover:bg-muted/50 has-checked:border-primary/60 has-checked:bg-accent">
+      <RadioInput className="mt-px" {...input} />
+      <span className="min-w-0">
+        <span className="font-medium">{label}</span>
+        {hint && <span className="mt-0.5 block text-muted-foreground">{hint}</span>}
+      </span>
+    </label>
   );
 }
 
@@ -58,16 +72,10 @@ export function newPassword() {
 export function PasswordChoice({ error }: { error?: string }) {
   const [own, setOwn] = useState(false);
   return (
-    <fieldset className="space-y-3">
-      <legend className="mb-2 text-sm font-medium">Password</legend>
-      <label className="flex items-center gap-3">
-        <input type="radio" name="how" value="new" className="radio radio-primary" checked={!own} onChange={() => setOwn(false)} />
-        Make a strong one and show it to me
-      </label>
-      <label className="flex items-center gap-3">
-        <input type="radio" name="how" value="own" className="radio radio-primary" checked={own} onChange={() => setOwn(true)} />
-        Type one
-      </label>
+    <fieldset className="space-y-2">
+      <legend className="mb-1.5 text-sm font-medium">Password</legend>
+      <Choice name="how" value="new" label="Make a strong one and show it to me" checked={!own} onChange={() => setOwn(false)} />
+      <Choice name="how" value="own" label="Type one" checked={own} onChange={() => setOwn(true)} />
       {own && <OwnPassword error={error} />}
     </fieldset>
   );
@@ -76,8 +84,8 @@ export function PasswordChoice({ error }: { error?: string }) {
 function OwnPassword({ error }: { error?: string }) {
   const [shown, setShown] = useState(false);
   return (
-    <div className="space-y-2">
-      <input
+    <div className="space-y-2 pt-1">
+      <Input
         name="password"
         type={shown ? "text" : "password"}
         aria-label="New password"
@@ -87,7 +95,6 @@ function OwnPassword({ error }: { error?: string }) {
         minLength={12}
         maxLength={128}
         required
-        className={`input w-full ${error ? "input-error" : ""}`}
       />
       <p id="own-password-note" className={`text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
         {error ?? "At least 12 characters. Several unrelated words work well."}
@@ -135,15 +142,14 @@ export function AddressField({ label, domains, fixed, error }: {
   const id = useId();
   const wrong = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? id : undefined };
   const whole = !first || (domains.tooMany && !fixed);
-  const look = `input ${error ? "input-error" : ""}`;
   return (
-    <fieldset className="space-y-1">
-      <legend className="mb-1 text-sm font-medium">{label}</legend>
+    <fieldset className="space-y-1.5">
+      <legend className="mb-1.5 text-sm font-medium">{label}</legend>
       {whole ? (
-        <input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required autoFocus className={`${look} w-full`} />
+        <Input {...wrong} name="address" type="email" aria-label={label} placeholder="name@example.com" required autoFocus />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <input
+          <Input
             {...wrong}
             name="local"
             aria-label="Name before the @"
@@ -153,21 +159,21 @@ export function AddressField({ label, domains, fixed, error }: {
             spellCheck={false}
             required
             autoFocus
-            className={`${look} min-w-32 flex-1`}
+            className="w-auto min-w-32 flex-1"
           />
           {rows.length === 1 ? (
             <>
-              <span className="min-w-0 break-all">@{first.name}</span>
+              <span className="min-w-0 text-sm break-all">@{first.name}</span>
               <input type="hidden" name="at" value={first.name} />
             </>
           ) : (
             <span className="flex min-w-40 flex-1 items-center gap-2">
-              <span aria-hidden>@</span>
-              <select name="at" aria-label="Domain" className="select min-w-0 flex-1">
+              <span className="text-sm" aria-hidden>@</span>
+              <NativeSelect name="at" aria-label="Domain" className="min-w-0 flex-1">
                 {rows.map((row) => (
                   <option key={row.id} value={row.name} disabled={row.moving}>{row.name}{row.moving && " (being moved)"}</option>
                 ))}
-              </select>
+              </NativeSelect>
             </span>
           )}
         </div>
