@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 config.workspace = true
+ipnet.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 thiserror.workspace = true

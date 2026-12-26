@@ -3,12 +3,14 @@
 
 mod abuse;
 mod files;
+mod imports;
 mod portals;
 mod production;
 
 use std::{collections::BTreeMap, ffi::OsString, net::SocketAddr, path::PathBuf};
 
 pub use abuse::AbuseSettings;
+pub use imports::ImportSettings;
 pub use portals::{Place, PortalSettings, Portals};
 
 use secrecy::{ExposeSecret, SecretString};
@@ -65,6 +67,8 @@ pub struct Settings {
     /// Only for the import worker.
     #[serde(default)]
     pub import_nodes: BTreeMap<String, ImportNodeSettings>,
+    /// Only for the API and the import worker.
+    pub imports: Option<ImportSettings>,
     /// Before there were several mail servers. Refused, so that nobody wonders.
     mail: Option<serde::de::IgnoredAny>,
     /// Whoever sends emails to users: the API, the notification worker and the
@@ -525,6 +529,13 @@ impl Settings {
             ),
             ("move_nodes", !self.move_nodes.is_empty()),
             ("import_nodes", !self.import_nodes.is_empty()),
+            ("imports.encryption_keys", self.imports.is_some()),
+            (
+                "imports.microsoft_client_secret",
+                self.imports
+                    .as_ref()
+                    .is_some_and(|imports| imports.microsoft_client_secret.is_some()),
+            ),
             (
                 "mail_names.cloudflare_token",
                 self.mail_names.cloudflare_token.is_some(),
@@ -716,6 +727,21 @@ impl Settings {
                 "auth.encryption_keys and emails.encryption_keys must have no key and no name of \
                  a key in common: the workers would hold the key of two-step sign-in",
             ));
+        }
+        if let Some(imports) = &self.imports {
+            imports.validate(production)?;
+            let others = [
+                self.auth.as_ref().map(|auth| &auth.encryption_keys),
+                self.emails.as_ref().map(|emails| &emails.encryption_keys),
+            ];
+            let mut others = others.into_iter().flatten();
+            if others.any(|other| shares_a_key(&imports.encryption_keys, other)) {
+                return Err(ConfigError::Invalid(
+                    "imports.encryption_keys must have no key and no name of a key in common with \
+                     auth.encryption_keys and emails.encryption_keys: they open the passwords of \
+                     old mailboxes",
+                ));
+            }
         }
         self.mail_names.validate()?;
         self.razorpay.validate(production)?;
@@ -1296,5 +1322,77 @@ mod tests {
         assert!(load(&BASE).unwrap().import_nodes().is_err());
         assert!(load(&[&node[..], &[("RM__ENVIRONMENT", "production")]].concat()).is_err());
         assert!(load(&node[..4]).is_err());
+    }
+
+    #[test]
+    fn imports_lead_nobody_into_our_networks() {
+        let imports = |environment: &'static str, extra: &[(&'static str, &'static str)]| {
+            let mut vars = vec![
+                ("RM__ENVIRONMENT", environment),
+                (
+                    "RM__DATABASE__URL",
+                    "postgres://app:hunter2-hunter2-hunter2@db/platform",
+                ),
+                ("RM__IMPORTS__ENCRYPTION_KEYS", "i1:abc"),
+            ];
+            vars.extend(extra);
+            load(&vars)
+        };
+        let secret = (
+            "RM__IMPORTS__MICROSOFT_CLIENT_SECRET",
+            "secret-secret-secret",
+        );
+        let id = ("RM__IMPORTS__MICROSOFT_CLIENT_ID", "app");
+        let network = ("RM__IMPORTS__ALLOWED_NETWORKS", "10.0.0.0/8, fd00::/8");
+        let settings = imports("development", &[network, id, secret]).unwrap();
+        assert!(!format!("{settings:?}").contains("secret-secret"));
+        let refused = settings.refuse_secrets_except(&["imports.encryption_keys"]);
+        assert!(refused.unwrap_err().to_string().contains("client_secret"));
+        assert!(settings.refuse_secrets_except(&[]).is_err());
+        let section = settings.imports.unwrap();
+        assert_eq!(section.allowed_networks().unwrap().len(), 2);
+        assert_eq!(section.microsoft().unwrap().0, "app");
+
+        // The API has only the number.
+        assert!(
+            imports("production", &[id])
+                .unwrap()
+                .imports
+                .unwrap()
+                .microsoft()
+                .is_none()
+        );
+        assert!(imports("production", &[id, secret]).is_ok());
+        for wrong in [
+            network,
+            ("RM__IMPORTS__EXTRA_CA_PATH", "/ca.crt"),
+            (
+                "RM__IMPORTS__MICROSOFT_LOGIN_URL",
+                "http://login.example.com",
+            ),
+            secret,
+        ] {
+            assert!(imports("production", &[wrong]).is_err(), "{wrong:?}");
+        }
+        for wrong in [
+            ("RM__IMPORTS__ALLOWED_NETWORKS", "all"),
+            ("RM__IMPORTS__MICROSOFT_LOGIN_URL", "x"),
+        ] {
+            assert!(imports("development", &[wrong]).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn passwords_of_old_mailboxes_have_a_key_of_their_own() {
+        let mut vars = BASE.to_vec();
+        vars.extend(PORTALS);
+        vars.push(("RM__EMAILS__ENCRYPTION_KEYS", "e1:abc"));
+        vars.push(("RM__IMPORTS__ENCRYPTION_KEYS", "i1:def"));
+        assert!(load(&vars).is_ok());
+        for shared in ["i1:abc", "e1:def"] {
+            vars.pop();
+            vars.push(("RM__IMPORTS__ENCRYPTION_KEYS", shared));
+            assert!(load(&vars).is_err(), "{shared}");
+        }
     }
 }

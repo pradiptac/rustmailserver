@@ -3630,6 +3630,7 @@ name = "resellermail-config"
 version = "0.11.0"
 dependencies = [
  "config",
+ "ipnet",
  "secrecy",
  "serde",
  "thiserror",
