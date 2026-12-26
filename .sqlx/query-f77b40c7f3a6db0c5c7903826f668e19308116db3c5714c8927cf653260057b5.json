@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs j SET switched_at = now(), state = 'running'\n         WHERE j.state IN ('running', 'waiting_for_mx') AND j.switched_at IS NULL\n           AND EXISTS (SELECT 1 FROM mail.domain_dns_records r WHERE r.domain_id = j.domain_id\n                       AND r.purpose = 'mx' AND r.state = 'verified')\n         RETURNING j.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f77b40c7f3a6db0c5c7903826f668e19308116db3c5714c8927cf653260057b5"
+}

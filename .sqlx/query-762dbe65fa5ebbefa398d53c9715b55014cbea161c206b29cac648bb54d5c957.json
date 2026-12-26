@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs SET microsoft_tenant = NULL\n             WHERE customer_id = $1 AND microsoft_tenant = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "762dbe65fa5ebbefa398d53c9715b55014cbea161c206b29cac648bb54d5c957"
+}

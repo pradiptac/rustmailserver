@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs j SET state = 'ended', ended_at = now()\n             FROM mail.domains d\n             WHERE d.id = j.domain_id AND j.ended_at IS NULL\n               AND (j.state <> 'checking' OR d.status = 'deleted')\n               AND NOT EXISTS (SELECT 1 FROM imports.mailboxes i\n                               WHERE i.job_id = j.id AND i.ended_at IS NULL)\n             RETURNING j.id, j.customer_id, d.name AS domain",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "domain",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1d84e4a575778406a63c38d6575427db95b543056648e4d64073a9e9bd351e8c"
+}

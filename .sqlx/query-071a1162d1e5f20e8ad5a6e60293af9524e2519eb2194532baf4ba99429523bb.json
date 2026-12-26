@@ -1,0 +1,359 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT j.id, j.customer_id, c.name AS customer_name, j.domain_id, d.name AS domain_name,\n               j.provider, j.protocol, j.host, j.port, t.id AS \"microsoft_tenant?\", j.hold_days,\n               j.include_junk, j.include_trash, j.pop3_seen, j.state, j.created_at, j.started_at, j.switched_at, j.ended_at,\n               coalesce(imports.stopped(), false) AS \"platform_stopped!\",\n               n.mailboxes AS \"mailboxes!\", n.checking AS \"checking!\", n.ready AS \"ready!\",\n               n.running AS \"running!\", n.ended AS \"ended!\", n.stopped AS \"stopped!\",\n               n.problems AS \"problems!\", n.found_messages AS \"found_messages!\",\n               n.found_bytes AS \"found_bytes!\", n.copied_messages AS \"copied_messages!\",\n               n.copied_bytes AS \"copied_bytes!\", n.known_messages AS \"known_messages!\",\n               n.held_messages AS \"held_messages!\", n.failed_messages AS \"failed_messages!\"\n           FROM imports.jobs j\n           JOIN mail.domains d ON d.id = j.domain_id\n           JOIN customer.customers c ON c.id = j.customer_id\n           LEFT JOIN imports.microsoft_tenants t\n               ON t.customer_id = j.customer_id AND t.tenant = j.microsoft_tenant\n           CROSS JOIN LATERAL (\n               SELECT count(*) AS mailboxes,\n                   count(*) FILTER (WHERE m.state = 'checking') AS checking,\n                   count(*) FILTER (WHERE m.state = 'ready') AS ready,\n                   count(*) FILTER (WHERE m.state = 'running') AS running,\n                   count(*) FILTER (WHERE m.state = 'ended') AS ended,\n                   count(*) FILTER (WHERE m.state = 'stopped') AS stopped,\n                   count(*) FILTER (WHERE m.problem IS NOT NULL AND m.ended_at IS NULL) AS problems,\n                   coalesce(sum(m.found_messages), 0)::bigint AS found_messages,\n                   coalesce(sum(m.found_bytes), 0)::bigint AS found_bytes,\n                   coalesce(sum(m.copied_messages), 0)::bigint AS copied_messages,\n                   coalesce(sum(m.copied_bytes), 0)::bigint AS copied_bytes,\n                   coalesce(sum(m.known_messages), 0)::bigint AS known_messages,\n                   coalesce(sum(m.held_messages), 0)::bigint AS held_messages,\n                   coalesce(sum(m.failed_messages), 0)::bigint AS failed_messages\n               FROM imports.mailboxes m WHERE m.job_id = j.id) n\n           WHERE ($1 OR j.customer_id = $3 OR c.reseller_id IN (\n                   SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $2))\n             AND ($4::uuid IS NULL OR j.id = $4)\n             AND ($5::text IS NULL OR j.state = $5)\n             AND ($6::uuid IS NULL OR j.customer_id = $6)\n             AND ($7::uuid IS NULL OR c.reseller_id IN (\n                   SELECT descendant_id FROM reseller.reseller_hierarchy WHERE ancestor_id = $7))\n             AND ($8::uuid IS NULL OR j.domain_id = $8)\n             AND ($9::uuid IS NULL OR (d.mail_node_id = $9 AND j.ended_at IS NULL))\n             AND ($10::uuid IS NULL OR j.id < $10)\n           ORDER BY j.id DESC LIMIT $11",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "customer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "customer.customers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "domain_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "domain_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "domain_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail.domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "provider",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "protocol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "host"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "port",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "port"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "microsoft_tenant?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "imports.microsoft_tenants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "hold_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "hold_days"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "include_junk",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "include_junk"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "include_trash",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "include_trash"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "pop3_seen",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "pop3_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "switched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "switched_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "imports.jobs",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "platform_stopped!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 21,
+        "name": "checking!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 22,
+        "name": "ready!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 23,
+        "name": "running!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 24,
+        "name": "ended!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 25,
+        "name": "stopped!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 26,
+        "name": "problems!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 27,
+        "name": "found_messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 28,
+        "name": "found_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 29,
+        "name": "copied_messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 30,
+        "name": "copied_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 31,
+        "name": "known_messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 32,
+        "name": "held_messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
+        "name": "failed_messages!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "071a1162d1e5f20e8ad5a6e60293af9524e2519eb2194532baf4ba99429523bb"
+}

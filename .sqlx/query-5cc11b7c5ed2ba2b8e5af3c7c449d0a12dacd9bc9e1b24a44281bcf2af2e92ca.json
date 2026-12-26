@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH former AS (DELETE FROM imports.failures WHERE folder_id = $1 RETURNING 1)\n                 UPDATE imports.mailboxes\n                 SET failed_messages = greatest(failed_messages - (SELECT count(*) FROM former), 0)\n                 WHERE id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5cc11b7c5ed2ba2b8e5af3c7c449d0a12dacd9bc9e1b24a44281bcf2af2e92ca"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.folders SET held = 0\n             WHERE import_mailbox_id = $1 AND held > 0 AND NOT (id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2130260a9d728d574b8fd6ba83cdb403340070e5c0dd7cfb9498f41df7630618"
+}

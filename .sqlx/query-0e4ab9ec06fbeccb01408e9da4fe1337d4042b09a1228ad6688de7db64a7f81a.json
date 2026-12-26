@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM imports.failures\n         WHERE folder_id = $1 AND message = ANY($2) AND kind = 'unreadable'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e4ab9ec06fbeccb01408e9da4fe1337d4042b09a1228ad6688de7db64a7f81a"
+}

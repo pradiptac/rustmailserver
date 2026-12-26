@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.worker SET instance = NULL WHERE instance = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2f88e7eb6173f34793b20d7f793a6883e9bee828e945818e6fc0ad565f1287e0"
+}

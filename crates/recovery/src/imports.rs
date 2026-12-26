@@ -37,7 +37,7 @@ async fn mail_server(
     // The clocks of both, and a batch that was on its way.
     let since = until - time::Duration::minutes(10);
     let found = sqlx::query!(
-        r#"SELECT i.id, i.ended_at IS NULL AS "open!", m.local_part || '@' || d.name AS "address!",
+        r#"SELECT i.id, i.job_id, i.ended_at IS NULL AS "open!", m.local_part || '@' || d.name AS "address!",
                   EXISTS (SELECT 1 FROM imports.batches b
                           WHERE b.import_mailbox_id = i.id AND (b.done_at IS NULL OR b.done_at > $2))
                       AS "lost!"
@@ -69,7 +69,7 @@ async fn mail_server(
         if import.open {
             step.changed(
                 "import_repeated",
-                ("mail_import_mailbox", import.id),
+                ("mail_import", import.job_id),
                 &import.address,
                 format!(
                     "{}: old mail that came from another provider after {until} is copied once \
@@ -92,7 +92,7 @@ async fn mail_server(
 /// The mail servers can have more than the notes say.
 async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), RecoveryError> {
     let open = sqlx::query!(
-        r#"SELECT i.id, i.state, m.local_part || '@' || d.name AS "address!", c.name AS customer
+        r#"SELECT i.id, i.job_id, i.state, m.local_part || '@' || d.name AS "address!", c.name AS customer
            FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id
            JOIN mail.domains d ON d.id = m.domain_id
            JOIN customer.customers c ON c.id = i.customer_id
@@ -110,7 +110,7 @@ async fn platform(step: &mut Step, since: OffsetDateTime) -> Result<(), Recovery
         careful(step, import.id).await?;
         step.audit(
             "import_careful",
-            ("mail_import_mailbox", import.id),
+            ("mail_import", import.job_id),
             &import.address,
         )
         .await?;

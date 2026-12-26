@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.folders f SET round = least(f.round, i.rounds), cursor = NULL,\n             copied = (SELECT count(*) FROM imports.batches b, unnest(string_to_array(b.results, NULL)) r\n                       WHERE b.folder_id = f.id AND r = 'c')\n         FROM imports.mailboxes i WHERE i.id = f.import_mailbox_id AND i.id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d6791dd0561367f36ab3e05407caaea3cd9a35e27b7a0742c891fe0a8ed9717e"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM mail.domains WHERE id = $1\n                          AND (leased_until > now() OR ($2 AND server_work)))\n               OR EXISTS (SELECT 1 FROM mail.mailboxes\n                          WHERE domain_id = $1 AND status <> 'deleted'\n                            AND (leased_until > now() OR ($2 AND (server_work OR status <> 'active'))))\n               OR EXISTS (SELECT 1 FROM mail.mail_forwarders\n                          WHERE domain_id = $1 AND status <> 'deleted'\n                            AND (leased_until > now() OR ($2 AND server_work)))\n               OR EXISTS (SELECT 1 FROM imports.mailboxes i JOIN mail.mailboxes m ON m.id = i.mailbox_id\n                          WHERE m.domain_id = $1 AND i.leased_until > now()) AS \"busy!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "busy!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "29a76646d866e2a127d0822dc156a2f52ada7ea601c45fea2c15880a00957729"
+}

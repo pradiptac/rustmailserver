@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.jobs SET state = 'stopped', ended_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "311b1d35b8c1ec24f163e9582e621725c3c2139eb1aac1bc8d34c45fd39177e9"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE imports.mailboxes SET next_run_at = now()\n         WHERE job_id = ANY($1) AND ended_at IS NULL AND problem IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a601075ded7b4fe428cf89f7191234ac746407bd22085d52649504d20a5abb70"
+}
