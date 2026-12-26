@@ -148,12 +148,13 @@ def alertmanager(known, folder):
                     "repeat_interval": "50s",
                 },
                 {
-                    # The platform ends an alarm that it does not hear of for three hours.
+                    # The platform ends an alarm that it does not hear of for three hours, and all
+                    # that are open after a restore. One that is still true is back soon.
                     "receiver": "history",
                     "matchers": ['severity=~"urgent|important"'],
                     "group_wait": "5s",
                     "group_interval": "15s",
-                    "repeat_interval": "1h",
+                    "repeat_interval": "5m",
                     "continue": True,
                 },
                 {"receiver": "important", "matchers": ['severity="important"']},

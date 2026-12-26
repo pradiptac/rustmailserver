@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE monitoring.service_alerts\n                 SET resolved_at = greatest(seen_at, started_at), end_unknown = true\n                 WHERE resolved_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "22dcb466a429daeee68b35c1b98620c239315fc3aae945e52bc37c75d8360b17"
+}

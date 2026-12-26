@@ -574,6 +574,18 @@ impl Run<'_> {
         if ended.rows_affected() == 0 {
             return Err(RecoveryError::Twice);
         }
+        // The database has the alarms that were open at its moment. Their ends were told
+        // before, or nobody will tell them: on a new machine the monitoring is new as well.
+        // One that is still true is reported again within minutes, and is open again then.
+        if self.situation.restored.iter().any(|r| r.server == PLATFORM) {
+            sqlx::query!(
+                "UPDATE monitoring.service_alerts
+                 SET resolved_at = greatest(seen_at, started_at), end_unknown = true
+                 WHERE resolved_at IS NULL"
+            )
+            .execute(tx.conn())
+            .await?;
+        }
         let event = Event {
             action: Action::RecoveryFinished,
             actor: None,

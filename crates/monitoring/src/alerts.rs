@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::MonitoringError;
 
-/// The Alertmanager repeats each alarm every hour (infrastructure/monitoring). One
+/// The Alertmanager repeats each alarm every five minutes (scripts/render-monitoring.py). One
 /// that is not heard of for so long is over, although nobody said so.
 const SILENT_HOURS: i32 = 3;
 const KEEP_DAYS: i32 = 365;
