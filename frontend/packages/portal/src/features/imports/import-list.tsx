@@ -16,7 +16,7 @@ import { buttonLook } from "../../ui/button";
 import { useIsCustomer } from "../mail/parts";
 import { Copied, ImportBadge, STATE_OPTIONS } from "./parts";
 import { tryingNow } from "./words";
-import type { MailImport } from "./types";
+import type { MailImport } from "../../lib/api-types";
 
 const MOVING: readonly MailImport["state"][] = ["checking", "running", "finishing"];
 /** Faster while somebody waits for the check. */

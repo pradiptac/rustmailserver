@@ -7,7 +7,7 @@ import { useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { addable, matching, toggled, type Person } from "./choosing";
-import { sent, type Mailbox } from "./types-new";
+import { type Mailbox } from "../../lib/api-types";
 
 /** As many rows as the API gives at once. */
 const PAGE = 200;
@@ -37,7 +37,7 @@ export function PeoplePicker({ domain, peopleOnly, most, chosen, choose, error }
   }, [typed]);
   const found = useList(
     "/api/v1/mailboxes",
-    sent({ domain: domain.id, kind: peopleOnly ? "person" : undefined, search: wanted || undefined, limit: PAGE }),
+    { domain: domain.id, kind: peopleOnly ? "person" : undefined, search: wanted || undefined, limit: PAGE },
   );
   const boxes: Mailbox[] = found.rows;
   const rows: (Person & { note?: string })[] = onlyChosen

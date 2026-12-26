@@ -24,7 +24,7 @@ import { useIsCustomer } from "../mail/parts";
 import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftCommands, MicrosoftConnection } from "./microsoft";
 import { Copied, ImportBadge, MailboxState } from "./parts";
-import type { MailImportDetail, MailImportFailure, MailImportMailbox } from "./types";
+import type { MailImportDetail, MailImportFailure, MailImportMailbox } from "../../lib/api-types";
 import { mailFound, nextOf, problemOf, progressOf, STEPS } from "./words";
 
 type Open = "finish" | "stop" | "add" | { correct: MailImportMailbox } | { remove: MailImportMailbox } | null;
@@ -55,7 +55,7 @@ function Details({ item, reload }: { item: MailImportDetail; reload: () => Promi
   const close = () => setOpen(null);
   const { counts, state } = item;
   const over = state === "ended" || state === "stopped";
-  const started = item.started_at !== null;
+  const started = Boolean(item.started_at);
   const next = nextOf(item);
   const microsoft = item.provider === "microsoft";
   const domain = links.domain?.(item.domain);
@@ -233,11 +233,11 @@ function Progressed({ item }: { item: MailImportDetail }) {
 const steady = <T,>(rows: T[], reload: () => unknown = () => undefined) => ({ rows, error: null, loading: false, more: null, loadingMore: false, reload });
 
 /** Its sign-in is being tried at the moment. */
-const trying = (box: MailImportMailbox) => box.state === "checking" && box.problem === null;
+const trying = (box: MailImportMailbox) => box.state === "checking" && !box.problem;
 
 /** Somebody has to do something before this one can go on. */
 const needsYou = (box: MailImportMailbox) =>
-  box.problem !== null && box.state !== "stopped" && box.state !== "ended" && problemOf(box.problem).who === "person";
+  Boolean(box.problem) && box.state !== "stopped" && box.state !== "ended" && problemOf(box.problem ?? "").who === "person";
 
 function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boolean; open: (what: Open) => void }) {
   const microsoft = item.provider === "microsoft";
@@ -256,7 +256,7 @@ function Mailboxes({ item, manage, open }: { item: MailImportDetail; manage: boo
             </>
           ),
         },
-        { header: "Progress", cell: (box) => <Situation box={box} switched={item.switched_at !== null} /> },
+        { header: "Progress", cell: (box) => <Situation box={box} switched={Boolean(item.switched_at)} /> },
         { header: "Status", cell: (box) => <MailboxState state={box.state} needs={needsYou(box)} /> },
         manage && {
           header: "Actions",

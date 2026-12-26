@@ -13,7 +13,7 @@ import { useApi } from "../../lib/use-api";
 import { Button, buttonLook } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { CopyValue } from "../mail/parts";
-import type { MicrosoftTenant } from "./types";
+import type { MicrosoftTenant } from "../../lib/api-types";
 
 type Link = { url: string; expires_at: string };
 

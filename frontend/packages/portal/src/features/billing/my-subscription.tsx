@@ -11,7 +11,7 @@ import { useApi, useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Progress } from "../../ui/progress";
 import { beyond } from "../mail/choosing";
-import type { Usage as Used } from "../mail/types-new";
+import type { Usage as Used } from "../../lib/api-types";
 import { BillingProfile } from "./billing-profile";
 import { useFocusHeading } from "./focus";
 import { OrderForm } from "./order";

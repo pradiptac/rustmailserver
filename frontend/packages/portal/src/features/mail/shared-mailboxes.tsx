@@ -24,7 +24,7 @@ import { MAILBOX_STATUS, NoDomain, Storage } from "./mailbox-list";
 import { AddressField, addressesIn, fromGigabytes, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
 import { PeoplePicker } from "./people-picker";
 import { MailboxBadge } from "./states";
-import { sent, type CreateMailbox, type Mailbox, type Usage } from "./types-new";
+import { type CreateMailbox, type Mailbox, type Usage } from "../../lib/api-types";
 
 export const MOST_MEMBERS = 20;
 
@@ -45,14 +45,14 @@ export function SharedMailboxes({ customer, reseller, domain, section }: Within)
   const chosenDomain = domain ?? (section ? undefined : filters.get("domain"));
   const list = useList(
     "/api/v1/mailboxes",
-    sent({
+    {
       kind: "shared",
       customer,
       reseller,
       domain: chosenDomain,
       search: filters.get(name),
       status: filters.choice(state, MAILBOX_STATUS.map(([value]) => value)),
-    }),
+    },
     { refresh: (rows) => (rows.some((row) => row.pending && !row.moving) ? 3000 : rows.some((row) => row.moving) ? 15_000 : null) },
   );
   const filtered = Boolean(filters.get(name) || filters.get(state) || (chosenDomain && !domain));
@@ -140,7 +140,7 @@ function CreateShared({ customer, domain: fixed, close, created }: Pick<Within, 
           members: people.map(({ id }) => id),
           allowed: { sending: data.has("sending") },
         };
-        const box = await api("post", "/api/v1/mailboxes", { body: sent(body), idempotencyKey: attempt.keyFor(body) });
+        const box = await api("post", "/api/v1/mailboxes", { body: body, idempotencyKey: attempt.keyFor(body) });
         notify(`${box.address} was created. It works in a few seconds.`);
         if (links.sharedMailbox) router.push(links.sharedMailbox(box.id));
         else await created();

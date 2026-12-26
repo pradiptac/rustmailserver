@@ -21,7 +21,7 @@ import type { Person } from "./choosing";
 import { NoDomain } from "./mailbox-list";
 import { AddressField, Choice, addressesIn, typedAddress, useActiveDomains, useDomainOf, useIsCustomer, type Within } from "./parts";
 import { PeoplePicker } from "./people-picker";
-import type { List } from "./types-new";
+import type { MailingList as List } from "../../lib/api-types";
 
 export const MOST_ON_LIST = 500;
 
