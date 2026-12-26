@@ -489,7 +489,7 @@ part_upgrade() {
   # The version before cannot finish a move, so there is no way back in the middle of one.
   sql "SET session_replication_role = replica;
     INSERT INTO infrastructure.mail_nodes (id, name, hostname, status)
-      VALUES ('00000000-0000-7000-8000-0000000000f1', 'elsewhere', 'elsewhere.test', 'disabled');
+      VALUES ('00000000-0000-7000-8000-0000000000f1', 'elsewhere', 'elsewhere.test', 'draining');
     INSERT INTO infrastructure.mail_moves (id, domain_id, customer_id, source_node_id, target_node_id, status, close_at, next_run_at)
       SELECT '00000000-0000-7000-8000-0000000000f2', id, customer_id, mail_node_id, '00000000-0000-7000-8000-0000000000f1', 'copying', now() + interval '2 days', now() + interval '2 days'
       FROM mail.domains WHERE status = 'active' LIMIT 1"

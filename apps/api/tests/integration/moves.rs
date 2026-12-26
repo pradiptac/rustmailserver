@@ -381,11 +381,13 @@ impl Lab {
     /// Of the latest move; "removed" if a cancelled one has left nothing.
     async fn status(&self) -> String {
         self.one(
-            "SELECT CASE WHEN status = 'cancelled' AND clean_at IS NULL THEN 'removed'
-                         WHEN status = 'finished' AND EXISTS (
+            // Of a second domain the copy goes by itself.
+            "SELECT CASE WHEN m.ended_at IS NOT NULL AND EXISTS (
                              SELECT 1 FROM infrastructure.mail_moves f WHERE f.main_move_id = m.id
                                AND (f.ended_at IS NULL OR f.status = 'cancelled'
-                                    AND f.clean_at IS NOT NULL)) THEN 'opened'
+                                    AND f.clean_at IS NOT NULL))
+                         THEN CASE status WHEN 'finished' THEN 'opened' ELSE status END
+                         WHEN status = 'cancelled' AND clean_at IS NULL THEN 'removed'
                          ELSE status END
              FROM infrastructure.mail_moves m
              WHERE main_move_id IS NULL ORDER BY id DESC LIMIT 1",
@@ -561,6 +563,7 @@ impl Lab {
     }
 
     async fn event(&self, number: usize) {
+        self.company_disturbed();
         let moving: bool = self
             .one("SELECT moving_since IS NOT NULL FROM mail.domains WHERE name = 'example.com'")
             .await;
@@ -708,7 +711,7 @@ impl Lab {
             if opened == 2 {
                 self.name_leads_to("192.0.2.2").await;
                 self.w
-                    .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+                    .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
                     .await;
             }
             if opened == 10
@@ -1728,7 +1731,7 @@ async fn whatever_is_changed_on_the_way_is_so_on_the_new_server() {
         assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
         lab.name_leads_to("192.0.2.2").await;
         lab.w
-            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
             .await;
         lab.until(&worker, "finished").await;
         lab.all_is_on(TARGET).await;
@@ -1763,7 +1766,7 @@ async fn a_mailbox_that_must_not_send_does_not_send_from_the_new_server() {
         assert_eq!(target.access(BEN), Some(AccountAccess::Full), "{step}");
         lab.name_leads_to("192.0.2.2").await;
         lab.w
-            .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+            .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
             .await;
         lab.until(&worker, "finished").await;
         lab.all_is_on(TARGET).await;
@@ -1959,7 +1962,7 @@ async fn the_old_copy_is_deleted_only_if_nothing_is_missing_elsewhere() {
     assert!(lab.servers.engine(SOURCE).account(ANNA).is_some());
     let copy = lab.servers.engine(SOURCE);
     lab.w
-        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
         .await;
 
     // The clock may be wrong: the week is perhaps not over.
@@ -2110,7 +2113,7 @@ async fn the_old_copy_of_a_suspended_domain_waits_and_of_a_deleted_one_goes() {
 
     lab.name_leads_to("192.0.2.2").await;
     lab.w
-        .sql("UPDATE infrastructure.mail_moves SET clean_at = now()")
+        .sql("UPDATE infrastructure.mail_moves SET clean_at = now() WHERE clean_at IS NOT NULL")
         .await;
     lab.turn(&worker).await;
     assert_eq!(

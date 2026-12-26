@@ -1027,8 +1027,8 @@ async fn a_company_moves_between_real_servers() {
         company.anna_writes("source").await;
         company.all_letters("source", "before").await;
         let rules = company.rules("source").await;
-        // Two lists under two names, the quiet domain, and the two domains.
-        assert_eq!(rules.len(), 7, "{rules:?}");
+        // Two lists under two names, and the two domains.
+        assert_eq!(rules.len(), 6, "{rules:?}");
         company.live.plan().await;
         let cut = Arc::new(Cut::default());
         let urls = ["source", "target"].map(|name| cut.before(&env(name, "URL")));

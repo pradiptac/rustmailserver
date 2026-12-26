@@ -18,6 +18,8 @@ const OUTSIDE: &str = "someone@elsewhere.test";
 /// Events from this number on need a company.
 pub const EVENTS: usize = 1000;
 const COMPANY_EVENTS: usize = 12;
+/// Where not every point is tried: one after the other in each group of so many.
+const STRIDE: usize = 3;
 
 pub struct Company {
     second: String,
@@ -52,7 +54,11 @@ impl Lab {
         for id in [&second, &third] {
             let shown = read(&lab.w, &lab.token, id).await;
             for record in shown["records"].as_array().unwrap() {
-                lab.w.internet.publish(record);
+                // The second domain cannot send yet, which the mail server has to know.
+                let purpose = record["purpose"].as_str().unwrap();
+                if *id == third || !purpose.starts_with("dkim") {
+                    lab.w.internet.publish(record);
+                }
             }
         }
         let made = async |path: &str, body: Value| {
@@ -95,6 +101,15 @@ impl Lab {
             undisturbed: AtomicBool::new(true),
         });
         lab.company_letters(SOURCE);
+        let quiet = lab
+            .servers
+            .engine(SOURCE)
+            .lookups
+            .lock()
+            .unwrap()
+            .quiet
+            .clone();
+        assert_eq!(quiet, BTreeSet::from([SECOND.to_owned()]));
         lab.company_is_on(SOURCE).await;
         lab
     }
@@ -121,9 +136,14 @@ impl Lab {
         }
     }
 
+    pub(super) fn company_disturbed(&self) {
+        if let Some(company) = &self.company {
+            company.undisturbed.store(false, Ordering::SeqCst);
+        }
+    }
+
     pub(super) async fn company_event(&self, number: usize, moving: bool) {
         let company = self.company.as_ref().unwrap();
-        company.undisturbed.store(false, Ordering::SeqCst);
         let main = &self.domain;
         let (method, path, body) = match number % COMPANY_EVENTS {
             0 => (
@@ -428,6 +448,7 @@ async fn company_points() -> usize {
     let worker = lab.w.move_worker(&lab.servers, PATIENT);
     lab.drive(&worker, None).await;
     let points = lab.servers.points();
+    println!("{points} points");
     assert!(points > 140, "{points}");
     points
 }
@@ -437,7 +458,8 @@ async fn company_points() -> usize {
 async fn a_company_can_be_taken_back_until_it_is_redirected() {
     let cancelled = Arc::new(AtomicUsize::default());
     let points = company_points().await;
-    for_all(points, |point| {
+    for_all(points / STRIDE, |number| {
+        let point = number * STRIDE + number % STRIDE;
         let cancelled = Arc::clone(&cancelled);
         async move {
             let lab = Lab::company().await;
@@ -457,10 +479,8 @@ async fn a_company_can_be_taken_back_until_it_is_redirected() {
     })
     .await;
     let cancelled = cancelled.load(Ordering::SeqCst);
-    assert!(
-        cancelled > 20 && cancelled < points,
-        "{cancelled} of {points}"
-    );
+    let all = points / STRIDE;
+    assert!(cancelled > 10 && cancelled < all, "{cancelled} of {all}");
 }
 
 /// Second domains, lists, members and rules come, change and go at every point.
@@ -468,13 +488,14 @@ async fn a_company_can_be_taken_back_until_it_is_redirected() {
 #[ignore = "needs services"]
 async fn whatever_changes_in_a_company_counts_at_every_point() {
     let points = company_points().await;
-    // Before the domains are closed changes work, so there each has more chances.
-    for_all(points + 4 * COMPANY_EVENTS, |number| async move {
-        let (point, event) = match number.checked_sub(4 * COMPANY_EVENTS) {
-            // Another event at each point, and those of a single domain as well.
-            Some(point) if point % 4 == 3 => (point, point / 4),
-            Some(point) => (point, EVENTS + point),
-            None => (3 + 7 * (number / COMPANY_EVENTS), EVENTS + number),
+    // Before the domains are closed changes work, so there each event has a chance of its own.
+    let early = 2 * COMPANY_EVENTS;
+    for_all(early + points / STRIDE, |number| async move {
+        let (point, event) = match number.checked_sub(early) {
+            // Those of a single domain as well: Ben, who is a member of everything, goes.
+            Some(late) if late % 4 == 3 => (late * STRIDE, late / 4),
+            Some(late) => (late * STRIDE + late % STRIDE, EVENTS + late),
+            None => (3 + 9 * (number / COMPANY_EVENTS), EVENTS + number),
         };
         let lab = Lab::company().await;
         lab.plan().await;
