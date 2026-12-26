@@ -155,6 +155,8 @@ fn one_message_to_three_customers() {
     );
     assert_eq!(sent[0].fate.other_server, Some(false));
     assert_eq!(sent[4].fate.other_server, Some(true));
+    let refused = sent.iter().filter(|row| row.fate.state == State::Refused);
+    assert!(refused.map(|row| row.fate.other_server).eq([Some(true)]));
     // Everybody else sees one line, about nobody but themselves.
     for (holder, customer, address) in [(BOB, ONE, "bob@one.test"), (CARLA, TWO, "carla@two.test")]
     {

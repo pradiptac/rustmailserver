@@ -2296,6 +2296,9 @@ async fn foreign_ids_do_not_exist() {
                 if allowed && caller.sees(kind).contains(id) {
                     continue;
                 }
+                if route.contains("/export") {
+                    w.reset_limits(caller.user.id).await; // ten files an hour
+                }
                 let reply = send(&w, &route, *id, Some(&token), &body).await;
                 assert_eq!(
                     (reply.status, &reply.body),

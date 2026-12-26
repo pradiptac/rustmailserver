@@ -476,19 +476,20 @@ def events(url):
 
 
 def mail_log(url):
-    report("mail-log", "mail-log", LOG_EVENTS, url)
+    # A missing second step is only told at this level.
+    report("mail-log", "mail-log", LOG_EVENTS, url, level="trace")
     print("reports the way of each message to", url)
 
 
-def report(command, hook_name, kinds, url):
+def report(command, hook_name, kinds, url, level="debug"):
     path = f"/hooks/{hook_name}/{NODE}"
     if not url.endswith(path):
         sys.exit(f"{command} needs an address that ends with {path}")
     hook = {
         "enable": True,
         "url": url,
-        # Not "trace": that contains what people sent.
-        "level": "debug",
+        # Of these kinds only, so nothing of "trace" comes that contains what people sent.
+        "level": level,
         "events": dict.fromkeys(kinds, True),
         "eventsPolicy": "include",
         "signatureKey": {"@type": "Value", "secret": os.environ["STALWART_EVENT_SECRET"]},

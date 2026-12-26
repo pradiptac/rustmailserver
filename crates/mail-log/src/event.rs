@@ -65,7 +65,9 @@ pub struct Data {
     #[serde(deserialize_with = "lenient")]
     caused_by: Option<Cause>,
     #[serde(deserialize_with = "lenient")]
-    pub queue_name: Option<String>,
+    queue_name: Option<String>,
+    #[serde(deserialize_with = "lenient")]
+    hostname: Option<String>,
     /// The folders that a message was put into.
     #[serde(deserialize_with = "lenient")]
     pub mailbox_id: Option<Vec<u32>>,
@@ -118,6 +120,15 @@ pub fn address(text: &str) -> Option<String> {
 }
 
 impl Data {
+    /// Whether a delivery is one to our own mailboxes. The name of the queue says it only
+    /// before the first try: later ones, and mail that is passed on, can be in either.
+    pub fn is_here(&self) -> bool {
+        match (&self.hostname, &self.queue_name) {
+            (Some(host), _) => host == "localhost",
+            (None, queue) => queue.as_deref() == Some("local"),
+        }
+    }
+
     /// Zero for what the webmail sends, because there is no connection.
     pub fn span(&self) -> Option<i64> {
         self.span_id.map(|id| i64::from_ne_bytes(id.to_ne_bytes()))

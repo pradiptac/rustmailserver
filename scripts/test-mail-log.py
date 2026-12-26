@@ -111,29 +111,33 @@ def down():
     docker("network", "rm", f"{P}net", check=False)
 
 
-def program(name, bind, metrics):
+def program(name, bind, metrics, *args):
     """One of ours. It gets no settings but those named here."""
     ours = {
         "RM__ENVIRONMENT": "development", "RM__HTTP__BIND": f"{HOST}:{bind}", "RM__HTTP__METRICS_BIND": f"{HOST}:{metrics}",
         "RM__DATABASE__URL": f"postgres://platform_app:test@{NET}.31/resellermail_platform",
-        "RM__DATABASE__MIGRATION_URL": f"postgres://platform_owner:test@{NET}.31/resellermail_platform",
         "RM__REDIS__URL": f"redis://{NET}.32/0",
         "RM__EMAILS__ENCRYPTION_KEYS": f"a:{base64.b64encode(bytes(32)).decode()}",
-        "RM__AUTH__ENCRYPTION_KEYS": f"a:{base64.b64encode(bytes(32)).decode()}",
-        "RM__AUTH__SIGNING_KEY": SIGNING,
         "RM__PORTALS__ADMIN_URL": "http://localhost:3000", "RM__PORTALS__RESELLER_URL": "http://localhost:3001",
         "RM__PORTALS__CUSTOMER_URL": "http://localhost:3002", "RM__PORTALS__BRAND_URL": "http://{brand}.localhost:3002",
         "RM__PORTALS__WEBMAIL_URL": "http://webmail.localhost:8090",
         "RM__PORTALS__BRAND_WEBMAIL_URL": "http://{brand}-mail.localhost:8090",
         "RM__MAIL_NODES__NODE01__BASE_URL": f"http://{MAIL}:8080", "RM__MAIL_NODES__NODE01__HOSTNAME": "mail.platform.test",
-        "RM__MAIL_NODES__NODE01__API_KEY": "none", "RM__MAIL_NODES__NODE01__EVENT_SECRET": SECRET,
+        "RM__MAIL_NODES__NODE01__API_KEY": "none",
         "PATH": os.environ["PATH"], "HOME": "/nonexistent",
     }
+    # Each refuses to start with a secret of another one.
+    if args == ("migrate",):
+        ours["RM__DATABASE__MIGRATION_URL"] = f"postgres://platform_owner:test@{NET}.31/resellermail_platform"
+    elif name == "resellermail-api":
+        ours.update({"RM__AUTH__ENCRYPTION_KEYS": f"b:{base64.b64encode(bytes([1] * 32)).decode()}", "RM__AUTH__SIGNING_KEY": SIGNING})
+    else:
+        ours["RM__MAIL_NODES__NODE01__EVENT_SECRET"] = SECRET
     return [f"{TARGET}/debug/{name}"], ours
 
 
 def run(name, *args):
-    command, ours = program(name, 8000, 9000)
+    command, ours = program(name, 8000, 9000, *args)
     done = subprocess.run([*command, *args], env=ours, capture_output=True, text=True, cwd=folder)
     if done.returncode:
         sys.exit(f"{name} {' '.join(args)}: {done.stdout[-2000:]}{done.stderr[-2000:]}")
@@ -209,7 +213,7 @@ def up():
            "-v", f"{os.getcwd()}/infrastructure/webmail/gateway:/usr/local/etc/haproxy:ro", "-v", f"{folder}:/domains:ro",
            os.environ.get("IMAGE_HAPROXY", "haproxy:3.2"))
     docker("run", "-d", "--name", f"{P}webmail", *small, "--ip", WEBMAIL, "--tmpfs", "/app/data:mode=1777",
-           "-e", "JMAP_INTERNAL_SERVER_URL=http://webmail-gateway:8080", "-e", "ADMIN_CONFIG_DIR=/config",
+           "-e", "JMAP_INTERNAL_SERVER_URL=http://webmail-gateway:8080", "-e", "JMAP_SERVER_URL=http://webmail.localhost:8090", "-e", "ADMIN_CONFIG_DIR=/config",
            "-e", "ADMIN_CONFIG_READONLY=true", "-e", f"SESSION_SECRET={secrets.token_hex(32)}", "-e", "TRUSTED_PROXY_DEPTH=1",
            "-e", "ALLOW_CUSTOM_JMAP_ENDPOINT=false", "-e", "STALWART_ADMIN_ACCESS=off", "-e", "NO_THIRD_PARTY_TRAFFIC=true",
            "-e", "BULWARK_TELEMETRY=off", "-e", "BULWARK_UPDATE_CHECK=off", "-e", "CONNECTOR_ENABLED=false",
@@ -232,6 +236,10 @@ def totp():
 
 
 def ask(method, path, body=None, token=None):
+    # We look far more often than a person may.
+    with socket.create_connection((f"{NET}.32", 6379), timeout=5) as redis:
+        redis.sendall(b"FLUSHALL\r\n")
+        redis.recv(10)
     request = urllib.request.Request(f"{API}/api/v1{path}", method=method, data=body and json.dumps(body).encode())
     request.add_header("content-type", "application/json")
     token and request.add_header("authorization", f"Bearer {token}")
@@ -485,7 +493,9 @@ def protection():
     networks = until("the network of a visitor", lambda: sql(
         "SELECT network FROM abuse.sign_in_networks n JOIN mail.mailboxes m ON m.id = n.mailbox_id WHERE m.local_part = 'carla' ORDER BY 1"))
     check("sees where visitors of the webmail are", "198.51.100.0/24" in (networks or "").split("\n"))
-    check("and never our own gateway", sql(f"SELECT count(*) FROM abuse.sign_in_networks WHERE network >>= '{GATEWAY}'"), "0")
+    # Emil and Carla used only the webmail. The others also sent from this machine.
+    check("and never our own gateway", sql("SELECT count(*) FROM abuse.sign_in_networks n JOIN mail.mailboxes m ON m.id = n.mailbox_id "
+                                           f"WHERE network >>= '{GATEWAY}' AND local_part IN ('carla', 'emil')"), "0")
 
 
 def away():

@@ -514,7 +514,7 @@ impl<'a> Story<'a> {
             return;
         }
         let Some(fate) = outside(event) else { return };
-        let is_local = event.data.queue_name.as_deref() == Some("local");
+        let is_local = event.data.is_here();
         let sender = event.data.sender();
         for to in event.data.recipients() {
             let key = (queue_id, to);
@@ -574,13 +574,17 @@ fn outside(event: &Event) -> Option<Fate> {
     // The end comes in a report of its own, also after a refusal for good.
     Some(match event.kind.as_str() {
         "delivery.dsn-success" => Fate {
-            other_server: Some(data.queue_name.as_deref() != Some("local")),
+            other_server: Some(!data.is_here()),
             ..Fate::new(event.at, State::Delivered)
         },
-        "delivery.dsn-perm-fail" => fate::failed(event.at, details, data.total.unwrap_or(0)),
+        "delivery.dsn-perm-fail" => Fate {
+            other_server: Some(!data.is_here()),
+            ..fate::failed(event.at, details, data.total.unwrap_or(0))
+        },
         "delivery.dsn-temp-fail" => Fate {
             why: Some(fate::why(event.at, details)),
             next_try: data.next_try(),
+            other_server: Some(!data.is_here()),
             ..Fate::new(event.at, State::Delayed)
         },
         "delivery.rcpt-to-rejected" | "delivery.message-rejected" => {
