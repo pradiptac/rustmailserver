@@ -113,7 +113,7 @@ async fn cut_off() {
 fn live(settings: &Settings, place: &MailboxPlace) -> anyhow::Result<MoveNode> {
     let name = &place.now;
     let node = settings.move_nodes.get(name).with_context(|| {
-        format!("no keys for the mail server {name}; scripts/dev-up.sh makes them")
+        format!("no keys for the mail server {name}; scripts/deploy.sh mail makes new ones")
     })?;
     Ok(MoveNode {
         name: name.clone(),

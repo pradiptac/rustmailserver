@@ -74,7 +74,9 @@ pub async fn compare_payments(
         return Ok(());
     }
     if apply && !due.begun {
-        anyhow::bail!("run `after-restore --apply` first");
+        anyhow::bail!(
+            "start scripts/after-restore.sh: it compares the payments at the right moment"
+        );
     }
     let mut notes = Vec::new();
     match payments {
@@ -101,8 +103,19 @@ pub async fn compare_payments(
     if apply {
         store_payments(db, &notes).await?;
     }
-    println!("Payments since {}: {} differences.", due.since, notes.len());
+    if payments.is_some() {
+        println!("{}", compared(due.since, notes.len()));
+    }
     Ok(())
+}
+
+fn compared(since: impl std::fmt::Display, differences: usize) -> String {
+    let what = match differences {
+        0 => "no differences".into(),
+        1 => "1 difference".into(),
+        many => format!("{many} differences"),
+    };
+    format!("Payments since {since}: {what}.")
 }
 
 /// Looks after domains that are closed for a move. The move worker is off most of
@@ -234,4 +247,20 @@ async fn first_end(mut loops: JoinSet<anyhow::Result<()>>) -> anyhow::Result<()>
         .await
         .context("no job loop")?
         .context("a job loop failed")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compared;
+
+    #[test]
+    fn the_number_of_differences_reads_well() {
+        for (differences, text) in [
+            (0, "Payments since then: no differences."),
+            (1, "Payments since then: 1 difference."),
+            (2, "Payments since then: 2 differences."),
+        ] {
+            assert_eq!(compared("then", differences), text);
+        }
+    }
 }
