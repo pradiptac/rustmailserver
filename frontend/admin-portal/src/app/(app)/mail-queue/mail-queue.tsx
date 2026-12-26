@@ -32,11 +32,11 @@ function Recipients({ message }: { message: QueuedMessage }) {
     <ul className="space-y-2">
       {message.recipients.map((recipient) => (
         <li key={recipient.address}>
-          <span className="break-words">{recipient.address}</span>{" "}
+          <span className="wrap-anywhere">{recipient.address}</span>{" "}
           <StatusBadge value={recipient.status} map={DELIVERY} />
           <span className="block text-muted-foreground">
             {recipient.attempts === 0 ? "Not tried yet" : recipient.attempts === 1 ? "Tried once" : `Tried ${number(recipient.attempts)} times`}
-            {recipient.last_error && <span className="break-words">: {recipient.last_error}</span>}
+            {recipient.last_error && <span className="wrap-anywhere">: {recipient.last_error}</span>}
           </span>
         </li>
       ))}
@@ -78,7 +78,7 @@ function Queue({ node }: { node: string }) {
             header: "From",
             cell: (row) => (
               <>
-                <span className="break-words">{from(row)}</span>
+                <span className="wrap-anywhere">{from(row)}</span>
                 <span className="block font-normal text-muted-foreground">{bytes(row.size)}</span>
               </>
             ),

@@ -4,9 +4,13 @@ import { changes } from "./changelog";
 
 export const metadata: Metadata = { title: "What is new" };
 
-/** Words in backticks look like code. */
+/** Words in backticks look like code, those between double stars are bold. */
 const inline = (text: string) =>
-  text.split("`").map((part, index) => (index % 2 ? <code key={index} className="font-mono">{part}</code> : part));
+  text.split(/(`[^`]*`|\*\*[^*]+\*\*)/).map((part, index) =>
+    index % 2 === 0 ? part
+    : part.startsWith("`") ? <code key={index} className="font-mono">{part.slice(1, -1)}</code>
+    : <strong key={index} className="font-medium">{part.slice(2, -2)}</strong>,
+  );
 
 export default function Page() {
   return (
