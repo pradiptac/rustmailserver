@@ -36,14 +36,14 @@ pub struct LoginUrlError;
 /// with `state`.
 pub fn consent_url(
     login_url: &str,
-    client_id: &str,
+    app: &str,
     redirect_uri: &str,
     state: &str,
 ) -> Result<String, LoginUrlError> {
     let mut url = Url::parse(login_url).map_err(|_| LoginUrlError)?;
     url.set_path("/organizations/v2.0/adminconsent");
     url.query_pairs_mut()
-        .append_pair("client_id", client_id)
+        .append_pair("client_id", app)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("scope", CONSENT_SCOPE)
         .append_pair("state", state);
@@ -106,7 +106,7 @@ struct Token {
 pub struct Tokens {
     http: Client,
     login_url: Url,
-    client_id: String,
+    app: String,
     secret: SecretString,
     known: Mutex<HashMap<Uuid, Token>>,
 }
@@ -128,7 +128,7 @@ impl Tokens {
         Ok(Self {
             http,
             login_url: Url::parse(login_url).map_err(|_| LoginUrlError)?,
-            client_id,
+            app: client_id,
             secret,
             known: Mutex::default(),
         })
@@ -167,7 +167,7 @@ impl Tokens {
         let mut url = self.login_url.clone();
         url.set_path(&format!("/{tenant}/oauth2/v2.0/token"));
         let body = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("client_id", &self.client_id)
+            .append_pair("client_id", &self.app)
             .append_pair("scope", TOKEN_SCOPE)
             .append_pair("client_secret", self.secret.expose_secret())
             .append_pair("grant_type", "client_credentials")

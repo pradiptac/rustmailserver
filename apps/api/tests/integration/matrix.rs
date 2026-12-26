@@ -1475,7 +1475,7 @@ async fn plan_of(w: &World, tree: &Tree, prices: &mut BTreeMap<Option<Uuid>, Vec
     sqlx::query(
         "INSERT INTO billing.plans (id, name, mailboxes, storage_bytes, domains, forwarders,
              aliases, api_access)
-         VALUES ($1, $1::text, 80, 107374182400, 80, 80, 80, true)",
+         VALUES ($1, $1::text, 80, 107374182400, 200, 80, 80, true)",
     )
     .bind(plan)
     .execute(&w.root)
