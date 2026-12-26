@@ -1,0 +1,32 @@
+[package]
+name = "resellermail-mail-log"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ipnetwork.workspace = true
+resellermail-audit.workspace = true
+resellermail-core.workspace = true
+resellermail-crypto.workspace = true
+resellermail-mail-engine.workspace = true
+resellermail-metrics.workspace = true
+resellermail-rbac.workspace = true
+resellermail-tenants.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

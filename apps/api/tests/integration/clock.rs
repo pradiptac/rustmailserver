@@ -671,6 +671,17 @@ const LEFT_ALONE: &[(&str, &str)] = &[
     ("reseller.subdomains", "created_at"),
     ("reseller.support_contacts", "updated_at"),
     ("public._sqlx_migrations", "installed_on"),
+    // The mail log. Its days go by the clock of the mail servers, and only while the time is
+    // sure; a test in `mail_log` looks. The next report puts the times of a server right.
+    ("trace.deliveries", "day changed_at next_try"),
+    ("trace.sign_ins", "day first_at last_at"),
+    ("trace.last_sign_ins", "at"),
+    ("trace.unknown_recipients", "day last_at"),
+    ("trace.lists_written_to", "at"),
+    ("trace.unproven", "at"),
+    ("trace.batches", "at"),
+    ("trace.servers", "since last_at"),
+    ("trace.gaps", "from_at to_at"),
 ];
 
 /// A new column with a time belongs into the list of 0037 or into the one above.
@@ -691,7 +702,7 @@ async fn somebody_has_thought_about_every_time_in_the_database() {
     let all: Vec<(String, String)> = sqlx::query_as(
         "SELECT format('%I.%I', n.nspname, c.relname), a.attname::text
          FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND a.attnum > 0 AND NOT a.attisdropped
            AND a.atttypid IN ('timestamptz'::regtype, 'timestamp'::regtype, 'date'::regtype)
            AND n.nspname !~ '^(pg_|information_schema)'",
     )

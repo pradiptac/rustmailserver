@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.sign_ins AS s (day, mailbox_id, customer_id, way, result, address,\n             app_password, count, first_at, last_at)\n         SELECT * FROM unnest($1::date[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::inet[],\n                              $7::text[], $8::integer[], $9::timestamptz[], $10::timestamptz[])\n         ON CONFLICT (day, mailbox_id, way, result, address, app_password) DO UPDATE SET\n             count = s.count + excluded.count, first_at = least(s.first_at, excluded.first_at),\n             last_at = greatest(s.last_at, excluded.last_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "DateArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "InetArray",
+        "TextArray",
+        "Int4Array",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7f3dde520e12122d4919a1d4256ec55f658df8b2a98a19f731cf80e5d4bcedc"
+}

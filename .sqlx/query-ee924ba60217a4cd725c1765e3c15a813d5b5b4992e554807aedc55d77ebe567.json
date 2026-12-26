@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.unknown_recipients AS u (day, domain_id, customer_id, address, server, count, last_at)\n         SELECT * FROM unnest($1::date[], $2::uuid[], $3::uuid[], $4::text[], $5::inet[], $6::integer[],\n                              $7::timestamptz[])\n         ON CONFLICT (day, domain_id, address, server) DO UPDATE SET count = u.count + excluded.count,\n             last_at = greatest(u.last_at, excluded.last_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "DateArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "InetArray",
+        "Int4Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee924ba60217a4cd725c1765e3c15a813d5b5b4992e554807aedc55d77ebe567"
+}

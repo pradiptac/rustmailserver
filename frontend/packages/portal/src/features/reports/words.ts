@@ -1,4 +1,4 @@
-import type { LogGap, LogMessage, MailboxSignIn, SignInWay } from "./types";
+import type { MailboxSignIn, MailLogGap as LogGap, MailLogMessage as LogMessage } from "../../lib/api-types";
 
 const day = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
 const clock = new Intl.DateTimeFormat("en-IN", { timeStyle: "short" });
@@ -25,7 +25,7 @@ const REASONS: Record<string, string> = {
   insecure: "No safe connection was possible.",
   other: "The other server gave another reason, see the details.",
 };
-const why = (reason: string | null) => (reason && REASONS[reason]) || "The reason is not known.";
+const why = (reason?: string | null) => (reason && REASONS[reason]) || "The reason is not known.";
 
 export type Tone = "success" | "info" | "warning" | "error" | "neutral";
 export type Outcome = { tone: Tone; word: string; text: string };
@@ -65,7 +65,7 @@ export const DIRECTIONS: Record<LogMessage["direction"], string> = {
   passed_on: "Passed on",
 };
 
-export const WAYS: Record<SignInWay, string> = {
+export const WAYS: Record<MailboxSignIn["way"], string> = {
   webmail: "Webmail",
   imap: "Mail program (IMAP)",
   pop3: "Mail program (POP3)",

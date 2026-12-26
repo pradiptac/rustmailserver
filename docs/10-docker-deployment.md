@@ -11,7 +11,7 @@
 | `mail-admin` | API, monitoring, provisioning and move workers, Stalwart; fixed addresses | no |
 | `mail-edge` | Stalwart, Mailpit, DNS of the second server | yes; ports bind to `127.0.0.1` |
 | `webmail` | Webmail, proxy, gateway | no |
-| `mail-web` | Gateway, Stalwart | no |
+| `mail-visitors` | Gateway, Stalwart; fixed addresses | no |
 | `web` | Proxy | yes; port 8090 on `127.0.0.1` |
 | `edge` | Portals, API, in production the proxy. The API believes them about the address of a visitor, so nobody else is here | only in development, for the ports on `127.0.0.1` |
 | `to-proxy` | Only in production: proxy, monitoring worker, which looks at the certificates of the portals | no |
@@ -58,7 +58,7 @@ A customer then does two things, and the portal shows both: an administrator of 
 
 Personal mailboxes at outlook.com and hotmail.com cannot be reached in this way.
 
-If `10.213.1.0` to `10.213.3.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
+If `10.213.1.0` to `10.213.7.0` are in use on your machine, set `DOCKER_SUBNET` in `.env` before the first start.
 
 **A second environment on the same machine:** a checkout of its own, whose `.env` sets `COMPOSE_PROJECT_NAME`, `DOCKER_SUBNET` and every `DEV_*_PORT` of `dev.yml`, and `IMAGE_TAG` if it needs other images.
 
@@ -264,9 +264,9 @@ Bulwark handles mail from strangers in the browser, so install security releases
 1. **Name:** letters and digits, such as `node02`. It never changes: it is part of the settings, the name in the platform, and the name of the route on the other servers.
 2. **Start** the server with a PostgreSQL server of its own, and the database `stalwart_mail_<name>` in it. The script creates database and role with `MAIL_PSQL`, or says which SQL to run. Set `STALWART_RECOVERY_ADMIN=recovery:<password>` on **all** mail servers meanwhile, and publish no HTTP port.
 3. **Certificate:** the own name of the server and `*.<zone>`, where the zone is `RM__MAIL_NAMES__ZONE`. The script refuses a certificate that does not cover both, and at the end shows what the servers really present. Get it with the DNS challenge, with a private key of its own on each server, so that a stolen key can be replaced on one server only. Put `<name>.crt` and `<name>.key` into the folder `MAIL_CERTIFICATES`; the script installs them. Run it again after each renewal.
-4. **Describe all servers** in `.mail-nodes`, one line each (see the top of the script), and run it with `STALWART_RECOVERY_PASSWORD`, `MAIL_TRUSTED`, `MAIL_MOVE_FROM` and `MAIL_CERTIFICATES`.
+4. **Describe all servers** in `.mail-nodes`, one line each (see the top of the script), and run it with `STALWART_RECOVERY_PASSWORD`, `MAIL_TRUSTED`, `MAIL_MOVE_FROM`, `MAIL_GATEWAY` and `MAIL_CERTIFICATES`.
 5. **Start all mail servers without** `STALWART_RECOVERY_ADMIN`. The new keys are in `.env`: `STALWART_<NAME>_API_KEY` for the provisioning worker, `..._QUEUE_KEY` for the API, `..._MONITOR_KEY` for the monitoring worker, each as `RM__MAIL_NODES__<NAME>__API_KEY`, next to `BASE_URL` and `HOSTNAME`.
-6. **Gateway of the webmail:** add the server to `haproxy.cfg` (two places, marked there) and to its environment.
+6. **Gateway of the webmail:** add the server to `haproxy.cfg` (two places, marked there) and to its environment. The gateway reaches it at port **8081**, on the private network only, and the server must know from which address: `MAIL_GATEWAY` for `add-node.sh`. The port opens after a restart of the mail server.
 7. Port 25 has to be open between all mail servers. Enter the address of the new one in the platform, which lists it for SPF. The reverse DNS name of the address must be the own name of the server.
 
 **`.env.move`** holds two keys for each server that open every mailbox, for the move worker only: `RM__MOVE_NODES__<NAME>__BASE_URL`, `..._API_KEY` and `..._PROVISIONING_KEY`. They work from the networks in `MAIL_MOVE_FROM` only. Give the file to no other process and start the move worker only for a move.

@@ -18,7 +18,7 @@ import { Webmail, useIsCustomer } from "./parts";
 import { PeopleList } from "./people-list";
 import { PeoplePicker } from "./people-picker";
 import { EverythingShared } from "./shared-mailboxes";
-import type { Mailbox, Memberships, SharedMailboxMembers } from "./types-new";
+import type { Mailbox, Memberships, SharedMailboxMembers } from "../../lib/api-types";
 
 type Part = { box: Mailbox; readOnly: boolean };
 const domainOf = (address: string) => address.slice(address.indexOf("@") + 1);

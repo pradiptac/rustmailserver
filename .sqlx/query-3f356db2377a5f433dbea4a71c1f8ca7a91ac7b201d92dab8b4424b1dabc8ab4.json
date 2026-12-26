@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.servers AS s (mail_node_id, since, last_at) VALUES ($1, $2, $2)\n         ON CONFLICT (mail_node_id) DO UPDATE SET last_at = least(s.last_at, now())\n         RETURNING last_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.servers",
+            "name": "last_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f356db2377a5f433dbea4a71c1f8ca7a91ac7b201d92dab8b4424b1dabc8ab4"
+}

@@ -21,7 +21,7 @@ import { sameChoice, type Person } from "./choosing";
 import { ListBadge, ONLY_OWN, OutsideField, WhoGetsIt, listRefresh } from "./lists";
 import { addressesIn, useIsCustomer } from "./parts";
 import { PeopleList } from "./people-list";
-import type { List, ListMembers } from "./types-new";
+import type { MailingList as List, MailingListMembers as ListMembers } from "../../lib/api-types";
 
 type Open = "members" | "outside" | "writing" | "delete" | null;
 

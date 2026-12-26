@@ -39,6 +39,7 @@ resellermail-mail-source = { path = "crates/mail-source" }
 resellermail-mail-imports = { path = "crates/mail-imports" }
 resellermail-abuse = { path = "crates/abuse" }
 resellermail-recovery = { path = "crates/recovery" }
+resellermail-mail-log = { path = "crates/mail-log" }
 resellermail-billing-worker = { path = "apps/billing-worker" }
 resellermail-monitoring-worker = { path = "apps/monitoring-worker" }
 resellermail-import-worker = { path = "apps/import-worker" }

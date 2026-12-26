@@ -837,6 +837,156 @@
         ]
       }
     },
+    "/api/v1/audit-logs/export": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "The audit log of your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_audit_logs_export",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "description": "For example `user.blocked`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AuditCategory"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only entries about this reseller itself, without those of its customers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only entries about this customer.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/email/confirm": {
       "post": {
         "tags": [
@@ -2446,6 +2596,108 @@
         ]
       }
     },
+    "/api/v1/customers/export": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers in your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_customers_export",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only customers directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{id}": {
       "get": {
         "tags": [
@@ -3480,6 +3732,210 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/catch-all": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Choose who gets the mail to names that nobody has.",
+        "description": "That is mostly junk, and it counts towards the size of the mailbox. While the mailbox is\nsuspended or deleted, unknown names are refused (`catch_all.works`).",
+        "operationId": "put_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCatchAll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Refuse mail to names that nobody has.",
+        "operationId": "delete_domains_id_catch_all",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/check": {
       "post": {
         "tags": [
@@ -3923,6 +4379,211 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/main": {
+      "put": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "Make a domain a second name of another one.",
+        "description": "Every mailbox, alias, list and forwarding address of the main domain then exists here as\nwell, also each that is made later. Names that are in use here already stay as they are.\nUntil SPF and DKIM of this domain are right, nobody can send with its addresses.",
+        "operationId": "put_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMainDomain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "domains"
+        ],
+        "summary": "End that a domain is a second name.",
+        "description": "The names of the main domain no longer exist here. Mail that has arrived stays.",
+        "operationId": "delete_domains_id_main",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DomainDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/domains/{id}/restore": {
       "post": {
         "tags": [
@@ -4057,12 +4718,105 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/unknown-recipients": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "Mail to addresses of this domain that nobody has, such as spelling mistakes.",
+        "description": "Each request leaves an entry in the audit log of the customer.",
+        "operationId": "get_domains_id_unknown_recipients",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the\nlog is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UnknownAddresses"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/forwarders": {
       "get": {
         "tags": [
           "forwarders"
         ],
-        "summary": "Forwarding addresses in your scope, newest first.",
+        "summary": "Forwarding addresses and lists in your scope, newest first.",
         "operationId": "get_forwarders",
         "parameters": [
           {
@@ -4109,6 +4863,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Lists have a page of their own, but `/lists` shows their members.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ForwarderKind"
             }
           },
           {
@@ -4320,6 +5083,15 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4335,7 +5107,7 @@
         "tags": [
           "forwarders"
         ],
-        "summary": "Change where a forwarding address sends mail.",
+        "summary": "Change where a forwarding address sends mail. A list is changed under `/lists`.",
         "operationId": "patch_forwarders_id",
         "parameters": [
           {
@@ -5543,6 +6315,646 @@
         ]
       }
     },
+    "/api/v1/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Lists in your scope, newest first.",
+        "operationId": "get_lists",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Create a list: one address whose mail every member gets.",
+        "description": "It counts as a forwarding address of its domain. `Idempotency-Key` works as for mailboxes.",
+        "operationId": "post_lists",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "get_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Delete a list. No mailbox is touched.",
+        "description": "It is `deleting` until the mail server has removed it.",
+        "operationId": "delete_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Change the settings of a list. What is absent stays as it is.",
+        "operationId": "patch_lists_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeListSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{id}/members": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Mailboxes that get the mail of a list, by address.",
+        "operationId": "get_lists_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingListMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Choose the mailboxes that get the mail of a list. Not while everybody does.",
+        "operationId": "put_lists_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailingListMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mail-log": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "What became of each message, one entry for each recipient, newest first.",
+        "description": "Neither subjects nor contents. Each request leaves an entry in the audit log of the\ncustomer.",
+        "operationId": "get_mail_log",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "address",
+            "in": "query",
+            "description": "One complete address of yours: a mailbox, an alias, a list or a forwarding address.\nOnly people of the customer may leave it out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent. Without `address` at most\nseven days, and otherwise as long as the log is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "other",
+            "in": "query",
+            "description": "Part of the address of the other side, 3 to 254 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sent",
+                "received",
+                "passed_on"
+              ]
+            }
+          },
+          {
+            "name": "problems",
+            "in": "query",
+            "description": "Only what was delayed, refused or given up.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailLogPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/mail-moves": {
       "get": {
         "tags": [
@@ -6731,6 +8143,14 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailboxKind"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -6782,6 +8202,25 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "nearly_full",
+            "in": "query",
+            "description": "Only those that use 90 percent of their storage or more.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unused_since",
+            "in": "query",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
             }
           }
         ],
@@ -6882,6 +8321,166 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/export": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Mailboxes in your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_mailboxes_export",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "person",
+                "shared"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailboxStatus"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "import",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nearly_full",
+            "in": "query",
+            "description": "Only those that use 90 percent of their storage or more.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unused_since",
+            "in": "query",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -7355,6 +8954,15 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7437,7 +9045,7 @@
         "tags": [
           "mailboxes"
         ],
-        "summary": "What the owner of a mailbox enters in a mail program, and their webmail.",
+        "summary": "What the owner of a mailbox enters in a mail program, and their webmail. A shared mailbox\nhas no sign-in of its own: its members find it in theirs.",
         "operationId": "get_mailboxes_id_connection",
         "parameters": [
           {
@@ -7456,6 +9064,222 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_Connection"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/members": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Who can open a shared mailbox.",
+        "operationId": "get_mailboxes_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedMailboxMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Choose who can open a shared mailbox.",
+        "description": "Every member can read, answer and delete all of its mail. Whoever is no longer a member\nloses it within seconds, also in programs that are open.",
+        "operationId": "put_mailboxes_id_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SharedMailboxMembers"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/memberships": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "What a mailbox belongs to: read this before you delete one.",
+        "operationId": "get_mailboxes_id_memberships",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Memberships"
                 }
               }
             }
@@ -7835,6 +9659,99 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/sign-ins": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "Who signed in to a mailbox, from where and how.",
+        "description": "Each request leaves an entry in the audit log of the customer.",
+        "operationId": "get_mailboxes_id_sign_ins",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the\nlog is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSignIns"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14741,7 +16658,8 @@
                 "type": "object",
                 "required": [
                   "records",
-                  "recommended"
+                  "recommended",
+                  "second_domains"
                 ],
                 "properties": {
                   "recommended": {
@@ -14757,6 +16675,13 @@
                       "$ref": "#/components/schemas/DomainRecord"
                     },
                     "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+                  },
+                  "second_domains": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/DomainLink"
+                    },
+                    "description": "Domains in which every address of this one exists as well."
                   }
                 }
               }
@@ -14879,6 +16804,7 @@
             "description": "An address without a mailbox. Mail to it goes to all destinations.",
             "required": [
               "id",
+              "kind",
               "customer",
               "customer_name",
               "domain",
@@ -14921,7 +16847,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Of a list, only those that are not its members."
               },
               "domain": {
                 "type": "string",
@@ -14930,6 +16857,9 @@
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ForwarderKind"
               },
               "last_error": {
                 "type": [
@@ -15620,6 +17550,7 @@
             "type": "object",
             "required": [
               "id",
+              "kind",
               "customer",
               "customer_name",
               "domain",
@@ -15702,12 +17633,23 @@
                 ],
                 "format": "uuid"
               },
+              "kind": {
+                "$ref": "#/components/schemas/MailboxKind"
+              },
               "last_error": {
                 "type": [
                   "string",
                   "null"
                 ],
                 "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "members": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
               },
               "missing_since": {
                 "type": [
@@ -15788,6 +17730,177 @@
           }
         }
       },
+      "ApiResponse_MailboxSignIns": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailLogLimits"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "last",
+                  "sign_ins"
+                ],
+                "properties": {
+                  "last": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailboxLastSignIn"
+                    },
+                    "description": "One for each way. Kept longer than the log."
+                  },
+                  "sign_ins": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailboxSignIn"
+                    },
+                    "description": "Newest first, at most 500."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ApiResponse_MailingList": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "An address without a mailbox. Mail to it goes to all members.",
+            "required": [
+              "id",
+              "customer",
+              "customer_name",
+              "domain",
+              "address",
+              "everyone",
+              "internal_only",
+              "destinations",
+              "members",
+              "status",
+              "pending",
+              "moving",
+              "created_at"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "customer": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "customer_sending_blocked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+              },
+              "destinations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Members elsewhere."
+              },
+              "domain": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "everyone": {
+                "type": "boolean",
+                "description": "All people of the domain are members, also those who come later."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "internal_only": {
+                "type": "boolean",
+                "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+              },
+              "members": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Those who were chosen, or with `everyone` all who can get mail now."
+              },
+              "moving": {
+                "type": "boolean",
+                "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+              },
+              "pending": {
+                "type": "boolean",
+                "description": "The mail server does not have the latest change yet."
+              },
+              "status": {
+                "$ref": "#/components/schemas/ForwarderStatus"
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_MailingListMembers": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "everyone",
+              "members",
+              "most"
+            ],
+            "properties": {
+              "everyone": {
+                "type": "boolean"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupMember"
+                },
+                "description": "By address. With `everyone`, those who can get mail now, at most `most` of them."
+              },
+              "most": {
+                "type": "integer",
+                "description": "So many can be chosen.",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_Me": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -15854,6 +17967,46 @@
                   "null"
                 ],
                 "description": "Absent for the platform."
+              }
+            }
+          }
+        }
+      },
+      "ApiResponse_Memberships": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What stops working for others when the mailbox goes.",
+            "required": [
+              "shared",
+              "lists"
+            ],
+            "properties": {
+              "catch_all": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Name of the domain whose mail to unknown names it gets."
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Membership"
+                },
+                "description": "Lists for which it was chosen. Those for everyone are not here."
+              },
+              "shared": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Membership"
+                },
+                "description": "Shared mailboxes that it can open."
               }
             }
           }
@@ -16887,6 +19040,36 @@
           }
         }
       },
+      "ApiResponse_SharedMailboxMembers": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "members",
+              "most"
+            ],
+            "properties": {
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/GroupMember"
+                },
+                "description": "By address."
+              },
+              "most": {
+                "type": "integer",
+                "description": "So many are possible.",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
       "ApiResponse_SignIn": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -17334,6 +19517,37 @@
                 "description": "Where to pay, while the status is `open`."
               }
             }
+          }
+        }
+      },
+      "ApiResponse_UnknownAddresses": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailLogLimits"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "addresses"
+                ],
+                "properties": {
+                  "addresses": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/UnknownAddress"
+                    },
+                    "description": "Most tries first, at most 200."
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -18418,6 +20632,27 @@
           }
         }
       },
+      "CatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox",
+          "address",
+          "works"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "mailbox": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "works": {
+            "type": "boolean",
+            "description": "False while the mailbox is suspended or deleted: then unknown names are refused."
+          }
+        }
+      },
       "Change": {
         "allOf": [
           {
@@ -18504,6 +20739,45 @@
               "type": "string"
             },
             "description": "Replaces all destinations."
+          }
+        }
+      },
+      "ChangeListSettings": {
+        "type": "object",
+        "properties": {
+          "destinations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Replaces all addresses elsewhere."
+          },
+          "everyone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "While it is on, the chosen members are kept, and they come back with `false`."
+          },
+          "internal_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "members": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Replaces all chosen members. Not while `everyone` is on or switched on."
           }
         }
       },
@@ -18649,6 +20923,22 @@
           }
         },
         "additionalProperties": false
+      },
+      "ChangeMembers": {
+        "type": "object",
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Replaces all of them. A shared mailbox may have none: then nobody can open it, and it\nstill gets mail."
+          }
+        }
       },
       "ChangeOldMailbox": {
         "type": "object",
@@ -18977,6 +21267,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "shared_mailboxes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Shared mailboxes that come with it. Each further one counts as a mailbox."
+          },
           "storage_bytes": {
             "type": "integer",
             "format": "int64",
@@ -19139,11 +21434,48 @@
           }
         ]
       },
+      "CreateList": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Complete address in an active domain. It has no mailbox of its own."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five complete addresses elsewhere. None may be a list or a forwarding address\nof the same customer."
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Every mailbox of a person in the domain is a member, also those made later."
+          },
+          "internal_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only people of this customer may write to it. If absent: on with `everyone`, else off."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Up to 500 mailboxes of the same domain. Not together with `everyone`."
+          }
+        }
+      },
       "CreateMailbox": {
         "type": "object",
         "required": [
-          "address",
-          "password"
+          "address"
         ],
         "properties": {
           "address": {
@@ -19161,7 +21493,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChangeMailboxUses",
-                "description": "Everything except POP3 is on if absent."
+                "description": "Everything except POP3 is on if absent. Of a shared mailbox only `sending` can be chosen."
               },
               {
                 "type": "null"
@@ -19174,10 +21506,25 @@
               "null"
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/MailboxKind",
+            "description": "A `shared` mailbox belongs to nobody: its members open it with their own sign-in."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who can open the shared mailbox: at most 20 mailboxes of people in the same domain."
+          },
           "password": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "password",
-            "description": "Stored only as a hash."
+            "description": "Stored only as a hash. Needed for a person; a shared mailbox has none."
           },
           "quota_bytes": {
             "type": [
@@ -19775,6 +22122,17 @@
             "type": "boolean",
             "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
           },
+          "catch_all": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CatchAll",
+                "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -19812,6 +22170,17 @@
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
           },
+          "mail_arrives": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailArrives",
+                "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mail_node": {
             "type": [
               "string",
@@ -19824,6 +22193,17 @@
             "type": "integer",
             "format": "int64",
             "description": "How many mailboxes it has, also deleted ones that still have their mail."
+          },
+          "main_domain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DomainLink",
+                "description": "Set for a second name of another domain: every address of that one exists here too."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "moving": {
             "type": "boolean",
@@ -19937,7 +22317,8 @@
             "type": "object",
             "required": [
               "records",
-              "recommended"
+              "recommended",
+              "second_domains"
             ],
             "properties": {
               "recommended": {
@@ -19953,6 +22334,13 @@
                   "$ref": "#/components/schemas/DomainRecord"
                 },
                 "description": "What the owner has to publish: first the proof of ownership, then the\nrecords for mail."
+              },
+              "second_domains": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DomainLink"
+                },
+                "description": "Domains in which every address of this one exists as well."
               }
             }
           }
@@ -19974,6 +22362,22 @@
           "customer_name": {
             "type": "string"
           },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DomainLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
@@ -20322,6 +22726,7 @@
         "description": "An address without a mailbox. Mail to it goes to all destinations.",
         "required": [
           "id",
+          "kind",
           "customer",
           "customer_name",
           "domain",
@@ -20364,7 +22769,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Of a list, only those that are not its members."
           },
           "domain": {
             "type": "string",
@@ -20373,6 +22779,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ForwarderKind"
           },
           "last_error": {
             "type": [
@@ -20393,6 +22802,13 @@
             "$ref": "#/components/schemas/ForwarderStatus"
           }
         }
+      },
+      "ForwarderKind": {
+        "type": "string",
+        "enum": [
+          "forwarder",
+          "list"
+        ]
       },
       "ForwarderStatus": {
         "type": "string",
@@ -20417,6 +22833,38 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "GroupMember": {
+        "type": "object",
+        "description": "A mailbox that belongs to a shared mailbox or a list.",
+        "required": [
+          "id",
+          "address",
+          "status",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Not while it is suspended or deleted. Back by itself when it is restored."
+          },
+          "address": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MailboxStatus"
           }
         }
       },
@@ -21673,6 +24121,17 @@
                   "type": "boolean",
                   "description": "Ownership is proven, and the platform still has to find a place for the\ndomain. Its owner has nothing to do."
                 },
+                "catch_all": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CatchAll",
+                      "description": "Who gets the mail to names that nobody has. A second domain follows its main one."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "string",
                   "format": "date-time"
@@ -21710,6 +24169,17 @@
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
                 },
+                "mail_arrives": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MailArrives",
+                      "description": "Where mail goes that other customers of the platform send to the domain. Absent\nuntil it is on a mail server."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mail_node": {
                   "type": [
                     "string",
@@ -21722,6 +24192,17 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "How many mailboxes it has, also deleted ones that still have their mail."
+                },
+                "main_domain": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DomainLink",
+                      "description": "Set for a second name of another domain: every address of that one exists here too."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "moving": {
                   "type": "boolean",
@@ -21802,6 +24283,7 @@
               "description": "An address without a mailbox. Mail to it goes to all destinations.",
               "required": [
                 "id",
+                "kind",
                 "customer",
                 "customer_name",
                 "domain",
@@ -21844,7 +24326,8 @@
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
+                  },
+                  "description": "Of a list, only those that are not its members."
                 },
                 "domain": {
                   "type": "string",
@@ -21853,6 +24336,9 @@
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/ForwarderKind"
                 },
                 "last_error": {
                   "type": [
@@ -22441,6 +24927,7 @@
               "type": "object",
               "required": [
                 "id",
+                "kind",
                 "customer",
                 "customer_name",
                 "domain",
@@ -22523,12 +25010,23 @@
                   ],
                   "format": "uuid"
                 },
+                "kind": {
+                  "$ref": "#/components/schemas/MailboxKind"
+                },
                 "last_error": {
                   "type": [
                     "string",
                     "null"
                   ],
                   "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "members": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
                 },
                 "missing_since": {
                   "type": [
@@ -22604,6 +25102,111 @@
                   ],
                   "format": "int64",
                   "description": "At the last check. Absent before the first."
+                }
+              }
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
+          }
+        }
+      },
+      "ListResponse_MailingList": {
+        "type": "object",
+        "description": "List envelope: `{\"data\": [...], \"page\": {\"next_cursor\": \"...\"}}`.",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An address without a mailbox. Mail to it goes to all members.",
+              "required": [
+                "id",
+                "customer",
+                "customer_name",
+                "domain",
+                "address",
+                "everyone",
+                "internal_only",
+                "destinations",
+                "members",
+                "status",
+                "pending",
+                "moving",
+                "created_at"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "customer": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "customer_sending_blocked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+                },
+                "destinations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Members elsewhere."
+                },
+                "domain": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "everyone": {
+                  "type": "boolean",
+                  "description": "All people of the domain are members, also those who come later."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "internal_only": {
+                  "type": "boolean",
+                  "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+                },
+                "members": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Those who were chosen, or with `everyone` all who can get mail now."
+                },
+                "moving": {
+                  "type": "boolean",
+                  "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+                },
+                "pending": {
+                  "type": "boolean",
+                  "description": "The mail server does not have the latest change yet."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ForwarderStatus"
                 }
               }
             }
@@ -23910,6 +26513,42 @@
           }
         }
       },
+      "MailAnswer": {
+        "type": "object",
+        "description": "What a foreign server said.",
+        "properties": {
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Written by strangers. At most 200 characters; show it only as text."
+          }
+        }
+      },
+      "MailArrives": {
+        "type": "string",
+        "enum": [
+          "here",
+          "elsewhere",
+          "split"
+        ]
+      },
+      "MailDirection": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "received",
+          "passed_on"
+        ]
+      },
       "MailEncryption": {
         "type": "string",
         "enum": [
@@ -24385,6 +27024,221 @@
             ],
             "format": "date-time",
             "description": "The last sign of life of the import worker. Without a recent one nothing is imported."
+          }
+        }
+      },
+      "MailLogGap": {
+        "type": "object",
+        "description": "A time without reports of the mail server. Mail was delivered, but may be missing here.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MailLogLimits": {
+        "type": "object",
+        "description": "What the log can and cannot say.",
+        "required": [
+          "kept_days",
+          "gaps"
+        ],
+        "properties": {
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailLogGap"
+            },
+            "description": "Always show them."
+          },
+          "kept_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "For how many days the log is kept.",
+            "minimum": 0
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Nothing is known before. Absent if nothing was ever reported."
+          }
+        }
+      },
+      "MailLogMessage": {
+        "type": "object",
+        "description": "One message for one recipient.",
+        "required": [
+          "id",
+          "at",
+          "direction",
+          "to",
+          "automatic",
+          "state",
+          "changed_at"
+        ],
+        "properties": {
+          "answer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailAnswer",
+                "description": "Only for what your side sent or passed on."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the mail server took it."
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Sent by a forwarding rule of the mailbox."
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/MailDirection"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for automatic notices, for example that mail could not be delivered."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for `passed_on`: your list or forwarding address."
+          },
+          "mailbox": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent for `passed_on`."
+          },
+          "next_try": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "other_server": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it went to a server of somebody else. Absent before that is known."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "In our own words.",
+                "enum": [
+                  "other",
+                  "try_later",
+                  "unreachable",
+                  "no_server",
+                  "no_such_address",
+                  "mailbox_full",
+                  "too_large",
+                  "not_wanted",
+                  "insecure",
+                  "folder",
+                  "duplicate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "delayed",
+              "sorted",
+              "delivered",
+              "junk",
+              "to_list",
+              "refused",
+              "expired"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "description": "As it was written, also an alias, a list or a forwarding address."
+          }
+        }
+      },
+      "MailLogMessages": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "entries"
+            ],
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailLogMessage"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "MailLogPage": {
+        "type": "object",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MailLogMessages"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
           }
         }
       },
@@ -25318,6 +28172,7 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "customer",
           "customer_name",
           "domain",
@@ -25400,12 +28255,23 @@
             ],
             "format": "uuid"
           },
+          "kind": {
+            "$ref": "#/components/schemas/MailboxKind"
+          },
           "last_error": {
             "type": [
               "string",
               "null"
             ],
             "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "members": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many people were chosen to open the shared mailbox. Absent for that of a person."
           },
           "missing_since": {
             "type": [
@@ -25548,6 +28414,129 @@
           }
         }
       },
+      "MailboxKind": {
+        "type": "string",
+        "enum": [
+          "person",
+          "shared"
+        ]
+      },
+      "MailboxLastSignIn": {
+        "type": "object",
+        "required": [
+          "way",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exact to about five minutes, and to about an hour for the webmail."
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "MailboxSignIn": {
+        "type": "object",
+        "required": [
+          "day",
+          "way",
+          "result",
+          "count",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent if it is not known, and for further ones after the first of a day."
+          },
+          "app_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ID of the app password that was used."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "wrong_password",
+              "code_missing",
+              "suspended"
+            ]
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "MailboxSignIns": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "last",
+              "sign_ins"
+            ],
+            "properties": {
+              "last": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxLastSignIn"
+                },
+                "description": "One for each way. Kept longer than the log."
+              },
+              "sign_ins": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxSignIn"
+                },
+                "description": "Newest first, at most 500."
+              }
+            }
+          }
+        ]
+      },
       "MailboxStatus": {
         "type": "string",
         "enum": [
@@ -25583,6 +28572,120 @@
           "sending": {
             "type": "boolean",
             "description": "From mail programs and from webmail."
+          }
+        }
+      },
+      "MailingList": {
+        "type": "object",
+        "description": "An address without a mailbox. Mail to it goes to all members.",
+        "required": [
+          "id",
+          "customer",
+          "customer_name",
+          "domain",
+          "address",
+          "everyone",
+          "internal_only",
+          "destinations",
+          "members",
+          "status",
+          "pending",
+          "moving",
+          "created_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "customer_sending_blocked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "It passes nothing on, because several mailboxes of the customer look stolen. Only the\nplatform ends it."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Members elsewhere."
+          },
+          "domain": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "All people of the domain are members, also those who come later."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "internal_only": {
+            "type": "boolean",
+            "description": "Only people of the customer can write to it. The mail server checks that they are\nsigned in."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last step on the mail server failed; it is repeated. Only for\nthe platform."
+          },
+          "members": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those who were chosen, or with `everyone` all who can get mail now."
+          },
+          "moving": {
+            "type": "boolean",
+            "description": "Its domain is closed for up to an hour while it is moved to another\nserver. All changes answer 409."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "The mail server does not have the latest change yet."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ForwarderStatus"
+          }
+        }
+      },
+      "MailingListMembers": {
+        "type": "object",
+        "required": [
+          "everyone",
+          "members",
+          "most"
+        ],
+        "properties": {
+          "everyone": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "description": "By address. With `everyone`, those who can get mail now, at most `most` of them."
+          },
+          "most": {
+            "type": "integer",
+            "description": "So many can be chosen.",
+            "minimum": 0
           }
         }
       },
@@ -25645,6 +28748,53 @@
               "null"
             ],
             "description": "Absent for the platform."
+          }
+        }
+      },
+      "Membership": {
+        "type": "object",
+        "required": [
+          "id",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Memberships": {
+        "type": "object",
+        "description": "What stops working for others when the mailbox goes.",
+        "required": [
+          "shared",
+          "lists"
+        ],
+        "properties": {
+          "catch_all": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the domain whose mail to unknown names it gets."
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Membership"
+            },
+            "description": "Lists for which it was chosen. Those for everyone are not here."
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Membership"
+            },
+            "description": "Shared mailboxes that it can open."
           }
         }
       },
@@ -26465,7 +29615,8 @@
           "abuse:read",
           "abuse:manage",
           "support:access",
-          "backups:read"
+          "backups:read",
+          "mail-log:read"
         ]
       },
       "Plan": {
@@ -27175,7 +30326,7 @@
           },
           "password_changed": {
             "type": "boolean",
-            "description": "It has a new password since then. Without one the block cannot be ended."
+            "description": "It has a new password since then. Without one the block cannot be ended. Always true\nfor a shared mailbox, which has none."
           },
           "since": {
             "type": "string",
@@ -27383,6 +30534,19 @@
           }
         }
       },
+      "SetCatchAll": {
+        "type": "object",
+        "required": [
+          "mailbox"
+        ],
+        "properties": {
+          "mailbox": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active mailbox of this domain."
+          }
+        }
+      },
       "SetCreditLimit": {
         "type": "object",
         "required": [
@@ -27411,6 +30575,19 @@
           },
           "stopped": {
             "type": "boolean"
+          }
+        }
+      },
+      "SetMainDomain": {
+        "type": "object",
+        "required": [
+          "main"
+        ],
+        "properties": {
+          "main": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active domain of the same customer."
           }
         }
       },
@@ -27490,6 +30667,27 @@
         "properties": {
           "role": {
             "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "SharedMailboxMembers": {
+        "type": "object",
+        "required": [
+          "members",
+          "most"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMember"
+            },
+            "description": "By address."
+          },
+          "most": {
+            "type": "integer",
+            "description": "So many are possible.",
+            "minimum": 0
           }
         }
       },
@@ -28371,12 +31569,64 @@
           }
         }
       },
+      "UnknownAddress": {
+        "type": "object",
+        "description": "Mail to a name that nobody has.",
+        "required": [
+          "address",
+          "tries",
+          "servers",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "servers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From how many servers."
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UnknownAddresses": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "addresses"
+            ],
+            "properties": {
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UnknownAddress"
+                },
+                "description": "Most tries first, at most 200."
+              }
+            }
+          }
+        ]
+      },
       "Usage": {
         "type": "object",
         "description": "What a customer has and may have.",
         "required": [
           "mailboxes",
           "mailboxes_included",
+          "shared_mailboxes",
+          "shared_mailboxes_included",
           "storage_used_bytes",
           "storage_allotted_bytes",
           "aliases",
@@ -28402,7 +31652,8 @@
           },
           "forwarders": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Lists are among them."
           },
           "forwarders_included": {
             "type": "integer",
@@ -28416,11 +31667,21 @@
           "mailboxes": {
             "type": "integer",
             "format": "int64",
-            "description": "All that count towards the limit, so also deleted ones that can be restored."
+            "description": "All that count towards the limit, so also deleted ones that can be restored, and\nshared ones beyond those that the plan includes."
           },
           "mailboxes_included": {
             "type": "integer",
             "format": "int64"
+          },
+          "shared_mailboxes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Also deleted ones that can be restored."
+          },
+          "shared_mailboxes_included": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Each further one counts as a mailbox."
           },
           "storage_allotted_bytes": {
             "type": "integer",
@@ -28463,7 +31724,8 @@
           },
           "mailboxes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "As the limit of the plan counts them: without the shared ones that it includes."
           },
           "messages_sent": {
             "type": [

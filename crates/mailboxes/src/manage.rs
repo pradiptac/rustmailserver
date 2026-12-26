@@ -1,12 +1,14 @@
-use resellermail_audit::Action;
-use resellermail_core::{Client, MailboxId, Page, PageRequest};
+use std::collections::HashMap;
+
+use resellermail_audit::{Action, Event, iso, record};
+use resellermail_core::{Client, CsvFile, LINES_AT_ONCE, MailboxId, Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx};
 use resellermail_tenants::{
     SuspensionReason, refuse_while_moving, resolve_customer, resolve_reseller,
 };
 use secrecy::SecretString;
 use serde_json::json;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::{
@@ -52,6 +54,10 @@ pub struct MailboxFilter {
     pub import: Option<Uuid>,
     /// Part of the address.
     pub search: Option<String>,
+    /// 90 percent of the storage is used, or more.
+    pub nearly_full: bool,
+    /// Active, of a person, there before this day in India, and nobody signed in since.
+    pub unused_since: Option<Date>,
 }
 
 struct Row {
@@ -169,6 +175,50 @@ pub(crate) async fn find(tx: &mut ScopedTx, id: Uuid) -> Result<Mailbox, Mailbox
     .into_mailbox(scope.all)
 }
 
+/// `ids` come from the scope.
+async fn last_sign_ins(
+    tx: &mut ScopedTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, OffsetDateTime>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT mailbox_id, max(at) AS "at!" FROM trace.last_sign_ins
+           WHERE mailbox_id = ANY($1) GROUP BY mailbox_id"#,
+        ids
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.mailbox_id, row.at))
+        .collect())
+}
+
+async fn check(tx: &mut ScopedTx, filter: &MailboxFilter) -> Result<(), MailboxError> {
+    if let Some(customer) = filter.customer {
+        resolve_customer(tx, customer).await?;
+    }
+    if let Some(reseller) = filter.reseller {
+        resolve_reseller(tx, reseller).await?;
+    }
+    if let Some(day) = filter.unused_since {
+        // Before that nobody wrote sign-ins down, so all mailboxes would look unused.
+        let known = sqlx::query_scalar!(
+            r#"SELECT coalesce(min(since) <= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata', false)
+                   AS "known!" FROM trace.servers"#,
+            day
+        )
+        .fetch_one(tx.conn())
+        .await?;
+        if !known {
+            return Err(MailboxError::Invalid {
+                field: "unused_since",
+                message: "Sign-ins are not known since this day. Choose a later day.",
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Newest first. Two queries for the same reason as for domains.
 async fn select(
     tx: &mut ScopedTx,
@@ -201,6 +251,12 @@ async fn select(
                  AND ($4::text IS NULL OR strpos(address, lower($4)) > 0)
                  AND ($5::uuid IS NULL OR id < $5)
                  AND ($7::text IS NULL OR kind = $7)
+                 AND (NOT $8 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                 AND ($9::date IS NULL OR state = 'active' AND kind = 'person'
+                      AND created_at < $9::timestamp AT TIME ZONE 'Asia/Kolkata'
+                      AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
+                                      WHERE l.mailbox_id = mailbox_details.id
+                                        AND l.at >= $9::timestamp AT TIME ZONE 'Asia/Kolkata'))
                ORDER BY id DESC LIMIT $6"#,
             status,
             filter.domain,
@@ -209,6 +265,8 @@ async fn select(
             page.before,
             page.limit + 1,
             kind,
+            filter.nearly_full,
+            filter.unused_since,
         )
         .fetch_all(tx.conn())
         .await;
@@ -247,6 +305,12 @@ async fn select(
                     AND ($8::text IS NULL OR strpos(address, lower($8)) > 0)
                     AND ($9::uuid IS NULL OR id < $9)
                     AND ($12::text IS NULL OR kind = $12)
+                    AND (NOT $13 OR used_bytes::numeric * 10 >= quota_bytes::numeric * 9)
+                    AND ($14::date IS NULL OR state = 'active' AND kind = 'person'
+                         AND created_at < $14::timestamp AT TIME ZONE 'Asia/Kolkata'
+                         AND NOT EXISTS (SELECT 1 FROM trace.last_sign_ins l
+                                         WHERE l.mailbox_id = mailbox_details.id
+                                           AND l.at >= $14::timestamp AT TIME ZONE 'Asia/Kolkata'))
                   ORDER BY id DESC LIMIT $10) m) found
         ORDER BY id DESC LIMIT $10
         "#,
@@ -262,6 +326,8 @@ async fn select(
         page.limit + 1,
         filter.reseller,
         kind,
+        filter.nearly_full,
+        filter.unused_since,
     )
     .fetch_all(tx.conn())
     .await
@@ -502,12 +568,7 @@ impl Mailboxes {
         page: PageRequest,
     ) -> Result<Page<Mailbox>, MailboxError> {
         let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
-        if let Some(customer) = filter.customer {
-            resolve_customer(&mut tx, customer).await?;
-        }
-        if let Some(reseller) = filter.reseller {
-            resolve_reseller(&mut tx, reseller).await?;
-        }
+        check(&mut tx, filter).await?;
         let platform = tx.scope().filter().all;
         let rows = select(&mut tx, filter, page).await?;
         tx.commit().await?;
@@ -520,6 +581,78 @@ impl Mailboxes {
                 .collect::<Result<_, _>>()?,
             next: page.next,
         })
+    }
+
+    /// Everything that [`Self::list`] would show on all its pages, as a CSV file.
+    pub async fn export(
+        &self,
+        actor: &Identity,
+        filter: &MailboxFilter,
+        client: &Client,
+    ) -> Result<Vec<u8>, MailboxError> {
+        let mut tx = self.begin(actor, Permission::MailboxesRead).await?;
+        check(&mut tx, filter).await?;
+        let mut file = CsvFile::new(&[
+            "Address",
+            "Name",
+            "Kind",
+            "Customer",
+            "State",
+            "Aliases",
+            "Used (bytes)",
+            "Allowed (bytes)",
+            "Used (%)",
+            "Last sign-in",
+            "Created",
+        ])?;
+        let mut page = PageRequest {
+            limit: LINES_AT_ONCE,
+            before: None,
+        };
+        loop {
+            let rows = select(&mut tx, filter, page).await?;
+            let rows = Page::from_rows(rows, page.limit, |row| row.id);
+            let ids: Vec<Uuid> = rows.items.iter().map(|row| row.id).collect();
+            let signed_in = last_sign_ins(&mut tx, &ids).await?;
+            for row in &rows.items {
+                let percent = row
+                    .used_bytes
+                    .map(|used| i128::from(used) * 100 / i128::from(row.quota_bytes.max(1)));
+                file.line([
+                    row.address.as_str(),
+                    row.display_name.as_deref().unwrap_or(""),
+                    MailboxKind::parse(&row.kind)?.word(),
+                    &row.customer_name,
+                    &row.state,
+                    &row.aliases.join(" "),
+                    &row.used_bytes.map(|n| n.to_string()).unwrap_or_default(),
+                    &row.quota_bytes.to_string(),
+                    &percent.map(|n| n.to_string()).unwrap_or_default(),
+                    &signed_in.get(&row.id).copied().map(iso).unwrap_or_default(),
+                    &iso(row.created_at),
+                ])?;
+            }
+            page.before = rows.next;
+            if page.before.is_none() {
+                break;
+            }
+        }
+        let event = Event {
+            action: Action::MailboxesExported,
+            actor: Some(actor.user_id),
+            resource: actor.tenant.as_resource(),
+            tenant: actor.tenant,
+            client: Some(client),
+            detail: json!({"lines": file.lines(), "kind": filter.kind,
+                "status": filter.status.map(MailboxStatus::as_str),
+                "customer": filter.customer, "reseller": filter.reseller, "domain": filter.domain,
+                "import": filter.import, "search": filter.search,
+                "nearly_full": filter.nearly_full,
+                "unused_since": filter.unused_since.map(|day| day.to_string())}),
+        };
+        record(tx.conn(), event).await?;
+        tx.commit().await?;
+        Ok(file.finish()?)
     }
 
     pub async fn get(&self, actor: &Identity, id: MailboxId) -> Result<Mailbox, MailboxError> {

@@ -15,7 +15,6 @@ import { useList } from "../../lib/use-api";
 import { useFilters } from "../../lib/use-filters";
 import { Button } from "../../ui/button";
 import { NativeSelect } from "../../ui/input";
-import { sent, type CreatePlan as NewPlan } from "../mail/types-new";
 import { includes, includesMore, price, whole } from "./parts";
 import { PriceDialog } from "./prices";
 
@@ -31,7 +30,7 @@ function CreatePlan({ close, done }: { close: () => void; done: (plan: Plan) => 
         const size = whole(data, "storage_bytes") * (text(data, "unit") === "GB" ? 1024 * MIB : MIB);
         done(
           await api("post", "/api/v1/plans", {
-            body: sent<NewPlan>({
+            body: {
               name: text(data, "name"),
               description: text(data, "description").trim() || null,
               mailboxes: whole(data, "mailboxes"),
@@ -41,7 +40,7 @@ function CreatePlan({ close, done }: { close: () => void; done: (plan: Plan) => 
               forwarders: whole(data, "forwarders"),
               shared_mailboxes: whole(data, "shared_mailboxes"),
               api_access: data.has("api_access"),
-            }),
+            },
           }),
         );
       }}

@@ -91,7 +91,48 @@ impl Scene {
         .execute(&s.w.root)
         .await
         .unwrap();
+        s.moved_in().await;
         s
+    }
+
+    /// An import of old mail, and lines of the mail log.
+    async fn moved_in(&self) {
+        for sql in [
+            "INSERT INTO imports.jobs (id, customer_id, domain_id, provider, protocol, host, port)
+             SELECT uuidv7(), customer_id, id, 'imap', 'imap', 'imap.quillon.example', 993
+             FROM mail.domains WHERE customer_id = $1",
+            "INSERT INTO imports.mailboxes (id, job_id, customer_id, mailbox_id, source_user)
+             SELECT uuidv7(), j.id, $1, m.id, 'zorbax@old.test'
+             FROM imports.jobs j, mail.mailboxes m
+             WHERE j.customer_id = $1 AND m.customer_id = $1 AND m.local_part = 'zorbax'",
+            "INSERT INTO imports.folders (import_mailbox_id, customer_id, name, path, generation)
+             SELECT id, $1, 'Zorbax/' || n, ARRAY['Zorbax', n::text], 1
+             FROM imports.mailboxes, generate_series(1, 3) n WHERE customer_id = $1",
+            "INSERT INTO imports.microsoft_tenants (customer_id, tenant) VALUES ($1, uuidv7())",
+            "INSERT INTO trace.deliveries (day, id, mail_node_id, customer_id, holder_id,
+                 direction, sender, recipient, state, changed_at)
+             SELECT current_date, uuidv7(), uuidv7(), $1, id, 'sent', 'zorbax@quillon.example',
+                 'somebody@example.org', 'delivered', now()
+             FROM mail.mailboxes, generate_series(1, 3) WHERE customer_id = $1",
+            "INSERT INTO trace.sign_ins (day, mailbox_id, customer_id, way, result, address,
+                 app_password, count, first_at, last_at)
+             SELECT current_date, id, $1, 'imap', 'ok', '203.0.113.77', 'Phone of Zorbax', 1,
+                 now(), now()
+             FROM mail.mailboxes WHERE customer_id = $1",
+            "INSERT INTO trace.last_sign_ins (mailbox_id, way, customer_id, at)
+             SELECT id, 'imap', $1, now() FROM mail.mailboxes WHERE customer_id = $1",
+            "INSERT INTO trace.unknown_recipients (day, domain_id, customer_id, address, count,
+                 last_at)
+             SELECT current_date, id, $1, 'zorbaxx@quillon.example', 1, now()
+             FROM mail.domains WHERE customer_id = $1",
+        ] {
+            let done = sqlx::query(sql)
+                .bind(self.customer)
+                .execute(&self.w.root)
+                .await
+                .unwrap();
+            assert!(done.rows_affected() > 0, "{sql}");
+        }
     }
 
     async fn call(&self, token: &str, method: &str, path: &str, body: Value) -> Reply {
@@ -220,6 +261,13 @@ async fn a_closed_customer_is_erased_everywhere() {
 
     let left = s.naming().await;
     assert!(left.is_empty(), "{left:#?}");
+    // Of these not even the numbers stay.
+    let of_customer = s.customer.to_string();
+    let mut everything = s.everything().await;
+    everything.retain(|(table, row)| {
+        (table.starts_with("imports.") || table.starts_with("trace.")) && row.contains(&of_customer)
+    });
+    assert!(everything.is_empty(), "{everything:#?}");
     // What happened, when and by which ID is still there.
     assert_eq!(count().await, before + 2, "asked, and done");
     let reasons = "SELECT count(*) FROM audit.audit_logs WHERE detail->>'reason' = $1";

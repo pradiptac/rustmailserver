@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Chart } from "../../components/chart";
 import { useMe } from "../../components/shell";
 import { Card, Facts, Loaded } from "../../components/ui";
-import type { Mailbox } from "../mail/types-new";
+import type { Mailbox } from "../../lib/api-types";
 import { dateTime, number } from "../../lib/format";
 import { LinkTo, useLinks } from "../../lib/links";
 import { may } from "../../lib/roles";

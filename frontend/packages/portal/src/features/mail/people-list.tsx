@@ -6,7 +6,7 @@ import { number } from "../../lib/format";
 import { LinkTo } from "../../lib/links";
 import { Input } from "../../ui/input";
 import { matching } from "./choosing";
-import type { GroupMember } from "./types-new";
+import type { GroupMember } from "../../lib/api-types";
 
 const STATE: Partial<Record<GroupMember["status"], string>> = {
   provisioning: "Being created",

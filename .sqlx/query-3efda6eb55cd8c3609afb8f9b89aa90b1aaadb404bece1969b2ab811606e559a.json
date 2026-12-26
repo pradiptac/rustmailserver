@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT way, at FROM trace.last_sign_ins WHERE mailbox_id = $1 AND customer_id = $2\n             ORDER BY at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "way",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.last_sign_ins",
+            "name": "way"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.last_sign_ins",
+            "name": "at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3efda6eb55cd8c3609afb8f9b89aa90b1aaadb404bece1969b2ab811606e559a"
+}

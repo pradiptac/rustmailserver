@@ -371,7 +371,15 @@ async fn many_networks_block_only_together_with_mail() {
     assert_eq!(s.detect().await, 0);
     assert_eq!(s.read(&s.seller, "/abuse-cases").await, json!([]));
 
-    let imap: Vec<Value> = (0..6).map(|n| sign_in("imaptls", n)).collect();
+    // The webmail asks for itself, from the network of its gateway.
+    let gateway = json!({"accountId": 1000, "spanId": 60, "listenerId": "webmail",
+                         "remoteIp": "10.213.6.253"});
+    s.report(&[s.event(now, "auth.success", &gateway)]).await;
+
+    // The gateway says the address of the visitor, so the webmail counts like a mail program.
+    let imap: Vec<Value> = (0..6)
+        .map(|n| sign_in(if n < 2 { "webmail" } else { "imaptls" }, n))
+        .collect();
     s.report(&imap).await;
     assert_eq!(s.detect().await, 0);
     let case = s.only_case().await;

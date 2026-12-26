@@ -14,12 +14,12 @@ import { useApi, useList } from "../../lib/use-api";
 import { Alert } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { ImportTable, refreshOf } from "./import-list";
-import type { MailImportSwitch } from "./types";
+import type { MailImportSwitch } from "../../lib/api-types";
 
 /** The worker says that it is alive every minute or so. */
 const SILENT = 5 * 60_000;
 const runs = ({ worker_runs, worker_seen_at }: MailImportSwitch) =>
-  worker_runs ?? (worker_seen_at !== null && Date.now() - Date.parse(worker_seen_at) < SILENT);
+  worker_runs ?? (Boolean(worker_seen_at) && Date.now() - Date.parse(worker_seen_at ?? "") < SILENT);
 
 /** For the platform: whether imports run at all, and the switch that stops all of them. */
 export function ImportsOfPlatform() {

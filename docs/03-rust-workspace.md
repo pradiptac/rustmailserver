@@ -31,6 +31,7 @@ A crate is created when its phase starts, so that the tree never contains empty 
 | `metrics` | 9 | The figures of a process, and the port that offers them |
 | `monitoring` | 9 | History of the alarms, figures from Prometheus for the admin portal, findings |
 | `abuse` | 9 | Counts the events of the mail servers, blocks sending, cases, complaints, DMARC reports, blocklists |
+| `mail-log` | 12 | "Where is my email?": reads the reports of the mail servers, keeps what became of each message and who signed in, answers searches |
 | `recovery` | 9 | State of the backups; compares and repairs after a restore; brings lost mail back. Used by commands and by the API for reading |
 
 ## Dependency direction

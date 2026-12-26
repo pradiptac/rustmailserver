@@ -88,7 +88,8 @@ async fn main() -> anyhow::Result<()> {
             lists: settings.abuse.blocklists(),
         };
         let inbox = hooks::alerts::Inbox::new(db.clone());
-        let mut routes = hooks::mail_events::router(&db, secrets);
+        let mut routes = hooks::mail_log::router(&db, secrets.clone())
+            .merge(hooks::mail_events::router(&db, secrets));
         if let Some(secret) = settings.monitoring.alerts_secret.clone() {
             routes = routes.merge(hooks::alerts::router(inbox.clone(), secret));
         } else {

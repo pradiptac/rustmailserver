@@ -33,6 +33,7 @@ A user has one home tenant and one role in it. Someone who works for two tenants
 | `domains:manage` | yes | | yes | yes | + | yes | |
 | `mailboxes:read` | yes | open | yes | yes | yes | yes | + |
 | `mailboxes:manage` | yes | | yes | yes | + | yes | + |
+| `mail-log:read` | yes | open | yes | yes | + | yes | + |
 | `billing:read` | yes | open | yes | yes | + | yes | + |
 | `billing:manage` | yes | | yes | yes | + | yes | |
 | `plans:manage` | yes | | yes | yes | | | |
@@ -56,7 +57,7 @@ A permission opens a kind of action; scope and rank still limit it. `RESELLER_AD
 - They work from the next request on, and a change of role clears them.
 - Whoever has at least one needs two-step sign-in. Without it, open sessions can only set it up, and nobody can turn it off while they have a permission. See [06](06-authentication.md).
 - Staff never act on colleagues, whatever permissions they have. With `users:manage` they manage users of customers.
-- Staff of a customer can get only `billing:read` and the two permissions for mailboxes. They do not see the domains.
+- Staff of a customer can get only `billing:read`, `mail-log:read` and the two permissions for mailboxes. They do not see the domains.
 - Staff of a master with `resellers:manage` can create a reseller but not invite its administrator, whose role ranks higher.
 
 ## Making the check hard to forget
@@ -173,6 +174,15 @@ Only administrators may call it, in a session of their own. Every change is audi
 
 - **A block of sending** is a state of its own with a rank, not the switch `allowed.sending`. The customer cannot lift it. It ends only when the password was changed after the block **and** someone with `abuse:manage` of at least the same rank lifts it. The third block within 30 days, a block set by an administrator of the platform, and cases the platform has kept for itself need the platform, until it hands the case back (`platform_only`: false). Deleting the mailbox and creating it again does not end it. See [08](08-stalwart-integration.md#abuse).
 - **A block of a whole customer** can be set and ended only by the platform. Resellers see its case. Suspending and restoring the customer, new mailboxes and new forwarding addresses do not get around it.
+
+## Mail log
+
+It shows who writes to whom, so `mail-log:read` is a permission of its own. No API key can have it, and staff only if an administrator gives it.
+
+- **The customer** searches all its mailboxes at once.
+- **A reseller, the platform and support** enter one complete address. An address that does not exist and one of somebody else get the same answer. Support reads it only in a customer that it has opened.
+- **The customer sees each of these requests** in its audit log. For support, whose transaction can only read, the entry is written before in one of its own; without it nothing is read.
+- **A sender sees all recipients of its message,** also those in Bcc, but of a list only the list. **A recipient sees only itself.** Whether a message went to other customers of the same mail server is said to nobody.
 
 ## Usage history
 

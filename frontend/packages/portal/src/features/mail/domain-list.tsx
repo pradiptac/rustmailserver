@@ -18,7 +18,7 @@ import { Button } from "../../ui/button";
 import { CustomerSelect } from "../tenants/customer-select";
 import { useIsCustomer, type Within } from "./parts";
 import { DomainBadge } from "./states";
-import type { Domain } from "./types-new";
+import type { Domain } from "../../lib/api-types";
 
 const STATUS = [
   ["pending", "Not set up yet"],

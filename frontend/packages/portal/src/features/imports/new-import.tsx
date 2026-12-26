@@ -16,7 +16,7 @@ import { NoDomain } from "../mail/mailbox-list";
 import { Choice, useActiveDomains, useIsCustomer } from "../mail/parts";
 import { MailboxFields, readMailboxes } from "./mailboxes";
 import { MicrosoftConnection } from "./microsoft";
-import type { ImportProvider, ImportServer } from "./types";
+import type { ImportProvider, ImportServer } from "../../lib/api-types";
 import { STEPS } from "./words";
 
 type Chosen = { id: string; name: string; customer: string };

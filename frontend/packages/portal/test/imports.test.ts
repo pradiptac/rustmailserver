@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MailImport } from "../src/features/imports/types.ts";
+import type { MailImport } from "../src/lib/api-types.ts";
 import { mailFound, nextOf, problemOf, PROBLEMS, progressOf, rowErrors, tableFor } from "../src/features/imports/words.ts";
 
 const item = (changes: Partial<MailImport> = {}, counts: Partial<MailImport["counts"]> = {}): MailImport => ({

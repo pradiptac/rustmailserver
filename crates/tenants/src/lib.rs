@@ -34,7 +34,7 @@ pub use usage::{
 };
 
 use resellermail_auth::{Auth, normalize_email};
-use resellermail_core::{Client, CustomerId, Page, ResellerId};
+use resellermail_core::{Client, CsvError, CustomerId, Page, ResellerId};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant, TenantKind};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -74,6 +74,18 @@ pub struct TenantRef {
     pub kind: TenantKind,
     /// Reseller or customer ID; absent for the platform.
     pub id: Option<Uuid>,
+}
+
+impl From<CsvError> for TenantError {
+    fn from(error: CsvError) -> Self {
+        match error {
+            CsvError::TooManyLines => Self::Invalid {
+                field: "limit",
+                message: "This would be more than 100,000 lines. Choose a filter.",
+            },
+            CsvError::Write(_) => Self::Data("a file of a list"),
+        }
+    }
 }
 
 impl From<Tenant> for TenantRef {

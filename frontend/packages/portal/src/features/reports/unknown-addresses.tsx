@@ -5,7 +5,6 @@ import { useMe } from "../../components/shell";
 import { Card, Loaded } from "../../components/ui";
 import { dateTime, number } from "../../lib/format";
 import { may } from "../../lib/roles";
-import { MAIL_LOG } from "../../lib/support";
 import { useApi } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { TABLE } from "../mail/import-mailboxes";
@@ -14,7 +13,7 @@ import { periodOf } from "./words";
 
 /** On the page of a domain: mail that was refused because nobody has the address. */
 export function UnknownAddresses({ domain }: { domain: string }) {
-  const allowed = may(useMe(), MAIL_LOG);
+  const allowed = may(useMe(), "mail-log:read");
   const [period, setPeriod] = useState<ReturnType<typeof periodOf> | null>(null);
   const found = useApi("/api/v1/domains/{id}/unknown-recipients", period ? { path: { id: domain }, query: period } : null);
   if (!allowed) return null;
