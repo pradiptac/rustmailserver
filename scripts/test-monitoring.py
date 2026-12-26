@@ -212,14 +212,17 @@ def outages(wallet):
 def once():
     """Nobody was told anything twice, or something that nobody caused."""
     mails = emails()
+    history = call("GET", "/service-alerts?limit=200")
+    # "The job erasure of usage-worker has ..."
+    late = {a["summary"].split()[2] for a in history if a["name"] == "JobLate" and a["started_at"] >= BEGIN}
     for name, urgent in started.items():
         for messages, way in ((mails, "email"), (telegram, "Telegram")):
             wanted = 1 if urgent or way == "email" else 0
             for ended in (False, True):
                 count = told(messages, ended).count(name)
-                # The other job of that process waits as well and is late a little later,
+                # The other jobs of that process wait as well and are late a little later,
                 # and a second alarm of the same kind is news.
-                if not (name == "JobLate" and wanted and count == 2):
+                if not (name == "JobLate" and wanted and 1 <= count <= len(late)):
                     expect(f"{name}, over: {ended}, by {way}", count, wanted)
     others = set(told(mails, False)) | set(told(telegram, False))
     others -= set(started) | before
@@ -230,7 +233,6 @@ def once():
     expect("alarms that nobody caused", others, set())
     ok("each alarm arrived once by each way, and nothing else")
 
-    history = call("GET", "/service-alerts?limit=200")
     for name in started:
         kept = [a for a in history if a["name"] == name and a["started_at"] >= BEGIN]
         expect(f"{name} in the history", bool(kept) and all(a.get("resolved_at") for a in kept), True)

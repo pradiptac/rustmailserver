@@ -1,19 +1,21 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { ChangingAddress } from "./changing-address";
+
+const address = new ChangingAddress();
 
 /** Filters of a list live in the address, so that "back" and links keep them. */
 export function useFilters() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  useEffect(() => address.arrived(pathname, params.toString()), [pathname, params]);
   const set = useCallback(
     (name: string, value: string) => {
-      const next = new URLSearchParams(window.location.search);
-      if (value) next.set(name, value);
-      else next.delete(name);
-      router.replace(next.size > 0 ? `${pathname}?${next}` : pathname, { scroll: false });
+      const query = address.change(pathname, window.location.search, name, value);
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
     [pathname, router],
   );

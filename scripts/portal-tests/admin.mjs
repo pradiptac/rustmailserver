@@ -56,6 +56,12 @@ const shots = async (name, address) => {
 };
 
 async function menus() {
+  // Made-up trouble of a run just before this one is still an alarm for a moment.
+  for (let i = 0; i < 45; i++) {
+    await go("/status");
+    if ((await page.locator("#content .alert-error").count()) === 0) break;
+    await page.waitForTimeout(2_000);
+  }
   const all = await walkMenu(page, PORTAL);
   assert.deepEqual([...all].sort(), [
     "Dashboard", "Resellers", "Customers", "Staff", "Domains", "Mailboxes", "Aliases", "Forwarding", "Plans",
