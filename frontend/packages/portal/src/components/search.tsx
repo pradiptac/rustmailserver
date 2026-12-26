@@ -186,7 +186,7 @@ export function SearchBox({ places, pages }: { places?: SearchPlaces; pages: rea
       >
         <Search className="size-4 shrink-0" aria-hidden />
         Search
-        <kbd className="ml-auto rounded border bg-muted px-1.5 font-sans text-xs max-sm:hidden">Ctrl K</kbd>
+        <kbd className="ml-auto rounded border bg-muted px-1.5 font-sans text-xs max-sm:hidden" aria-hidden>Ctrl K</kbd>
       </Dialog.Trigger>
       <DialogPopup className="top-4 max-w-xl translate-y-0 overflow-hidden sm:top-[12vh]">
         <Dialog.Title className="sr-only">Search</Dialog.Title>

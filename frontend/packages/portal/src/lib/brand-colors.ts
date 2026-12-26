@@ -15,7 +15,7 @@ const linear = (value: number) =>
   value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4;
 
 /** OKLab: lightness changes without changing how the hue looks. */
-function toLab([red, green, blue]: Triple): Triple {
+export function toLab([red, green, blue]: Triple): Triple {
   const [r, g, b] = [linear(red), linear(green), linear(blue)];
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459945 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
@@ -44,7 +44,7 @@ const byte = (value: number) => {
 };
 
 /** With less colour where a screen cannot show it at this lightness. */
-function toRgb([light, a, b]: Triple): Triple {
+export function toRgb([light, a, b]: Triple): Triple {
   for (let step = 0; ; step++) {
     const part = 1 - step / 50;
     const shown = toLinear([light, a * part, b * part]);
@@ -55,7 +55,7 @@ function toRgb([light, a, b]: Triple): Triple {
 }
 
 const luminance = ([r, g, b]: Triple) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-function contrast(one: Triple, two: Triple) {
+export function contrast(one: Triple, two: Triple) {
   const [a, b] = [luminance(one), luminance(two)];
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }

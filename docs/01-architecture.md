@@ -4,7 +4,7 @@ ResellerMail is a control plane for hosted email. It decides *who may have which
 
 ```mermaid
 flowchart LR
-  subgraph Portals["Portals: Next.js, daisyUI"]
+  subgraph Portals["Portals: Next.js, shadcn/ui and ReUI"]
     A[Admin] & R[Reseller] & C[Customer]
   end
   Portals -->|REST /api/v1| API[Axum API]
@@ -46,7 +46,7 @@ flowchart LR
 | After a restore everything stands still until both sides are compared | Otherwise an old deletion would destroy a mailbox that was taken back since. See [15](15-monitoring-and-recovery.md) |
 | HAProxy between webmail and mail servers | The webmail knows one server only, or shows its list of domains to every visitor. The gateway chooses the server by domain and never by what the browser asks for |
 | Stalwart built from source without `enterprise` | No proprietary code in our image. See [08](08-stalwart-integration.md). |
-| daisyUI for every portal | Product decision of 2026-12-22, replacing shadcn/ui. Its themes are CSS variables, which is what reseller branding needs. |
+| Look of shadcn/ui, ReUI and React Bits | Product decision of 2026-12-26, replacing daisyUI. The parts are copied into `packages/portal/src/ui` and are ours. [Base UI](https://base-ui.com) gives windows and menus their behaviour. Everything else is the browser's own: fields for a choice, accordions, bars. A brand sets two variables, and all colours follow. |
 
 ## Trust boundaries
 

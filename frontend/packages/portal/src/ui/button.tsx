@@ -3,8 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
-/** For links that look like a button: `<Link className={buttonLook({ variant: "outline" })}>`. */
-export const buttonLook = cva(
+const look = cva(
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-clip-padding text-center text-sm font-medium whitespace-nowrap transition-[background-color,border-color,box-shadow,color] select-none active:not-aria-disabled:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
@@ -31,9 +30,12 @@ export const buttonLook = cva(
     defaultVariants: { variant: "default", size: "default" },
   },
 );
-export type ButtonLook = VariantProps<typeof buttonLook>;
+export type ButtonLook = VariantProps<typeof look> & { className?: string };
+
+/** For links that look like a button: `<Link className={buttonLook({ variant: "outline" })}>`. */
+export const buttonLook = (props?: ButtonLook) => cn(look(props));
 
 /** Says `type="button"` unless told otherwise: only `SubmitButton` sends a form. */
 export function Button({ variant, size, className, type = "button", ...props }: ComponentProps<"button"> & ButtonLook) {
-  return <button data-slot="button" type={type} className={cn(buttonLook({ variant, size }), className)} {...props} />;
+  return <button data-slot="button" type={type} className={buttonLook({ variant, size, className })} {...props} />;
 }

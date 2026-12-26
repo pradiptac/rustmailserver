@@ -262,7 +262,7 @@ await button("Create forwarding").click();
 await dialog.getByLabel("Name before the @").fill(`${name}-all`);
 await dialog.getByLabel("Send mail on to").fill("not an address");
 await button("Create forwarding", dialog).click();
-await dialog.locator(".text-error").first().waitFor();
+await dialog.locator(".text-destructive").first().waitFor();
 await dialog.getByLabel("Send mail on to").fill(`priya@${DOMAIN}\noutside@example.com`);
 await button("Create forwarding", dialog).click();
 await dialog.waitFor({ state: "hidden" });

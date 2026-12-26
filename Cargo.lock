@@ -3411,7 +3411,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-abuse"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "ipnetwork",
@@ -3440,7 +3440,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-api"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3500,7 +3500,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-api-common"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3517,7 +3517,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-audit"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "ipnetwork",
  "resellermail-core",
@@ -3532,7 +3532,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-auth"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -3561,7 +3561,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-billing"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "resellermail-audit",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-billing-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-brands"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "resellermail-audit",
  "resellermail-auth",
@@ -3627,7 +3627,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-config"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "config",
  "secrecy",
@@ -3638,7 +3638,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "uuid",
@@ -3646,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-crypto"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3656,7 +3656,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-database"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "secrecy",
  "sqlx",
@@ -3665,7 +3665,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-dns"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "proptest",
  "reqwest",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-documents-pdf"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "pdf-extract",
  "resellermail-billing",
@@ -3700,7 +3700,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-domains"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "proptest",
  "resellermail-audit",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-mail-engine"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3748,7 +3748,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-mail-moves"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "resellermail-audit",
  "resellermail-auth",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-mailboxes"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "csv",
  "proptest",
@@ -3800,7 +3800,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-metrics"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "prometheus",
  "tracing",
@@ -3808,7 +3808,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-monitoring"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "reqwest",
  "resellermail-core",
@@ -3827,7 +3827,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-monitoring-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3860,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-move-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "resellermail-crypto",
@@ -3877,7 +3877,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-nodes"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "resellermail-audit",
  "resellermail-core",
@@ -3896,7 +3896,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-notification-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "resellermail-auth",
@@ -3910,7 +3910,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-notifications"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "lettre",
  "resellermail-config",
@@ -3929,7 +3929,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-payments"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -3959,7 +3959,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-provisioning-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "resellermail-dns",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-rbac"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "resellermail-core",
  "resellermail-database",
@@ -3989,7 +3989,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-recovery"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.23.1",
  "resellermail-abuse",
@@ -4013,7 +4013,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-runtime"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-tenants"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "async-trait",
  "csv",
@@ -4054,7 +4054,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-usage-worker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "resellermail-brands",
@@ -4074,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "resellermail-users"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "resellermail-audit",
  "resellermail-auth",

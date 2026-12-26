@@ -109,7 +109,7 @@ export function Card({ title, hint, action, flush, children }: {
 /** Several `Stat` in one frame with lines between them. */
 export function Figures({ children }: { children: ReactNode }) {
   return (
-    <div className="grid gap-px overflow-hidden rounded-xl border bg-border *:rounded-none *:border-0 sm:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
+    <div className="grid gap-px overflow-hidden rounded-xl border bg-card *:rounded-none *:border-0 *:shadow-[0_0_0_1px_var(--line)] sm:grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]">
       {children}
     </div>
   );

@@ -9,14 +9,16 @@
 | 4 | Domains, DNS, Cloudflare | A real domain verified |
 | 5 | Mailboxes, aliases, forwarding addresses, CSV import, comparison with the mail server, sending limits. API only | Lifecycle through the API; worker killed mid-job |
 | 6 | Billing, wallet, Razorpay, limits by plan, API keys | Concurrency and repeated webhooks |
-| 7 | Portals with daisyUI, screens for all phases so far; autoresponder, filters and protocols of a mailbox | Every screen uses a real endpoint |
+| 7 | Portals, screens for all phases so far; autoresponder, filters and protocols of a mailbox | Every screen uses a real endpoint |
 | 8 | Several nodes, migration | Domains on different nodes; migration without loss |
 | 9 | Monitoring, backup, abuse | Documented recovery test |
 | 10 | Hardening | No open critical issue |
+| 11 | The new look of the portals | Every page has it, nothing that worked is lost |
+| 12, 13 | Packages 1 to 5 of the [gap audit](17-gap-audit-zoho-mail.md) | Planned next |
 
 Each phase starts with a plan and ends with a report of changes, test results and open issues.
 
-**Status:** Phases 0 to 9 are approved. Phase 10 is built and waits for its acceptance.
+**Status:** Phases 0 to 10 are approved. Phase 11 is built and waits for its acceptance.
 
 **The acceptance test of Phase 4 is still open:** no real domain has been verified yet, because that needs a Cloudflare token. Shown for real so far: lookups at both DNS services, and Cloudflare refusing an invalid token. Everything else at Cloudflare is tested against a simulated server only.
 
@@ -31,6 +33,8 @@ Each phase starts with a plan and ends with a report of changes, test results an
 **Phase 9:** `scripts/test-recovery.sh` destroys the databases of a system of its own, brings them back to different moments, and compares mail, money, invoice numbers, suspensions and signing keys. `scripts/test-monitoring.py` breaks the running system and waits for the messages; `scripts/test-abuse.py` lets a mailbox behave like a stolen one. **Still unproven:** real storage, Telegram and email provider; time and size of a restore with real mailboxes; answers of real blocklists; real spam complaints; the thresholds with real customers.
 
 **Phase 10:** `scripts/test-deploy.sh` installs, upgrades and restores a whole production system behind a simulated internet. `scripts/test-delivery.py` meets difficult foreign servers, `scripts/test-load.sh` measures with 100,000 mailboxes ([18](18-load.md)), and `scripts/test-failover.sh` breaks every part while people work ([15](15-monitoring-and-recovery.md#what-users-notice-when-a-single-part-fails)). Three reviewers that built none of it tried to break in, to lose data, and to follow the instructions alone ([11](11-security-assessment.md)). **Still unproven:** everything that needs a real server, a real domain or a real payment, line by line in the [launch checklist](16-production-runbook.md#launch-checklist).
+
+**Phase 11:** `behaviour.mjs` was written against the old portals and passes with the new ones; every page was compared with version 0.10.0. **Still unproven:** real phones and other browsers than Chromium.
 
 ## Notes for later phases
 
@@ -52,7 +56,7 @@ Each phase starts with a plan and ends with a report of changes, test results an
 | Blueprint | Here | Why |
 |---|---|---|
 | Stalwart in Phase 3 | Core operations proven in Phase 0 | Approved: riskiest assumption first |
-| shadcn/ui | daisyUI | Product decision |
+| shadcn/ui with Radix | shadcn/ui and ReUI with Base UI, copied by hand; daisyUI until version 0.10.0 | Product decision |
 | One `stalwart_mail` database | One per node | Independent nodes cannot share one |
 | `MailEngine::verify_domain` | Crate `dns` | Not a mail-server operation |
 | All crates at once | With their phase | No empty crates |

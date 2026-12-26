@@ -2,6 +2,18 @@
 
 The version is in `Cargo.toml`. The API, the workers and the portals show the same number. The middle number is the development phase; the last one is raised with every release within a phase.
 
+## 0.11.0
+
+The new look of the three portals. Nothing that worked before is gone.
+
+- Every page has a new look, in light and dark, on a computer and on a phone. The device decides between light and dark, as before. The dark theme is darker.
+- Ordering shows the exact amount, with tax, while you choose. One button orders. If a price changes meanwhile, nothing is ordered: you see the new amount first.
+- The search opens with Ctrl K, or ⌘ K, and also finds the pages of the menu.
+- The page "Brand" lists the addresses of your customers' portal, also earlier ones that go on working. While you type a price, you see the margin.
+- The colours of brands are chosen anew for the darker theme, so that every one can be seen and read.
+- Repaired: pressing Escape twice closed a window with a new password or key, and it was lost. Now such a window closes only after you confirm that you have saved it.
+- The page "Licences" also names the font and the parts of the design.
+
 ## 0.10.0
 
 Ready for a real server.

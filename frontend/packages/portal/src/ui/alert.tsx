@@ -23,7 +23,7 @@ export function Alert({ tone = "neutral", action, className, children, ...props 
   const [box, ink, Icon] = TONES[tone];
   return (
     <div data-slot="alert" data-tone={tone} className={cn("flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-sm", box, className)} {...props}>
-      <Icon className={cn("mt-0.5 size-4 shrink-0", ink)} aria-hidden />
+      <Icon className={cn("size-4 shrink-0", action ? "mt-0.5 sm:mt-0 sm:self-center" : "mt-0.5", ink)} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 space-y-1 break-words">{children}</div>
         {action && <div className="flex flex-wrap gap-2">{action}</div>}

@@ -294,7 +294,7 @@ const address = page.getByLabel(/^Address of your customers/);
 const present = await address.inputValue();
 await address.fill("admin");
 await button(page, "Check whether it is free").click();
-await page.locator("#content [role=status].text-error").waitFor();
+await page.locator("#content [role=status].text-destructive").waitFor();
 await address.fill(`rp-${id}`);
 await button(page, "Check whether it is free").click();
 await page.getByText(/^Free: /).waitFor();

@@ -16,14 +16,26 @@ Portals contain no rules. They show what the API allows and explain what it refu
 1. **Real operations only.** Everything visible is connected to an endpoint. What does not exist yet is not shown, also not as "coming soon".
 2. **Calls** go through `api()`, `request()`, `useApi()` and `useList()`. Their types come from the API's own description, so a wrong path or field does not compile. After a change in the API run `scripts/api-types.sh`; CI refuses old types.
 3. **Money** is in paise and shown with `money()`. Typed amounts are read with `paise()`, never with floating point.
-4. **Orders and payments** send a key from `useAttempt()`: the same content keeps its key, so a second click does nothing twice. The exact amount comes from the preview of the API and is shown before the button.
+4. **Orders and payments** send a key from `useAttempt()`: the same content keeps its key, so a second click does nothing twice. The exact amount comes from the preview of the API and appears while people choose. The button works only while the shown amount belongs to the choice, and the API refuses it if the price has changed.
 5. **Work in the background** is shown as such: `useApi` and `useList` read again while something is pending.
 6. **Dangerous actions** open a dialog that names what they affect. The button says what happens ("Close customer"), not "OK".
 7. **Secrets** such as new passwords and API keys are shown once, in a `SecretDialog`, and are kept nowhere.
-8. **Colours** come from the daisyUI theme only, because a brand replaces them. Status is never shown by colour alone.
+8. **Look:** first the parts of `src/ui` and `src/components`, then classes of Tailwind. See [Look](#look). Status is never shown by colour alone.
 9. **Every state** has a text: loading, empty (says how to begin), error (with "Try again" if that can help), done (`useNotice`).
 10. **Values over time** use `Chart`, below a heading. `null` stays a gap, and `lines={null}` means that the values could not be read, which is not zero. Each chart can be used with the keyboard and has its values as a table. Lines differ by colour and by dashes.
 11. **One word for one thing:** "Two-step sign-in", "Current password", "Your provider" for whoever is above a tenant. Fields that may stay empty end with "(optional)".
+
+## Look
+
+The look comes from [shadcn/ui](https://ui.shadcn.com), [ReUI](https://reui.io) and [React Bits](https://reactbits.dev). We copied the parts we need and changed them; nothing is loaded from there. Each file in `src/ui` says where it is from, `licences/` has the texts, and the page "Licences" shows them.
+
+- **`src/ui`** has the small parts: buttons, fields, windows, menus, notes, steps. **`src/components`** makes screens of them: `Screen`, `Card`, `Figures`, `Tasks`, `Facts`, `DataTable`, `FormDialog`. A page uses those first.
+- **Colours** are names in `src/styles.css`, for light and dark; the device decides which. A brand changes only `--brand` and `--brand-ink`. It is sure to be seen on every surface (3:1) and to carry `text-primary-foreground` (4.5:1), but not to be readable as text: that is `text-brand-text`. `text-warning-foreground` and the like are readable text in the colour of a state.
+- **`test/look.test.ts`** refuses classes that do not exist, colours of one's own and `style`. Tailwind's palette is switched off.
+- **The security policy** refuses `style` in pages that the server prepares. Take the browser's own element (`<progress>`, `<details>`) or set the value in an effect.
+- **Behaviour:** windows, side sheets and the account menu use Base UI. Fields for a choice are the browser's own, because phones have better lists than any library. The menu is an accordion of `<details name>`.
+- **One main button** per screen. Movement is short, and ends for people who switched it off. The moving background is only on the pages before the sign-in and is loaded after the form.
+- **Marks for tests:** `data-slot` names a part (`dialog`, `alert`, `spinner`, `notices`), because classes change. `common.mjs` has them once, and `behaviour.mjs` sees each of them appear: otherwise "there is no error" would pass because the mark is gone.
 
 ## Keyboard and screen readers
 
@@ -37,12 +49,14 @@ The shared parts do this; a new screen gets it by using them.
 - **Pages of one thing** use `DetailPage` and `DetailHeader`: heading, way back and the name in the window title, also while loading and after an error.
 - **Pages without permission** say who can allow it, and offer nothing that cannot work. A page that is not in the menu but needs more than its entry is listed under `inner` in `portal.tsx`.
 - **Unknown addresses** show `pages/not-found.tsx` in all portals, with or without a sign-in.
+- **Windows** keep the focus and give it back. One with something typed in it closes with Escape or "Cancel", not by a click beside it. One with a new secret closes only after its checkbox. While it saves, it stays.
+- **Search:** Ctrl K, or ⌘ K, in every portal. It finds customers, domains and mailboxes as far as the person may see them, and the pages of the menu.
 - **Long lists** keep their rows in memory for the way back and for a refresh, until the sign-out or a reload of the page.
 - **Test:** `node scripts/portal-tests/accessibility.mjs` checks WCAG 2.2 A and AA with axe-core on every page, tab and kind of dialog, for every kind of person, light and dark, at 1280 and 390 pixels, and the points above that axe cannot see. It takes about four minutes; `ONLY=customer,guest` limits it. It keeps to 100 page loads a minute, so run no other portal test at the same time. axe finds only part of all problems: it does not replace a person with a keyboard and a screen reader.
 
 ## Frame
 
-- **Menu on the left.** Sections open like an accordion, one at a time (`<details name>`). Every entry has an icon; the type demands it. On phones the menu is a dialog.
+- **Menu on the left.** Sections open like an accordion, one at a time (`<details name>`). Every entry has an icon; the type demands it. On phones the menu is a side sheet.
 - **Menu for one person:** `menuFor()` hides entries by permission and kind of tenant, and sections that would be empty.
 - **Footer at the bottom of the page body,** not in the menu: year, name of the product or brand, version, and "Developed by Altis Infonet Private Limited" with a link.
 - **Own account** (profile, security, sessions) is in the menu under the name, at the top right.
@@ -87,6 +101,7 @@ One number for everything, in `Cargo.toml` and `frontend/package.json`; CI compa
 - **First steps:** the dashboard of a new reseller names what is still missing (billing address, wallet, brand, first customer), and only what the person may do.
 - **Prices:** "Plans" shows what a plan costs the reseller, "My prices" what it takes, with the margin. A reseller never sees what its master pays.
 - **Dashboard:** the API counts the renewals of the next 7 days but does not say what they cost. So the portal only warns when the wallet is empty.
+- **Addresses:** the page "Brand" lists the present address of the customers' portal and earlier ones, which go on working.
 - **Preview of the brand colour:** `lib/brand-colors.ts` repeats the calculation of `crates/brands/src/color.rs`. The browser test compares both.
 
 ## Customer portal

@@ -8,6 +8,8 @@ Reseller platform for hosted email: Rust control plane, Stalwart Community as ma
 scripts/dev-up.sh            # start everything (--build rebuilds our images)
 scripts/test-integration.sh  # API against throwaway PostgreSQL and Redis
 node scripts/test-portal.mjs # sign-in in a real browser (Playwright)
+node scripts/portal-tests/behaviour.mjs # what people rely on without seeing it: focus, windows, keyboard
+node scripts/portal-tests/order.mjs # ordering with the amount that appears at once
 node scripts/portal-tests/accessibility.mjs # WCAG 2.2 AA of all screens, ONLY=customer,guest limits it
 node scripts/test-webmail.mjs # webmail, proxy and brands (Playwright)
 node scripts/portal-tests/admin.mjs # each portal in a browser; also customer.mjs, reseller-portal.mjs, one after another
@@ -32,7 +34,13 @@ scripts/test-alerts.sh       # every alarm rule, without starting anything
 python3 scripts/test-monitoring.py # breaks the running system, waits for the alarms
 python3 scripts/test-abuse.py # a stolen mailbox is blocked, a busy one is not
 scripts/test-recovery.sh     # destroys and brings back databases, in a system of its own
-scripts/test-failover.sh     # every part killed, stopped and hanging while people work; 90 minutes, parts run alone
+scripts/test-failover.sh     # every part killed, stopped and hanging while people work; two hours, parts run alone
+scripts/test-load.sh         # 100,000 mailboxes on a platform of its own, compared with docs/18
+scripts/test-full-disk.sh    # deploy.sh and add-node.sh when the disk is full
+scripts/test-settings.sh     # what the administrator's programs say, and that a refusal changes nothing
+scripts/test-gone-list.sh    # the list of customers who must not come back with a restore
+scripts/test-log-files.sh    # damaged and missing files of the database log in a restore
+scripts/accept-database.sh   # around an upgrade of PostgreSQL itself (docs/15)
 scripts/test-split.sh        # upgrade from 0.8: moving the mail databases, killed and started again
 scripts/test-restore-mailbox.sh # brings lost mail back into one mailbox
 scripts/test-deploy.sh       # a whole production system with simulated internet: install, upgrade, way back, renewal, restore
@@ -52,7 +60,7 @@ cd frontend && pnpm lint && pnpm typecheck && pnpm build
 3. Modular monolith plus workers. No further services. Create a crate when its phase needs it.
 4. Stalwart stays behind the `MailEngine` trait. Never touch its tables and never reimplement SMTP, IMAP or JMAP.
 5. Verify every Stalwart call against the pinned source and a running server. Never invent method names. Community has no tenant administrators.
-6. Portals use Next.js, Tailwind CSS and **daisyUI** (not shadcn/ui). Use daisyUI component classes and theme colours; no hard-coded colours, because reseller branding swaps the theme. Rules for screens: `docs/14-portals.md`.
+6. Portals use Next.js, Tailwind CSS and the look of **shadcn/ui, ReUI and React Bits**, on Base UI. Its parts are copied into `frontend/packages/portal/src/ui`; use them and the shared `components` first. Only theme colours, because reseller branding changes them (`pnpm test` refuses others). Copy further parts by hand from the originals, with their licence; no shadcn CLI, no paid parts, no chart or toast library. Rules for screens: `docs/14-portals.md`.
 7. Left menu of every portal: icons on every entry, sections as an accordion with one open at a time.
 8. Footer at the bottom of the page body, not in the menu: "© year name · version" and "Developed by Altis Infonet Private Limited", linked to https://www.altisinfonet.com. In a branded portal the name is that of the brand.
 9. One version number in `Cargo.toml` and `frontend/package.json`. Raise it with every release and describe the change in `CHANGELOG.md`. The middle number is the phase.
@@ -84,4 +92,4 @@ After: run all checks, review the code, and report changed files, test results a
 
 ## Plugins
 
-The rules in this file win over plugin skills. In particular, ignore shadcn/ui advice from `ui-ux-pro-max` and use daisyUI, and keep design documents in `docs/`.
+The rules in this file win over plugin skills. In particular, use our own parts in `packages/portal/src/ui` instead of the Radix parts, chart library and command line tool that `ui-ux-pro-max` recommends, and keep design documents in `docs/`.

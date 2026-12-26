@@ -71,7 +71,7 @@
     --secondary-foreground: oklch(94% 0.008 230);
     --muted: oklch(27% 0.016 240);
     --muted-foreground: oklch(73% 0.015 235);
-    --accent: color-mix(in oklab, var(--brand) 16%, oklch(24% 0.01 260));
+    --accent: color-mix(in oklab, var(--brand) 15%, oklch(24% 0.01 260));
     --accent-foreground: oklch(95% 0.01 230);
     --destructive: oklch(72% 0.16 25);
     --destructive-ink: oklch(18% 0.05 27);
@@ -110,6 +110,12 @@
   --input: oklch(53% 0.018 240);
 }
 
+/* Nobody can use a colour that a brand would not change. */
+@theme {
+  --color-*: initial;
+  --color-black: #000;
+  --color-white: #fff;
+}
 @theme inline {
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
@@ -215,32 +221,4 @@
   [data-slot="spinner"] {
     animation: pulse 2s infinite !important;
   }
-}
-
-/* Until the last page has the new look. */
-@plugin "daisyui" {
-  themes: false;
-  logs: false;
-}
-:root {
-  --color-base-100: var(--card);
-  --color-base-200: var(--muted);
-  --color-base-300: var(--line);
-  --color-base-content: var(--foreground);
-  --color-primary-content: var(--brand-ink);
-  --color-neutral: var(--secondary);
-  --color-neutral-content: var(--secondary-foreground);
-  --color-error: var(--destructive);
-  --color-error-content: var(--destructive-ink);
-  --color-success-content: var(--card);
-  --color-warning-content: var(--card);
-  --color-info-content: var(--card);
-  --radius-selector: 0.375rem;
-  --radius-field: 0.625rem;
-  --radius-box: 0.875rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
 }
