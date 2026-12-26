@@ -12,7 +12,7 @@ import { useList } from "../../lib/use-api";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { WhatIsMissing } from "./known";
-import type { LogMessage } from "./types";
+import type { MailLogMessage as LogMessage } from "../../lib/api-types";
 import { DIRECTIONS, outcome, periodOf } from "./words";
 
 export function FindEmail() {
@@ -171,7 +171,7 @@ function Message({ message, close }: { message: LogMessage; close: () => void })
         ["Our mail server took it", dateTime(message.at)],
         ["Last news", dateTime(message.changed_at)],
         Boolean(message.next_try) && ["Next try", dateTime(message.next_try ?? "")],
-        message.size !== null && ["Size", bytes(message.size)],
+        typeof message.size === "number" && ["Size", bytes(message.size)],
       ]} />
       {message.answer && (
         <div>
