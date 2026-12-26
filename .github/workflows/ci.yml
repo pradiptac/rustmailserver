@@ -1,8 +1,8 @@
 name: CI
 on:
-  # A tag starts release.yml, which runs this file first.
-  push:
-    branches: ["**"]
+  # Not for every push, which used too many minutes. Started by hand when a piece of work is
+  # finished: docs/12-development-plan.md. A tag starts release.yml, which runs this file first.
+  workflow_dispatch:
   pull_request:
   workflow_call:
 permissions:
