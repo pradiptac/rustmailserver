@@ -200,7 +200,7 @@ function Grants() {
             header: "Actions",
             actions: true,
             cell: (row) => row.open && (
-              <span className="inline-flex flex-wrap justify-end gap-2">
+              <span className="inline-flex flex-wrap justify-end gap-2 sm:flex-nowrap">
                 {mine && opened?.id !== row.id && (
                   <Button variant="outline" size="sm" onClick={() => enter(row, false)}>Go on<span className="sr-only"> with {row.customer_name}</span></Button>
                 )}

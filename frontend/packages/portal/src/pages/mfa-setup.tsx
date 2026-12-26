@@ -201,7 +201,7 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
       <Button variant="outline" size="lg" className="w-full" onClick={copy}>
         Copy codes
       </Button>
-      <p role="status" className="text-sm">
+      <p role="status" className={copied ? "text-sm" : "sr-only"}>
         {copied}
       </p>
       <form

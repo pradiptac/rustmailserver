@@ -52,8 +52,8 @@ export function ResellerBrand({ id, name }: { id: string; name: string }) {
               ["Address", subdomains.length > 0 && (
                 <ul key="address">
                   {subdomains.map((subdomain) => (
-                    <li key={subdomain.name} className="break-all">
-                      {new URL(subdomain.url).host}
+                    <li key={subdomain.name}>
+                      <span className="break-all">{new URL(subdomain.url).host}</span>
                       {!subdomain.current && <span className="font-normal text-muted-foreground"> (earlier address)</span>}
                     </li>
                   ))}

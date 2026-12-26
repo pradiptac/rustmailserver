@@ -150,7 +150,7 @@ export function AuditLog({ customer, reseller, actor, section }: {
               </>
             ),
           },
-          { header: "About", cell: (row) => <span className="break-all"><About entry={row} /></span> },
+          { header: "About", cell: (row) => <span className="break-all sm:inline-block sm:min-w-36"><About entry={row} /></span> },
           !actor && { header: "By", cell: (row) => who(row, me) },
           { header: "Time", cell: (row) => <span className="whitespace-nowrap tabular-nums">{dateTime(row.created_at)}</span> },
           {

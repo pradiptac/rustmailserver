@@ -128,8 +128,8 @@ export function StaffList({ scope, section }: { scope?: Scope; section?: boolean
         label="Staff"
         empty="Nobody found. Invite the first person: they get an email with a link to choose a password."
         columns={[
-          { header: "Name", cell: (row) => <LinkTo to="user" id={row.id}>{row.display_name}</LinkTo> },
-          { header: "Email", cell: (row) => <span className="break-all">{row.email}</span> },
+          { header: "Name", cell: (row) => <span className="wrap-anywhere sm:inline-block sm:min-w-28"><LinkTo to="user" id={row.id}>{row.display_name}</LinkTo></span> },
+          { header: "Email", cell: (row) => <span className="break-all sm:inline-block sm:min-w-48">{row.email}</span> },
           !scope && {
             header: "Belongs to",
             cell: (row) => (
