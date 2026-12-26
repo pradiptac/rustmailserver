@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id AS \"id!\", coalesce(d.count, 0) AS \"domains!\",\n                  coalesce(m.count, 0) AS \"mailboxes!\", coalesce(m.used, 0) AS \"used!\"\n           FROM unnest($1::uuid[]) AS c (id)\n           LEFT JOIN (SELECT customer_id, count(*) FROM mail.domains\n                      WHERE customer_id = ANY($1) AND status <> 'deleted' GROUP BY 1) d\n               ON d.customer_id = c.id\n           LEFT JOIN (SELECT customer_id, count(*), sum(coalesce(used_bytes, 0))::bigint AS used\n                      FROM mail.mailboxes\n                      WHERE customer_id = ANY($1) AND status <> 'deleted' GROUP BY 1) m\n               ON m.customer_id = c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "domains!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "mailboxes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "used!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5532939d768197de28152445e358d0c041e91f97981f985614255597daa8f979"
+}

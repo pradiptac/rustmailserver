@@ -7,6 +7,7 @@ use resellermail_mailboxes::{
 };
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+use time::Date;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -32,6 +33,10 @@ pub struct ListParams {
     import: Option<Uuid>,
     /// Part of the address, in any case.
     search: Option<String>,
+    /// Only those that use 90 percent of their storage or more.
+    nearly_full: Option<bool>,
+    /// Only active ones of persons without a sign-in since this day, in Indian time.
+    unused_since: Option<Date>,
 }
 
 /// Mailboxes in your scope, newest first.
@@ -58,6 +63,8 @@ pub async fn list(
         domain: params.domain,
         import: params.import,
         search: params.search.filter(|text| !text.is_empty()),
+        nearly_full: params.nearly_full.unwrap_or_default(),
+        unused_since: params.unused_since,
     };
     let page = state.mailboxes.list(&actor, &filter, page).await?;
     Ok(ListResponse {

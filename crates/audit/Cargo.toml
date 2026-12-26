@@ -16,6 +16,7 @@ resellermail-rbac.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
 time.workspace = true
 utoipa.workspace = true
 uuid.workspace = true

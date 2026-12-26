@@ -1,5 +1,9 @@
 //! Domain primitives shared by every crate. No I/O.
 
+mod csv_file;
+
+pub use csv_file::{CsvError, CsvFile, LINES_AT_ONCE, harmless};
+
 use std::net::IpAddr;
 
 /// Declares a UUID newtype so IDs of different entities cannot be mixed up.

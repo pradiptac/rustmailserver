@@ -3469,6 +3469,7 @@ dependencies = [
  "resellermail-import-worker",
  "resellermail-mail-engine",
  "resellermail-mail-imports",
+ "resellermail-mail-log",
  "resellermail-mail-moves",
  "resellermail-mail-source",
  "resellermail-mailboxes",
@@ -3528,6 +3529,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "thiserror",
  "time",
  "utoipa",
  "uuid",
@@ -3644,7 +3646,9 @@ dependencies = [
 name = "resellermail-core"
 version = "0.11.0"
 dependencies = [
+ "csv",
  "serde",
+ "thiserror",
  "uuid",
 ]
 
@@ -3797,6 +3801,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "resellermail-mail-log"
+version = "0.11.0"
+dependencies = [
+ "ipnetwork",
+ "proptest",
+ "resellermail-audit",
+ "resellermail-core",
+ "resellermail-crypto",
+ "resellermail-mail-engine",
+ "resellermail-metrics",
+ "resellermail-rbac",
+ "resellermail-tenants",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "resellermail-mail-moves"
 version = "0.11.0"
 dependencies = [
@@ -3911,6 +3939,7 @@ dependencies = [
  "resellermail-crypto",
  "resellermail-dns",
  "resellermail-mail-engine",
+ "resellermail-mail-log",
  "resellermail-mail-moves",
  "resellermail-metrics",
  "resellermail-monitoring",
@@ -4109,7 +4138,6 @@ name = "resellermail-tenants"
 version = "0.11.0"
 dependencies = [
  "async-trait",
- "csv",
  "futures-util",
  "resellermail-audit",
  "resellermail-auth",
@@ -4132,6 +4160,7 @@ dependencies = [
  "anyhow",
  "resellermail-brands",
  "resellermail-config",
+ "resellermail-mail-log",
  "resellermail-metrics",
  "resellermail-nodes",
  "resellermail-rbac",

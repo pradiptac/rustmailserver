@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(since) FROM trace.servers WHERE mail_node_id IN\n                 (SELECT mail_node_id FROM mail.domains WHERE customer_id = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "377b69ed4a42660a10f55db6d938cfbf7c5d47d1f7351cba50344eb6311df446"
+}

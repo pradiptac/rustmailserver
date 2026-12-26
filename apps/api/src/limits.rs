@@ -111,6 +111,10 @@ pub const SEARCH: Limit = limit("search", 60, 60);
 pub const SUMMARY: Limit = limit("summary", 60, 60);
 /// Files with the usage of all tenants, per user: read up to 400 days of each.
 pub const EXPORT: Limit = limit("export", 20, 3600);
+/// Files with a list, per user: up to 100,000 lines.
+pub const LIST_EXPORT: Limit = limit("list-export", 10, 3600);
+/// Looking into the mail log, per user. Each is noted for the customer.
+pub const MAIL_LOG: Limit = limit("mail-log", 30, 60);
 /// The limit for a list, which can also be searched.
 pub fn reading(search: Option<&str>) -> Limit {
     if search.is_some_and(|text| !text.is_empty()) {

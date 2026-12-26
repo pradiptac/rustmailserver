@@ -1,0 +1,211 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.id, d.customer_id, d.holder_id, d.direction, d.sender, d.recipient, d.list,\n                d.automatic, d.state, d.changed_at, d.next_try, d.size, d.other_server, d.reason,\n                d.code, d.answer\n         FROM unnest($1::date[], $2::uuid[], $3::uuid[]) AS q (day, first, last)\n         -- OFFSET 0: looks for one message after the other. As a plain join PostgreSQL reads all\n         -- days instead, for every batch.\n         CROSS JOIN LATERAL (SELECT * FROM trace.deliveries a\n                             WHERE a.day = q.day AND a.id BETWEEN q.first AND q.last OFFSET 0) d\n         WHERE d.mail_node_id = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holder_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "holder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "direction",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "direction"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sender",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "sender"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recipient",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "list",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "automatic",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "next_try",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "next_try"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "other_server",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "other_server"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "code",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "answer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "answer"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "DateArray",
+        "UuidArray",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c9c3f2715506dd39dcfaf521e2118726619821025344c092896347b8ab1e316a"
+}

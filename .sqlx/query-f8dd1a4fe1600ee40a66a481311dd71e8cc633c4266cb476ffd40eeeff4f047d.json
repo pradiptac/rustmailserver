@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE trace.servers SET last_at = greatest(last_at, $2) WHERE mail_node_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8dd1a4fe1600ee40a66a481311dd71e8cc633c4266cb476ffd40eeeff4f047d"
+}

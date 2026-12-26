@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.gaps AS g (mail_node_id, from_at, to_at) VALUES ($1, $2, $3)\n             ON CONFLICT (mail_node_id, from_at) DO UPDATE SET to_at = greatest(g.to_at, excluded.to_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f95a4cd7b6700d68c51b3cda1aca5c23bcc894fcaa223cf8dcea55b2fc06a246"
+}

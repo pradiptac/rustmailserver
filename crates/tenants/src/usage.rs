@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use resellermail_audit::{Action, Event, record};
-use resellermail_core::{Client, PageRequest};
+use resellermail_core::{Client, CsvError, CsvFile, PageRequest};
 use resellermail_rbac::{Db, Identity, Permission, ScopedTx, Tenant};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -408,18 +408,7 @@ async fn series(
         .collect())
 }
 
-/// A spreadsheet runs a text that begins like a formula. An apostrophe makes it text.
-fn harmless(text: &str) -> String {
-    if text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    }
-}
-
-/// With a byte order mark, without which Excel shows wrong letters.
-fn csv(of: UsageOf, tenants: &[TenantUsage]) -> Result<Vec<u8>, csv::Error> {
-    let mut file = csv::Writer::from_writer(b"\xef\xbb\xbf".to_vec());
+fn csv(of: UsageOf, tenants: &[TenantUsage]) -> Result<Vec<u8>, CsvError> {
     let mut head = vec!["Reseller"];
     if of == UsageOf::Customers {
         head.push("Customer");
@@ -433,16 +422,17 @@ fn csv(of: UsageOf, tenants: &[TenantUsage]) -> Result<Vec<u8>, csv::Error> {
         "Storage booked (bytes)",
         "Messages sent",
     ]);
-    file.write_record(&head)?;
+    let mut file = CsvFile::new(&head)?;
     for tenant in tenants {
-        let name = harmless(tenant.name.as_deref().unwrap_or("Direct customers"));
+        let name = tenant
+            .name
+            .as_deref()
+            .unwrap_or("Direct customers")
+            .to_owned();
         let names = match of {
             UsageOf::Resellers => vec![name],
             UsageOf::Customers => {
-                vec![
-                    harmless(tenant.reseller_name.as_deref().unwrap_or("")),
-                    name,
-                ]
+                vec![tenant.reseller_name.clone().unwrap_or_default(), name]
             }
         };
         for point in &tenant.usage {
@@ -458,11 +448,10 @@ fn csv(of: UsageOf, tenants: &[TenantUsage]) -> Result<Vec<u8>, csv::Error> {
                     .map(|n| n.to_string())
                     .unwrap_or_default(),
             ];
-            file.write_record(names.iter().chain(&figures))?;
+            file.line(names.iter().chain(&figures))?;
         }
     }
-    file.into_inner()
-        .map_err(|error| csv::Error::from(error.into_error()))
+    file.finish()
 }
 
 impl Tenants {
@@ -552,7 +541,7 @@ impl Tenants {
             });
         }
         let tenants = series(&mut tx, tenants, of, &range).await?;
-        let file = csv(of, &tenants).map_err(|_| TenantError::Data("a file of figures"))?;
+        let file = csv(of, &tenants)?;
         record(
             tx.conn(),
             Event {
@@ -577,6 +566,7 @@ impl Tenants {
 
 #[cfg(test)]
 mod tests {
+    use resellermail_core::harmless;
     use time::macros::date;
 
     use super::*;

@@ -30,6 +30,7 @@ The generated contract is served at `/api/v1/openapi.json`, and `resellermail-ap
 | `/api/v1/api-keys` | Access for programs |
 | `POST /api/v1/webhooks/razorpay` | Notifications of the payment provider |
 | `GET /api/v1/audit-logs` | Search by category, action, actor, resource, tenant and time |
+| `GET /api/v1/audit-logs/export` | The same as [a file](#files) |
 
 Handlers are registered through their OpenAPI description, so an endpoint missing from the contract cannot exist.
 
@@ -75,6 +76,7 @@ Paths are below `/api/v1`.
 | `POST /resellers/{id}/restore` | Also reopens a closed one |
 | `POST /resellers/{id}/close` | `409` while it has open customers or resellers |
 | `GET /customers` | Filters `status`, `reseller` (directly under it), `search` |
+| `GET /customers/export` | The list of customers as [a file](#files), with domains, mailboxes and storage |
 | `POST /customers` | `reseller` is the caller's own tenant if absent |
 | `GET`, `PATCH /customers/{id}`, `POST .../suspend`, `/restore`, `/close` | As for resellers |
 | `POST /customers/{id}/erase` | `202`. Only the platform, only when it is closed and has no domain, mailbox or forwarding address. `name` as shown and `reason`. Cannot be taken back. `erased_at` says when it was done |
@@ -123,7 +125,8 @@ Paths are below `/api/v1`.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address) |
+| `GET /mailboxes` | Filters `kind` (`person`, `shared`), `status`, `customer`, `reseller`, `domain`, `import`, `search` (part of the address), `nearly_full=true` (90% or more), `unused_since` (a day in India: active mailboxes of persons, older than that day, that nobody has signed in to since. `422` if the mail log does not go back that far) |
+| `GET /mailboxes/export` | The same as [a file](#files) |
 | `POST /mailboxes` | `202`. `address` and `password`; if needed `display_name`, `quota_bytes` (1 GiB if absent, at least 10 MiB, at most what the plan allows), `aliases` and `allowed`. The domain must be `active`. `409` if an address is taken, the customer, a reseller above it or the domain is suspended, or the subscription does not include another mailbox |
 | `GET`, `PATCH /mailboxes/{id}` | `PATCH` changes `display_name`, `quota_bytes`, not below what the mailbox holds, and `allowed` |
 | `DELETE /mailboxes/{id}` | `202`. Closed at once, destroyed after 30 days. `?permanent=true` destroys it now, also one that is already deleted |
@@ -176,6 +179,25 @@ A destination cannot be a forwarding address or a list of the same customer, so 
 | `DELETE /lists/{id}` | `204`. `deleting` until the mail server has removed it. No mailbox is touched |
 
 A list needs at least one member or destination (`422`). It counts as a forwarding address of the plan, and `/forwarders` shows it with `kind: list`, but `PATCH` and `DELETE` there answer `409`. No list or forwarding address can be a destination, also not as `list+x@`. Audit: `list.created`, `.changed`, `.members_changed`, `.deletion_requested`, `.deleted`.
+
+### Mail log
+
+"Where is my email?" What it means and its limits are in [08](08-stalwart-integration.md#mail-log), who may read it in [07](07-authorization.md#mail-log).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /mail-log` | One entry for each recipient, newest first. `address`: one complete address of the caller, also an alias, a list, a forwarding address or one in a second domain. **Required for everybody who is not the customer.** `from`, `to`: with an address as far back as the log goes, without one at most 7 days. `other`: part of the address of the other side, at least 3 characters. `direction`: `sent`, `received`, `passed_on`. `problems=true`: only delayed, refused and expired |
+| `GET /mailboxes/{id}/sign-ins` | `last`: one time for each way, also from before the log. `sign_ins`: per day, way, address and result, at most 500 |
+| `GET /domains/{id}/unknown-recipients` | Mail that was refused because nobody has the address, most tries first, at most 200 |
+
+- **All three** also say `kept_days`, `since` (nothing is known from before) and `gaps`. Always show the gaps: mail of that time can be missing in the log, but it was delivered.
+- **Each request is in the audit log of the customer:** whose mailbox and which days, and whether another address was looked for, but not which one, because that log is kept for years.
+- **`answer.text` was written by strangers.** At most 200 characters without control characters. Show it only as text.
+- **Limits:** 30 requests a minute. After 5 seconds the database ends a search: `422` for `from`, choose one address or fewer days. No export.
+
+### Files
+
+`GET /mailboxes/export`, `/customers/export`, `/audit-logs/export` and `/usage/export` give CSV with the filters of their lists. At most 100,000 lines, otherwise `422` for `limit`. 10 an hour. Each is noted in the audit log of whoever takes it. Times are those of India. What a spreadsheet would run as a formula gets an apostrophe in front (`crates/core/src/csv_file.rs`).
 
 ### Abuse
 

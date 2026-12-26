@@ -257,7 +257,7 @@ if ((${#incomplete[@]})); then
   # purpose.
   MAIL_TRUSTED="$DOCKER_SUBNET.1.0/24 $DOCKER_SUBNET.2.1 $DOCKER_SUBNET.3.1" \
     MAIL_MOVE_FROM="$DOCKER_SUBNET.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
-    MAIL_EVENTS_URL=http://monitoring-worker:8000 STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
+    MAIL_EVENTS_URL=http://monitoring-worker:8000 MAIL_GATEWAY="$DOCKER_SUBNET.6.253" STALWART_PEER_CERTIFICATES=any DEV_RELAY=mailpit:1025 \
     scripts/add-node.sh "${incomplete[@]}"
   for node in "${incomplete[@]}"; do
     name=STALWART_SETUP

@@ -34,7 +34,7 @@ pub use work::{CancelError, Lane, Worker, cancel_mail_of};
 use std::{collections::BTreeMap, sync::Arc};
 
 use resellermail_auth::{Auth, AuthError};
-use resellermail_core::{Client, CustomerId};
+use resellermail_core::{Client, CsvError, CustomerId};
 use resellermail_mail_engine::{AccountAccess, AccountUses};
 use resellermail_rbac::{Identity, Permission, RbacError, ScopedTx, Tenant};
 use resellermail_tenants::{SuspensionReason, TenantError};
@@ -86,6 +86,18 @@ pub enum MailboxError {
     Crypto(#[from] resellermail_crypto::CryptoError),
     #[error(transparent)]
     Queue(#[from] resellermail_notifications::QueueError),
+}
+
+impl From<CsvError> for MailboxError {
+    fn from(error: CsvError) -> Self {
+        match error {
+            CsvError::TooManyLines => Self::Invalid {
+                field: "limit",
+                message: "This would be more than 100,000 lines. Choose a filter.",
+            },
+            CsvError::Write(_) => Self::Data("a file of a list"),
+        }
+    }
 }
 
 impl From<TenantError> for MailboxError {
@@ -166,6 +178,13 @@ impl MailboxKind {
             "person" => Ok(Self::Person),
             "shared" => Ok(Self::Shared),
             _ => Err(MailboxError::Data("kind of a mailbox")),
+        }
+    }
+    /// For people.
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Person => "Person",
+            Self::Shared => "Shared",
         }
     }
 }

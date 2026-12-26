@@ -1,0 +1,205 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, holder_id, direction, sender, recipient, list, automatic, state, changed_at,\n                    next_try, size, other_server, reason, code, answer\n             FROM trace.deliveries\n             WHERE customer_id = $1 AND ($2::uuid IS NULL OR holder_id = $2)\n               AND day BETWEEN $3 AND $4 AND id >= $5 AND id < $6\n               AND ($7::text IS NULL OR direction = $7)\n               AND (NOT $8 OR state IN ('delayed', 'refused', 'expired'))\n               AND ($9::text IS NULL OR CASE direction\n                    WHEN 'sent' THEN strpos(recipient, $9) > 0\n                    WHEN 'received' THEN strpos(sender, $9) > 0\n                    ELSE strpos(sender, $9) > 0 OR strpos(recipient, $9) > 0 END)\n             ORDER BY id DESC LIMIT $10",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holder_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "holder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "direction",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "direction"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sender",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "sender"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recipient",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "list",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "list"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "automatic",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "automatic"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "next_try",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "next_try"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "other_server",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "other_server"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "code",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "answer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trace.deliveries",
+            "name": "answer"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0fe2e3426da5c0dbc67028c6a418d0d5b77261d69b8cbc33275f351e9e548224"
+}

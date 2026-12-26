@@ -1,6 +1,7 @@
 //! Usage worker: writes the hosts and brands of the webmail, the mail server of each
-//! domain, and what every customer has on each day, and deletes old records. It has neither a key of the mail
-//! server nor one that reads emails to users.
+//! domain, and what every customer has on each day, makes the tables for the next days of the
+//! mail log, and deletes old records. It has neither a key of the mail server nor one that
+//! reads emails to users.
 
 mod domains;
 mod webmail;
@@ -14,12 +15,14 @@ use resellermail_runtime::{Parts, repeat};
 /// The figures of a day are those of its last run.
 const USAGE_EVERY: Duration = Duration::from_secs(3600);
 const ERASE_EVERY: Duration = Duration::from_secs(60);
+const MAIL_LOG_EVERY: Duration = Duration::from_secs(3600);
 const FORGET_EVERY: Duration = Duration::from_secs(3600);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     resellermail_runtime::run_worker("usage-worker", &[], |settings, pool| {
         let portals = settings.portals()?;
+        let mail_log_days = settings.mail_log.days;
         let settings = settings
             .webmail
             .clone()
@@ -41,6 +44,9 @@ async fn main() -> anyhow::Result<()> {
                 }),
                 repeat::<_, _, anyhow::Result<()>, _>("erasure", ERASE_EVERY, async || {
                     resellermail_tenants::erase_customers(&db).await
+                }),
+                repeat::<_, _, anyhow::Result<()>, _>("mail_log", MAIL_LOG_EVERY, async || {
+                    anyhow::Ok(resellermail_mail_log::turn_days(&db, mail_log_days).await?)
                 }),
                 repeat::<_, _, anyhow::Result<()>, _>("old_records", FORGET_EVERY, async || {
                     let deleted = resellermail_tenants::forget_old(&db).await?;
