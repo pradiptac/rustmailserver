@@ -538,6 +538,8 @@ impl World {
             "support",
             "summary",
             "export",
+            "list-export",
+            "mail-log",
         ] {
             let key = format!("limit:{limit}:{user}");
             let _: () = redis::cmd("DEL")

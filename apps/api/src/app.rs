@@ -19,6 +19,7 @@ use resellermail_billing::{Billing, tenants::Subscriptions, wallets::Wallets};
 use resellermail_brands::{Brands, Reserved};
 use resellermail_domains::Domains;
 use resellermail_mail_imports::{Imports, Setup};
+use resellermail_mail_log::MailLog;
 use resellermail_mail_moves::Moves;
 use resellermail_mailboxes::Mailboxes;
 use resellermail_monitoring::Monitoring;
@@ -45,6 +46,9 @@ use crate::{limits::Limits, recovery, routes, support::GRANTS_PER_DAY};
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// For how long the mail log is kept, unless the settings say otherwise.
+const MAIL_LOG_DAYS: u16 = 30;
+
 #[derive(Clone)]
 pub struct AppState {
     pub auth: Arc<Auth>,
@@ -62,6 +66,7 @@ pub struct AppState {
     pub brands: Brands,
     pub abuse: Abuse,
     pub backups: Backups,
+    pub mail_log: MailLog,
     pub limits: Limits,
     pub trusted_proxies: Arc<[IpNet]>,
     pub support_grants_per_day: u32,
@@ -92,6 +97,7 @@ impl AppState {
             abuse: Abuse::new(Arc::clone(&auth)),
             brands: Brands::new(Arc::clone(&auth), reserved),
             backups: Backups::new(auth.db().clone()),
+            mail_log: MailLog::new(auth.db().clone(), MAIL_LOG_DAYS),
             domains,
             nodes,
             auth,
@@ -105,6 +111,13 @@ impl AppState {
     #[must_use]
     pub const fn with_support_grants_per_day(mut self, most: u32) -> Self {
         self.support_grants_per_day = most;
+        self
+    }
+
+    /// For how many days the usage worker keeps the mail log.
+    #[must_use]
+    pub fn with_mail_log_days(mut self, days: u16) -> Self {
+        self.mail_log = MailLog::new(self.auth.db().clone(), days);
         self
     }
 

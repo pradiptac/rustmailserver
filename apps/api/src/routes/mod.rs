@@ -13,10 +13,12 @@ mod brands;
 mod credit_notes;
 mod customers;
 mod domains;
+mod files;
 mod forwarders;
 mod imports;
 mod invoices;
 mod lists;
+mod mail_log;
 mod mail_moves;
 mod mail_names;
 mod mail_nodes;
@@ -39,7 +41,13 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::app::AppState;
 
+/// In parts: without optimisation each route keeps its place on the stack until the end of
+/// the function, and all in one needed half of what a thread has.
 pub fn router() -> OpenApiRouter<AppState> {
+    people().merge(tenants()).merge(mail()).merge(others())
+}
+
+fn people() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(auth::login))
         .routes(routes!(auth::verify_mfa))
@@ -73,6 +81,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(users::invite_again))
         .routes(routes!(users::reset_mfa))
         .routes(routes!(users::end_sessions))
+}
+
+fn tenants() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(resellers::list, resellers::create))
         .routes(routes!(resellers::get, resellers::change))
         .routes(routes!(resellers::suspend))
@@ -85,6 +97,10 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(customers::close))
         .routes(routes!(customers::erase))
         .routes(routes!(customers::move_to))
+}
+
+fn mail() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(domains::list, domains::add))
         .routes(routes!(domains::get, domains::delete))
         .routes(routes!(domains::check))
@@ -124,12 +140,18 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(lists::list, lists::create))
         .routes(routes!(lists::get, lists::change, lists::delete))
         .routes(routes!(lists::members, lists::set_members))
+}
+
+fn others() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(payments::list))
         .routes(routes!(payments::get))
         .routes(routes!(payments::refund))
         .routes(routes!(payments::requests))
         .routes(routes!(payments::request))
         .merge(abuse::router())
+        .merge(files::router())
+        .merge(mail_log::router())
         .merge(webhooks::router())
         .merge(brands::router())
         .merge(imports::router())

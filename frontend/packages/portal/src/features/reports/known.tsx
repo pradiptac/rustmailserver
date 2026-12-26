@@ -2,7 +2,7 @@
 
 import { dateTime } from "../../lib/format";
 import { Alert } from "../../ui/alert";
-import type { Known } from "./types";
+import type { MailLogLimits as Known } from "../../lib/api-types";
 import { gapText } from "./words";
 
 /**
@@ -16,7 +16,7 @@ export function WhatIsMissing({ known, from, what }: {
   /** Such as "Mail". */
   what: string;
 }) {
-  if (known.since === null) {
+  if (!known.since) {
     return <Alert tone="info">The mail server has not reported anything yet, so nothing is known so far.</Alert>;
   }
   const late = from !== undefined && Date.parse(known.since) > Date.parse(from);

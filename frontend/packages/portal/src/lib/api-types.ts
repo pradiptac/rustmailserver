@@ -141,6 +141,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit log of your scope as a CSV file of at most 100,000 lines. */
+        get: operations["get_audit_logs_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/email/confirm": {
         parameters: {
             query?: never;
@@ -697,6 +714,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customers/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers in your scope as a CSV file of at most 100,000 lines. */
+        get: operations["get_customers_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/domains": {
         parameters: {
             query?: never;
@@ -925,6 +959,26 @@ export interface paths {
          *     Not available to the customer itself.
          */
         post: operations["post_domains_id_suspend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{id}/unknown-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mail to addresses of this domain that nobody has, such as spelling mistakes.
+         * @description Each request leaves an entry in the audit log of the customer.
+         */
+        get: operations["get_domains_id_unknown_recipients"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1288,6 +1342,27 @@ export interface paths {
         get: operations["get_lists_id_members"];
         /** Choose the mailboxes that get the mail of a list. Not while everybody does. */
         put: operations["put_lists_id_members"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What became of each message, one entry for each recipient, newest first.
+         * @description Neither subjects nor contents. Each request leaves an entry in the audit log of the
+         *     customer.
+         */
+        get: operations["get_mail_log"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1762,6 +1837,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who signed in to a mailbox, from where and how.
+         * @description Each request leaves an entry in the audit log of the customer.
+         */
+        get: operations["get_mailboxes_id_sign_ins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mailboxes/{id}/suspend": {
         parameters: {
             query?: never;
@@ -1777,6 +1872,23 @@ export interface paths {
          *     reason `abuse`: then it is refused.
          */
         post: operations["post_mailboxes_id_suspend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mailboxes/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mailboxes in your scope as a CSV file of at most 100,000 lines. */
+        get: operations["get_mailboxes_export"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3755,6 +3867,15 @@ export interface components {
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_MailboxSignIns: {
+            data: components["schemas"]["MailLogLimits"] & {
+                /** @description One for each way. Kept longer than the log. */
+                last: components["schemas"]["MailboxLastSignIn"][];
+                /** @description Newest first, at most 500. */
+                sign_ins: components["schemas"]["MailboxSignIn"][];
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
         ApiResponse_MailImport: {
             data: {
                 counts: components["schemas"]["MailImportCounts"];
@@ -4576,6 +4697,13 @@ export interface components {
                 status: string;
                 /** @description Where to pay, while the status is `open`. */
                 url?: string | null;
+            };
+        };
+        /** @description Success envelope: `{"data": ...}`. */
+        ApiResponse_UnknownAddresses: {
+            data: components["schemas"]["MailLogLimits"] & {
+                /** @description Most tries first, at most 200. */
+                addresses: components["schemas"]["UnknownAddress"][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -7183,6 +7311,13 @@ export interface components {
             logo_url?: string | null;
             name: string;
         };
+        /** @description What a foreign server said. */
+        MailAnswer: {
+            /** Format: int32 */
+            code?: number | null;
+            /** @description Written by strangers. At most 200 characters; show it only as text. */
+            text?: string | null;
+        };
         /** @enum {string} */
         MailArrives: "here" | "elsewhere" | "split";
         Mailbox: {
@@ -7294,6 +7429,39 @@ export interface components {
         };
         /** @enum {string} */
         MailboxKind: "person" | "shared";
+        MailboxLastSignIn: {
+            /**
+             * Format: date-time
+             * @description Exact to about five minutes, and to about an hour for the webmail.
+             */
+            at: string;
+            /** @enum {string} */
+            way: "webmail" | "imap" | "pop3" | "sending" | "other";
+        };
+        MailboxSignIn: {
+            /** @description Absent if it is not known, and for further ones after the first of a day. */
+            address?: string | null;
+            /** @description The ID of the app password that was used. */
+            app_password?: string | null;
+            /** Format: int32 */
+            count: number;
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @enum {string} */
+            result: "ok" | "wrong_password" | "code_missing" | "suspended";
+            /** @enum {string} */
+            way: "webmail" | "imap" | "pop3" | "sending" | "other";
+        };
+        MailboxSignIns: components["schemas"]["MailLogLimits"] & {
+            /** @description One for each way. Kept longer than the log. */
+            last: components["schemas"]["MailboxLastSignIn"][];
+            /** @description Newest first, at most 500. */
+            sign_ins: components["schemas"]["MailboxSignIn"][];
+        };
         /** @enum {string} */
         MailboxStatus: "provisioning" | "active" | "suspended" | "deleting" | "purging";
         /**
@@ -7310,6 +7478,8 @@ export interface components {
             /** @description From mail programs and from webmail. */
             sending: boolean;
         };
+        /** @enum {string} */
+        MailDirection: "sent" | "received" | "passed_on";
         /** @enum {string} */
         MailEncryption: "tls" | "starttls";
         MailImport: {
@@ -7541,6 +7711,71 @@ export interface components {
             members: components["schemas"]["GroupMember"][];
             /** @description So many can be chosen. */
             most: number;
+        };
+        /** @description A time without reports of the mail server. Mail was delivered, but may be missing here. */
+        MailLogGap: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+        };
+        /** @description What the log can and cannot say. */
+        MailLogLimits: {
+            /** @description Always show them. */
+            gaps: components["schemas"]["MailLogGap"][];
+            /**
+             * Format: int32
+             * @description For how many days the log is kept.
+             */
+            kept_days: number;
+            /**
+             * Format: date-time
+             * @description Nothing is known before. Absent if nothing was ever reported.
+             */
+            since?: string | null;
+        };
+        /** @description One message for one recipient. */
+        MailLogMessage: {
+            answer?: components["schemas"]["MailAnswer"] | null;
+            /**
+             * Format: date-time
+             * @description When the mail server took it.
+             */
+            at: string;
+            /** @description Sent by a forwarding rule of the mailbox. */
+            automatic: boolean;
+            /** Format: date-time */
+            changed_at: string;
+            direction: components["schemas"]["MailDirection"];
+            /** @description Absent for automatic notices, for example that mail could not be delivered. */
+            from?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Only for `passed_on`: your list or forwarding address. */
+            list?: string | null;
+            /**
+             * Format: uuid
+             * @description Absent for `passed_on`.
+             */
+            mailbox?: string | null;
+            /** Format: date-time */
+            next_try?: string | null;
+            /** @description Whether it went to a server of somebody else. Absent before that is known. */
+            other_server?: boolean | null;
+            reason?: ("other" | "try_later" | "unreachable" | "no_server" | "no_such_address" | "mailbox_full" | "too_large" | "not_wanted" | "insecure" | "folder" | "duplicate") | null;
+            /** Format: int64 */
+            size?: number | null;
+            /** @enum {string} */
+            state: "waiting" | "delayed" | "sorted" | "delivered" | "junk" | "to_list" | "refused" | "expired";
+            /** @description As it was written, also an alias, a list or a forwarding address. */
+            to: string;
+        };
+        MailLogMessages: components["schemas"]["MailLogLimits"] & {
+            entries: components["schemas"]["MailLogMessage"][];
+        };
+        MailLogPage: {
+            data: components["schemas"]["MailLogMessages"];
+            page: components["schemas"]["PageInfo"];
         };
         MailMove: {
             /**
@@ -8303,7 +8538,7 @@ export interface components {
             count: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access" | "backups:read";
+        Permission: "users:read" | "users:manage" | "users:support" | "audit:read" | "resellers:read" | "resellers:manage" | "customers:read" | "customers:manage" | "domains:read" | "domains:manage" | "mailboxes:read" | "mailboxes:manage" | "mail-nodes:read" | "mail-nodes:manage" | "mail-queue:manage" | "monitoring:read" | "billing:read" | "billing:manage" | "plans:manage" | "wallets:manage" | "api-keys:manage" | "branding:manage" | "abuse:read" | "abuse:manage" | "support:access" | "backups:read" | "mail-log:read";
         Plan: components["schemas"]["Contents"] & {
             /** Format: date-time */
             created_at: string;
@@ -9013,6 +9248,23 @@ export interface components {
              */
             amount_minor: number;
         };
+        /** @description Mail to a name that nobody has. */
+        UnknownAddress: {
+            address: string;
+            /** Format: date-time */
+            last_at: string;
+            /**
+             * Format: int64
+             * @description From how many servers.
+             */
+            servers: number;
+            /** Format: int64 */
+            tries: number;
+        };
+        UnknownAddresses: components["schemas"]["MailLogLimits"] & {
+            /** @description Most tries first, at most 200. */
+            addresses: components["schemas"]["UnknownAddress"][];
+        };
         /** @description What a customer has and may have. */
         Usage: {
             /** Format: int64 */
@@ -9242,6 +9494,7 @@ export type ApiResponseForwarder = components['schemas']['ApiResponse_Forwarder'
 export type ApiResponseImport = components['schemas']['ApiResponse_Import'];
 export type ApiResponseImportResult = components['schemas']['ApiResponse_ImportResult'];
 export type ApiResponseMailbox = components['schemas']['ApiResponse_Mailbox'];
+export type ApiResponseMailboxSignIns = components['schemas']['ApiResponse_MailboxSignIns'];
 export type ApiResponseMailImport = components['schemas']['ApiResponse_MailImport'];
 export type ApiResponseMailImportDetail = components['schemas']['ApiResponse_MailImportDetail'];
 export type ApiResponseMailImportMailbox = components['schemas']['ApiResponse_MailImportMailbox'];
@@ -9282,6 +9535,7 @@ export type ApiResponseSupportGrant = components['schemas']['ApiResponse_Support
 export type ApiResponseTaxSettings = components['schemas']['ApiResponse_TaxSettings'];
 export type ApiResponseTenantUsage = components['schemas']['ApiResponse_TenantUsage'];
 export type ApiResponseTopUp = components['schemas']['ApiResponse_TopUp'];
+export type ApiResponseUnknownAddresses = components['schemas']['ApiResponse_UnknownAddresses'];
 export type ApiResponseUser = components['schemas']['ApiResponse_User'];
 export type ApiResponseUserPermissions = components['schemas']['ApiResponse_UserPermissions'];
 export type ApiResponseVecGrantableRole = components['schemas']['ApiResponse_Vec_GrantableRole'];
@@ -9434,14 +9688,19 @@ export type ListResponseWallet = components['schemas']['ListResponse_Wallet'];
 export type ListResponseWalletEntry = components['schemas']['ListResponse_WalletEntry'];
 export type LoginRecord = components['schemas']['LoginRecord'];
 export type Look = components['schemas']['Look'];
+export type MailAnswer = components['schemas']['MailAnswer'];
 export type MailArrives = components['schemas']['MailArrives'];
 export type Mailbox = components['schemas']['Mailbox'];
 export type MailboxAccess = components['schemas']['MailboxAccess'];
 export type MailboxCounts = components['schemas']['MailboxCounts'];
 export type MailboxHit = components['schemas']['MailboxHit'];
 export type MailboxKind = components['schemas']['MailboxKind'];
+export type MailboxLastSignIn = components['schemas']['MailboxLastSignIn'];
+export type MailboxSignIn = components['schemas']['MailboxSignIn'];
+export type MailboxSignIns = components['schemas']['MailboxSignIns'];
 export type MailboxStatus = components['schemas']['MailboxStatus'];
 export type MailboxUses = components['schemas']['MailboxUses'];
+export type MailDirection = components['schemas']['MailDirection'];
 export type MailEncryption = components['schemas']['MailEncryption'];
 export type MailImport = components['schemas']['MailImport'];
 export type MailImportCounts = components['schemas']['MailImportCounts'];
@@ -9456,6 +9715,11 @@ export type MailImportState = components['schemas']['MailImportState'];
 export type MailImportSwitch = components['schemas']['MailImportSwitch'];
 export type MailingList = components['schemas']['MailingList'];
 export type MailingListMembers = components['schemas']['MailingListMembers'];
+export type MailLogGap = components['schemas']['MailLogGap'];
+export type MailLogLimits = components['schemas']['MailLogLimits'];
+export type MailLogMessage = components['schemas']['MailLogMessage'];
+export type MailLogMessages = components['schemas']['MailLogMessages'];
+export type MailLogPage = components['schemas']['MailLogPage'];
 export type MailMove = components['schemas']['MailMove'];
 export type MailMoveComparison = components['schemas']['MailMoveComparison'];
 export type MailMoveCounts = components['schemas']['MailMoveCounts'];
@@ -9584,6 +9848,8 @@ export type TenantStatus = components['schemas']['TenantStatus'];
 export type TenantUsage = components['schemas']['TenantUsage'];
 export type TopUp = components['schemas']['TopUp'];
 export type TopUpWallet = components['schemas']['TopUpWallet'];
+export type UnknownAddress = components['schemas']['UnknownAddress'];
+export type UnknownAddresses = components['schemas']['UnknownAddresses'];
 export type Usage = components['schemas']['Usage'];
 export type UsagePoint = components['schemas']['UsagePoint'];
 export type UsedAdvance = components['schemas']['UsedAdvance'];
@@ -10048,6 +10314,74 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_audit_logs_export: {
+        parameters: {
+            query?: {
+                /** @description For example `user.blocked`. */
+                action?: string;
+                actor?: string;
+                category?: components["schemas"]["AuditCategory"];
+                /** @description Only entries about this customer. */
+                customer?: string;
+                /** @description RFC 3339, inclusive. */
+                from?: string;
+                /** @description Only entries about this reseller itself, without those of its customers. */
+                reseller?: string;
+                resource?: string;
+                /** @description RFC 3339, exclusive. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description `attachment` with a name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Also for more than 100,000 lines */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -11696,6 +12030,66 @@ export interface operations {
             };
         };
     };
+    get_customers_export: {
+        parameters: {
+            query?: {
+                /** @description Only customers directly under this reseller. */
+                reseller?: string;
+                /** @description Part of the name, in any case. */
+                search?: string;
+                status?: components["schemas"]["TenantStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description `attachment` with a name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Also for more than 100,000 lines */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_domains: {
         parameters: {
             query?: {
@@ -12554,6 +12948,67 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_domains_id_unknown_recipients: {
+        parameters: {
+            query?: {
+                /**
+                 * @description RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the
+                 *     log is kept.
+                 */
+                from?: string;
+                /** @description RFC 3339, exclusive. Now if absent. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UnknownAddresses"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13782,6 +14237,69 @@ export interface operations {
             };
         };
     };
+    get_mail_log: {
+        parameters: {
+            query?: {
+                /**
+                 * @description One complete address of yours: a mailbox, an alias, a list or a forwarding address.
+                 *     Only people of the customer may leave it out.
+                 */
+                address?: string;
+                cursor?: string;
+                direction?: "sent" | "received" | "passed_on";
+                /**
+                 * @description RFC 3339, inclusive. Seven days before the end if absent. Without `address` at most
+                 *     seven days, and otherwise as long as the log is kept.
+                 */
+                from?: string;
+                limit?: number;
+                /** @description Part of the address of the other side, 3 to 254 characters. */
+                other?: string;
+                /** @description Only what was delayed, refused or given up. */
+                problems?: boolean;
+                /** @description RFC 3339, exclusive. Now if absent. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLogPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_mail_moves: {
         parameters: {
             query?: {
@@ -14574,11 +15092,15 @@ export interface operations {
                 import?: string;
                 kind?: components["schemas"]["MailboxKind"];
                 limit?: number;
+                /** @description Only those that use 90 percent of their storage or more. */
+                nearly_full?: boolean;
                 /** @description Its customers and those of all resellers below it. */
                 reseller?: string;
                 /** @description Part of the address, in any case. */
                 search?: string;
                 status?: components["schemas"]["MailboxStatus"];
+                /** @description Only active ones of persons without a sign-in since this day, in Indian time. */
+                unused_since?: string;
             };
             header?: never;
             path?: never;
@@ -15368,6 +15890,67 @@ export interface operations {
             };
         };
     };
+    get_mailboxes_id_sign_ins: {
+        parameters: {
+            query?: {
+                /**
+                 * @description RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the
+                 *     log is kept.
+                 */
+                from?: string;
+                /** @description RFC 3339, exclusive. Now if absent. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MailboxSignIns"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     post_mailboxes_id_suspend: {
         parameters: {
             query?: never;
@@ -15408,6 +15991,74 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_mailboxes_export: {
+        parameters: {
+            query?: {
+                customer?: string;
+                domain?: string;
+                import?: string;
+                kind?: "person" | "shared";
+                /** @description Only those that use 90 percent of their storage or more. */
+                nearly_full?: boolean;
+                /** @description Its customers and those of all resellers below it. */
+                reseller?: string;
+                /** @description Part of the address, in any case. */
+                search?: string;
+                status?: components["schemas"]["MailboxStatus"];
+                /** @description Only active ones of persons without a sign-in since this day, in Indian time. */
+                unused_since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description `attachment` with a name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Also for more than 100,000 lines */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

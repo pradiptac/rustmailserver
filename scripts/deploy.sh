@@ -320,7 +320,7 @@ set_up_mail_server() {
   # Never banned: our processes, and the way of our own containers to the public address.
   STALWART_PLATFORM_DOMAIN="$(setting STALWART_PLATFORM_DOMAIN)" MAIL_TRUSTED="$subnet.1.0/24 $subnet.2.1" \
     MAIL_MOVE_FROM="$subnet.1.0/24" MAIL_RESTART=restart_node MAIL_PSQL=psql_as_admin \
-    MAIL_EVENTS_URL=http://monitoring-worker:8000 \
+    MAIL_EVENTS_URL=http://monitoring-worker:8000 MAIL_GATEWAY="$subnet.6.253" \
     scripts/add-node.sh node01 2> >(grep -vE '^(The certificate of node01|Customers cannot use the permanent names)' >&2)
   stalwart resolver "$subnet.1.253"
   mail_certificate

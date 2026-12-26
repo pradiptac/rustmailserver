@@ -27,6 +27,8 @@
 # * MAIL_EVENTS_URL   where the mail servers reach the monitoring worker, for example
 #                     http://10.0.0.5:8000. In a private network only. Without it,
 #                     nobody notices a stolen mailbox.
+# * MAIL_GATEWAY      address from which the gateway of the webmail reaches the mail servers.
+#                     Without it, nobody can use the webmail.
 #   MAIL_REPORTS_TO   address for complaints and DMARC reports of others, also read
 #                     from .env. Without it, none are taken in.
 #   MAIL_POSTMASTER_TO  address of a person, not in the platform's own domain, who gets
@@ -59,7 +61,7 @@ while read -r name at public addresses within rest; do
 done < .mail-nodes
 
 . scripts/lib.sh
-kept=(MAIL_TRUSTED MAIL_MOVE_FROM MAIL_EVENTS_URL MAIL_CERTIFICATES MAIL_AUTHORITY
+kept=(MAIL_TRUSTED MAIL_MOVE_FROM MAIL_EVENTS_URL MAIL_GATEWAY MAIL_CERTIFICATES MAIL_AUTHORITY
   STALWART_PEER_CERTIFICATES STALWART_PLATFORM_DOMAIN DEV_RELAY DEV_DNS)
 for name in "${kept[@]}"; do
   value="$(setting "$name")"
@@ -148,6 +150,11 @@ settings() { # node
   # shellcheck disable=SC2046 # several words
   stalwart "$name" bans $(tr , ' ' <<<"${MAIL_TRUSTED:-}")
   stalwart "$name" webmail
+  if [[ -n "${MAIL_GATEWAY:-}" ]]; then
+    stalwart "$name" visitors "$MAIL_GATEWAY"
+  else
+    echo "Without MAIL_GATEWAY nobody of $name can use the webmail." >&2
+  fi
   # shellcheck disable=SC2046 # none, or one
   stalwart "$name" reports $(setting MAIL_REPORTS_TO)
   person="$(setting MAIL_POSTMASTER_TO)"
@@ -165,6 +172,7 @@ settings() { # node
       echo "$variable=$secret" | store .env
     fi
     STALWART_EVENT_SECRET="$secret" stalwart "$name" events "$MAIL_EVENTS_URL/hooks/mail-events/$name"
+    STALWART_EVENT_SECRET="$secret" stalwart "$name" mail-log "$MAIL_EVENTS_URL/hooks/mail-log/$name"
   else
     echo "Without MAIL_EVENTS_URL nobody notices when a mailbox of $name is stolen." >&2
   fi

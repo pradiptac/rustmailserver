@@ -10,5 +10,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+csv.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 uuid.workspace = true

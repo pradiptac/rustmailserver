@@ -837,6 +837,156 @@
         ]
       }
     },
+    "/api/v1/audit-logs/export": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "The audit log of your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_audit_logs_export",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "description": "For example `user.blocked`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AuditCategory"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only entries about this reseller itself, without those of its customers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only entries about this customer.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/email/confirm": {
       "post": {
         "tags": [
@@ -2427,6 +2577,108 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/export": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers in your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_customers_export",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TenantStatus"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Only customers directly under this reseller.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the name, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4466,6 +4718,99 @@
         ]
       }
     },
+    "/api/v1/domains/{id}/unknown-recipients": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "Mail to addresses of this domain that nobody has, such as spelling mistakes.",
+        "description": "Each request leaves an entry in the audit log of the customer.",
+        "operationId": "get_domains_id_unknown_recipients",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the\nlog is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UnknownAddresses"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/forwarders": {
       "get": {
         "tags": [
@@ -6477,6 +6822,139 @@
         ]
       }
     },
+    "/api/v1/mail-log": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "What became of each message, one entry for each recipient, newest first.",
+        "description": "Neither subjects nor contents. Each request leaves an entry in the audit log of the\ncustomer.",
+        "operationId": "get_mail_log",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "address",
+            "in": "query",
+            "description": "One complete address of yours: a mailbox, an alias, a list or a forwarding address.\nOnly people of the customer may leave it out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent. Without `address` at most\nseven days, and otherwise as long as the log is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "other",
+            "in": "query",
+            "description": "Part of the address of the other side, 3 to 254 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sent",
+                "received",
+                "passed_on"
+              ]
+            }
+          },
+          {
+            "name": "problems",
+            "in": "query",
+            "description": "Only what was delayed, refused or given up.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailLogPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
     "/api/v1/mail-moves": {
       "get": {
         "tags": [
@@ -7725,6 +8203,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "nearly_full",
+            "in": "query",
+            "description": "Only those that use 90 percent of their storage or more.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unused_since",
+            "in": "query",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
           }
         ],
         "responses": {
@@ -7824,6 +8321,166 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          },
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/export": {
+      "get": {
+        "tags": [
+          "mailboxes"
+        ],
+        "summary": "Mailboxes in your scope as a CSV file of at most 100,000 lines.",
+        "operationId": "get_mailboxes_export",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "person",
+                "shared"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MailboxStatus"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reseller",
+            "in": "query",
+            "description": "Its customers and those of all resellers below it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "import",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the address, in any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nearly_full",
+            "in": "query",
+            "description": "Only those that use 90 percent of their storage or more.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "unused_since",
+            "in": "query",
+            "description": "Only active ones of persons without a sign-in since this day, in Indian time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`attachment` with a name"
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Also for more than 100,000 lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9002,6 +9659,99 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mailboxes/{id}/sign-ins": {
+      "get": {
+        "tags": [
+          "mail-log"
+        ],
+        "summary": "Who signed in to a mailbox, from where and how.",
+        "description": "Each request leaves an entry in the audit log of the customer.",
+        "operationId": "get_mailboxes_id_sign_ins",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "RFC 3339, inclusive. Seven days before the end if absent, and at most as long as the\nlog is kept.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "RFC 3339, exclusive. Now if absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MailboxSignIns"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -16988,6 +17738,45 @@
           }
         }
       },
+      "ApiResponse_MailboxSignIns": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailLogLimits"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "last",
+                  "sign_ins"
+                ],
+                "properties": {
+                  "last": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailboxLastSignIn"
+                    },
+                    "description": "One for each way. Kept longer than the log."
+                  },
+                  "sign_ins": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailboxSignIn"
+                    },
+                    "description": "Newest first, at most 500."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
       "ApiResponse_MailingList": {
         "type": "object",
         "description": "Success envelope: `{\"data\": ...}`.",
@@ -18736,6 +19525,37 @@
                 "description": "Where to pay, while the status is `open`."
               }
             }
+          }
+        }
+      },
+      "ApiResponse_UnknownAddresses": {
+        "type": "object",
+        "description": "Success envelope: `{\"data\": ...}`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MailLogLimits"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "addresses"
+                ],
+                "properties": {
+                  "addresses": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/UnknownAddress"
+                    },
+                    "description": "Most tries first, at most 200."
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -25709,12 +26529,40 @@
           }
         }
       },
+      "MailAnswer": {
+        "type": "object",
+        "description": "What a foreign server said.",
+        "properties": {
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Written by strangers. At most 200 characters; show it only as text."
+          }
+        }
+      },
       "MailArrives": {
         "type": "string",
         "enum": [
           "here",
           "elsewhere",
           "split"
+        ]
+      },
+      "MailDirection": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "received",
+          "passed_on"
         ]
       },
       "MailEncryption": {
@@ -26192,6 +27040,221 @@
             ],
             "format": "date-time",
             "description": "The last sign of life of the import worker. Without a recent one nothing is imported."
+          }
+        }
+      },
+      "MailLogGap": {
+        "type": "object",
+        "description": "A time without reports of the mail server. Mail was delivered, but may be missing here.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MailLogLimits": {
+        "type": "object",
+        "description": "What the log can and cannot say.",
+        "required": [
+          "kept_days",
+          "gaps"
+        ],
+        "properties": {
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailLogGap"
+            },
+            "description": "Always show them."
+          },
+          "kept_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "For how many days the log is kept.",
+            "minimum": 0
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Nothing is known before. Absent if nothing was ever reported."
+          }
+        }
+      },
+      "MailLogMessage": {
+        "type": "object",
+        "description": "One message for one recipient.",
+        "required": [
+          "id",
+          "at",
+          "direction",
+          "to",
+          "automatic",
+          "state",
+          "changed_at"
+        ],
+        "properties": {
+          "answer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MailAnswer",
+                "description": "Only for what your side sent or passed on."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the mail server took it."
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Sent by a forwarding rule of the mailbox."
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/MailDirection"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for automatic notices, for example that mail could not be delivered."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for `passed_on`: your list or forwarding address."
+          },
+          "mailbox": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent for `passed_on`."
+          },
+          "next_try": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "other_server": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it went to a server of somebody else. Absent before that is known."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "In our own words.",
+                "enum": [
+                  "other",
+                  "try_later",
+                  "unreachable",
+                  "no_server",
+                  "no_such_address",
+                  "mailbox_full",
+                  "too_large",
+                  "not_wanted",
+                  "insecure",
+                  "folder",
+                  "duplicate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "delayed",
+              "sorted",
+              "delivered",
+              "junk",
+              "to_list",
+              "refused",
+              "expired"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "description": "As it was written, also an alias, a list or a forwarding address."
+          }
+        }
+      },
+      "MailLogMessages": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "entries"
+            ],
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailLogMessage"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "MailLogPage": {
+        "type": "object",
+        "required": [
+          "data",
+          "page"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MailLogMessages"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo"
           }
         }
       },
@@ -27444,6 +28507,122 @@
           "shared"
         ]
       },
+      "MailboxLastSignIn": {
+        "type": "object",
+        "required": [
+          "way",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exact to about five minutes, and to about an hour for the webmail."
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "MailboxSignIn": {
+        "type": "object",
+        "required": [
+          "day",
+          "way",
+          "result",
+          "count",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent if it is not known, and for further ones after the first of a day."
+          },
+          "app_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ID of the app password that was used."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "wrong_password",
+              "code_missing",
+              "suspended"
+            ]
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "webmail",
+              "imap",
+              "pop3",
+              "sending",
+              "other"
+            ]
+          }
+        }
+      },
+      "MailboxSignIns": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "last",
+              "sign_ins"
+            ],
+            "properties": {
+              "last": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxLastSignIn"
+                },
+                "description": "One for each way. Kept longer than the log."
+              },
+              "sign_ins": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailboxSignIn"
+                },
+                "description": "Newest first, at most 500."
+              }
+            }
+          }
+        ]
+      },
       "MailboxStatus": {
         "type": "string",
         "enum": [
@@ -28522,7 +29701,8 @@
           "abuse:read",
           "abuse:manage",
           "support:access",
-          "backups:read"
+          "backups:read",
+          "mail-log:read"
         ]
       },
       "Plan": {
@@ -30474,6 +31654,56 @@
             "description": "In paise, tax included."
           }
         }
+      },
+      "UnknownAddress": {
+        "type": "object",
+        "description": "Mail to a name that nobody has.",
+        "required": [
+          "address",
+          "tries",
+          "servers",
+          "last_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "servers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From how many servers."
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UnknownAddresses": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MailLogLimits"
+          },
+          {
+            "type": "object",
+            "required": [
+              "addresses"
+            ],
+            "properties": {
+              "addresses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/UnknownAddress"
+                },
+                "description": "Most tries first, at most 200."
+              }
+            }
+          }
+        ]
       },
       "Usage": {
         "type": "object",

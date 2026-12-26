@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT trace.make_days()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "make_days",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "027f5fc72267d4240edf3477387811db4ea7cf0d4ec04735a04b001c20bdfe9f"
+}

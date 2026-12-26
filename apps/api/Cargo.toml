@@ -28,6 +28,7 @@ resellermail-dns.workspace = true
 resellermail-domains.workspace = true
 resellermail-crypto.workspace = true
 resellermail-mail-engine.workspace = true
+resellermail-mail-log.workspace = true
 resellermail-mail-imports.workspace = true
 resellermail-mail-moves.workspace = true
 resellermail-mail-source.workspace = true

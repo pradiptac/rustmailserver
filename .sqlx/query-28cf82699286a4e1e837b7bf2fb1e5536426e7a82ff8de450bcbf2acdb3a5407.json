@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trace.deliveries (day, id, mail_node_id, customer_id, holder_id, direction,\n             sender, recipient, list, automatic, state, changed_at, next_try, size, other_server,\n             reason, code, answer)\n         SELECT day, id, $1, customer_id, holder_id, direction, sender, recipient, list, automatic,\n                state, changed_at, next_try, size, other_server, reason, code, answer\n         FROM unnest($2::date[], $3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::text[],\n                     $8::text[], $9::text[], $10::boolean[], $11::text[], $12::timestamptz[],\n                     $13::timestamptz[], $14::bigint[], $15::boolean[], $16::text[],\n                     $17::smallint[], $18::text[])\n              AS t (day, id, customer_id, holder_id, direction, sender, recipient, list, automatic,\n                    state, changed_at, next_try, size, other_server, reason, code, answer)\n         ON CONFLICT (day, id) DO UPDATE SET sender = excluded.sender,\n             recipient = excluded.recipient, automatic = excluded.automatic, state = excluded.state,\n             changed_at = excluded.changed_at, next_try = excluded.next_try, size = excluded.size,\n             other_server = excluded.other_server, reason = excluded.reason, code = excluded.code,\n             answer = excluded.answer",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "DateArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "BoolArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "Int8Array",
+        "BoolArray",
+        "TextArray",
+        "Int2Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28cf82699286a4e1e837b7bf2fb1e5536426e7a82ff8de450bcbf2acdb3a5407"
+}

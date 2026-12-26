@@ -700,6 +700,18 @@ fn routes() -> BTreeMap<&'static str, Access> {
             "POST /api/v1/subscriptions/{id}/resume",
             On(Subscription, "billing:manage", none.clone()),
         ),
+        ("GET /api/v1/mail-log", Permission),
+        (
+            "GET /api/v1/mailboxes/{id}/sign-ins",
+            On(Mailbox, "mail-log:read", none.clone()),
+        ),
+        (
+            "GET /api/v1/domains/{id}/unknown-recipients",
+            On(Domain, "mail-log:read", none.clone()),
+        ),
+        ("GET /api/v1/mailboxes/export", Permission),
+        ("GET /api/v1/customers/export", Permission),
+        ("GET /api/v1/audit-logs/export", Permission),
         ("GET /api/v1/usage", Permission),
         ("GET /api/v1/usage/export", Permission),
         (
@@ -903,6 +915,26 @@ fn mentions() -> Vec<(&'static str, Access)> {
         (
             "GET /api/v1/forwarders?customer={id}",
             On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/mailboxes/export?customer={id}",
+            On(Customer, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/mailboxes/export?reseller={id}",
+            On(Reseller, "mailboxes:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/customers/export?reseller={id}",
+            On(Reseller, "customers:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs/export?customer={id}",
+            On(Customer, "audit:read", Value::Null),
+        ),
+        (
+            "GET /api/v1/audit-logs/export?reseller={id}",
+            On(Reseller, "audit:read", Value::Null),
         ),
         (
             "GET /api/v1/charges?reseller={id}",
@@ -1131,6 +1163,9 @@ const FOR_API_KEYS: &[&str] = &[
     "GET /api/v1/customers/{id}/usage",
     "GET /api/v1/usage",
     "GET /api/v1/usage/export",
+    "GET /api/v1/mailboxes/export",
+    "GET /api/v1/customers/export",
+    "GET /api/v1/audit-logs/export",
     "PATCH /api/v1/customers/{id}",
     "POST /api/v1/customers/{id}/suspend",
     "POST /api/v1/customers/{id}/restore",
@@ -1302,6 +1337,8 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/domains",
     "GET /api/v1/domains/{id}",
     "GET /api/v1/domains/{id}/dmarc",
+    "GET /api/v1/domains/{id}/unknown-recipients",
+    "GET /api/v1/mail-log",
     "GET /api/v1/import-providers",
     "GET /api/v1/imports",
     "GET /api/v1/imports/{id}",
@@ -1311,6 +1348,7 @@ const FOR_OPENED: &[&str] = &[
     "GET /api/v1/mailboxes",
     "GET /api/v1/mailboxes/{id}",
     "GET /api/v1/mailboxes/{id}/sending",
+    "GET /api/v1/mailboxes/{id}/sign-ins",
     "GET /api/v1/mailboxes/{id}/connection",
     "GET /api/v1/mailboxes/imports/{id}",
     "GET /api/v1/aliases",
@@ -2048,6 +2086,7 @@ const SUPER: &[&str] = &[
     "monitoring:read",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2075,6 +2114,7 @@ const MASTER: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2098,6 +2138,7 @@ const MASTER_STAFF: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2117,6 +2158,7 @@ const RESELLER: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2138,6 +2180,7 @@ const FULL_STAFF: &[&str] = &[
     "customers:manage",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2151,6 +2194,7 @@ const SUPPORT_OPENED: &[&str] = &[
     "audit:read",
     "customers:read",
     "domains:read",
+    "mail-log:read",
     "mailboxes:read",
     "billing:read",
 ];
@@ -2168,6 +2212,7 @@ const CUSTOMER: &[&str] = &[
     "audit:read",
     "domains:read",
     "domains:manage",
+    "mail-log:read",
     "mailboxes:read",
     "mailboxes:manage",
     "billing:read",
@@ -2548,6 +2593,9 @@ async fn foreign_ids_do_not_exist() {
                 // Without the permission even the caller's own IDs say nothing.
                 if allowed && caller.sees(kind).contains(id) {
                     continue;
+                }
+                if route.contains("/export") {
+                    w.reset_limits(caller.user.id).await; // ten files an hour
                 }
                 let reply = send(&w, &route, *id, Some(&token), &body).await;
                 assert_eq!(

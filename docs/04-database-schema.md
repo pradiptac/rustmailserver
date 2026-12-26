@@ -193,6 +193,23 @@ Still to come: `mail_groups`, `mailbox_settings`, `mail_node_assignments`.
 
 `mail.mailboxes` has the block itself: `sending_blocked_at` and `sending_block_rank`. A trigger copies it to a mailbox that is created again under the same address.
 
+## Mail log (Phase 12)
+
+`0042_mail_log.sql`, in the schema `trace`: what became of each message for each recipient, and who signed in where. **Never subject or content.** The rules are in `crates/mail-log`, how the reports arrive is in [08](08-stalwart-integration.md#mail-log). Like the figures of abuse it comes from reports that can be lost: it is never used for money or blocks.
+
+| Table | Content |
+|---|---|
+| `deliveries` | One row for one recipient **and one customer**. Mail between two customers makes two rows, and neither says anything about recipients of the other. `received` never has the answer of a server; the database refuses it. One partition for each day |
+| `sign_ins` | Per mailbox, day, way, address and result: how often, first and last time. At most 50 addresses with wrong passwords a day, the others are one row. By day |
+| `last_sign_ins` | One time for each mailbox and way. Stays as long as the mailbox |
+| `unknown_recipients` | Mail to names that nobody has, at most 200 a day for each domain. By day |
+| `lists_written_to`, `unproven`, `batches` | Working memory of two days: which list a connection wrote to, what happened to mail before its sender was proven, which reports were taken in |
+| `servers`, `gaps` | Since when each mail server reports, and when it did not |
+
+- **The ID of a delivery** begins with the number that the mail server gave the message, and that begins with the time. So rows are in the order of the messages, and a late report finds its day alone.
+- **Days go as whole partitions.** `trace.drop_day(keep)` takes 7 to 180 days and nothing else, and only while the time is sure. `trace.make_days()` makes them a week ahead. The usage worker calls both every hour.
+- **`trace.erase(customer, most)`** deletes the rows of a customer, `true` while there are more. `customer.erase_step()` calls it.
+
 ## Usage (Phase 9)
 
 `tenant.usage_daily` (`0026_support_and_usage.sql`): domains, mailboxes and storage of each customer per day, kept for three years. A finished day never changes; a trigger refuses it. The one exception is `messages_sent`, filled in once an hour after the day has ended. It is empty when nobody's mail was counted on that day.

@@ -14,7 +14,7 @@ import { Alert } from "../../ui/alert";
 import { NativeSelect } from "../../ui/input";
 import { Progress } from "../../ui/progress";
 import { MailboxBadge } from "../mail/states";
-import { isShared, type MailboxFilters } from "./types";
+import { isShared, type MailboxFilters } from "./filters";
 
 function Table({ list, empty }: { list: ReturnType<typeof useList<"/api/v1/mailboxes">>; empty: string }) {
   return (

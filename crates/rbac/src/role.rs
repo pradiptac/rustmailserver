@@ -59,6 +59,7 @@ text_enum!(Permission {
     AbuseManage = "abuse:manage",
     SupportAccess = "support:access",
     BackupsRead = "backups:read",
+    MailLogRead = "mail-log:read",
 });
 
 /// Where someone who only looks may use a permission.
@@ -110,6 +111,8 @@ impl Permission {
             // Also names the address in emails to customers.
             | Self::BrandingManage
             | Self::SupportAccess
+            // Who writes to whom is asked by a person, whose name then stands in the audit log.
+            | Self::MailLogRead
             | Self::BackupsRead => false,
         }
     }
@@ -124,6 +127,7 @@ impl Permission {
             | Self::CustomersRead
             | Self::DomainsRead
             | Self::MailboxesRead
+            | Self::MailLogRead
             | Self::BillingRead => ForSupport::Opened,
             Self::ResellersRead
             | Self::ResellersManage
@@ -164,6 +168,7 @@ impl Permission {
                     | Self::BrandingManage
                     | Self::AbuseRead
                     | Self::AbuseManage
+                    | Self::MailLogRead
             ),
             (Role::ResellerStaff, TenantKind::Reseller) => matches!(
                 self,
@@ -178,10 +183,11 @@ impl Permission {
                     | Self::BrandingManage
                     | Self::AbuseRead
                     | Self::AbuseManage
+                    | Self::MailLogRead
             ),
             (Role::CustomerStaff, TenantKind::Customer) => matches!(
                 self,
-                Self::MailboxesRead | Self::MailboxesManage | Self::BillingRead
+                Self::MailboxesRead | Self::MailboxesManage | Self::BillingRead | Self::MailLogRead
             ),
             _ => false,
         }
@@ -263,6 +269,15 @@ impl Tenant {
         match self {
             Self::Customer(id) => Some(id.as_uuid()),
             _ => None,
+        }
+    }
+
+    /// Itself, as the thing that an entry in the audit log is about.
+    pub fn as_resource(self) -> (&'static str, uuid::Uuid) {
+        match self {
+            Self::Platform => ("platform", uuid::Uuid::nil()),
+            Self::Master(id) | Self::Reseller(id) => ("reseller", id.as_uuid()),
+            Self::Customer(id) => ("customer", id.as_uuid()),
         }
     }
 

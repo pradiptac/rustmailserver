@@ -61,13 +61,10 @@ export function grantFor(method: string, path: string, opened = state.opened): O
   return opened && method === "GET" && path.startsWith("/api/v1/") && !OUTSIDE.test(path) ? opened : null;
 }
 
-/** Until the description of the API has it; then the plain word. */
-export const MAIL_LOG = "mail-log:read" as string as Permission;
-
 /** What a support agent may do inside a customer: `ForSupport::Opened` in `crates/rbac`. */
 const INSIDE: readonly Permission[] = [
   "users:read", "audit:read", "customers:read", "domains:read", "mailboxes:read", "billing:read",
-  MAIL_LOG,
+  "mail-log:read",
 ];
 
 /** The signed-in person, and the customer that is open. */

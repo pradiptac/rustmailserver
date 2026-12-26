@@ -4,16 +4,15 @@ import { useMe } from "../../components/shell";
 import type { Tab } from "../../components/tabs";
 import type { Mailbox } from "../../lib/api-types";
 import { may } from "../../lib/roles";
-import { MAIL_LOG } from "../../lib/support";
 import { AuditLog } from "../security/audit-log";
 import { MailLog } from "./find-email";
 import { SignInsOf } from "./sign-ins";
-import { isShared } from "./types";
+import { isShared } from "./filters";
 
 /** Further tabs for the page of a mailbox. `false` stands for what this person may not see. */
 export function useMailboxReports(box: Mailbox): (Tab | false)[] {
   const me = useMe();
-  const log = may(me, MAIL_LOG);
+  const log = may(me, "mail-log:read");
   // Members of a shared mailbox sign in as themselves.
   const shared = isShared(box);
   return [

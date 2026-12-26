@@ -5,6 +5,7 @@
 
 pub mod alerts;
 pub mod mail_events;
+pub mod mail_log;
 
 use std::sync::Arc;
 

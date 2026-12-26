@@ -9,7 +9,8 @@ import { ago, date, dateTime, number } from "../../lib/format";
 import { useApi } from "../../lib/use-api";
 import { NativeSelect } from "../../ui/input";
 import { WhatIsMissing } from "./known";
-import type { MailboxFilters, MailboxSignIn } from "./types";
+import type { MailboxSignIn } from "../../lib/api-types";
+import type { MailboxFilters } from "./filters";
 import { periodOf, RESULTS, WAYS } from "./words";
 
 /** For the customer: choose a mailbox, then see who opened it. */

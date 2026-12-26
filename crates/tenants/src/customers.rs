@@ -1,5 +1,7 @@
-use resellermail_audit::Action;
-use resellermail_core::{Client, CustomerId, Page, PageRequest};
+use std::collections::HashMap;
+
+use resellermail_audit::{Action, Event, iso, record};
+use resellermail_core::{Client, CsvFile, CustomerId, LINES_AT_ONCE, Page, PageRequest};
 use resellermail_rbac::{Identity, Permission, ScopedTx, Tenant};
 use serde::Serialize;
 use serde_json::json;
@@ -156,6 +158,33 @@ async fn find(tx: &mut ScopedTx, actor: &Identity, id: Uuid) -> Result<Customer,
     .try_into()
 }
 
+/// Domains, mailboxes and used bytes. Row-level security limits them to the scope, and `ids`
+/// come from it.
+async fn figures(
+    tx: &mut ScopedTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, (i64, i64, i64)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT c.id AS "id!", coalesce(d.count, 0) AS "domains!",
+                  coalesce(m.count, 0) AS "mailboxes!", coalesce(m.used, 0) AS "used!"
+           FROM unnest($1::uuid[]) AS c (id)
+           LEFT JOIN (SELECT customer_id, count(*) FROM mail.domains
+                      WHERE customer_id = ANY($1) AND status <> 'deleted' GROUP BY 1) d
+               ON d.customer_id = c.id
+           LEFT JOIN (SELECT customer_id, count(*), sum(coalesce(used_bytes, 0))::bigint AS used
+                      FROM mail.mailboxes
+                      WHERE customer_id = ANY($1) AND status <> 'deleted' GROUP BY 1) m
+               ON m.customer_id = c.id"#,
+        ids
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.id, (row.domains, row.mailboxes, row.used)))
+        .collect())
+}
+
 /// Newest first. Reads each visible reseller through its index, because one
 /// condition over all of them would read the customers of the whole platform.
 async fn select(
@@ -280,6 +309,70 @@ impl Tenants {
         let rows = select(&mut tx, actor, filter, page).await?;
         tx.commit().await?;
         page_of(Page::from_rows(rows, page.limit, |row| row.id))
+    }
+
+    /// Everything that [`Self::customers`] would show on all its pages, as a CSV file.
+    pub async fn export_customers(
+        &self,
+        actor: &Identity,
+        filter: &CustomerFilter,
+        client: &Client,
+    ) -> Result<Vec<u8>, TenantError> {
+        let mut tx = self.begin(actor, Permission::CustomersRead).await?;
+        if let Some(reseller) = filter.reseller {
+            resolve_reseller(&mut tx, reseller).await?;
+        }
+        let mut file = CsvFile::new(&[
+            "Name",
+            "State",
+            "Reseller",
+            "Email",
+            "Phone",
+            "Domains",
+            "Mailboxes",
+            "Used (bytes)",
+            "Created",
+        ])?;
+        let mut page = PageRequest {
+            limit: LINES_AT_ONCE,
+            before: None,
+        };
+        loop {
+            let rows = select(&mut tx, actor, filter, page).await?;
+            let rows = Page::from_rows(rows, page.limit, |row| row.id);
+            let ids: Vec<Uuid> = rows.items.iter().map(|row| row.id).collect();
+            let figures = figures(&mut tx, &ids).await?;
+            for row in &rows.items {
+                let (domains, mailboxes, used) = figures.get(&row.id).copied().unwrap_or_default();
+                file.line([
+                    row.name.as_str(),
+                    &row.status,
+                    row.reseller_name.as_deref().unwrap_or(""),
+                    row.contact_email.as_deref().unwrap_or(""),
+                    row.contact_phone.as_deref().unwrap_or(""),
+                    &domains.to_string(),
+                    &mailboxes.to_string(),
+                    &used.to_string(),
+                    &iso(row.created_at),
+                ])?;
+            }
+            page.before = rows.next;
+            if page.before.is_none() {
+                break;
+            }
+        }
+        let event = Event {
+            action: Action::CustomersExported,
+            actor: Some(actor.user_id),
+            resource: actor.tenant.as_resource(),
+            tenant: actor.tenant,
+            client: Some(client),
+            detail: json!({"lines": file.lines(), "status": filter.status.map(TenantStatus::as_str),
+                "reseller": filter.reseller, "search": filter.search}),
+        };
+        record(tx.conn(), event).await?;
+        tx.commit().await?;
+        Ok(file.finish()?)
     }
 
     pub async fn customer(

@@ -25,6 +25,7 @@ mod imports_work;
 mod internet;
 mod keys;
 mod lost_mail;
+mod mail_log;
 mod mail_names;
 mod mail_nodes;
 mod mailboxes;
