@@ -741,6 +741,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/domains/{id}/catch-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose who gets the mail to names that nobody has.
+         * @description That is mostly junk, and it counts towards the size of the mailbox. While the mailbox is
+         *     suspended or deleted, unknown names are refused (`catch_all.works`).
+         */
+        put: operations["put_domains_id_catch_all"];
+        post?: never;
+        /** Refuse mail to names that nobody has. */
+        delete: operations["delete_domains_id_catch_all"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/domains/{id}/check": {
         parameters: {
             query?: never;
@@ -840,6 +862,32 @@ export interface paths {
         put: operations["put_domains_id_mail_node"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/domains/{id}/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Make a domain a second name of another one.
+         * @description Every mailbox, alias, list and forwarding address of the main domain then exists here as
+         *     well, also each that is made later. Names that are in use here already stay as they are.
+         *     Until SPF and DKIM of this domain are right, nobody can send with its addresses.
+         */
+        put: operations["put_domains_id_main"];
+        post?: never;
+        /**
+         * End that a domain is a second name.
+         * @description The names of the main domain no longer exist here. Mail that has arrived stays.
+         */
+        delete: operations["delete_domains_id_main"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3105,6 +3153,8 @@ export interface components {
                  *     records for mail.
                  */
                 records: components["schemas"]["DomainRecord"][];
+                /** @description Domains in which every address of this one exists as well. */
+                second_domains: components["schemas"]["DomainLink"][];
             };
         };
         /** @description Success envelope: `{"data": ...}`. */
@@ -4253,6 +4303,13 @@ export interface components {
             /** @description `#rrggbb`, nearly black or white. Contrast at least 4.5:1. */
             text: string;
         };
+        CatchAll: {
+            address: string;
+            /** Format: uuid */
+            mailbox: string;
+            /** @description False while the mailbox is suspended or deleted: then unknown names are refused. */
+            works: boolean;
+        };
         Change: components["schemas"]["Choice"] & {
             /**
              * Format: int64
@@ -4721,6 +4778,7 @@ export interface components {
              *     domain. Its owner has nothing to do.
              */
             being_prepared: boolean;
+            catch_all?: components["schemas"]["CatchAll"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
@@ -4743,6 +4801,7 @@ export interface components {
              *     the platform.
              */
             last_error?: string | null;
+            mail_arrives?: components["schemas"]["MailArrives"] | null;
             /**
              * Format: uuid
              * @description Only for the platform.
@@ -4753,6 +4812,7 @@ export interface components {
              * @description How many mailboxes it has, also deleted ones that still have their mail.
              */
             mailboxes: number;
+            main_domain?: components["schemas"]["DomainLink"] | null;
             /**
              * @description Closed for up to an hour while it is moved to another server. Nobody can
              *     sign in, and all changes except suspending answer 409.
@@ -4819,11 +4879,18 @@ export interface components {
              *     records for mail.
              */
             records: components["schemas"]["DomainRecord"][];
+            /** @description Domains in which every address of this one exists as well. */
+            second_domains: components["schemas"]["DomainLink"][];
         };
         DomainHit: {
             /** Format: uuid */
             customer: string;
             customer_name: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        DomainLink: {
             /** Format: uuid */
             id: string;
             name: string;
@@ -5417,6 +5484,7 @@ export interface components {
                  *     domain. Its owner has nothing to do.
                  */
                 being_prepared: boolean;
+                catch_all?: components["schemas"]["CatchAll"] | null;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: uuid */
@@ -5439,6 +5507,7 @@ export interface components {
                  *     the platform.
                  */
                 last_error?: string | null;
+                mail_arrives?: components["schemas"]["MailArrives"] | null;
                 /**
                  * Format: uuid
                  * @description Only for the platform.
@@ -5449,6 +5518,7 @@ export interface components {
                  * @description How many mailboxes it has, also deleted ones that still have their mail.
                  */
                 mailboxes: number;
+                main_domain?: components["schemas"]["DomainLink"] | null;
                 /**
                  * @description Closed for up to an hour while it is moved to another server. Nobody can
                  *     sign in, and all changes except suspending answer 409.
@@ -6199,6 +6269,8 @@ export interface components {
             logo_url?: string | null;
             name: string;
         };
+        /** @enum {string} */
+        MailArrives: "here" | "elsewhere" | "split";
         Mailbox: {
             access: components["schemas"]["MailboxAccess"];
             address: string;
@@ -7316,12 +7388,26 @@ export interface components {
              */
             aliases: string[];
         };
+        SetCatchAll: {
+            /**
+             * Format: uuid
+             * @description An active mailbox of this domain.
+             */
+            mailbox: string;
+        };
         SetCreditLimit: {
             /**
              * Format: int64
              * @description In paise. 0 for none.
              */
             credit_limit_minor: number;
+        };
+        SetMainDomain: {
+            /**
+             * Format: uuid
+             * @description An active domain of the same customer.
+             */
+            main: string;
         };
         SetPermissions: {
             /** @description Everything this person gets on top of the role. An empty list removes all. */
@@ -7930,6 +8016,7 @@ export type BrandChange = components['schemas']['BrandChange'];
 export type BrandColors = components['schemas']['BrandColors'];
 export type BrandSettings = components['schemas']['BrandSettings'];
 export type BrandTone = components['schemas']['BrandTone'];
+export type CatchAll = components['schemas']['CatchAll'];
 export type Change = components['schemas']['Change'];
 export type ChangeAbuseCase = components['schemas']['ChangeAbuseCase'];
 export type ChangeContact = components['schemas']['ChangeContact'];
@@ -7976,6 +8063,7 @@ export type Domain = components['schemas']['Domain'];
 export type DomainCounts = components['schemas']['DomainCounts'];
 export type DomainDetail = components['schemas']['DomainDetail'];
 export type DomainHit = components['schemas']['DomainHit'];
+export type DomainLink = components['schemas']['DomainLink'];
 export type DomainRecord = components['schemas']['DomainRecord'];
 export type DomainStatus = components['schemas']['DomainStatus'];
 export type DrainMailNode = components['schemas']['DrainMailNode'];
@@ -8037,6 +8125,7 @@ export type ListResponseWallet = components['schemas']['ListResponse_Wallet'];
 export type ListResponseWalletEntry = components['schemas']['ListResponse_WalletEntry'];
 export type LoginRecord = components['schemas']['LoginRecord'];
 export type Look = components['schemas']['Look'];
+export type MailArrives = components['schemas']['MailArrives'];
 export type Mailbox = components['schemas']['Mailbox'];
 export type MailboxAccess = components['schemas']['MailboxAccess'];
 export type MailboxCounts = components['schemas']['MailboxCounts'];
@@ -8126,7 +8215,9 @@ export type SendingHour = components['schemas']['SendingHour'];
 export type ServiceAlert = components['schemas']['ServiceAlert'];
 export type SessionInfo = components['schemas']['SessionInfo'];
 export type SetAliases = components['schemas']['SetAliases'];
+export type SetCatchAll = components['schemas']['SetCatchAll'];
 export type SetCreditLimit = components['schemas']['SetCreditLimit'];
+export type SetMainDomain = components['schemas']['SetMainDomain'];
 export type SetPermissions = components['schemas']['SetPermissions'];
 export type SetPrice = components['schemas']['SetPrice'];
 export type SetRole = components['schemas']['SetRole'];
@@ -10440,6 +10531,156 @@ export interface operations {
             };
         };
     };
+    put_domains_id_catch_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCatchAll"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DomainDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_domains_id_catch_all: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DomainDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     post_domains_id_check: {
         parameters: {
             query?: never;
@@ -10740,6 +10981,156 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_domains_id_main: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMainDomain"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DomainDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_domains_id_main: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DomainDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

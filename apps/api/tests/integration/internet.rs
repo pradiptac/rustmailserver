@@ -102,6 +102,16 @@ impl Internet {
         self.publish_at(&[0, 1], record);
     }
 
+    /// Instead of everything else of this name and kind.
+    pub fn publish_instead(&self, resolvers: &[usize], record: &Value) {
+        let name = record["name"].as_str().unwrap();
+        for resolver in resolvers {
+            let mut zones = self.zones.lock().unwrap();
+            zones.seen[*resolver].retain(|(at, kind), _| at != name || *kind != record["type"]);
+        }
+        self.publish_at(resolvers, record);
+    }
+
     /// Name, type, content of the platform's entries at Cloudflare, sorted.
     pub fn own_entries(&self) -> Vec<(String, String, String)> {
         let zones = self.zones.lock().unwrap();

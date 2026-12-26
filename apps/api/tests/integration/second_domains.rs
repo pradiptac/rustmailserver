@@ -14,7 +14,7 @@ const MX: &str = "10 mx.old-provider.test";
 
 async fn mx(w: &World, name: &str, value: &str) {
     let record = json!({"type": "MX", "name": name, "value": value});
-    w.internet.publish(&record);
+    w.internet.publish_instead(&[0, 1], &record);
     w.provision_later().await;
 }
 
@@ -125,10 +125,10 @@ async fn mail_between_customers_follows_the_public_mx() {
     assert_eq!(arrives().await, "elsewhere");
     w.internet.down([false, false]);
     let records = read(&w, &token, &id).await["records"].clone();
-    w.internet.publish_at(&[0], &records[0]);
+    w.internet.publish_instead(&[0], &records[0]);
     w.provision_later().await;
     assert_eq!(arrives().await, "elsewhere");
-    w.internet.publish(&records[0]);
+    w.internet.publish_instead(&[0, 1], &records[0]);
     w.provision_later().await;
     assert_eq!(arrives().await, "here");
     assert!(!sent_elsewhere(&w, "example.com"));
@@ -303,13 +303,13 @@ async fn every_address_exists_in_the_second_domain_as_well() {
     call(&w, &token, "DELETE", &path, Value::Null)
         .await
         .expect(204);
+    w.provision().await;
     let left: i64 =
         sqlx::query_scalar("SELECT count(*) FROM mail.addresses WHERE local_part = 'sales'")
             .fetch_one(&w.root)
             .await
             .unwrap();
-    w.provision().await;
-    assert!(left == 0 || mirrored_rows(&w).await == 3, "{left}");
+    assert_eq!(left, 0);
 
     // Contacts of the main domain are not taken for wrong ones.
     while resellermail_mailboxes::provide_contacts(w.auth.db())
@@ -631,7 +631,7 @@ async fn a_lost_answer_about_the_way_of_mail_is_repeated() {
     let (w, _, token) = world().await;
     active(&w, &token, "example.com").await;
     let record = json!({"type": "MX", "name": "example.com", "value": MX});
-    w.internet.publish(&record);
+    w.internet.publish_instead(&[0, 1], &record);
     w.sql("UPDATE mail.domains SET next_run_at = now()").await;
     *w.engine.hangs.lock().unwrap() = true;
     let worker = w.worker();
@@ -647,8 +647,10 @@ async fn a_lost_answer_about_the_way_of_mail_is_repeated() {
     w.provision_later().await;
     assert!(sent_elsewhere(&w, "example.com"));
     // So does a refusal.
-    w.internet
-        .publish(&json!({"type": "MX", "name": "example.com", "value": "10 mx.platform.test"}));
+    w.internet.publish_instead(
+        &[0, 1],
+        &json!({"type": "MX", "name": "example.com", "value": "10 mx.platform.test"}),
+    );
     *w.engine.fails.lock().unwrap() = Some(MailError::Unavailable("away".into()));
     w.provision_later().await;
     *w.engine.fails.lock().unwrap() = None;
