@@ -14,6 +14,7 @@ mod credit_notes;
 mod customers;
 mod domains;
 mod forwarders;
+mod lists;
 mod invoices;
 mod mail_moves;
 mod mail_names;
@@ -106,6 +107,7 @@ pub fn router() -> OpenApiRouter<AppState> {
             mailboxes::app_passwords,
             mailboxes::revoke_app_passwords
         ))
+        .routes(routes!(mailboxes::members, mailboxes::set_members))
         .routes(routes!(mailboxes::suspend))
         .routes(routes!(mailboxes::restore))
         .routes(routes!(aliases::list))
@@ -115,6 +117,9 @@ pub fn router() -> OpenApiRouter<AppState> {
             forwarders::change,
             forwarders::delete
         ))
+        .routes(routes!(lists::list, lists::create))
+        .routes(routes!(lists::get, lists::change, lists::delete))
+        .routes(routes!(lists::members, lists::set_members))
         .routes(routes!(payments::list))
         .routes(routes!(payments::get))
         .routes(routes!(payments::refund))

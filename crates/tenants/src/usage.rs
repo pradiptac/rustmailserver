@@ -37,12 +37,15 @@ pub async fn record_usage(db: &Db) -> Result<(), sqlx::Error> {
          FROM customer.customers c
          LEFT JOIN (SELECT customer_id, count(*)::integer AS count FROM mail.domains
                     WHERE status <> 'deleted' GROUP BY 1) d ON d.customer_id = c.id
-         LEFT JOIN (SELECT customer_id, count(*)::integer AS count,
+         -- As the limit of the plan counts them: shared ones are free up to a number.
+         LEFT JOIN (SELECT customer_id,
+                           mail.counted_mailboxes(customer_id, billing.shared_mailboxes(customer_id))
+                               ::integer AS count,
                            sum(coalesce(used_bytes, 0))::bigint AS used,
                            sum(quota_bytes)::bigint AS booked
                     FROM mail.mailboxes WHERE status <> 'deleted' GROUP BY 1) m
              ON m.customer_id = c.id
-         WHERE c.status <> 'closed' OR d.count > 0 OR m.count > 0
+         WHERE c.status <> 'closed' OR d.count > 0 OR m.booked > 0
          ON CONFLICT (customer_id, day) DO UPDATE SET
              domains = excluded.domains, mailboxes = excluded.mailboxes,
              storage_used_bytes = excluded.storage_used_bytes,
@@ -150,6 +153,7 @@ pub struct UsagePoint {
     /// The day that the figures are from: of a month the last one that was recorded.
     pub day: Date,
     pub domains: i64,
+    /// As the limit of the plan counts them: without the shared ones that it includes.
     pub mailboxes: i64,
     pub storage_used_bytes: i64,
     /// Sum of what the mailboxes may use.

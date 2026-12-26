@@ -312,7 +312,7 @@ async fn select(
                k.mailbox_id, m.local_part || '@' || d.name AS address,
                m.status = 'deleted' AS deleted,
                m.sending_blocked_at AS "sending_blocked_at?",
-               coalesce(m.password_changed_at > m.sending_blocked_at, false)
+               coalesce(m.kind = 'shared' OR m.password_changed_at > m.sending_blocked_at, false)
                    AS "password_changed!",
                k.signs AS "signs: Json<BTreeMap<String, i64>>", k.platform_only, k.opened_at,
                k.updated_at, k.closed_at

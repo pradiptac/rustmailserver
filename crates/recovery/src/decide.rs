@@ -9,7 +9,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AfterRestore, Note, RecoveryError, after::Step, mail, pass_on::Held};
+use crate::{AfterRestore, Note, RecoveryError, after::Step, groups, mail, pass_on::Held};
 
 /// Where a held domain belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -445,15 +445,17 @@ impl AfterRestore {
         let accounts = engine.describe_accounts(&own).await.map_err(failed)?;
         let end = format!("@{name}");
         let mut forwarders = engine.list_forwarders().await.map_err(failed)?;
+        let lists = groups::lists_of(engine).await.map_err(failed)?;
         forwarders.retain(|forwarder| forwarder.address.ends_with(&end));
         record(&mut tx, "domain_taken_over", id, name, Some(node)).await?;
         let mut step = Step::of(tx);
         for account in &accounts {
             mail::adopt(&mut step, &domain, node, account).await?;
         }
+        groups::take_over_members(&mut step, id, node, &accounts).await?;
         mail::keep_blocks_of_sending(&mut step, id, node, &accounts).await?;
         let newer = Some(crate::after::Server::Newer);
-        mail::forwarders(&mut step, &domain, node, newer, &forwarders).await?;
+        mail::forwarders(&mut step, &domain, node, newer, &forwarders, Some(&lists)).await?;
         let notes = std::mem::take(&mut step.notes);
         step.commit().await?;
         Ok(Adopted {

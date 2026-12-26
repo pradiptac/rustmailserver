@@ -591,6 +591,10 @@ impl Worker {
         if !named {
             return Err(StepError::Why("mail_names"));
         }
+        // Made after the move was planned.
+        if change::has_groups(tx.conn(), claimed.domain_id).await? {
+            return Err(StepError::Why("shared_mailboxes_or_lists"));
+        }
         // It may have been deleted since the claim; that shows at the next one.
         let active = sqlx::query_scalar!(
             r#"SELECT status = 'active' AS "active!" FROM mail.domains WHERE id = $1"#,
@@ -921,10 +925,11 @@ impl Worker {
                 "INSERT INTO infrastructure.mail_move_items (move_id, kind, item_id, source_engine_id)
                  SELECT $1::uuid, 'mailbox', id, engine_id FROM mail.mailboxes
                  WHERE domain_id = $2 AND status = 'active' AND engine_id IS NOT NULL
+                   AND kind = 'person'
                  UNION ALL
                  SELECT $1::uuid, 'forwarder', id, engine_id FROM mail.mail_forwarders
                  WHERE domain_id = $2 AND status = 'active' AND engine_id IS NOT NULL
-                   AND on_server IS NOT FALSE
+                   AND on_server IS NOT FALSE AND kind = 'forwarder'
                  ON CONFLICT (move_id, kind, item_id) DO UPDATE
                      SET source_engine_id = excluded.source_engine_id",
                 claimed.id,

@@ -186,6 +186,12 @@ impl Moves {
         if domain.closed {
             return Err(conflict(HELD));
         }
+        if change::has_groups(tx.conn(), new.domain).await? {
+            return Err(conflict(
+                "This domain has shared mailboxes or lists, and these cannot move to another mail \
+                 server yet. Leave the domain where it is for now.",
+            ));
+        }
         if source == new.mail_node {
             return Err(conflict("The domain is on this mail server already."));
         }

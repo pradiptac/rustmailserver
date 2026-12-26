@@ -56,6 +56,14 @@ pub struct Contents {
     /// Per mailbox.
     pub aliases: i32,
     pub api_access: bool,
+    /// Shared mailboxes that come with it. Each further one counts as a mailbox.
+    #[serde(default = "five")]
+    pub shared_mailboxes: i32,
+}
+
+/// For programs from before there were shared mailboxes.
+const fn five() -> i32 {
+    5
 }
 
 impl Contents {
@@ -85,6 +93,11 @@ impl Contents {
                 (0..=100).contains(&self.aliases),
                 "aliases",
                 "Enter between 0 and 100.",
+            ),
+            (
+                (0..=1000).contains(&self.shared_mailboxes),
+                "shared_mailboxes",
+                "Enter between 0 and 1000.",
             ),
         ];
         match checks.into_iter().find(|(valid, ..)| !valid) {
@@ -144,6 +157,7 @@ struct PlanRow {
     forwarders: i32,
     aliases: i32,
     api_access: bool,
+    shared_mailboxes: i32,
     created_at: OffsetDateTime,
 }
 
@@ -207,7 +221,7 @@ async fn select(
     sqlx::query_as!(
         PlanRow,
         r#"SELECT p.id, p.name, p.description, p.status, p.mailboxes, p.storage_bytes, p.domains,
-                p.forwarders, p.aliases, p.api_access, p.created_at
+                p.forwarders, p.aliases, p.api_access, p.shared_mailboxes, p.created_at
          FROM billing.plans p
          WHERE ($1::uuid IS NULL OR p.id = $1) AND ($2::text IS NULL OR p.status = $2)
            AND ($3::uuid IS NULL OR p.id < $3)
@@ -294,6 +308,7 @@ async fn with_offers(
                     forwarders: row.forwarders,
                     aliases: row.aliases,
                     api_access: row.api_access,
+                    shared_mailboxes: row.shared_mailboxes,
                 },
                 offers,
                 created_at: row.created_at,
@@ -372,8 +387,8 @@ impl Billing {
         let contents = &new.contents;
         let added = sqlx::query!(
             "INSERT INTO billing.plans (id, name, description, mailboxes, storage_bytes, domains,
-                 forwarders, aliases, api_access)
-             VALUES ($1, $2, nullif($3, ''), $4, $5, $6, $7, $8, $9)
+                 forwarders, aliases, api_access, shared_mailboxes)
+             VALUES ($1, $2, nullif($3, ''), $4, $5, $6, $7, $8, $9, $10)
              ON CONFLICT (lower(name)) WHERE status = 'active' DO NOTHING",
             id,
             name,
@@ -383,7 +398,8 @@ impl Billing {
             contents.domains,
             contents.forwarders,
             contents.aliases,
-            contents.api_access
+            contents.api_access,
+            contents.shared_mailboxes
         )
         .execute(tx.conn())
         .await?

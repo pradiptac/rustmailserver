@@ -186,6 +186,19 @@ CREATE TRIGGER groups_follow AFTER UPDATE ON mail.mailboxes
 CREATE TRIGGER groups_follow_new AFTER INSERT ON mail.mailboxes
     FOR EACH ROW WHEN (NEW.state = 'active') EXECUTE FUNCTION mail.groups_follow();
 
+-- Who gets the mail of a list now, or of a forwarding address.
+CREATE FUNCTION mail.recipients(forwarder uuid) RETURNS text[] LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN f.kind = 'list' THEN f.destinations || ARRAY(
+        SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
+        JOIN mail.domains d ON d.id = m.domain_id
+        WHERE m.domain_id = f.domain_id AND m.state = 'active'
+          AND CASE WHEN f.everyone THEN m.kind = 'person'
+                   ELSE m.id IN (SELECT l.mailbox_id FROM mail.list_members l
+                                 WHERE l.forwarder_id = f.id) END
+        ORDER BY 1) ELSE f.destinations END
+    FROM mail.mail_forwarders f WHERE f.id = forwarder
+$$;
+
 CREATE FUNCTION mail.list_ends() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     DELETE FROM mail.list_members WHERE forwarder_id = NEW.id;
@@ -281,6 +294,8 @@ LANGUAGE sql STABLE AS $$
         ORDER BY m.kind, m.id LIMIT 1) m ON true
     WHERE d.status = 'active' AND d.moving_since IS NULL
       AND (only_domain IS NULL OR d.id = only_domain)
+      -- That of a main domain belongs to that one.
+      AND a.mirrored IS NOT TRUE
       AND CASE WHEN a.domain_id IS NULL THEN m.address IS NOT NULL
                ELSE f.automatic AND f.status = 'active'
                     AND f.destinations IS DISTINCT FROM ARRAY[m.address] END

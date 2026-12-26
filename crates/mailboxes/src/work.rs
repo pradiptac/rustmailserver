@@ -916,13 +916,7 @@ impl Worker {
                               WHERE a.forwarder_id = f.id AND a.mirrored
                               ORDER BY 1) AS "other_addresses!",
                         d.name AS domain, f.local_part,
-                        CASE WHEN f.kind = 'list' THEN f.destinations || ARRAY(
-                            SELECT m.local_part || '@' || d.name FROM mail.mailboxes m
-                            WHERE m.domain_id = f.domain_id AND m.state = 'active'
-                              AND CASE WHEN f.everyone THEN m.kind = 'person'
-                                       ELSE m.id IN (SELECT l.mailbox_id FROM mail.list_members l
-                                                     WHERE l.forwarder_id = f.id) END
-                            ORDER BY 1) ELSE f.destinations END AS "destinations!",
+                        mail.recipients(f.id) AS "destinations!",
                         f.status = 'deleting' AS "deleting!",
                         NOT mail.customer_forwards(c.status, c.suspension_reason, c.sending_blocked_at, f.automatic)
                             AS "refused!",
